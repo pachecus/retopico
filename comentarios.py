@@ -1,6 +1,9 @@
 import pandas as pd
 import os
+from dotenv import load_dotenv
 from googleapiclient.discovery import build
+
+load_dotenv()
 
 # --- CONFIGURACIÓN ---
 API_KEY = os.getenv('YT_API_KEY')

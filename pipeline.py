@@ -1,7 +1,10 @@
 import os
 import sys
+from dotenv import load_dotenv
 from googleapiclient.discovery import build
 from youtube_transcript_api import YouTubeTranscriptApi
+
+load_dotenv()
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
