@@ -4,14 +4,15 @@ def descargar_texto_yt(video_id):
     try:
         print(f"Conectando con YouTube para el video: {video_id}...")
         
-        # Intentamos obtener la transcripción
+        # Instanciamos y obtenemos la transcripción
         # 'es' es para español, 'en' para inglés
-        transcripcion = YouTubeTranscriptApi.get_transcript(video_id, languages=['es', 'en'])
+        ytt_api = YouTubeTranscriptApi()
+        transcripcion = ytt_api.fetch(video_id, languages=['es', 'en'])
         
         # Unir todo el texto en un solo bloque
         texto_final = ""
         for linea in transcripcion:
-            texto_final += linea['text'] + " "
+            texto_final += linea.text + " "  # .text en vez de ['text']
 
         # Guardar en archivo
         with open("resultado_transcripcion.txt", "w", encoding="utf-8") as f:
