@@ -3,3 +3,5 @@ google-api-python-client
 python-dotenv
 pandas
 requests
+playwright
+DrissionPage
