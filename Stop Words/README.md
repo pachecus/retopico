@@ -78,6 +78,7 @@ python test.py
 El script lee `sample_texts.txt` línea por línea y muestra el texto original junto con los tokens que quedan después del filtro.
 
 **Salida esperada:**
+
 ```
 IN:  jajajaja che qué copado el partido de hoy
 OUT: ['partido', 'hoy']
@@ -94,3 +95,9 @@ Cuando corrés el filtro con datos reales y ves tokens que no aportan significad
 - **Palabra exacta común** (`igual`, `capaz`) → agregala al set `WORDS` en `dictionaries/spanish_common.py`
 
 Después de agregar, volvé a correr `test.py` para verificar.
+
+## Agregar nuevas stop words
+
+Agregue un archivo que busque
+https://github.com/Alir3z4/stop-words/blob/master/spanish.txt
+y hice que spanish_common.py las tome de ahi
