@@ -16,3 +16,4 @@ hdbscan
 nltk
 numpy==2.4.4
 bitermplus
+beautifulsoup4
