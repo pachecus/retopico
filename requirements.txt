@@ -5,3 +5,13 @@ pandas
 requests
 playwright
 DrissionPage
+
+# BERT topic modeling
+bertopic
+transformers
+torch
+scikit-learn
+umap-learn
+hdbscan
+nltk
+numpy==2.4.4
