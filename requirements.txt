@@ -2,6 +2,9 @@ youtube-transcript-api
 google-api-python-client
 python-dotenv
 pandas
+mariadb
+sqlalchemy
+pymysql
 requests
 playwright
 DrissionPage
