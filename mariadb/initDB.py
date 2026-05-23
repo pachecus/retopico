@@ -1,9 +1,22 @@
+import os
 import sys
 from sqlalchemy import create_engine, text
 from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# ============================================================
+# CONFIGURACIÓN — ajustá estos valores antes de correr
+# ============================================================
+DB_USER     =  os.getenv('DB_USER')
+DB_PASSWORD =  os.getenv('DB_PASSWORD')
+DB_HOST     =  os.getenv('DB_HOST')
+DB_PORT     =  os.getenv('DB_PORT')
+DB_NAME     =  "social_media_db"
 
 # Configura aquí tu cadena de conexión (usando el usuario root o uno con permisos para crear BD)
-DATABASE_URL = "mysql+pymysql://root:tu_password_super_seguro@localhost:3306/"
+DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 # Nota: Dejamos el final de la URL vacío (sin especificar BD) para poder listar y crear BDs libremente.
 
 CORRECT_DIR = Path(__file__).parent

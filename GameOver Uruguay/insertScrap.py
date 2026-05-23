@@ -16,7 +16,7 @@ DB_USER     =  os.getenv('DB_USER')
 DB_PASSWORD =  os.getenv('DB_PASSWORD')
 DB_HOST     =  os.getenv('DB_HOST')
 DB_PORT     =  os.getenv('DB_PORT')
-DB_NAME     =  "social_media_db" # nombre que creaste con INIT.sql
+DB_NAME     =  "social_media_db"
 
 # ID del foro y red social que ya existen en tu DB
 # Revisalos con: SELECT * FROM forum; SELECT * FROM social_media;
