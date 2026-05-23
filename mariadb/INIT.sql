@@ -13,34 +13,34 @@ VALUES
     ('Reddit'),
     ('Youtube');
 
-CREATE TABLE canal (
-    id_c INT PRIMARY KEY AUTO_INCREMENT,
-    id_sm INT,
-    name_c VARCHAR(200),
-    last_update_c TIMESTAMP,
-    FOREIGN KEY (id_sm) REFERENCES social_media(id_sm)
-);
-INSERT INTO canal (id_sm, name_c, last_update_c) 
-VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
-
 CREATE TABLE forum (
     id_f INT PRIMARY KEY AUTO_INCREMENT,
-    id_c INT,
+    id_sm INT,
     name_f VARCHAR(200),
     last_update_f TIMESTAMP,
-    FOREIGN KEY (id_c) REFERENCES canal(id_c)
+    FOREIGN KEY (id_sm) REFERENCES social_media(id_sm)
 );
-INSERT INTO forum (id_c, name_f, last_update_f) 
+INSERT INTO forum (id_sm, name_f, last_update_f) 
+VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
+
+CREATE TABLE thread (
+    id_t INT PRIMARY KEY AUTO_INCREMENT,
+    id_f INT,
+    name_t VARCHAR(200),
+    last_update_t TIMESTAMP,
+    FOREIGN KEY (id_f) REFERENCES forum(id_f)
+);
+INSERT INTO thread (id_f, name_t, last_update_t) 
 VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
 
 CREATE TABLE messages (
     id_m BIGINT PRIMARY KEY AUTO_INCREMENT,
-    id_f INT,
+    id_t INT,
     message_m VARCHAR(500),
     clean_message_m VARCHAR(500),
     date_m TIMESTAMP,
     /* EMBEDDING */
-    FOREIGN KEY (id_f) REFERENCES forum(id_f)
+    FOREIGN KEY (id_t) REFERENCES thread(id_t)
 );
 
 CREATE TABLE run (
