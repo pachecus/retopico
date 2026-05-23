@@ -7,6 +7,10 @@ CREATE TABLE social_media (
     name_sm VARCHAR(20)
 );
 
+INSERT INTO social_media (name_sm) 
+VALUES ('Reddit');
+
+
 CREATE TABLE forum (
     id_f INT PRIMARY KEY AUTO_INCREMENT,
     id_sm INT,
@@ -14,6 +18,10 @@ CREATE TABLE forum (
     last_update_f TIMESTAMP,
     FOREIGN KEY (id_sm) REFERENCES social_media(id_sm)
 );
+
+INSERT INTO forum (id_sm, name_f, last_update_f) 
+VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
+
 
 CREATE TABLE messages (
     id_m BIGINT PRIMARY KEY AUTO_INCREMENT,
