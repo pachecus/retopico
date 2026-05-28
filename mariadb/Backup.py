@@ -106,12 +106,24 @@ def _cmd_dump() -> list[str]:
 
 
 def _cmd_mysql() -> list[str]:
-    """Devuelve el comando base para mysql (docker o local)."""
+    """Devuelve el comando base para mysql (docker o local).
+    mariadb:latest usa 'mariadb'; versiones viejas usan 'mysql'.
+    Prueba ambos automáticamente.
+    """
     if DOCKER_CONTAINER:
         if not shutil.which("docker"):
             print("  ❌ 'docker' no está en el PATH.")
             raise FileNotFoundError("docker")
-        return ["docker", "exec", "-i", DOCKER_CONTAINER, "mysql"]
+        for binario in ("mariadb", "mysql"):
+            check = subprocess.run(
+                ["docker", "exec", DOCKER_CONTAINER, "which", binario],
+                capture_output=True, text=True
+            )
+            if check.returncode == 0 and check.stdout.strip():
+                print(f"  🔍 Binario detectado: {check.stdout.strip()}")
+                return ["docker", "exec", "-i", DOCKER_CONTAINER, binario]
+        print("  ❌ No se encontró 'mariadb' ni 'mysql' dentro del contenedor.")
+        raise FileNotFoundError("mariadb / mysql")
 
     ruta = _resolver_binario_local("mysql")
     if not ruta:
@@ -286,6 +298,8 @@ def op_cargar_backup():
             f"--port={DB_PORT}",
         ]
 
+        print(f"  🔧 Comando: {' '.join(cmd)}\n")
+
         if ruta.suffix == '.gz':
             with gzip.open(ruta, 'rb') as f_in:
                 resultado = subprocess.run(cmd, input=f_in.read(), capture_output=True)
@@ -293,9 +307,12 @@ def op_cargar_backup():
             with open(ruta, 'rb') as f_in:
                 resultado = subprocess.run(cmd, stdin=f_in, capture_output=True)
 
+        stderr_txt = resultado.stderr.decode('utf-8', errors='replace').strip()
+        if stderr_txt:
+            print(f"  ⚠️  stderr:\n{stderr_txt}\n")
+
         if resultado.returncode != 0:
-            stderr = resultado.stderr.decode('utf-8', errors='replace')
-            print(f"  ❌ Error al restaurar:\n{stderr}")
+            print(f"  ❌ Error al restaurar (código {resultado.returncode})")
             return
 
         print(f"\n  ✅ Backup restaurado exitosamente desde '{ruta.name}'.")
