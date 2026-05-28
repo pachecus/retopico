@@ -34,38 +34,42 @@ HEADERS = {
 # ============================================================
 
 # Buscar foro por nombre y red social
+# Devuelve id_f y last_update_f (NULL si nunca se completó un scraping)
 SQL_GET_FORUM = text("""
-    SELECT id_f FROM forum
+    SELECT id_f, last_update_f FROM forum
     WHERE id_sm = :id_sm AND name_f = :name_f
     LIMIT 1
 """)
 
-# Insertar foro nuevo
+# Insertar foro nuevo con last_update_f = NULL
+# (se actualizará a NOW() recién cuando termine el scraping del foro)
 SQL_INSERT_FORUM = text("""
     INSERT INTO forum (id_sm, name_f, last_update_f)
-    VALUES (:id_sm, :name_f, :last_update_f)
+    VALUES (:id_sm, :name_f, NULL)
 """)
 
-# Actualizar last_update de foro existente
+# Marcar foro como procesado (se llama al FINAL, no al inicio)
 SQL_UPDATE_FORUM = text("""
     UPDATE forum SET last_update_f = :last_update_f
     WHERE id_f = :id_f
 """)
 
 # Buscar thread por nombre y foro
+# Devuelve id_t y last_update_t (NULL si nunca se completó un scraping)
 SQL_GET_THREAD = text("""
-    SELECT id_t FROM thread
+    SELECT id_t, last_update_t FROM thread
     WHERE id_f = :id_f AND name_t = :name_t
     LIMIT 1
 """)
 
-# Insertar thread nuevo
+# Insertar thread nuevo con last_update_t = NULL
+# (se actualizará a NOW() recién cuando termine el scraping del thread)
 SQL_INSERT_THREAD = text("""
     INSERT INTO thread (id_f, name_t, last_update_t)
-    VALUES (:id_f, :name_t, :last_update_t)
+    VALUES (:id_f, :name_t, NULL)
 """)
 
-# Actualizar last_update de thread existente
+# Marcar thread como procesado (se llama al FINAL, no al inicio)
 SQL_UPDATE_THREAD = text("""
     UPDATE thread SET last_update_t = :last_update_t
     WHERE id_t = :id_t
@@ -128,29 +132,46 @@ def _get_last_page(soup: BeautifulSoup, current_id: str) -> int:
 
 
 # ============================================================
-# DB: UPSERT FORO Y THREAD
+# DB: OBTENER O CREAR FORO/THREAD  (sin tocar last_update todavía)
 # ============================================================
 
-def _upsert_forum(conn, name_f: str, now: datetime) -> int:
-    """Devuelve id_f. Inserta si no existe, actualiza last_update si existe."""
+def _get_or_create_forum(conn, name_f: str) -> tuple[int, datetime | None]:
+    """
+    Devuelve (id_f, last_update_f_previa).
+    - Si el foro no existe lo crea con last_update_f = NULL.
+    - Si ya existe, devuelve su last_update_f actual (puede ser NULL si una
+      corrida anterior quedó a mitad).
+    NO actualiza last_update aquí; eso se hace al final con _mark_forum_done().
+    """
     row = conn.execute(SQL_GET_FORUM, {"id_sm": ID_SM, "name_f": name_f}).fetchone()
     if row:
-        id_f = row[0]
-        conn.execute(SQL_UPDATE_FORUM, {"id_f": id_f, "last_update_f": now})
-        return id_f
-    result = conn.execute(SQL_INSERT_FORUM, {"id_sm": ID_SM, "name_f": name_f, "last_update_f": now})
-    return result.lastrowid
+        return row[0], row[1]   # id_f, last_update_f (puede ser NULL → None)
+    result = conn.execute(SQL_INSERT_FORUM, {"id_sm": ID_SM, "name_f": name_f})
+    return result.lastrowid, None
 
 
-def _upsert_thread(conn, id_f: int, name_t: str, now: datetime) -> int:
-    """Devuelve id_t. Inserta si no existe, actualiza last_update si existe."""
+def _mark_forum_done(conn, id_f: int, now: datetime) -> None:
+    """Sella el foro con la hora en que terminó el scraping."""
+    conn.execute(SQL_UPDATE_FORUM, {"id_f": id_f, "last_update_f": now})
+
+
+def _get_or_create_thread(conn, id_f: int, name_t: str) -> tuple[int, datetime | None]:
+    """
+    Devuelve (id_t, last_update_t_previa).
+    - Si el thread no existe lo crea con last_update_t = NULL.
+    - Si ya existe, devuelve su last_update_t actual (puede ser NULL).
+    NO actualiza last_update aquí; eso se hace al final con _mark_thread_done().
+    """
     row = conn.execute(SQL_GET_THREAD, {"id_f": id_f, "name_t": name_t}).fetchone()
     if row:
-        id_t = row[0]
-        conn.execute(SQL_UPDATE_THREAD, {"id_t": id_t, "last_update_t": now})
-        return id_t
-    result = conn.execute(SQL_INSERT_THREAD, {"id_f": id_f, "name_t": name_t, "last_update_t": now})
-    return result.lastrowid
+        return row[0], row[1]   # id_t, last_update_t (puede ser NULL → None)
+    result = conn.execute(SQL_INSERT_THREAD, {"id_f": id_f, "name_t": name_t})
+    return result.lastrowid, None
+
+
+def _mark_thread_done(conn, id_t: int, now: datetime) -> None:
+    """Sella el thread con la hora en que terminó el scraping."""
+    conn.execute(SQL_UPDATE_THREAD, {"id_t": id_t, "last_update_t": now})
 
 
 # ============================================================
@@ -186,7 +207,6 @@ def _get_forum_name(forum_id: str) -> str:
         if r.status_code != 200:
             return forum_id
         soup = BeautifulSoup(r.text, "html.parser")
-        # El título del foro suele estar en <h1> o <title>
         h1 = soup.find("h1")
         if h1 and h1.text.strip():
             return h1.text.strip()[:200]
@@ -195,7 +215,7 @@ def _get_forum_name(forum_id: str) -> str:
             return title.text.strip()[:200]
     except Exception:
         pass
-    return forum_id  # fallback: usar el id como nombre
+    return forum_id
 
 
 def _get_thread_ids_and_names(forum_id: str, delay: float, max_pages: int) -> list[tuple[str, str]]:
@@ -230,8 +250,17 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
                                id_f: int, start_date: date, end_date: date,
                                delay: float) -> int:
     """
-    Scrapea todos los mensajes del thread en el rango de fechas
+    Scrapea todos los mensajes del thread en el rango [start_date, end_date]
     e inserta los nuevos en la DB. Devuelve la cantidad insertada.
+
+    Flujo de last_update:
+      1. _get_or_create_thread() → obtiene id_t y la fecha previa (sin modificarla).
+         Si es nuevo, last_update_t queda NULL en DB.
+      2. Scrapea y filtra por [start_date, end_date].
+      3. _mark_thread_done() → escribe NOW() en last_update_t SOLO si terminó bien.
+
+    Así, si el script se interrumpe a mitad, last_update_t sigue siendo NULL (o la
+    fecha de la última corrida exitosa) y la próxima corrida reprocesa desde ahí.
     """
     try:
         r = requests.get(f"{BASE_URL}/{thread_id}-p-1.html", headers=HEADERS, timeout=10)
@@ -243,13 +272,13 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
         print(f"  [GameOver] Error leyendo {thread_id} página 1: {e}")
         return 0
 
+    # Paso 1: obtener o crear el thread (last_update NO se toca todavía)
+    id_t, _ = _get_or_create_thread(conn, id_f, thread_name)
+
     inserted = 0
-    now = datetime.now()
 
-    # Upsert del thread en DB
-    id_t = _upsert_thread(conn, id_f, thread_name, now)
-
-    # Iterar páginas de atrás hacia adelante para cortar antes si es posible
+    # Iterar páginas de atrás hacia adelante para poder cortar antes
+    # cuando los posts sean más viejos que start_date
     for page in range(last_page, 0, -1):
         if page == 1:
             current_soup = soup
@@ -269,7 +298,7 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
         if not posts:
             continue
 
-        all_before_range = True
+        page_has_any_in_range = False
 
         for post in posts:
             post_top  = post.find("div", class_="posttop")
@@ -280,12 +309,11 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
 
             post_date_only = post_date.date()
 
-            if post_date_only < start_date:
-                continue  # puede haber otros posts en rango en esta página
+            if post_date_only > end_date:
+                continue
 
-            all_before_range = False
-
-            if post_date_only <= end_date:
+            if post_date_only >= start_date:
+                page_has_any_in_range = True
                 post_text_div = post.find("div", class_="posttext")
                 if not post_text_div:
                     continue
@@ -294,7 +322,6 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
                 if not texto_limpio:
                     continue
 
-                # Evitar duplicados
                 existe = conn.execute(SQL_EXISTS_MESSAGE, {
                     "id_t":            id_t,
                     "clean_message_m": texto_limpio[:500],
@@ -313,8 +340,21 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
                     except Exception as e:
                         print(f"  [GameOver] Error insertando mensaje en {thread_id}: {e}")
 
-        if all_before_range:
-            break  # páginas anteriores son aún más viejas, no hace falta seguir
+        # Si ningún post de esta página estuvo en rango y hay posts anteriores
+        # a start_date, las páginas anteriores serán aún más viejas → cortamos
+        if not page_has_any_in_range:
+            any_before = any(
+                (lambda d: d is not None and d.date() < start_date)(
+                    _parse_date(p.find("div", class_="posttop").text
+                                if p.find("div", class_="posttop") else "")
+                )
+                for p in posts
+            )
+            if any_before:
+                break
+
+    # Paso 3: sellar el thread como procesado SOLO si llegamos hasta acá sin excepción
+    _mark_thread_done(conn, id_t, datetime.now())
 
     return inserted
 
@@ -328,10 +368,18 @@ def fetch(start_date: date, end_date: date, config: dict) -> None:
     Scrapea GameOver Uruguay en el rango [start_date, end_date]
     y guarda foros, threads y mensajes directo en la DB.
 
+    Comportamiento incremental:
+    - Primera corrida (last_update_f/t = NULL):
+        Procesa desde start_date hasta end_date y sella con NOW() al terminar.
+    - Corridas siguientes (last_update_f/t tiene fecha):
+        Usa last_update como start_date efectivo → solo descarga mensajes nuevos.
+    - Si una corrida se interrumpe, last_update queda en NULL (o en la fecha
+        de la corrida anterior exitosa) y la próxima reprocesa desde ahí.
+
     config admite:
-        forums         (list[int])  IDs de foros a procesar. [] = todos.
-        delay_seconds  (float)      Pausa entre requests. Default: 0.5
-        max_forum_pages (int)       Páginas del listado de hilos a escanear. Default: 5
+        forums          (list[int])  IDs de foros a procesar. [] = todos.
+        delay_seconds   (float)      Pausa entre requests. Default: 0.1
+        max_forum_pages (int)        Páginas del listado de hilos a escanear. Default: 1
     """
     delay           = config.get("delay_seconds", 0.1)
     max_forum_pages = config.get("max_forum_pages", 1)
@@ -340,17 +388,24 @@ def fetch(start_date: date, end_date: date, config: dict) -> None:
     print(f"[GameOver] {len(forum_ids)} foros a procesar (max {max_forum_pages} páginas c/u)")
 
     engine = create_engine(DATABASE_URL)
-    total_mensajes = 0
 
     with engine.connect() as conn:
-        now = datetime.now()
 
         for forum_id in forum_ids:
             forum_name = _get_forum_name(forum_id)
-            print(f"\n[GameOver] Foro: {forum_name} ({forum_id})")
 
-            # Upsert del foro en DB
-            id_f = _upsert_forum(conn, forum_name, now)
+            # Paso 1: obtener o crear el foro (sin tocar last_update todavía)
+            id_f, forum_last_update = _get_or_create_forum(conn, forum_name)
+
+            # Determinar desde dónde procesar:
+            # - NULL → primera corrida o corrida anterior interrumpida → usar start_date
+            # - fecha → corrida incremental → usar esa fecha como start_date efectivo
+            if forum_last_update is not None:
+                effective_start = forum_last_update.date()
+                print(f"\n[GameOver] Foro: {forum_name} ({forum_id}) — incremental desde {effective_start}")
+            else:
+                effective_start = start_date
+                print(f"\n[GameOver] Foro: {forum_name} ({forum_id}) — primera corrida desde {effective_start}")
 
             threads = _get_thread_ids_and_names(forum_id, delay, max_forum_pages)
             print(f"  → {len(threads)} hilos encontrados")
@@ -358,12 +413,16 @@ def fetch(start_date: date, end_date: date, config: dict) -> None:
             for thread_id, thread_name in threads:
                 n = _scrape_and_insert_thread(
                     conn, thread_id, thread_name,
-                    id_f, start_date, end_date, delay
+                    id_f, effective_start, end_date, delay
                 )
                 if n:
                     print(f"  ✅ {thread_name[:60]} → {n} mensajes insertados")
                 time.sleep(delay)
 
+            # Paso 3: sellar el foro como procesado SOLO si todos sus threads terminaron
+            _mark_forum_done(conn, id_f, datetime.now())
+
+            # Commit por foro: si falla un foro, los anteriores ya están guardados
             conn.commit()
 
         total_mensajes_row = conn.execute(text("SELECT COUNT(*) FROM messages")).fetchone()
@@ -377,8 +436,8 @@ def fetch(start_date: date, end_date: date, config: dict) -> None:
 # ============================================================
 if __name__ == "__main__":
     fetch(
-        start_date = date(2024, 1, 1),
-        end_date   = date(2025, 12, 31),
+        start_date = date(2000, 1, 1),
+        end_date   = date.today(),
         config     = {
             "forums":          [],   # [] = todos; o ej: [42, 17]
             "delay_seconds":   0.1,
