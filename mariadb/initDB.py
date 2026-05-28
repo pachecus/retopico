@@ -15,17 +15,22 @@ DB_HOST     =  os.getenv('DB_HOST')
 DB_PORT     =  os.getenv('DB_PORT')
 DB_NAME     =  "social_media_db"
 
-# Configura aquí tu cadena de conexión (usando el usuario root o uno con permisos para crear BD)
-DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-# Nota: Dejamos el final de la URL vacío (sin especificar BD) para poder listar y crear BDs libremente.
+BASE_URL    = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}"
+DATABASE_URL = f"{BASE_URL}/{DB_NAME}"
 
 CORRECT_DIR = Path(__file__).parent
 TXT_PATH = CORRECT_DIR / "INIT.sql"
 
 try:
+    # Crear la BD si no existe, conectándose sin especificar base de datos
+    base_engine = create_engine(BASE_URL)
+    with base_engine.begin() as conn:
+        conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}`"))
+    base_engine.dispose()
+
     engine = create_engine(DATABASE_URL)
-    with open(TXT_PATH, "r", encoding="utf-8") as file:    
-        content = file.read()    
+    with open(TXT_PATH, "r", encoding="utf-8") as file:
+        content = file.read()
         queries = [q.strip() for q in content.split(";") if q.strip()]
         with engine.begin() as conn:
             for query in queries:
