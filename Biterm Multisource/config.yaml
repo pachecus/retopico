@@ -6,10 +6,11 @@ model:
   n_topics: 15
   random_state: 42
   min_corpus_size: 20
+  min_doc_tokens: 3     # documentos con menos tokens tras preprocesado se descartan
 
 sources:
   reddit:
-    enabled: false
+    enabled: true
     subreddits:
       - uruguay
       - CharruaDevs
@@ -19,31 +20,31 @@ sources:
       - AutosUy
       - Alfajor
     listing: "new"      # "new" permite early-exit por fecha; "hot" no
-    max_posts: 200      # máximo de posts a RECOLECTAR por subreddit
+    max_posts: 50       # máximo de posts a RECOLECTAR por subreddit
 
   forobolso:
-    enabled: false
+    enabled: true
     delay_seconds: 1.2
 
   youtube:
-    enabled: true
+    enabled: false
     channels:
       - fedevigevani
       - elbananerooficial
       - GekkoH
       - KAMIKAZES
       - tibsonm
-    max_comments_per_video: 500
-    max_videos_per_channel: 5
+    max_comments_per_video: 100
+    max_videos_per_channel: 2
 
   twitter:
-    enabled: false
+    enabled: true
     session_file: "../X/x_session.json"
     search_query: "uruguay"
     max_posts: 200
 
   gameover:
-    enabled: false
+    enabled: true
     delay_seconds: 0.5
-    max_forum_pages: 5    # páginas del listado de hilos a escanear por foro (las más recientes)
-    forums: []          # [] = todos los foros (lento); especificar IDs para acotar
+    max_forum_pages: 2    # páginas del listado de hilos a escanear por foro (las más recientes)
+    forums: []            # [] = todos los foros; especificar IDs para acotar
