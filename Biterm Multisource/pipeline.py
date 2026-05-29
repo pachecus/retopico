@@ -6,7 +6,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from preprocessor import preprocess
-from adapters import reddit_adapter, forobolso_adapter, youtube_adapter, gameover_adapter
+from adapters import reddit_adapter, forobolso_adapter, youtube_adapter, gameover_adapter, twitter_adapter, militaria_adapter
 
 BASE_DIR = Path(__file__).parent
 
@@ -47,13 +47,18 @@ def main():
     if sources["gameover"]["enabled"]:
         all_docs += run_source("GameOver", gameover_adapter, start_date, end_date, sources["gameover"])
 
-    # Próximas fuentes se agregan aquí a medida que se implementen
+    if sources["twitter"]["enabled"]:
+        all_docs += run_source("Twitter", twitter_adapter, start_date, end_date, sources["twitter"])
+
+    if sources.get("militaria", {}).get("enabled", False):
+        all_docs += run_source("Militaria", militaria_adapter, start_date, end_date, sources["militaria"])
 
     print(f"\nTotal crudo: {len(all_docs)} documentos")
 
+    min_tokens = config["model"].get("min_doc_tokens", 3)
     clean_docs = [preprocess(d) for d in all_docs]
-    clean_docs = [d for d in clean_docs if d.strip()]
-    print(f"Tras preprocesado: {len(clean_docs)} documentos")
+    clean_docs = [d for d in clean_docs if len(d.split()) >= min_tokens]
+    print(f"Tras preprocesado: {len(clean_docs)} documentos (mín. {min_tokens} tokens c/u)")
 
     min_size = config["model"].get("min_corpus_size", 20)
     if len(clean_docs) < min_size:
