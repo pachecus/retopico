@@ -121,7 +121,6 @@ def _parse_date(posttop_text: str) -> datetime | None:
 
 
 def _get_last_page(soup: BeautifulSoup, current_id: str) -> int:
-    return 1
     max_page = 1
     for link in soup.find_all("a"):
         href = link.get("href", "")
