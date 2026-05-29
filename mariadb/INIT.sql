@@ -20,8 +20,6 @@ CREATE TABLE forum (
     last_update_f TIMESTAMP,
     FOREIGN KEY (id_sm) REFERENCES social_media(id_sm)
 );
-INSERT INTO forum (id_sm, name_f, last_update_f) 
-VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
 
 CREATE TABLE thread (
     id_t INT PRIMARY KEY AUTO_INCREMENT,
@@ -30,8 +28,6 @@ CREATE TABLE thread (
     last_update_t TIMESTAMP,
     FOREIGN KEY (id_f) REFERENCES forum(id_f)
 );
-INSERT INTO thread (id_f, name_t, last_update_t) 
-VALUES (1, 'SQL Discussion', CURRENT_TIMESTAMP);
 
 CREATE TABLE messages (
     id_m BIGINT PRIMARY KEY AUTO_INCREMENT,
