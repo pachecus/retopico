@@ -6,7 +6,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from preprocessor import preprocess
-from adapters import reddit_adapter, forobolso_adapter, youtube_adapter, gameover_adapter, twitter_adapter
+from adapters import reddit_adapter, forobolso_adapter, youtube_adapter, gameover_adapter, twitter_adapter, militaria_adapter
 
 BASE_DIR = Path(__file__).parent
 
@@ -49,6 +49,9 @@ def main():
 
     if sources["twitter"]["enabled"]:
         all_docs += run_source("Twitter", twitter_adapter, start_date, end_date, sources["twitter"])
+
+    if sources.get("militaria", {}).get("enabled", False):
+        all_docs += run_source("Militaria", militaria_adapter, start_date, end_date, sources["militaria"])
 
     print(f"\nTotal crudo: {len(all_docs)} documentos")
 
