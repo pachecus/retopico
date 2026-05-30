@@ -1,0 +1,57 @@
+date_range:
+  start: "2024-01-01"
+  end:   "2026-05-10"
+
+model:
+  n_topics: 15
+  random_state: 42
+  min_corpus_size: 20
+  min_doc_tokens: 3     # documentos con menos tokens tras preprocesado se descartan
+
+sources:
+  reddit:
+    enabled: false
+    subreddits:
+      - uruguay
+      - CharruaDevs
+      - monte_video
+      - MotosUy
+      - Burises
+      - AutosUy
+      - Alfajor
+    listing: "new"      # "new" permite early-exit por fecha; "hot" no
+    max_posts: 50       # máximo de posts a RECOLECTAR por subreddit
+
+  forobolso:
+    enabled: false
+    delay_seconds: 1.2
+
+  youtube:
+    enabled: true
+    channels:
+      - fedevigevani
+      - elbananerooficial
+      - GekkoH
+      - KAMIKAZES
+      - tibsonm
+    max_comments_per_video: 100
+    max_videos_per_channel: 2
+
+  twitter:
+    enabled: false
+    session_file: "../X/x_session.json"
+    search_query: "uruguay"
+    max_posts: 200
+
+  gameover:
+    enabled: false
+    delay_seconds: 0.5
+    max_forum_pages: 2    # páginas del listado de hilos a escanear por foro (las más recientes)
+    forums: []            # [] = todos los foros; especificar IDs para acotar
+
+  militaria:
+    enabled: true
+    delay_seconds: 2.0
+    max_forum_pages: 3    # páginas del listado de hilos a escanear por foro
+    max_threads: 20      # límite total de hilos a procesar
+    forums: []            # [] = todos los foros; o [29, 12] para foros específicos

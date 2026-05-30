@@ -1,0 +1,24 @@
+pyyaml
+youtube-transcript-api
+google-api-python-client
+python-dotenv
+pandas
+mariadb
+sqlalchemy
+pymysql
+requests
+playwright
+DrissionPage
+
+# BERT topic modeling
+bertopic
+transformers
+torch
+scikit-learn
+umap-learn
+hdbscan
+nltk
+numpy==2.4.4
+bitermplus
+beautifulsoup4
+langdetect
