@@ -75,19 +75,19 @@ SQL_UPDATE_THREAD = text("""
     WHERE id_t = :id_t
 """)
 
-# Verificar si un mensaje ya existe (por thread, texto limpio y fecha)
+# Verificar si un mensaje ya existe (por thread, texto raw y fecha)
 SQL_EXISTS_MESSAGE = text("""
     SELECT 1 FROM messages
     WHERE id_t = :id_t
-      AND clean_message_m = :clean_message_m
+      AND message_m = :message_m
       AND date_m = :date_m
     LIMIT 1
 """)
 
-# Insertar mensaje
+# Insertar mensaje (clean_message_m se llena luego con cleanMessage.py)
 SQL_INSERT_MESSAGE = text("""
     INSERT INTO messages (id_t, message_m, clean_message_m, date_m)
-    VALUES (:id_t, :message_m, :clean_message_m, :date_m)
+    VALUES (:id_t, :message_m, NULL, :date_m)
 """)
 
 
@@ -121,7 +121,6 @@ def _parse_date(posttop_text: str) -> datetime | None:
 
 
 def _get_last_page(soup: BeautifulSoup, current_id: str) -> int:
-    return 1
     max_page = 1
     for link in soup.find_all("a"):
         href = link.get("href", "")
@@ -323,18 +322,17 @@ def _scrape_and_insert_thread(conn, thread_id: str, thread_name: str,
                     continue
 
                 existe = conn.execute(SQL_EXISTS_MESSAGE, {
-                    "id_t":            id_t,
-                    "clean_message_m": texto_limpio[:500],
-                    "date_m":          post_date,
+                    "id_t":      id_t,
+                    "message_m": texto_raw[:500],
+                    "date_m":    post_date,
                 }).fetchone()
 
                 if not existe:
                     try:
                         conn.execute(SQL_INSERT_MESSAGE, {
-                            "id_t":            id_t,
-                            "message_m":       texto_raw[:500],
-                            "clean_message_m": texto_limpio[:500],
-                            "date_m":          post_date,
+                            "id_t":      id_t,
+                            "message_m": texto_raw[:500],
+                            "date_m":    post_date,
                         })
                         inserted += 1
                     except Exception as e:
