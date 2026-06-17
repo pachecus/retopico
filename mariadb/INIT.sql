@@ -35,7 +35,7 @@ CREATE TABLE messages (
     message_m VARCHAR(500),
     clean_message_m VARCHAR(500),
     date_m TIMESTAMP,
-    /* EMBEDDING */
+    /* embedding JSON, */
     FOREIGN KEY (id_t) REFERENCES thread(id_t)
 );
 
