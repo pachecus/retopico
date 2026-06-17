@@ -62,3 +62,12 @@ CREATE TABLE message_dt (
     FOREIGN KEY (id_m) REFERENCES messages(id_m),
     FOREIGN KEY (id_dt) REFERENCES dynamic_topics(id_dt)
 );
+
+CREATE TABLE thread_dt (
+    id_t INT,
+    id_dt INT,
+    probability_td FLOAT,
+    PRIMARY KEY (id_t, id_dt),
+    FOREIGN KEY (id_t) REFERENCES thread(id_t),
+    FOREIGN KEY (id_dt) REFERENCES dynamic_topics(id_dt)
+);
