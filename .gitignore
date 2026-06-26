@@ -1,7 +1,0 @@
-.env
-.venv
-x_session.json
-__pycache__/
-*.pyc
-*.sql
-*.gz
