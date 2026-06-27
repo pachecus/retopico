@@ -10,6 +10,7 @@ from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, TIMESTAMP,
     ForeignKey
 )
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import relationship, declarative_base
 from sqlalchemy.dialects.mysql import BIGINT as MYSQL_BIGINT
 
@@ -62,6 +63,7 @@ class Message(Base):
     message_m = Column(String(500))
     clean_message_m = Column(String(500))
     date_m = Column(TIMESTAMP)
+    embedding = Column(mysql.LONGTEXT(charset='utf8mb4', collation='utf8mb4_bin'), nullable=True)
     # EMBEDDING: la columna original tiene un comentario "/* EMBEDDING */"
     # pero no define ninguna columna real. Si en el futuro agregás una
     # columna de embeddings, se hace vía migración de Alembic, no a mano.

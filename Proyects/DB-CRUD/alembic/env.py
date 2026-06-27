@@ -1,15 +1,18 @@
 import os
 import sys
-
-from dotenv import load_dotenv
-
 from logging.config import fileConfig
 
+from dotenv import load_dotenv
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
 from alembic import context
 
+# Permite importar models.py, que vive en la raíz del proyecto
+# (un nivel arriba de la carpeta alembic/), sin instalar nada como paquete.
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from models import Base  # noqa: E402
 
 load_dotenv()
 
@@ -32,9 +35,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-target_metadata = None
+target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -54,7 +55,6 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=DATABASE_URL,
         target_metadata=target_metadata,
@@ -73,8 +73,14 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
+    # Tomamos la sección [alembic] del .ini solo para opciones de pool,
+    # pero la URL real SIEMPRE viene de las variables de entorno (.env),
+    # nunca del .ini, para no duplicar credenciales en dos lugares.
+    configuration = config.get_section(config.config_ini_section, {})
+    configuration["sqlalchemy.url"] = DATABASE_URL
+
     connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
