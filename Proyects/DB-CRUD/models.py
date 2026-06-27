@@ -106,7 +106,7 @@ class Run(Base):
     __tablename__ = "run"
 
     id_r = Column(Integer, primary_key=True, autoincrement=True)
-    id_sw = Column(Integer, ForeignKey("stop_words.id_sw"))
+    id_sw = Column(Integer, ForeignKey("stop_words.id_sw"), nullable=False)
     date_r = Column(TIMESTAMP)
     desc_r = Column(String(500))
     topic_qtty_r = Column(Integer)
@@ -118,7 +118,7 @@ class DynamicTopic(Base):
     __tablename__ = "dynamic_topics"
 
     id_dt = Column(Integer, primary_key=True, autoincrement=True)
-    id_r = Column(Integer, ForeignKey("run.id_r"))
+    id_r = Column(Integer, ForeignKey("run.id_r"), nullable=False)
     name_dt = Column(String(100))
 
     run_1 = relationship("Run", back_populates="dynamic_topics_n")
