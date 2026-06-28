@@ -13,7 +13,7 @@ vida de la transacción (commit/rollback) según el caso de uso.
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from models import SocialMedia, Forum, Thread, Message, DynamicTopic
+from models import SocialMedia, Forum, Thread, Message, MessageClean, DynamicTopic
 
 
 # ============================================================
