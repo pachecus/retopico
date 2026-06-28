@@ -11,7 +11,7 @@ services:
     restart: always
     environment:
       # CONFIGURACIÓN OBLIGATORIA (Elige tu contraseña)
-      - MARIADB_ROOT_PASSWORD=tu_password_super_seguro 
+      - MARIADB_ROOT_PASSWORD=tu_password_super_seguro
       
       # Opcionales pero súper recomendados para no usar siempre 'root':
       - MARIADB_DATABASE=mi_base_de_datos
@@ -35,11 +35,11 @@ services:
     container_name: db_crud_api
     restart: always
     environment:
-      DB_USER: mi_usuario_python
-      DB_PASSWORD: mi_password_usuario
+      DB_USER: root
+      DB_PASSWORD: tu_password_super_seguro
       DB_HOST: db               # nombre del servicio de arriba
       DB_PORT: "3306"
-      DB_NAME: mi_base_de_datos
+      DB_NAME: social_media_db
     ports:
       - "8404:8404"
     depends_on:

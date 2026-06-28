@@ -5,11 +5,11 @@ Expone endpoints que el frontend Streamlit va a consumir.
 
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, text
 from typing import List
 import uvicorn
 
-from database import get_session, check_connection
+from database import get_session, check_connection, engine
 from models import SocialMedia, Forum, Thread, Message
 import crud
 
@@ -35,9 +35,20 @@ def get_db():
 # ─────────────────────────────────────────
 # Health check
 # ─────────────────────────────────────────
+
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    """
+    Estado del servicio. Además del propio proceso, intenta una
+    conexión real a la DB (SELECT 1) para que se note enseguida si
+    el problema es la base y no la app en sí.
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "connected"}
+    except Exception as e:
+        return {"status": "degraded", "database": "disconnected", "error": str(e)}
 
 
 # ─────────────────────────────────────────
@@ -92,26 +103,5 @@ def resumen(db: Session = Depends(get_db)):
     return crud.contar_registros(db)
 
 
-@app.get("/social-media")
-def listar_social_media(db: Session = Depends(get_db)):
-    items = crud.listar_social_media(db)
-    return [{"id": i.id_sm, "nombre": i.name_sm} for i in items]
-
-
-@app.get("/foros")
-def listar_foros(db: Session = Depends(get_db)):
-    rows = crud.listar_foros(db)
-    return [
-        {
-            "id": r.id_f,
-            "red_social": r.red_social,
-            "foro": r.foro,
-            "threads": r.threads,
-            "ultima_actualizacion": str(r.ultima_actualizacion),
-        }
-        for r in rows
-    ]
-
-
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8404, reload=True)
