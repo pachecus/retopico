@@ -1,6 +1,10 @@
 version: '3.8'
 
+name: uy-social-topic-modeling
+
 services:
+
+  # ── 1. Base de datos MariaDB
   db:
     image: mariadb:latest  # O la versión específica que estés usando
     container_name: mi_mariadb
@@ -17,6 +21,43 @@ services:
       - "3306:3306"
     volumes:
       - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── 2. API (DB-CRUD)
+  db-crud-api:
+    build:
+      context: ./db-crud
+    container_name: db_crud_api
+    restart: always
+    environment:
+      DB_USER: mi_usuario_python
+      DB_PASSWORD: mi_password_usuario
+      DB_HOST: db               # nombre del servicio de arriba
+      DB_PORT: "3306"
+      DB_NAME: mi_base_de_datos
+    ports:
+      - "8404:8404"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── 3. Frontend Streamlit ──────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+    container_name: streamlit_frontend
+    restart: always
+    environment:
+      API_BASE_URL: http://db-crud-api:8404   # red interna Docker
+    ports:
+      - "8808:8808"
+    depends_on:
+      - db-crud-api
 
 volumes:
   mariadb_data:
