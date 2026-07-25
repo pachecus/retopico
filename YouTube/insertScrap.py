@@ -83,8 +83,8 @@ SQL_EXISTS_MESSAGE = text("""
 """)
 
 SQL_INSERT_MESSAGE = text("""
-    INSERT INTO messages (id_t, message_m, clean_message_m, date_m)
-    VALUES (:id_t, :message_m, NULL, :date_m)
+    INSERT INTO messages (id_t, message_m, date_m)
+    VALUES (:id_t, :message_m, :date_m)
 """)
 
 SQL_COUNT_MESSAGES_FOR_THREAD = text("""
