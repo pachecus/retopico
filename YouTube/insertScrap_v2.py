@@ -142,6 +142,12 @@ SQL_COUNT_MESSAGES_FOR_THREAD = text("""
     SELECT COUNT(*) FROM messages WHERE id_t = :id_t
 """)
 
+SQL_DB_SIZE_MB = text("""
+    SELECT ROUND(SUM(data_length + index_length) / 1024 / 1024, 1)
+    FROM information_schema.tables
+    WHERE table_schema = :db_name
+""")
+
 SQL_GET_SCHEDULE = text("""
     SELECT id_schedule, enabled_s, interval_time_s, last_run_s
     FROM schedule WHERE service_s = :service_s
@@ -969,6 +975,9 @@ def _write_run_report(tracker: MultiKeyYouTubeClient, phase_a_stats: dict, phase
     total_row = conn.execute(text("SELECT COUNT(*) FROM messages")).fetchone()
     total = total_row[0] if total_row else None
 
+    db_size_row = conn.execute(SQL_DB_SIZE_MB, {"db_name": DB_NAME}).fetchone()
+    db_size_mb = float(db_size_row[0]) if db_size_row and db_size_row[0] is not None else None
+
     entry = {
         "timestamp":            datetime.now().isoformat(timespec="seconds"),
         "status":                status,
@@ -978,6 +987,7 @@ def _write_run_report(tracker: MultiKeyYouTubeClient, phase_a_stats: dict, phase
         "phase_a":               phase_a_stats,
         "phase_b":               phase_b_stats,
         "total_messages_in_db":  total,
+        "db_size_mb":            db_size_mb,
     }
     with open(RUN_REPORT_PATH, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
