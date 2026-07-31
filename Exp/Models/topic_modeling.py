@@ -72,9 +72,9 @@ class Spinner:
 # ─────────────────────────────────────────────
 # 1. Conexión  (mismo patrón que initDB.py)
 # ─────────────────────────────────────────────
-DB_USER     = os.getenv("DB_USER")
-DB_PASSWORD = os.getenv("DB_PASSWORD")
-DB_HOST     = os.getenv("DB_HOST")
+DB_USER     = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "tu_password_super_seguro")
+DB_HOST     = os.getenv("DB_HOST", "localhost")
 DB_PORT     = os.getenv("DB_PORT", "3306")
 DB_NAME     = "social_media_db"
 
@@ -88,15 +88,14 @@ def get_engine():
 # ─────────────────────────────────────────────
 # 2. Extracción → pandas
 # ─────────────────────────────────────────────
-def load_messages(engine, start_date=None, end_date=None) -> pd.DataFrame:
-    """
-    Devuelve un DataFrame con columnas:
-        id_m | clean_message_m | date_m | forum | thread
-    """
-    where = ["m.clean_message_m IS NOT NULL",
-             "TRIM(m.clean_message_m) != ''"]
+def load_messages(engine, start_date=None, end_date=None, id_sw=None) -> pd.DataFrame:
+    where = ["mc.clean_message_mc IS NOT NULL",
+             "TRIM(mc.clean_message_mc) != ''"]
     params = {}
 
+    if id_sw:
+        where.append("mc.id_sw = :id_sw")
+        params["id_sw"] = id_sw
     if start_date:
         where.append("m.date_m >= :start_date")
         params["start_date"] = start_date
@@ -107,11 +106,12 @@ def load_messages(engine, start_date=None, end_date=None) -> pd.DataFrame:
     query = text(f"""
         SELECT
             m.id_m,
-            m.clean_message_m,
+            mc.clean_message_mc,
             m.date_m,
             f.name_f  AS forum,
             t.name_t  AS thread
         FROM messages m
+        JOIN messages_clean mc ON mc.id_m = m.id_m
         JOIN thread  t ON t.id_t = m.id_t
         JOIN forum   f ON f.id_f = t.id_f
         WHERE {" AND ".join(where)}
