@@ -4,7 +4,6 @@ Topic Modeling con BERTopic para social_media_db
 Conexión via SQLAlchemy + .env (igual que initDB.py).
 Extrae mensajes a pandas, entrena BERTopic localmente
 y guarda resultados en run / dynamic_topics / message_dt.
-Además persiste los embeddings TF-IDF/LSA en messages.embedding (BLOB).
 
 Uso:
     python topic_modeling.py \
@@ -73,9 +72,9 @@ class Spinner:
 # ─────────────────────────────────────────────
 # 1. Conexión  (mismo patrón que initDB.py)
 # ─────────────────────────────────────────────
-DB_USER     = os.getenv("DB_USER")
-DB_PASSWORD = os.getenv("DB_PASSWORD")
-DB_HOST     = os.getenv("DB_HOST")
+DB_USER     = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "tu_password_super_seguro")
+DB_HOST     = os.getenv("DB_HOST", "localhost")
 DB_PORT     = os.getenv("DB_PORT", "3306")
 DB_NAME     = "social_media_db"
 
@@ -89,15 +88,14 @@ def get_engine():
 # ─────────────────────────────────────────────
 # 2. Extracción → pandas
 # ─────────────────────────────────────────────
-def load_messages(engine, start_date=None, end_date=None) -> pd.DataFrame:
-    """
-    Devuelve un DataFrame con columnas:
-        id_m | clean_message_m | date_m | forum | thread
-    """
-    where = ["m.clean_message_m IS NOT NULL",
-             "TRIM(m.clean_message_m) != ''"]
+def load_messages(engine, start_date=None, end_date=None, id_sw=None) -> pd.DataFrame:
+    where = ["mc.clean_message_mc IS NOT NULL",
+             "TRIM(mc.clean_message_mc) != ''"]
     params = {}
 
+    if id_sw:
+        where.append("mc.id_sw = :id_sw")
+        params["id_sw"] = id_sw
     if start_date:
         where.append("m.date_m >= :start_date")
         params["start_date"] = start_date
@@ -107,12 +105,14 @@ def load_messages(engine, start_date=None, end_date=None) -> pd.DataFrame:
 
     query = text(f"""
         SELECT
-            m.id_m,
-            m.clean_message_m,
+            mc.id_m,
+            mc.id_sw,
+            mc.clean_message_mc,
             m.date_m,
             f.name_f  AS forum,
             t.name_t  AS thread
         FROM messages m
+        JOIN messages_clean mc ON mc.id_m = m.id_m
         JOIN thread  t ON t.id_t = m.id_t
         JOIN forum   f ON f.id_f = t.id_f
         WHERE {" AND ".join(where)}
@@ -124,12 +124,11 @@ def load_messages(engine, start_date=None, end_date=None) -> pd.DataFrame:
 
     return df
 
-
 # ─────────────────────────────────────────────
 # 3. Preprocesamiento
 # ─────────────────────────────────────────────
 def preprocess(df: pd.DataFrame, lang: str) -> pd.DataFrame:
-    """Limpieza adicional sobre clean_message_m."""
+    """Limpieza adicional sobre clean_message_mc."""
 
     def clean(text):
         text = re.sub(r"http\S+", "", str(text))
@@ -139,7 +138,7 @@ def preprocess(df: pd.DataFrame, lang: str) -> pd.DataFrame:
 
     df = df.copy()
     tqdm.pandas(desc="  Limpiando mensajes", ncols=80, colour="cyan")
-    df["doc"] = df["clean_message_m"].progress_apply(clean)
+    df["doc"] = df["clean_message_mc"].progress_apply(clean)
 
     df = df[df["doc"].str.len() > 10].reset_index(drop=True)
     print(f"  → {len(df)} mensajes válidos para modelar")
@@ -236,9 +235,10 @@ def save_results(engine, topic_model, df: pd.DataFrame,
 
         # --- run ---
         conn.execute(text("""
-            INSERT INTO run (date_r, desc_r, topic_qtty_r)
-            VALUES (:date_r, :desc_r, :qty)
-        """), {"date_r": datetime.datetime.now(),
+            INSERT INTO run (id_sw, date_r, desc_r, topic_qtty_r)
+            VALUES (:id_sw, :date_r, :desc_r, :qty)
+        """), {"id_sw": args.id_sw,
+               "date_r": datetime.datetime.now(),
                "desc_r": args.desc or "BERTopic run",
                "qty":    len(real_topics)})
         id_r = conn.execute(text("SELECT LAST_INSERT_ID()")).scalar()
@@ -297,27 +297,23 @@ def save_results(engine, topic_model, df: pd.DataFrame,
 # 5b. Guardar embeddings en messages.embedding
 # ─────────────────────────────────────────────
 def save_embeddings(engine, df: pd.DataFrame, embeddings: np.ndarray):
-    """
-    Persiste los embeddings en messages.embedding (columna JSON).
-    Guarda cada vector como array JSON: [0.123, -0.456, ...]
-    Para leer de vuelta: json.loads(row["embedding"])
-    """
     import json
     n_dims = embeddings.shape[1]
     rows   = []
     for i, row in df.iterrows():
         vec     = embeddings[i].astype(np.float32)
         vec_str = json.dumps(vec.tolist())
-        rows.append({"id_m": int(row["id_m"]), "emb": vec_str})
+        rows.append({"id_m": int(row["id_m"]), "id_sw": int(row["id_sw"]), "emb": vec_str})
 
     with engine.begin() as conn:
         with Spinner(f"Guardando {len(rows)} embeddings ({n_dims}d) en BD"):
             conn.execute(
-                text("UPDATE messages SET embedding = :emb WHERE id_m = :id_m"),
+                text("""UPDATE messages_clean
+                        SET embedding = :emb
+                        WHERE id_m = :id_m AND id_sw = :id_sw"""),
                 rows
             )
-    print(f"  → {len(rows)} embeddings ({n_dims} dimensiones) guardados en messages.embedding")
-
+    print(f"  → {len(rows)} embeddings ({n_dims} dimensiones) guardados en messages_clean.embedding")
 
 # ─────────────────────────────────────────────
 # 6. Resumen en consola
@@ -361,6 +357,12 @@ def parse_args():
     p.add_argument("--lang",           default="spanish")
     p.add_argument("--desc",           default="")
     p.add_argument("--no_save",        action="store_true")
+    p.add_argument(
+            "--id_sw",
+            type=int,
+            required=True,
+            help="ID de la versión de stop_words a usar (debe existir en la tabla stop_words)"
+        )
     return p.parse_args()
 
 
@@ -370,7 +372,7 @@ def main():
 
     # ── Paso 1: extraer a pandas ──────────────────────────
     with Spinner("Extrayendo mensajes de la BD"):
-        df = load_messages(engine, args.start_date, args.end_date)
+        df = load_messages(engine, args.start_date, args.end_date, id_sw=args.id_sw)
     print(f"  → {len(df)} filas cargadas")
 
     if df.empty:
@@ -397,7 +399,6 @@ def main():
     if not args.no_save:
         save_results(engine, topic_model, df, topics, probs, args)
         save_embeddings(engine, df, embeddings)
-
 
 if __name__ == "__main__":
     main()

@@ -1,13 +1,19 @@
 """
 cleanMessage.py
 ---------------
-Lee los mensajes de la tabla `messages` que aún no tienen clean_message_m,
-los pasa por StopWordsFilter y escribe el resultado de vuelta en la DB.
+Lee los mensajes de la tabla `messages` que aún no tienen una fila
+correspondiente en `messages_clean` para el `id_sw` indicado, los pasa
+por StopWordsFilter y escribe el resultado en `messages_clean`
+(clean_message_mc), asociado a esa versión de stopwords.
+
+IMPORTANTE: `id_sw` debe existir previamente en la tabla `stop_words`
+(no se crea acá). Cada corrida limpia mensajes para UNA versión de
+stopwords puntual.
 
 Uso:
-    python cleanMessage.py            # procesa todos los mensajes sin limpiar
-    python cleanMessage.py --all      # re-procesa TODOS (sobreescribe)
-    python cleanMessage.py --dry-run  # muestra qué haría sin tocar la DB
+    python cleanMessage.py --id_sw 3              # procesa pendientes para id_sw=3
+    python cleanMessage.py --id_sw 3 --force      # re-procesa TODOS para id_sw=3 (sobreescribe)
+    python cleanMessage.py --id_sw 3 --dry-run    # muestra qué haría sin tocar la DB
 """
 
 import os
@@ -53,28 +59,54 @@ def build_engine():
         sys.exit(1)
 
 
-def fetch_messages(conn, reprocess_all: bool) -> list[tuple]:
+def validate_id_sw(conn, id_sw: int):
+    """Verifica que el id_sw exista en stop_words antes de seguir."""
+    row = conn.execute(
+        text("SELECT id_sw, version_sw FROM stop_words WHERE id_sw = :id_sw"),
+        {"id_sw": id_sw},
+    ).fetchone()
+    if row is None:
+        print(f"❌  No existe id_sw={id_sw} en la tabla stop_words. Abortando.")
+        sys.exit(1)
+    print(f"🔖  Usando stop_words id_sw={row[0]} (version_sw='{row[1]}')")
+
+
+def fetch_messages(conn, id_sw: int, reprocess_all: bool) -> list[tuple]:
     """
     Devuelve lista de (id_m, message_m).
-    Si reprocess_all=False solo trae los que tienen clean_message_m NULL o vacío.
+
+    - reprocess_all=False: solo los mensajes que TODAVÍA no tienen fila
+      en messages_clean para este id_sw.
+    - reprocess_all=True: TODOS los mensajes (se van a upsertear,
+      sobreescribiendo si ya existían para este id_sw).
     """
     if reprocess_all:
         sql = "SELECT id_m, message_m FROM messages ORDER BY id_m"
+        result = conn.execute(text(sql))
     else:
         sql = """
-            SELECT id_m, message_m
-            FROM messages
-            WHERE clean_message_m IS NULL OR clean_message_m = ''
-            ORDER BY id_m
+            SELECT m.id_m, m.message_m
+            FROM messages m
+            LEFT JOIN messages_clean mc
+                   ON mc.id_m = m.id_m AND mc.id_sw = :id_sw
+            WHERE mc.id_m IS NULL
+            ORDER BY m.id_m
         """
-    result = conn.execute(text(sql))
+        result = conn.execute(text(sql), {"id_sw": id_sw})
     return result.fetchall()
 
 
 def update_batch(conn, batch: list[dict]):
-    """Actualiza clean_message_m para un lote de mensajes."""
+    """
+    Upsert de clean_message_mc para un lote de mensajes, para el id_sw
+    incluido en cada dict del batch.
+    """
     conn.execute(
-        text("UPDATE messages SET clean_message_m = :clean WHERE id_m = :id_m"),
+        text("""
+            INSERT INTO messages_clean (id_m, id_sw, clean_message_mc)
+            VALUES (:id_m, :id_sw, :clean)
+            ON DUPLICATE KEY UPDATE clean_message_mc = VALUES(clean_message_mc)
+        """),
         batch,
     )
 
@@ -86,9 +118,15 @@ def update_batch(conn, batch: list[dict]):
 def main():
     parser = argparse.ArgumentParser(description="Limpia mensajes de la DB.")
     parser.add_argument(
+        "--id_sw",
+        type=int,
+        required=True,
+        help="ID de la versión de stop_words a usar (debe existir en la tabla stop_words)"
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
-        help="Re-procesa TODOS los mensajes, incluso los que ya tienen clean_message_m (sobreescribe)"
+        help="Re-procesa TODOS los mensajes para este id_sw, incluso los ya limpiados (sobreescribe)"
     )
     parser.add_argument(
         "--dry-run",
@@ -101,16 +139,18 @@ def main():
     filtro  = StopWordsFilter()
 
     with engine.connect() as conn:
+        validate_id_sw(conn, args.id_sw)
+
         print("🔍  Consultando mensajes…")
-        rows = fetch_messages(conn, reprocess_all=args.force)
+        rows = fetch_messages(conn, args.id_sw, reprocess_all=args.force)
 
         if not rows:
-            print("✅  No hay mensajes pendientes de limpiar.")
+            print("✅  No hay mensajes pendientes de limpiar para este id_sw.")
             return
 
         total   = len(rows)
-        modo    = "todos (--force)" if args.force else "solo NULL/vacíos"
-        print(f"📨  Mensajes a procesar: {total}  [{modo}]")
+        modo    = "todos (--force)" if args.force else "solo pendientes"
+        print(f"📨  Mensajes a procesar: {total}  [{modo}]  id_sw={args.id_sw}")
         if args.dry_run:
             print("⚠️   Modo dry-run: no se escribirá nada en la DB.\n")
 
@@ -136,7 +176,7 @@ def main():
                     print(f"    OUT: {preview_clean}\n")
                 continue
 
-            batch.append({"id_m": id_m, "clean": clean})
+            batch.append({"id_m": id_m, "id_sw": args.id_sw, "clean": clean})
 
             # Commit cada BATCH_SIZE filas
             if len(batch) >= BATCH_SIZE:
