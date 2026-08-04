@@ -1,0 +1,4 @@
+sqlalchemy
+pymysql
+alembic
+python-dotenv
