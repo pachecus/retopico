@@ -383,7 +383,7 @@ def main():
     # ── Paso 5: guardar en la BD ─────────────────────────
     if not args.no_save:
         save_results(engine, model, df, topics, p_zd, args)
-        save_embeddings(engine, df, p_zd)
+        #save_embeddings(engine, df, p_zd)
 
 if __name__ == "__main__":
     main()
