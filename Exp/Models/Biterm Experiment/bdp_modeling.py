@@ -42,6 +42,7 @@ from nltk.corpus import stopwords
 from dotenv import load_dotenv
 from pathlib import Path
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from tqdm import tqdm
 from sklearn.feature_extraction.text import CountVectorizer
 
@@ -86,7 +87,12 @@ DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB
 
 
 def get_engine():
-    return create_engine(DATABASE_URL)
+    return create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,   # verifica la conexión antes de usarla; si está
+                               # muerta, la descarta y abre una nueva sola
+        pool_recycle=3600,    # recicla conexiones cada 1h, por las dudas
+    )
 
 
 # ─────────────────────────────────────────────
@@ -594,7 +600,25 @@ def main():
 
     # ── Paso 5: guardar en la BD ─────────────────────────
     if not args.no_save:
-        save_results(engine, model, df, topics, p_zd, args)
+        # El training puede tardar horas. Descartamos el engine viejo
+        # (su conexión probablemente esté muerta) y abrimos uno nuevo
+        # justo antes de escribir, en vez de confiar en que la conexión
+        # original haya sobrevivido todo ese tiempo inactiva.
+        engine.dispose()
+        engine = get_engine()
+
+        for intento in range(2):
+            try:
+                save_results(engine, model, df, topics, p_zd, args)
+                break
+            except OperationalError as e:
+                if intento == 0:
+                    print(f"  ⚠ Falló el guardado ({e.orig}); "
+                          "reintentando con una conexión nueva…")
+                    engine.dispose()
+                    engine = get_engine()
+                else:
+                    raise
         #save_embeddings(engine, df, p_zd)
 
 if __name__ == "__main__":
