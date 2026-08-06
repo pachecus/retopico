@@ -1,9 +1,14 @@
 # db_manager
 
-Único punto de acceso a la base MariaDB. El resto de los servicios
-(`orchestrator`, `nlp_processor`, `api`) lo importan como **librería Python**
-en su propio proceso — no es un servicio con puerto propio, y nadie más se
-conecta a la base por su cuenta.
+Único punto de acceso a la base MariaDB. Vive en `backend/lib/`: `api` y
+`orchestrator` lo importan como **librería Python** en su propio proceso — no
+es un servicio con puerto propio, y nadie más se conecta a la base por su
+cuenta.
+
+Hay **dos bases con el mismo esquema**: la viva (`DB_NAME`), que el orquestador
+llena todos los días, y la congelada (`DB_NAME_FROZEN`), una foto del corpus
+para que los experimentos den resultados comparables. Todo apunta a la viva por
+defecto.
 
 | Archivo | Qué es |
 |---|---|
@@ -11,31 +16,45 @@ conecta a la base por su cuenta.
 | `database.py` | Engine y sesiones. Todo lo demás importa la conexión desde acá. |
 | `crud.py` | Funciones de lectura/escritura sobre una `session` ya abierta. |
 | `menu.py` | Menú interactivo para explorar la base (foros, threads, mensajes, consola SQL). |
-| `backup.py` | Menú interactivo para generar, restaurar, listar y borrar backups. |
+| `backup.py` | Backups: generar, restaurar, listar, borrar y **congelar el corpus**. |
 | `alembic/` | Migraciones versionadas del esquema. |
 
 ## Puesta en marcha
 
-Desde la raíz del repo:
+Está en el [README de la raíz](../../../README.md). En resumen: la misma cadena
+de migraciones se corre dos veces, una por base. Cada una lleva su propio
+`alembic_version`, así que no hace falta la plantilla multidb de Alembic.
+
+## Aplicar vs. crear migraciones
+
+No es lo mismo y conviene tenerlo claro:
+
+| | Dónde se corre |
+|---|---|
+| **Aplicar** (`upgrade`, `current`, `stamp`) | Desde el contenedor o desde tu máquina, da igual. |
+| **Crear** (`revision --autogenerate`) | **Solo desde tu máquina.** |
+
+`autogenerate` escribe un archivo nuevo en `alembic/versions/`. La imagen copia
+el código con `COPY`, no lo monta: un archivo creado adentro del contenedor
+desaparece cuando se lo recrea. Si generás una migración por `docker exec`, la
+perdés.
+
+Para crear migraciones necesitás el entorno local:
 
 ```bash
-cp .env.example .env        # completar DB_PASSWORD
-docker compose up -d        # levanta MariaDB con la base vacía
-
-cd backend/db_manager
+cd backend/lib/db_manager
+python -m venv .venv
+.venv/Scripts/activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-alembic upgrade head        # crea todo el esquema
 ```
 
-`alembic current` debería mostrar la última revisión. Con eso ya tenés la base
-con la estructura completa, **sin datos**.
+## Las herramientas
 
-Para cargar los datos de trabajo, pedí el dump al resto del equipo y
-restauralo *después* de haber corrido `alembic upgrade head` (el dump trae
-solo `INSERT`s, no crea tablas):
+Se invocan como módulos desde `backend/`, porque `db_manager` es un paquete:
 
 ```bash
-gunzip -c solo_datos.sql.gz | docker exec -i mi_mariadb mariadb -uroot -p<password> social_media_db
+python -m lib.db_manager.menu      # explorar la base
+python -m lib.db_manager.backup    # backups y congelar el corpus
 ```
 
 ## Flujo normal de trabajo (cada vez que cambiás models.py)

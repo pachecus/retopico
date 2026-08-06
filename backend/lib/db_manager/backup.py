@@ -6,7 +6,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from database import DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME, check_connection
+from .database import (
+    DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME, DB_NAME_FROZEN, check_connection,
+)
 
 # Los menús imprimen emojis. En Windows, cuando la salida se redirige a un
 # archivo o a otro proceso, Python usa cp1252 y cualquier emoji corta el
@@ -18,7 +20,11 @@ check_connection()
 # ============================================================
 # CONFIGURACIÓN
 # ============================================================
-BACKUP_DIR       = Path(os.getenv('BACKUP_DIR', './backups'))
+# Por defecto, al lado de este archivo. Se resuelve contra la ubicación del
+# módulo y no contra el directorio actual, para que apunte siempre al mismo
+# lugar sin importar desde dónde se lo invoque.
+_BACKUP_DIR_DEFAULT = Path(__file__).resolve().parent / "backups"
+BACKUP_DIR       = Path(os.getenv('BACKUP_DIR') or _BACKUP_DIR_DEFAULT)
 DOCKER_CONTAINER = os.getenv('DOCKER_CONTAINER')   # ej: "mariadb"
 
 
@@ -364,6 +370,57 @@ def op_eliminar_backup():
     print(f"  ✅ '{ruta.name}' eliminado.")
 
 
+def op_congelar():
+    """Copia la base viva sobre la congelada, para dejar el corpus quieto."""
+    print("\n❄️   CONGELAR CORPUS")
+    print(f"     Origen  : {DB_NAME} (viva)")
+    print(f"     Destino : {DB_NAME_FROZEN} (congelada)")
+    print(f"     Modo    : {_modo_str()}")
+
+    print(f"\n  ⚠️  Esto REEMPLAZA todo el contenido de '{DB_NAME_FROZEN}',")
+    print("      incluidos los resultados de experimentos que haya ahí")
+    print("      (run, dynamic_topics, message_dt, message_versions).")
+    if input(f"\n  Escribí '{DB_NAME_FROZEN}' para confirmar: ").strip() != DB_NAME_FROZEN:
+        print("  Operación cancelada.")
+        return
+
+    try:
+        cmd_dump = _cmd_dump() + _flags_conexion() + [
+            "--single-transaction",
+            "--routines",
+            "--triggers",
+            "--add-drop-table",
+            DB_NAME,
+        ]
+        cmd_load = _cmd_mysql() + _flags_conexion() + [DB_NAME_FROZEN]
+
+        print("\n  ⏳ Copiando (puede tardar varios minutos)...")
+        dump = subprocess.run(cmd_dump, capture_output=True)
+        err = dump.stderr.decode("utf-8", errors="replace").strip()
+        if err:
+            print(f"  ⚠️  stderr del dump:\n{err}\n")
+        if dump.returncode != 0:
+            print(f"  ❌ Falló el dump de '{DB_NAME}' (código {dump.returncode})")
+            return
+
+        carga = subprocess.run(cmd_load, input=dump.stdout, capture_output=True)
+        err = carga.stderr.decode("utf-8", errors="replace").strip()
+        if err:
+            print(f"  ⚠️  stderr de la carga:\n{err}\n")
+        if carga.returncode != 0:
+            print(f"  ❌ Falló la carga en '{DB_NAME_FROZEN}' (código {carga.returncode})")
+            return
+
+        print(f"\n  ✅ '{DB_NAME_FROZEN}' quedó con una copia de '{DB_NAME}'.")
+        print("     Corré `alembic upgrade head` contra la congelada si más")
+        print("     adelante aparecen migraciones nuevas.")
+
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"  ❌ Error inesperado: {e}")
+
+
 # ============================================================
 # MENÚ PRINCIPAL
 # ============================================================
@@ -373,6 +430,7 @@ OPCIONES = [
     ("📂  Cargar / restaurar backup", op_cargar_backup),
     ("📋  Listar backups",            op_listar_backups),
     ("🗑️   Eliminar backup",          op_eliminar_backup),
+    ("❄️   Congelar corpus (viva → congelada)", op_congelar),
     ("👋  Salir",                     None),
 ]
 

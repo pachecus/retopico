@@ -7,6 +7,9 @@ backups/
 *.pyc
 *.sql
 *.gz
+# ...salvo el script que crea las bases al inicializar el contenedor:
+# sin esto no llega al repo y la base congelada no se crea.
+!docker/mariadb-init/*.sql
 backfill_state.json*
 run_reports.jsonl
 run_log.txt

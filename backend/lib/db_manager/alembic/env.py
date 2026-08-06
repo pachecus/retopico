@@ -8,11 +8,12 @@ from sqlalchemy import pool
 
 from alembic import context
 
-# Permite importar models.py, que vive en la raíz del proyecto
-# (un nivel arriba de la carpeta alembic/), sin instalar nada como paquete.
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+# db_manager es un paquete dentro de backend/lib/, así que lo que hay que poner
+# en el path es `backend/` — tres niveles arriba de este archivo
+# (alembic/ -> db_manager/ -> lib/ -> backend/).
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from models import Base  # noqa: E402
+from lib.db_manager.models import Base  # noqa: E402
 
 load_dotenv()
 

@@ -3,7 +3,7 @@ import sys
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from database import engine, check_connection
+from .database import engine, check_connection
 
 # Los menús imprimen emojis. En Windows, cuando la salida se redirige a un
 # archivo o a otro proceso, Python usa cp1252 y cualquier emoji corta el
