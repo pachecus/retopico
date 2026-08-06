@@ -2,7 +2,9 @@ services:
   db:
     image: mariadb:latest  # O la versión específica que estés usando
     container_name: mi_mariadb
-    restart: always
+    # `unless-stopped` y no `always`: si parás el contenedor a propósito, se
+    # queda parado. Mismo criterio para los cuatro servicios.
+    restart: unless-stopped
     environment:
       # Se interpola desde el .env de la raíz (gitignoreado) para no versionar
       # la credencial. El `:?` corta el `up` con un mensaje claro si falta,
@@ -13,6 +15,9 @@ services:
       - "3306:3306"
     volumes:
       - mariadb_data:/var/lib/mysql
+      # Crea la base congelada al inicializar un volumen vacío. La viva la crea
+      # el entrypoint con MARIADB_DATABASE.
+      - ./docker/mariadb-init:/docker-entrypoint-initdb.d:ro
     # Permite que otros servicios esperen con `depends_on: condition:
     # service_healthy` en vez de arrancar contra una base a medio inicializar.
     healthcheck:
@@ -21,6 +26,72 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+
+  # ── API pública: lo único que consume el frontend ──────────────
+  api:
+    build:
+      # El context es `backend/` y no `backend/api/` porque la imagen necesita
+      # copiar `lib/` adentro: Docker no puede leer fuera del contexto.
+      context: ./backend
+      dockerfile: api/Dockerfile
+    container_name: api
+    restart: unless-stopped
+    environment:
+      DB_USER: ${DB_USER:?falta DB_USER en el .env}
+      DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
+      # `db` es el nombre del servicio de arriba: dentro de la red de Docker
+      # resuelve solo, y la base escucha en su puerto interno.
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: social_media_db
+      DB_NAME_FROZEN: social_media_db_frozen
+    ports:
+      - "8404:8404"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Consulta su propio /health, que a su vez verifica la base. Sin esto el
+    # frontend arrancaría apenas el contenedor existe, no cuando responde.
+    # Con urllib en vez de curl: la imagen slim no lo trae.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8404/health', timeout=5))['status'] == 'ok' else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ── Orquestador: corre por su cuenta, nadie le pega ────────────
+  # Esqueleto: se conecta a la base y se queda vivo, todavía no dispara nada.
+  orchestrator:
+    build:
+      context: ./backend
+      dockerfile: orchestrator/Dockerfile
+    container_name: orchestrator
+    restart: unless-stopped
+    environment:
+      DB_USER: ${DB_USER:?falta DB_USER en el .env}
+      DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: social_media_db
+      DB_NAME_FROZEN: social_media_db_frozen
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── Frontend: solo habla con `api`, nunca con la base ──────────
+  frontend:
+    build:
+      context: ./frontend
+    container_name: frontend
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8404
+    ports:
+      - "8808:8808"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   mariadb_data:
