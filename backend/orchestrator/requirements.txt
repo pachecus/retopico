@@ -1,0 +1,4 @@
+# Las de db_manager se instalan aparte, desde lib/db_manager/requirements.txt
+# (ver el Dockerfile).
+#
+# A futuro se suman acá las de los scrapers (google-api-python-client, praw...).
