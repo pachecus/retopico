@@ -1,0 +1,13 @@
+# Los backups pesan más de 1 GB: no van a la imagen y hacen el build lentísimo.
+**/backups/
+*.sql
+*.gz
+
+# Cachés y entornos locales
+**/__pycache__/
+**/*.pyc
+**/.venv/
+**/.venv_*/
+
+# Config local: las variables se inyectan desde docker-compose
+.env

@@ -1,0 +1,4 @@
+# Las de db_manager se instalan aparte, desde lib/db_manager/requirements.txt
+# (ver el Dockerfile).
+fastapi==0.141.1
+uvicorn[standard]==0.52.1
