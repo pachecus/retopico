@@ -1,6 +1,6 @@
 services:
   db:
-    image: mariadb:latest  # O la versión específica que estés usando
+    image: mariadb:latest # O la versión específica que estés usando
     container_name: mi_mariadb
     # `unless-stopped` y no `always`: si parás el contenedor a propósito, se
     # queda parado. Mismo criterio para los cuatro servicios.
@@ -21,7 +21,7 @@ services:
     # Permite que otros servicios esperen con `depends_on: condition:
     # service_healthy` en vez de arrancar contra una base a medio inicializar.
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: [ "CMD", "healthcheck.sh", "--connect", "--innodb_initialized" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -34,6 +34,9 @@ services:
       # copiar `lib/` adentro: Docker no puede leer fuera del contexto.
       context: ./backend
       dockerfile: api/Dockerfile
+    volumes:
+      - ./backend/api:/app
+      - ./backend/lib:/app/lib
     container_name: api
     restart: unless-stopped
     environment:
@@ -54,7 +57,7 @@ services:
     # frontend arrancaría apenas el contenedor existe, no cuando responde.
     # Con urllib en vez de curl: la imagen slim no lo trae.
     healthcheck:
-      test: ["CMD", "python", "-c", "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8404/health', timeout=5))['status'] == 'ok' else 1)"]
+      test: [ "CMD", "python", "-c", "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8404/health', timeout=5))['status'] == 'ok' else 1)" ]
       interval: 10s
       timeout: 5s
       retries: 5
