@@ -24,6 +24,12 @@ jobs:
       - name: Instalar Commitlint y configuración convencional
         run: npm install -g @commitlint/cli @commitlint/config-conventional
 
-      - name: Validar solo el último commit
+      - name: Validar último commit (push)
+        if: github.event_name == 'push'
         run: |
-          npx commitlint --from HEAD~1 --to HEAD --verbose
+          npx commitlint --from ${{ github.event.before }} --to ${{ github.sha }} --verbose
+
+      - name: Validar último commit (Pull Request)
+        if: github.event_name == 'pull_request'
+        run: |
+          npx commitlint --from ${{ github.event.pull_request.head.sha }}~1 --to ${{ github.event.pull_request.head.sha }} --verbose
