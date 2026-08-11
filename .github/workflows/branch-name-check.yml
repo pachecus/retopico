@@ -1,0 +1,31 @@
+name: Validate branch name
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - master
+      - develop
+      - experimentation
+  pull_request:
+
+jobs:
+  check-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check branch name format
+        run: |
+          # En pull_request usamos el branch de origen (head), en push el actual
+          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          echo "Validando branch: $BRANCH"
+
+          PATTERN='^(main|master|develop|experimentation|(feature|bugfix|hotfix|release|chore|exp)/[a-z0-9]+(\.[a-z0-9]+)*(-[a-z0-9]+(\.[a-z0-9]+)*)*)$'
+
+          if [[ ! "$BRANCH" =~ $PATTERN ]]; then
+            echo "::error::❌ El nombre de branch '$BRANCH' no cumple la convención."
+            echo "::error::Formato esperado: tipo/descripcion (ej: feature/login-form, hotfix/fix-crash.v2)"
+            echo "::error::Tipos válidos: feature, bugfix, hotfix, release, chore, exp"
+            exit 1
+          fi
+
+          echo "✅ Nombre de branch válido: $BRANCH"
