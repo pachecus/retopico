@@ -1,3 +1,100 @@
+<details>
+
+<summary>🌿 Nombres de Branch</summary> 
+
+### Formato
+ 
+```
+tipo/descripcion
+```
+ 
+### Ramas troncales (excepción)
+ 
+Las siguientes ramas están exentas de este formato:
+ 
+- `main`
+- `master`
+- `develop`
+- `experimentation`
+### Tipos permitidos
+ 
+| Tipo | Uso |
+|------|-----|
+| `feature` | Nueva funcionalidad |
+| `bugfix` | Corrección de un bug |
+| `hotfix` | Corrección urgente sobre producción |
+| `release` | Preparación de una release |
+| `chore` | Tareas de mantenimiento (configs, deps, etc.) |
+| `exp` | Experimentos |
+ 
+### Descripción
+ 
+- Solo minúsculas y números (`a-z`, `0-9`).
+- Palabras separadas por guiones medios (`-`).
+- Sub-partes de una palabra (versiones, extensiones lógicas) separadas por punto (`.`).
+
+### Ejemplos
+ 
+✅ Válidos:
+```
+feature/login-form
+bugfix/fix-null-pointer
+hotfix/fix-crash.v2
+chore/update-deps
+exp/nlp-model.v3
+```
+ 
+❌ Inválidos:
+```
+Feature/Login-Form        # mayúsculas no permitidas
+feature_login             # falta el "/", usa "_" en vez de "-"
+login-form                # falta el tipo
+feature/login_form        # "_" no permitido en la descripción
+```
+ 
+---
+
+</details>
+
+<details>
+
+<summary>📝 Mensajes de Commit</summary> 
+
+### Formato
+ 
+```
+tipo(scope opcional): descripción
+```
+ 
+### Tipos permitidos
+ 
+`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
+ 
+### Scopes permitidos (opcionales)
+ 
+`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
+
+### Ejemplos
+ 
+✅ Válidos:
+```
+feat(api): agregar endpoint de búsqueda por keyword
+fix(db_manager): corregir migración duplicada
+docs: actualizar README de instalación
+refactor(frontend): simplificar componente de login
+```
+ 
+❌ Inválidos:
+```
+Agregué el endpoint nuevo        # falta tipo
+Feat: nuevo endpoint             # tipo con mayúscula
+feat(backend): ...               # "backend" no es un scope válido
+```
+ 
+---
+
+</details>
+
 # uy-social-topic-modeling
 
 Análisis de tópicos en redes sociales con participación uruguaya mediante técnicas de NLP.
