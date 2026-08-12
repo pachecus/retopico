@@ -8,7 +8,7 @@ adelante gestione los cambios futuros como migraciones incrementales.
 
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, TIMESTAMP, Date, JSON,
-    ForeignKey, ForeignKeyConstraint, Index
+    ForeignKey, ForeignKeyConstraint, Index, TIME
 )
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import relationship, declarative_base
@@ -31,10 +31,9 @@ class Schedule(Base):
     id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False, unique=True)
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
-    window_start_time = Column(Date)
+    window_start_time = Column(TIME, nullable=False)
     last_run_s = Column(TIMESTAMP, nullable=True)
     status_s = Column(String(20))
-    script_path = Column(String(200))
 
     red_social_1 = relationship("SocialMedia", back_populates="schedule_1")
 
