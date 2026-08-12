@@ -30,5 +30,6 @@ module.exports = {
         ],
         // El scope es opcional (0 = disabled/opcional)
         'scope-empty': [0, 'never'],
+        'subject-case': [0],
     },
 };
