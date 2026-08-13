@@ -200,7 +200,6 @@ def listar_schedules(session: Session):
             Schedule.window_start_time,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.script_path,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .order_by(Schedule.id_schedule)
@@ -223,7 +222,6 @@ def obtener_schedule(session: Session, id_schedule: int):
             Schedule.window_start_time,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.script_path,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(Schedule.id_schedule == id_schedule)
@@ -235,7 +233,6 @@ def crear_schedule(
     session: Session,
     id_sm: int,
     service_s: str,
-    script_path: str,
     enabled_s: bool = True,
     window_start_time=None,
     status_s: str | None = None,
@@ -248,7 +245,6 @@ def crear_schedule(
     nuevo = Schedule(
         id_sm=id_sm,
         service_s=service_s,
-        script_path=script_path,
         enabled_s=enabled_s,
         window_start_time=window_start_time,
         status_s=status_s,
@@ -265,15 +261,14 @@ def actualizar_schedule(
 ):
     """
     Actualiza los campos indicados de un schedule existente.
-    Campos modificables: service_s, enabled_s, window_start_time,
-    status_s, script_path.
+    Campos modificables: service_s, enabled_s, window_start_time, status_s.
     No hace commit: el llamador controla la transacción.
     Devuelve el objeto actualizado, o None si no existe.
     """
     schedule = session.query(Schedule).filter(Schedule.id_schedule == id_schedule).one_or_none()
     if schedule is None:
         return None
-    campos_permitidos = {"service_s", "enabled_s", "window_start_time", "status_s", "script_path"}
+    campos_permitidos = {"service_s", "enabled_s", "window_start_time", "status_s"}
     for campo, valor in campos.items():
         if campo in campos_permitidos:
             setattr(schedule, campo, valor)
