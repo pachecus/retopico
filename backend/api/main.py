@@ -29,6 +29,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="uy-social-topic-modeling API", version="0.1.0", lifespan=lifespan)
 
 
+def _serialize_temporal(value):
+    """Normaliza fechas/horas sin asumir un tipo concreto del driver."""
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 def get_db():
     session = next(get_session())
     try:
@@ -56,3 +63,22 @@ def health():
 def resumen(db: Session = Depends(get_db)):
     """Totales por tabla."""
     return crud.contar_registros(db)
+
+
+@app.get("/schedules")
+def schedules(db: Session = Depends(get_db)):
+    """Lista de schedules usados por el orquestador."""
+    items = crud.listar_schedules(db)
+    return [
+        {
+            "id_schedule": item.id_schedule,
+            "id_sm": item.id_sm,
+            "service_s": item.service_s,
+            "enabled_s": item.enabled_s,
+            "window_start_time": _serialize_temporal(item.window_start_time),
+            "last_run_s": _serialize_temporal(item.last_run_s),
+            "status_s": item.status_s,
+            "script_path": item.script_path,
+        }
+        for item in items
+    ]

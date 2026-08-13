@@ -78,6 +78,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+    - ./backend/orchestrator/orchestrator.py:/app/orchestrator.py
 
   # ── Frontend: solo habla con `api`, nunca con la base ──────────
   frontend:

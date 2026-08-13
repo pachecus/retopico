@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import (
-    SocialMedia, Forum, Thread, Message, DynamicTopic,
+    SocialMedia, Forum, Thread, Message, DynamicTopic, Schedule,
     MessageVersion, StopWords,
 )
 
@@ -44,6 +44,11 @@ def _ultima_version_limpia():
 def listar_social_media(session: Session):
     """Todas las redes sociales registradas."""
     return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
+
+
+def listar_schedules(session: Session):
+    """Todos los schedules registrados, ordenados por ID."""
+    return session.query(Schedule).order_by(Schedule.id_schedule).all()
 
 
 def listar_foros(session: Session):
