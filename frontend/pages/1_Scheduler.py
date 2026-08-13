@@ -9,7 +9,7 @@ Los datos se leen/escriben a través de la API REST (`/scheduler/*`).
 
 import os
 import sys
-from datetime import datetime, time
+from datetime import date, datetime
 
 import requests
 import streamlit as st
@@ -102,20 +102,17 @@ def fetch(endpoint: str, method: str = "GET", payload: dict | None = None):
         return None, f"Error {e.response.status_code}: {detalle}"
 
 
-def parse_hora(valor):
-    """Convierte lo que venga de la API (string, None, time) a un time válido
-    para st.time_input, o None si no se puede interpretar."""
+def parse_fecha(valor):
+    """Convierte lo que venga de la API (string, None, date) a un date válido
+    para st.date_input, o None si no se puede interpretar."""
     if not valor:
         return None
-    if isinstance(valor, time):
+    if isinstance(valor, date):
         return valor
-    texto = str(valor)[:8]  # "HH:MM:SS" o "HH:MM"
-    for formato in ("%H:%M:%S", "%H:%M"):
-        try:
-            return datetime.strptime(texto, formato).time()
-        except (ValueError, TypeError):
-            continue
-    return None
+    try:
+        return datetime.strptime(str(valor)[:10], "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return None
 
 
 # ── Estado de sesión ──────────────────────────────────────────────────────────
@@ -223,6 +220,7 @@ with tab_jobs:
                             </h4>
                             <p>
                                 <strong>Red social:</strong> {job['red_social']} &nbsp;|&nbsp;
+                                <strong>Script:</strong> <code>{job['script_path']}</code><br>
                                 <strong>Estado:</strong> {job.get('status_s') or '—'} &nbsp;|&nbsp;
                                 <strong>Inicio ventana:</strong> {win_start} &nbsp;|&nbsp;
                                 <strong>Último run:</strong> {last_run}
@@ -264,6 +262,11 @@ with tab_jobs:
                                 value=job.get("service_s", ""),
                                 key=f"edit_service_{job['id_schedule']}",
                             )
+                            edit_script_path = st.text_input(
+                                "Ruta del script",
+                                value=job.get("script_path", ""),
+                                key=f"edit_script_{job['id_schedule']}",
+                            )
 
                         with col_e2:
                             status_actual = job.get("status_s") or ESTADOS_STATUS[0]
@@ -288,9 +291,9 @@ with tab_jobs:
                             else:
                                 edit_status_final = edit_status_sel
 
-                            edit_window_start = st.time_input(
+                            edit_window_start = st.date_input(
                                 "Inicio de ventana",
-                                value=parse_hora(job.get("window_start_time")),
+                                value=parse_fecha(job.get("window_start_time")),
                                 key=f"edit_window_{job['id_schedule']}",
                             )
 
@@ -299,8 +302,9 @@ with tab_jobs:
                         if guardar:
                             payload_edit = {
                                 "service_s": edit_service_s or None,
+                                "script_path": edit_script_path or None,
                                 "status_s": edit_status_final or None,
-                                "window_start_time": edit_window_start.strftime("%H:%M:%S") if edit_window_start else None,
+                                "window_start_time": str(edit_window_start) if edit_window_start else None,
                             }
                             _, edit_err = fetch(
                                 f"/scheduler/jobs/{job['id_schedule']}",
@@ -333,10 +337,10 @@ with tab_nuevo:
                 ]
                 if disponibles:
                     id_sm = st.selectbox(
-                        "Red social",
+                        "Red social (id_sm)",
                         options=[sm["id_sm"] for sm in disponibles],
                         format_func=lambda i: next(
-                            sm.get("name_sm", f"#{i}")
+                            f"{sm['id_sm']} — {sm.get('nombre', sm.get('red_social', ''))}"
                             for sm in disponibles
                             if sm["id_sm"] == i
                         ),
@@ -364,12 +368,16 @@ with tab_nuevo:
             )
 
         with col_b:
+            script_path = st.text_input(
+                "Ruta del script",
+                placeholder="ej. /app/scrapers/ml_scraper.py",
+            )
             enabled_s = st.checkbox("Activar inmediatamente", value=True)
 
         col_c, col_d = st.columns(2)
         with col_c:
-            window_start = st.time_input(
-                "Hora de inicio de ventana (opcional)",
+            window_start = st.date_input(
+                "Fecha de inicio de ventana (opcional)",
                 value=None,
             )
         with col_d:
@@ -387,16 +395,17 @@ with tab_nuevo:
         submitted = st.form_submit_button("💾 Crear job", use_container_width=True)
 
         if submitted:
-            if not service_s:
-                st.error("El nombre del servicio es obligatorio.")
+            if not service_s or not script_path:
+                st.error("El nombre del servicio y la ruta del script son obligatorios.")
             elif id_sm is None:
                 st.error("No hay una red social disponible para asignar.")
             else:
                 payload = {
                     "id_sm": int(id_sm),
                     "service_s": service_s,
+                    "script_path": script_path,
                     "enabled_s": enabled_s,
-                    "window_start_time": window_start.strftime("%H:%M:%S") if window_start else None,
+                    "window_start_time": str(window_start) if window_start else None,
                     "status_s": status_s or None,
                 }
                 resultado, create_err = fetch("/scheduler/jobs", method="POST", payload=payload)
