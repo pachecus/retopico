@@ -9,7 +9,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import time
 from typing import Optional
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -45,18 +45,16 @@ class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
     id_sm: int
     service_s: str
-    script_path: str
     enabled_s: bool = True
-    window_start_time: Optional[date] = None
+    window_start_time: Optional[time] = None
     status_s: Optional[str] = None
 
 
 class ScheduleUpdate(BaseModel):
     """Payload para actualizar un schedule existente (todos los campos opcionales)."""
     service_s: Optional[str] = None
-    script_path: Optional[str] = None
     enabled_s: Optional[bool] = None
-    window_start_time: Optional[date] = None
+    window_start_time: Optional[time] = None
     status_s: Optional[str] = None
 
 
@@ -81,6 +79,16 @@ def health():
 def resumen(db: Session = Depends(get_db)):
     """Totales por tabla."""
     return crud.contar_registros(db)
+
+
+@app.get("/social-media")
+def listar_social_media(db: Session = Depends(get_db)):
+    """
+    Catálogo de redes sociales, usado por el frontend para armar el
+    combobox de selección al crear un schedule (id_sm + name_sm).
+    """
+    filas = crud.listar_social_media(db)
+    return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
 
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
@@ -109,7 +117,6 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
             db,
             id_sm=payload.id_sm,
             service_s=payload.service_s,
-            script_path=payload.script_path,
             enabled_s=payload.enabled_s,
             window_start_time=payload.window_start_time,
             status_s=payload.status_s,
