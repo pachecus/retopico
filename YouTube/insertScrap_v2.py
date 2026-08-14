@@ -281,18 +281,28 @@ def _is_quota_exceeded(error: HttpError) -> bool:
     return "quotaExceeded" in body or "dailyLimitExceeded" in body
 
 
+NETWORK_RETRY_LIMIT = 3
+
+
 def _execute(tracker: MultiKeyYouTubeClient, request_fn, units: int = 1):
     """
     Cobra `units` y ejecuta `request_fn()` (un callable sin argumentos que
-    arma y ejecuta el pedido usando tracker.client). Si Google devuelve
-    quotaExceeded de verdad, rota a la siguiente key y reintenta el mismo
-    pedido con el cliente nuevo, en vez de darse por vencido — nuestro
-    contador interno arranca en 0 en cada corrida, pero la cuota real de
-    Google es acumulada por día, así que puede haber quedado agotada por
-    corridas anteriores del mismo día sin que nuestro contador se entere.
-    Recién si ya no queda ninguna key (o el error no es de cuota) se
-    propaga la excepción.
+    arma y ejecuta el pedido usando tracker.client).
+
+    Dos tipos de reintento, por separado:
+    - Si Google devuelve quotaExceeded de verdad, rota a la siguiente key y
+      reintenta con el cliente nuevo — nuestro contador interno arranca en 0
+      en cada corrida, pero la cuota real de Google es acumulada por día.
+    - Si el error es de red transitorio (timeout de socket/SSL, conexión
+      reseteada, etc. — todo lo que hereda de OSError, no un HttpError con
+      respuesta de Google), reintenta el mismo pedido hasta
+      NETWORK_RETRY_LIMIT veces con una pausa creciente, en vez de tirar
+      abajo una corrida de horas por un hipo de red puntual.
+
+    Recién si ya no queda ninguna key (para cuota) o se agotan los
+    reintentos (para red) se propaga la excepción.
     """
+    network_attempts = 0
     while True:
         tracker.charge(units)
         try:
@@ -301,6 +311,15 @@ def _execute(tracker: MultiKeyYouTubeClient, request_fn, units: int = 1):
             if _is_quota_exceeded(e) and tracker._rotate_key():
                 continue
             raise
+        except OSError as e:
+            network_attempts += 1
+            if network_attempts > NETWORK_RETRY_LIMIT:
+                raise
+            wait = 5 * network_attempts
+            print(f"  [YouTube] Error de red transitorio ({e}) — "
+                  f"reintento {network_attempts}/{NETWORK_RETRY_LIMIT} en {wait}s.")
+            time.sleep(wait)
+            continue
 
 
 def _get_channel_info(channel: str,
