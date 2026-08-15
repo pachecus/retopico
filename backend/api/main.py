@@ -45,8 +45,8 @@ class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
     id_sm: int
     service_s: str
+    window_start_time: time
     enabled_s: bool = True
-    window_start_time: Optional[time] = None
     status_s: Optional[str] = None
 
 
