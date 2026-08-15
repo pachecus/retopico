@@ -34,6 +34,9 @@ services:
       # copiar `lib/` adentro: Docker no puede leer fuera del contexto.
       context: ./backend
       dockerfile: api/Dockerfile
+    volumes:
+      - ./backend/api:/app
+      - ./backend/lib:/app/lib
     container_name: api
     restart: unless-stopped
     environment:
@@ -83,6 +86,8 @@ services:
   frontend:
     build:
       context: ./frontend
+    volumes:
+      - ./frontend:/app
     container_name: frontend
     restart: unless-stopped
     environment:

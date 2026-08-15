@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, StopWords,
+    MessageVersion, StopWords, Schedule,
 )
 
 
@@ -179,3 +179,98 @@ def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
     session.add(nuevo)
     session.flush()
     return nuevo
+
+
+# ============================================================
+# SCHEDULE
+# ============================================================
+
+def listar_schedules(session: Session):
+    """
+    Todos los schedules registrados, junto con el nombre de la red social
+    a la que pertenecen.
+    """
+    return (
+        session.query(
+            Schedule.id_schedule,
+            SocialMedia.name_sm.label("red_social"),
+            Schedule.id_sm,
+            Schedule.service_s,
+            Schedule.enabled_s,
+            Schedule.window_start_time,
+            Schedule.last_run_s,
+            Schedule.status_s,
+        )
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
+        .order_by(Schedule.id_schedule)
+        .all()
+    )
+
+
+def obtener_schedule(session: Session, id_schedule: int):
+    """
+    Detalle de un schedule por su PK.
+    Devuelve None si no existe.
+    """
+    return (
+        session.query(
+            Schedule.id_schedule,
+            SocialMedia.name_sm.label("red_social"),
+            Schedule.id_sm,
+            Schedule.service_s,
+            Schedule.enabled_s,
+            Schedule.window_start_time,
+            Schedule.last_run_s,
+            Schedule.status_s,
+        )
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
+        .filter(Schedule.id_schedule == id_schedule)
+        .one_or_none()
+    )
+
+
+def crear_schedule(
+    session: Session,
+    id_sm: int,
+    service_s: str,
+    enabled_s: bool = True,
+    window_start_time=None,
+    status_s: str | None = None,
+):
+    """
+    Inserta un schedule nuevo para una red social.
+    No hace commit: el llamador controla la transacción.
+    Lanza IntegrityError si id_sm ya tiene un schedule (UNIQUE).
+    """
+    nuevo = Schedule(
+        id_sm=id_sm,
+        service_s=service_s,
+        enabled_s=enabled_s,
+        window_start_time=window_start_time,
+        status_s=status_s,
+    )
+    session.add(nuevo)
+    session.flush()  # id_schedule queda disponible sin commit
+    return nuevo
+
+
+def actualizar_schedule(
+    session: Session,
+    id_schedule: int,
+    **campos,
+):
+    """
+    Actualiza los campos indicados de un schedule existente.
+    Campos modificables: service_s, enabled_s, window_start_time, status_s.
+    No hace commit: el llamador controla la transacción.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    schedule = session.query(Schedule).filter(Schedule.id_schedule == id_schedule).one_or_none()
+    if schedule is None:
+        return None
+    campos_permitidos = {"service_s", "enabled_s", "window_start_time", "status_s"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(schedule, campo, valor)
+    session.flush()
+    return schedule

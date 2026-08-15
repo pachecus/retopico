@@ -1,0 +1,60 @@
+"""
+Componente compartido: Sidebar de navegación.
+
+Uso en cualquier página:
+    from components.sidebar import render_sidebar
+    render_sidebar()
+"""
+
+import os
+import streamlit as st
+
+API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
+
+# CSS que debe inyectarse una sola vez por página junto al sidebar
+SIDEBAR_CSS = """
+<style>
+/* Ocultar la navegación automática de Streamlit */
+[data-testid="stSidebarNav"] { display: none !important; }
+
+/* Fondo del sidebar */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+}
+[data-testid="stSidebar"] * {
+    color: #e2e8f0 !important;
+}
+
+/* Links de navegación */
+[data-testid="stSidebar"] a {
+    text-decoration: none !important;
+    color: #cbd5e1 !important;
+    font-size: 0.95rem;
+}
+[data-testid="stSidebar"] a:hover {
+    color: #60a5fa !important;
+}
+</style>
+"""
+
+
+def render_sidebar() -> None:
+    """Renderiza la sidebar de navegación compartida."""
+    st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
+
+    with st.sidebar:
+        # ── Encabezado ──────────────────────────────────────────────────────
+        st.markdown("## 📊 **Topic Modeling**")
+        st.caption("uy-social-topic-modeling")
+        st.divider()
+
+        # ── Navegación ──────────────────────────────────────────────────────
+        st.markdown("**Navegación**")
+        st.page_link("app.py",               label="🏠 Dashboard")
+        st.page_link("pages/1_Scheduler.py", label="📅 Scheduler")
+        st.page_link("pages/2_Mensajes.py",  label="💬 Mensajes")
+        st.page_link("pages/3_Topicos.py",   label="🧠 Tópicos")
+        st.divider()
+
+        # ── Info ─────────────────────────────────────────────────────────────
+        st.markdown(f"🔗 API: `{API_BASE}`")
