@@ -369,8 +369,8 @@ with tab_nuevo:
         col_c, col_d = st.columns(2)
         with col_c:
             window_start = st.time_input(
-                "Hora de inicio de ventana (opcional)",
-                value=None,
+                "Hora de inicio de ventana (Default: 00:00:00)",
+                value=time(0, 0, 0),
             )
         with col_d:
             status_sel = st.selectbox(
@@ -396,7 +396,7 @@ with tab_nuevo:
                     "id_sm": int(id_sm),
                     "service_s": service_s,
                     "enabled_s": enabled_s,
-                    "window_start_time": window_start.strftime("%H:%M:%S") if window_start else None,
+                    "window_start_time": window_start.strftime("%H:%M:%S") if window_start else "00:00:00",
                     "status_s": status_s or None,
                 }
                 resultado, create_err = fetch("/scheduler/jobs", method="POST", payload=payload)
