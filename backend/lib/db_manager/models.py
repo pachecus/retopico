@@ -1,5 +1,9 @@
 """
-Modelos de la base, alineados con el DER de diseño.
+IMPORTANTE: estos modelos describen la base TAL COMO YA EXISTE.
+No se debe correr nada que haga DROP/CREATE de estas tablas: la idea
+es que Alembic, a partir de este punto, detecte que la base ya
+coincide con estos modelos (con `alembic stamp head`) y de ahí en
+adelante gestione los cambios futuros como migraciones incrementales.
 
 Alembic gestiona los cambios como migraciones incrementales a partir de estos
 modelos. Al tocar algo acá hay que generar la migración correspondiente y
