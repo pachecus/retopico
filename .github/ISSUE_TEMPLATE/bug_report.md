@@ -2,32 +2,38 @@
 name: 🐞 Bug
 about: Algo no funciona como debería
 title: '[BUG] '
-labels: ''
+labels: 'bug'
 assignees: ''
 ---
 
-## Qué pasa
-<!-- Descripción corta del problema. -->
+<details>
+<summary>Módulos afectados </summary>
 
-
-## Cómo reproducirlo
-1.
-2.
-
-## Qué esperabas que pasara
--
-
-## Qué pasó en realidad
-<!-- Mensaje de error o stack trace si hay. -->
-```
-
-```
-
-## Módulos afectados
-<!-- Opcional: marcá los que creas involucrados. -->
 - [ ] `mariadb`
 - [ ] `db_manager`
 - [ ] `nlp_processor`
 - [ ] `orchestrator`
 - [ ] `api`
 - [ ] `frontend`
+
+</details>
+
+---
+
+# Qué pasa
+<!-- Descripción corta del problema. -->
+
+
+# Qué esperabas que pasara
+-
+
+
+## Cómo reproducirlo
+1.
+2.
+
+## Qué pasó en realidad
+<!-- Mensaje de error o stack trace si hay. -->
+```
+
+```

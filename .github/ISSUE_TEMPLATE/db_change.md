@@ -2,11 +2,11 @@
 name: 🗄️ Cambio en base de datos
 about: Cambios de schema, models.py o migraciones de Alembic
 title: '[DB] '
-labels: ''
-assignees: ''
+labels: 'migration'
+assignees: ['CNR0551', 'nachoperez101', 'pachecus']
 ---
 
-## Descripción
+# Descripción
 <!-- Qué cambia en la base y por qué. Dos o tres líneas alcanzan. -->
 
 
@@ -14,15 +14,6 @@ assignees: ''
 - [ ] `models.py` — tablas, columnas, tipos, constraints
 - [ ] Migración de Alembic — archivo nuevo en `alembic/versions/`
 - [ ] Datos existentes — backfill, limpieza o corrección de filas ya cargadas
-
-## Módulos afectados
-<!-- Opcional: marcá los que se van a tocar. -->
-- [ ] `mariadb`
-- [ ] `db_manager`
-- [ ] `nlp_processor`
-- [ ] `orchestrator`
-- [ ] `api`
-- [ ] `frontend`
 
 ## Checklist de la migración
 <!-- Detalle completo en el README de db_manager (link abajo). -->
