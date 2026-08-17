@@ -32,8 +32,8 @@ assignees: ''
 1.
 2.
 
-## Qué pasó en realidad
-<!-- Mensaje de error o stack trace si hay. -->
+## Evidencia
+<!-- Mensaje de error, stack trace, screenshot, log, output raro obtenido -->
 ```
 
 ```
