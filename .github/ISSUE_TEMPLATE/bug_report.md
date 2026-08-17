@@ -2,7 +2,7 @@
 name: 🐞 Bug
 about: Algo no funciona como debería
 title: '[BUG] '
-labels: 'bug'
+labels: bug
 assignees: ''
 ---
 
