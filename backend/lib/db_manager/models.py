@@ -1,9 +1,10 @@
 """
-IMPORTANTE: estos modelos describen la base TAL COMO YA EXISTE.
-No se debe correr nada que haga DROP/CREATE de estas tablas: la idea
-es que Alembic, a partir de este punto, detecte que la base ya
-coincide con estos modelos (con `alembic stamp head`) y de ahí en
-adelante gestione los cambios futuros como migraciones incrementales.
+Modelos de la base, alineados con el DER de diseño.
+
+Alembic gestiona los cambios como migraciones incrementales a partir de estos
+modelos. Al tocar algo acá hay que generar la migración correspondiente y
+revisarla a mano: `autogenerate` no detecta renombres ni cambios de tipo, y los
+traduce como borrar + crear (ver el README de db_manager).
 """
 
 from sqlalchemy import (
@@ -19,6 +20,11 @@ from sqlalchemy.dialects.mysql import BIGINT as MYSQL_BIGINT
 # necesitan esta variante para autoincrementar BIGINT correctamente.
 BigIntPK = MYSQL_BIGINT().with_variant(Integer, "sqlite")
 
+# Estados del ciclo de vida de un schedule. El orden importa: MariaDB guarda el
+# ENUM como el índice de la posición declarada, así que un ORDER BY status_s
+# ordena por este orden y no alfabéticamente.
+ESTADOS_SCHEDULE = ("READY", "INITIATING", "RUNNING", "FINISHED", "PAUSED", "ERROR")
+
 Base = declarative_base()
 
 ### ORQUESTRATOR
@@ -27,13 +33,17 @@ class Schedule(Base):
 
     id_schedule = Column(Integer, primary_key=True, autoincrement=True)
     # Una red social tiene un único schedule: UNIQUE, no parte de la PK
-    # (id_schedule ya identifica la fila por sí solo).
+    # (id_schedule ya identifica la fila por sí solo). Con PK compuesta la
+    # unicidad aplicaría al par y una red social podría tener varios schedules.
     id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False, unique=True)
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
-    window_start_time = Column(TIME, nullable=False)
+    window_start_time_s = Column(TIME, nullable=False)
     last_run_s = Column(TIMESTAMP, nullable=True)
-    status_s = Column(String(20))
+    status_s = Column(mysql.ENUM(*ESTADOS_SCHEDULE))
+    # Motivo del último fallo. PAUSED se solapa con enabled_s a propósito: esa
+    # coherencia la garantiza la API, no la base.
+    last_error_s = Column(String(500))
 
     red_social_1 = relationship("SocialMedia", back_populates="schedule_1")
 
@@ -80,59 +90,110 @@ class Message(Base):
     language_m = Column(String(10))
 
     thread_1 = relationship("Thread", back_populates="messages_n")
-    messages_cleaned_with_stopwords_n = relationship("MessageVersion", back_populates="messages_raw_1")
+    messages_cleaned_n = relationship("MessageVersion", back_populates="messages_raw_1")
     message_dt = relationship("MessageTopic", back_populates="message_dt_m")
 
-### STOP WORDS BRANCH
-class StopWords(Base):
-    __tablename__ = "stop_words"
+### PREPROCESSING BRANCH
+class Preprocessing(Base):
+    """Catálogo de pasos de preprocesamiento, versionados de a uno."""
+    __tablename__ = "preprocessing"
 
-    id_sw = Column(Integer, primary_key=True, autoincrement=True)
-    date_sw = Column(TIMESTAMP)
-    desc_sw = Column(String(500))
-    version_sw = Column(String(20), nullable=False)
+    id_p = Column(Integer, primary_key=True, autoincrement=True)
+    name_p = Column(String(100), nullable=False)
+    # Cuándo se definió el paso. Es fijo: no se toca al aplicarlo.
+    date_p = Column(TIMESTAMP)
+    desc_p = Column(String(500))
+    version_p = Column(String(20), nullable=False)
+    # Parámetros que el paso necesita para correr. La lista de stopwords en sí
+    # vive fuera de la base, en un archivo; acá va la referencia y su versión.
+    params_p = Column(JSON(), nullable=True)
 
-    run_n = relationship("Run", back_populates="stop_words_1")
-    messages_clean_n = relationship("MessageVersion", back_populates="stop_words_1")
+    pipeline_sequence_n = relationship("PipelineSequence", back_populates="preprocessing_1")
+
+class PreprocessingPipeline(Base):
+    """Composición nombrada de pasos. Es una definición, no una aplicación:
+    el mismo pipeline se corre sobre distintos conjuntos de mensajes en
+    distintos momentos, por eso la fecha de procesado vive en message_versions."""
+    __tablename__ = "preprocessing_pipeline"
+
+    id_pp = Column(Integer, primary_key=True, autoincrement=True)
+    name_pp = Column(String(100), nullable=False)
+    desc_pp = Column(String(500))
+
+    pipeline_sequence_n = relationship("PipelineSequence", back_populates="preprocessing_pipeline_1")
+    messages_clean_n = relationship("MessageVersion", back_populates="preprocessing_pipeline_1")
+    run_n = relationship("Run", back_populates="preprocessing_pipeline_1")
+
+class PipelineSequence(Base):
+    """Qué pasos tiene un pipeline y en qué orden. Un mismo paso puede entrar en
+    varios pipelines sin duplicar sus parámetros."""
+    __tablename__ = "pipeline_sequence"
+
+    id_p = Column(Integer, ForeignKey("preprocessing.id_p"), primary_key=True)
+    id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), primary_key=True)
+    # `order` a secas es palabra reservada en SQL y habría que escaparla en cada
+    # consulta.
+    order_ps = Column(Integer, nullable=False)
+
+    preprocessing_1 = relationship("Preprocessing", back_populates="pipeline_sequence_n")
+    preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="pipeline_sequence_n")
 
 class MessageVersion(Base):
     __tablename__ = "message_versions"
 
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True, nullable=False)
-    id_sw = Column(Integer, ForeignKey("stop_words.id_sw"), primary_key=True, nullable=False)
-    clean_message = Column(mysql.TEXT())
+    id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), primary_key=True, nullable=False)
+    clean_message_mv = Column(mysql.TEXT())
     # Nullable a propósito: hay filas migradas (texto legacy) sin embedding
     # calculado todavía.
-    embedding = Column(JSON(), nullable=True)
+    embedding_mv = Column(JSON(), nullable=True)
+    # Cuándo se procesó ESTE mensaje con ESTE pipeline. Va acá y no en el
+    # pipeline porque el pipeline se aplica a distintos conjuntos en distintas
+    # fechas: una sola fecha allá mentiría sobre los procesados antes.
+    date_mv = Column(TIMESTAMP, nullable=False)
 
-    messages_raw_1 = relationship("Message", back_populates="messages_cleaned_with_stopwords_n")
-    stop_words_1 = relationship("StopWords", back_populates="messages_clean_n")
+    messages_raw_1 = relationship("Message", back_populates="messages_cleaned_n")
+    preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="messages_clean_n")
 
 ### USERS
 class User(Base):
     __tablename__ = "user"
 
     id_u = Column(mysql.TINYINT(), primary_key=True, autoincrement=True)
-    name_user = Column(String(100), nullable=False)
+    name_u = Column(String(100), nullable=False)
 
     runs_n = relationship("Run", back_populates="user_1")
 
 ### RUN TOPICS BRANCH
+class Model(Base):
+    """Modelo de tópicos con el que se corre un run. La forma de params_mdl
+    depende de cada modelo."""
+    __tablename__ = "model"
+
+    id_mdl = Column(Integer, primary_key=True, autoincrement=True)
+    name_mdl = Column(String(100), nullable=False)
+    params_mdl = Column(JSON(), nullable=True)
+    desc_mdl = Column(String(500))
+
+    run_n = relationship("Run", back_populates="model_1")
+
 class Run(Base):
     __tablename__ = "run"
 
     # PK compuesta a propósito: un mismo id_r puede repetirse para varios
     # id_u (cada par es una ejecución independiente, con su propio
-    # date_r/desc_r/topic_qtty_r/id_sw — no hay redundancia real entre
+    # date_r/desc_r/topic_qtty_r/id_pp — no hay redundancia real entre
     # filas que comparten id_r).
     id_r = Column(Integer, primary_key=True, autoincrement=True)
     id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"), primary_key=True)
-    id_sw = Column(Integer, ForeignKey("stop_words.id_sw"), nullable=False)
+    id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), nullable=False)
+    id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=False)
     date_r = Column(TIMESTAMP)
     desc_r = Column(String(500))
     topic_qtty_r = Column(Integer)
 
-    stop_words_1 = relationship("StopWords", back_populates="run_n")
+    preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="run_n")
+    model_1 = relationship("Model", back_populates="run_n")
     user_1 = relationship("User", back_populates="runs_n")
     dynamic_topics_n = relationship("DynamicTopic", back_populates="run_1")
 
@@ -161,7 +222,7 @@ class ThreadTopic(Base):
 
     id_t = Column(Integer, ForeignKey("thread.id_t"), primary_key=True)
     id_dt = Column(Integer, ForeignKey("dynamic_topics.id_dt"), primary_key=True)
-    probability_td = Column(Float)
+    probability_tdt = Column(Float)
 
     thread_dt_t = relationship("Thread", back_populates="thread_dt")
     thread_dt_dt = relationship("DynamicTopic", back_populates="dt_thread")
@@ -171,7 +232,7 @@ class MessageTopic(Base):
 
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True)
     id_dt = Column(Integer, ForeignKey("dynamic_topics.id_dt"), primary_key=True)
-    probability_md = Column(Float)
+    probability_mdt = Column(Float)
 
     message_dt_m = relationship("Message", back_populates="message_dt")
     message_dt_dt = relationship("DynamicTopic", back_populates="dt_message")
