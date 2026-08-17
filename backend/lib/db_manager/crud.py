@@ -15,22 +15,25 @@ from sqlalchemy.orm import Session
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, StopWords, Schedule,
+    MessageVersion, Schedule,
 )
 
 
 def _ultima_version_limpia():
-    """Subquery correlacionada: el `clean_message` más reciente de un mensaje.
+    """Subquery correlacionada: el `clean_message_mv` más reciente de un mensaje.
 
     El texto limpio no vive en `messages` sino en `message_versions`, con una
-    fila por versión de stop words. Devuelve NULL si el mensaje todavía no fue
-    preprocesado.
+    fila por pipeline de preprocesamiento aplicado. Devuelve NULL si el mensaje
+    todavía no fue preprocesado.
+
+    Ordena por `date_mv`, que registra cuándo se procesó ese mensaje con ese
+    pipeline. La fecha no puede salir del pipeline: el mismo pipeline se aplica
+    a distintos conjuntos de mensajes en distintos momentos.
     """
     return (
-        select(MessageVersion.clean_message)
-        .join(StopWords, StopWords.id_sw == MessageVersion.id_sw)
+        select(MessageVersion.clean_message_mv)
         .where(MessageVersion.id_m == Message.id_m)
-        .order_by(StopWords.date_sw.desc())
+        .order_by(MessageVersion.date_mv.desc())
         .limit(1)
         .correlate(Message)
         .scalar_subquery()
@@ -197,9 +200,10 @@ def listar_schedules(session: Session):
             Schedule.id_sm,
             Schedule.service_s,
             Schedule.enabled_s,
-            Schedule.window_start_time,
+            Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
+            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .order_by(Schedule.id_schedule)
@@ -219,9 +223,10 @@ def obtener_schedule(session: Session, id_schedule: int):
             Schedule.id_sm,
             Schedule.service_s,
             Schedule.enabled_s,
-            Schedule.window_start_time,
+            Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
+            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(Schedule.id_schedule == id_schedule)
@@ -234,7 +239,7 @@ def crear_schedule(
     id_sm: int,
     service_s: str,
     enabled_s: bool = True,
-    window_start_time=None,
+    window_start_time_s=None,
     status_s: str | None = None,
 ):
     """
@@ -246,7 +251,7 @@ def crear_schedule(
         id_sm=id_sm,
         service_s=service_s,
         enabled_s=enabled_s,
-        window_start_time=window_start_time,
+        window_start_time_s=window_start_time_s,
         status_s=status_s,
     )
     session.add(nuevo)
@@ -261,14 +266,14 @@ def actualizar_schedule(
 ):
     """
     Actualiza los campos indicados de un schedule existente.
-    Campos modificables: service_s, enabled_s, window_start_time, status_s.
+    Campos modificables: service_s, enabled_s, window_start_time_s, status_s.
     No hace commit: el llamador controla la transacción.
     Devuelve el objeto actualizado, o None si no existe.
     """
     schedule = session.query(Schedule).filter(Schedule.id_schedule == id_schedule).one_or_none()
     if schedule is None:
         return None
-    campos_permitidos = {"service_s", "enabled_s", "window_start_time", "status_s"}
+    campos_permitidos = {"service_s", "enabled_s", "window_start_time_s", "status_s"}
     for campo, valor in campos.items():
         if campo in campos_permitidos:
             setattr(schedule, campo, valor)
