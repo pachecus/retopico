@@ -45,7 +45,7 @@ class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
     id_sm: int
     service_s: str
-    window_start_time: time
+    window_start_time_s: time
     enabled_s: bool = True
     status_s: Optional[str] = None
 
@@ -54,7 +54,7 @@ class ScheduleUpdate(BaseModel):
     """Payload para actualizar un schedule existente (todos los campos opcionales)."""
     service_s: Optional[str] = None
     enabled_s: Optional[bool] = None
-    window_start_time: Optional[time] = None
+    window_start_time_s: Optional[time] = None
     status_s: Optional[str] = None
 
 
@@ -118,7 +118,7 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
             id_sm=payload.id_sm,
             service_s=payload.service_s,
             enabled_s=payload.enabled_s,
-            window_start_time=payload.window_start_time,
+            window_start_time_s=payload.window_start_time_s,
             status_s=payload.status_s,
         )
         db.commit()

@@ -214,7 +214,7 @@ with tab_jobs:
 
                 with c_info:
                     last_run = job.get("last_run_s") or "—"
-                    win_start = job.get("window_start_time") or "—"
+                    win_start = job.get("window_start_time_s") or "—"
                     st.markdown(
                         f"""
                         <div class='job-card'>
@@ -290,7 +290,7 @@ with tab_jobs:
 
                             edit_window_start = st.time_input(
                                 "Inicio de ventana",
-                                value=parse_hora(job.get("window_start_time")),
+                                value=parse_hora(job.get("window_start_time_s")),
                                 key=f"edit_window_{job['id_schedule']}",
                             )
 
@@ -300,7 +300,7 @@ with tab_jobs:
                             payload_edit = {
                                 "service_s": edit_service_s or None,
                                 "status_s": edit_status_final or None,
-                                "window_start_time": edit_window_start.strftime("%H:%M:%S") if edit_window_start else None,
+                                "window_start_time_s": edit_window_start.strftime("%H:%M:%S") if edit_window_start else None,
                             }
                             _, edit_err = fetch(
                                 f"/scheduler/jobs/{job['id_schedule']}",
@@ -396,7 +396,7 @@ with tab_nuevo:
                     "id_sm": int(id_sm),
                     "service_s": service_s,
                     "enabled_s": enabled_s,
-                    "window_start_time": window_start.strftime("%H:%M:%S") if window_start else "00:00:00",
+                    "window_start_time_s": window_start.strftime("%H:%M:%S") if window_start else "00:00:00",
                     "status_s": status_s or None,
                 }
                 resultado, create_err = fetch("/scheduler/jobs", method="POST", payload=payload)

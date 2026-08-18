@@ -194,11 +194,10 @@ def op_ver_mensajes():
                 m.date_m,
                 m.message_m AS mensaje,
                 (
-                    SELECT mv.clean_message
+                    SELECT mv.clean_message_mv
                     FROM message_versions mv
-                    JOIN stop_words sw ON sw.id_sw = mv.id_sw
                     WHERE mv.id_m = m.id_m
-                    ORDER BY sw.date_sw DESC
+                    ORDER BY mv.date_mv DESC
                     LIMIT 1
                 ) AS mensaje_limpio
             FROM messages m
