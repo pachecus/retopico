@@ -9,8 +9,11 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
+from datetime import time
+from typing import Optional
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -43,6 +46,26 @@ def get_db():
     finally:
         session.close()
 
+# ── Schemas Pydantic ──────────────────────────────────────────────────────────
+
+class ScheduleCreate(BaseModel):
+    """Payload para crear un schedule nuevo."""
+    id_sm: int
+    service_s: str
+    window_start_time_s: time
+    enabled_s: bool = True
+    status_s: Optional[str] = None
+
+
+class ScheduleUpdate(BaseModel):
+    """Payload para actualizar un schedule existente (todos los campos opcionales)."""
+    service_s: Optional[str] = None
+    enabled_s: Optional[bool] = None
+    window_start_time_s: Optional[time] = None
+    status_s: Optional[str] = None
+
+
+# ── Endpoints generales ───────────────────────────────────────────────────────
 
 @app.get("/health")
 def health():
@@ -82,3 +105,68 @@ def schedules(db: Session = Depends(get_db)):
         }
         for item in items
     ]
+
+@app.get("/social-media")
+def listar_social_media(db: Session = Depends(get_db)):
+    """
+    Catálogo de redes sociales, usado por el frontend para armar el
+    combobox de selección al crear un schedule (id_sm + name_sm).
+    """
+    filas = crud.listar_social_media(db)
+    return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
+
+
+# ── Endpoints de Schedule ─────────────────────────────────────────────────────
+
+@app.get("/scheduler/jobs")
+def listar_jobs(db: Session = Depends(get_db)):
+    """Lista todos los schedules con el nombre de su red social."""
+    filas = crud.listar_schedules(db)
+    return [row._asdict() for row in filas]
+
+
+@app.get("/scheduler/jobs/{id_schedule}")
+def detalle_job(id_schedule: int, db: Session = Depends(get_db)):
+    """Detalle de un schedule por su id."""
+    fila = crud.obtener_schedule(db, id_schedule)
+    if fila is None:
+        raise HTTPException(status_code=404, detail=f"Schedule {id_schedule} no encontrado")
+    return fila._asdict()
+
+
+@app.post("/scheduler/jobs", status_code=201)
+def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
+    """Crea un schedule nuevo para una red social (id_sm debe ser único)."""
+    try:
+        nuevo = crud.crear_schedule(
+            db,
+            id_sm=payload.id_sm,
+            service_s=payload.service_s,
+            enabled_s=payload.enabled_s,
+            window_start_time_s=payload.window_start_time_s,
+            status_s=payload.status_s,
+        )
+        db.commit()
+        return {"id_schedule": nuevo.id_schedule, "mensaje": "Schedule creado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/scheduler/jobs/{id_schedule}")
+def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depends(get_db)):
+    """Actualiza parcialmente un schedule existente."""
+    campos = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not campos:
+        raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
+    try:
+        actualizado = crud.actualizar_schedule(db, id_schedule, **campos)
+        if actualizado is None:
+            raise HTTPException(status_code=404, detail=f"Schedule {id_schedule} no encontrado")
+        db.commit()
+        return {"id_schedule": actualizado.id_schedule, "mensaje": "Schedule actualizado correctamente"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
