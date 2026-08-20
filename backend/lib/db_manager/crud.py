@@ -143,6 +143,133 @@ def buscar_en_mensajes(session: Session, termino: str, limite: int = 50):
     )
 
 
+def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None):
+    """Base compartida de joins + filtros para el muestreo. Sin columnas
+    todavía: cada llamador decide qué traer (ver `muestrear_mensajes`)."""
+    query = (
+        session.query(Message.id_m)
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+    )
+    if fecha_inicio is not None:
+        query = query.filter(Message.date_m >= fecha_inicio)
+    if fecha_fin is not None:
+        query = query.filter(Message.date_m <= fecha_fin)
+    if id_sm is not None:
+        query = query.filter(SocialMedia.id_sm == id_sm)
+    return query
+
+
+def contar_mensajes_filtrados(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+):
+    """
+    Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
+
+    Reutiliza `_query_mensajes_filtrados` (la misma base de joins que usa
+    `muestrear_mensajes`) para que el número que ve el usuario antes de
+    muestrear coincida exactamente con el universo del que después se va a
+    elegir la muestra. Los joins son todos hacia el lado "uno" de la
+    relación (thread -> forum -> social_media), así que no hay fan-out y
+    `.count()` es seguro sin necesitar DISTINCT.
+    """
+    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm).count()
+
+
+def muestrear_mensajes(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 50,
+):
+    """
+    Devuelve una muestra aleatoria de mensajes (con su contexto de red social,
+    foro y thread) que cumplen los filtros dados. Pensada para una vista
+    rápida y representativa del corpus sin tener que recorrerlo entero.
+
+    Se hace en dos pasos a propósito:
+    1) Se ordena por RAND() una query que solo trae `id_m` (columna angosta,
+       indexada). Si se ordenara por RAND() la query con todas las columnas
+       —en particular `message_m`, que es TEXT—, MySQL/MariaDB necesita
+       armar una tabla temporal en disco con el texto completo de cada fila
+       candidata antes de poder ordenarla, lo cual es lento y en corpus
+       grandes puede directamente agotar el timeout.
+    2) Con los `cantidad` IDs ya elegidos, se trae el detalle completo
+       (JOIN + texto) solo para esas filas.
+    """
+    ids_muestreados = [
+        fila[0]
+        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm)
+        .order_by(func.rand())
+        .limit(cantidad)
+        .all()
+    ]
+    if not ids_muestreados:
+        return []
+
+    return (
+        session.query(
+            Message.id_m,
+            SocialMedia.name_sm.label("red_social"),
+            Forum.name_f.label("foro"),
+            Thread.name_t.label("thread"),
+            Message.date_m.label("fecha"),
+            Message.message_m.label("mensaje"),
+        )
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .filter(Message.id_m.in_(ids_muestreados))
+        .all()
+    )
+
+
+def estadisticas_mensajes_por_anio(session: Session, id_sm: int | None = None):
+    """
+    Cantidad de mensajes agrupados por año, opcionalmente filtrados por red
+    social. Pensado para alimentar un gráfico (torta, barras) de la
+    distribución temporal del corpus.
+    """
+    anio = func.year(Message.date_m).label("anio")
+    query = (
+        session.query(
+            anio,
+            func.count(Message.id_m).label("cantidad"),
+        )
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+    )
+    if id_sm is not None:
+        query = query.filter(SocialMedia.id_sm == id_sm)
+
+    return query.group_by(anio).order_by(anio).all()
+
+
+def estadisticas_mensajes_por_red_social(session: Session):
+    """
+    Cantidad de mensajes por red social. Complementa la estadística por año
+    para armar, por ejemplo, un gráfico de torta de participación por red.
+    """
+    return (
+        session.query(
+            SocialMedia.name_sm.label("red_social"),
+            func.count(Message.id_m).label("cantidad"),
+        )
+        .join(Forum, Forum.id_sm == SocialMedia.id_sm)
+        .join(Thread, Thread.id_f == Forum.id_f)
+        .join(Message, Message.id_t == Thread.id_t)
+        .group_by(SocialMedia.name_sm)
+        .order_by(func.count(Message.id_m).desc())
+        .all()
+    )
+
+
 def contar_registros(session: Session):
     """Resumen general: total de filas por tabla clave. Para op_resumen()."""
     return {
