@@ -49,11 +49,6 @@ def listar_social_media(session: Session):
     return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
 
 
-def listar_schedules(session: Session):
-    """Todos los schedules registrados, ordenados por ID."""
-    return session.query(Schedule).order_by(Schedule.id_schedule).all()
-
-
 def listar_foros(session: Session):
     """
     Foros con su red social y cantidad de threads.
@@ -271,14 +266,21 @@ def actualizar_schedule(
 ):
     """
     Actualiza los campos indicados de un schedule existente.
-    Campos modificables: service_s, enabled_s, window_start_time_s, status_s.
+    Campos modificables: service_s, enabled_s, window_start_time_s, status_s,
+    last_run_s.
     No hace commit: el llamador controla la transacción.
     Devuelve el objeto actualizado, o None si no existe.
     """
     schedule = session.query(Schedule).filter(Schedule.id_schedule == id_schedule).one_or_none()
     if schedule is None:
         return None
-    campos_permitidos = {"service_s", "enabled_s", "window_start_time_s", "status_s"}
+    campos_permitidos = {
+        "service_s",
+        "enabled_s",
+        "window_start_time_s",
+        "status_s",
+        "last_run_s",
+    }
     for campo, valor in campos.items():
         if campo in campos_permitidos:
             setattr(schedule, campo, valor)

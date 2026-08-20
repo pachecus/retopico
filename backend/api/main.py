@@ -9,7 +9,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
-from datetime import time
+from datetime import datetime, time
 from typing import Optional
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -31,12 +31,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="uy-social-topic-modeling API", version="0.1.0", lifespan=lifespan)
 
-
-def _serialize_temporal(value):
-    """Normaliza fechas/horas sin asumir un tipo concreto del driver."""
-    if value is None:
-        return None
-    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
 def get_db():
@@ -63,6 +57,7 @@ class ScheduleUpdate(BaseModel):
     enabled_s: Optional[bool] = None
     window_start_time_s: Optional[time] = None
     status_s: Optional[str] = None
+    last_run_s: Optional[datetime] = None
 
 
 # ── Endpoints generales ───────────────────────────────────────────────────────
@@ -87,24 +82,6 @@ def resumen(db: Session = Depends(get_db)):
     """Totales por tabla."""
     return crud.contar_registros(db)
 
-
-@app.get("/schedules")
-def schedules(db: Session = Depends(get_db)):
-    """Lista de schedules usados por el orquestador."""
-    items = crud.listar_schedules(db)
-    return [
-        {
-            "id_schedule": item.id_schedule,
-            "id_sm": item.id_sm,
-            "service_s": item.service_s,
-            "enabled_s": item.enabled_s,
-            "window_start_time": _serialize_temporal(item.window_start_time),
-            "last_run_s": _serialize_temporal(item.last_run_s),
-            "status_s": item.status_s,
-            "script_path": item.script_path,
-        }
-        for item in items
-    ]
 
 @app.get("/social-media")
 def listar_social_media(db: Session = Depends(get_db)):
