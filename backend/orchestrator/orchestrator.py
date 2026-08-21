@@ -82,15 +82,14 @@ def call_scraper(social_media, schedule_id):
 def main() -> None:
     check_connection()
     print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] orquestador arriba", flush=True)
-    
+
     while True:
         schedules = get_schedules()
 
-        # Obtener fecha y hora por separado
-        current_date = datetime.now(ZoneInfo('America/Montevideo')).strftime("%Y-%m-%d")
-        current_time = datetime.now(ZoneInfo('America/Montevideo')).strftime("%H:%M")
-
         for schedule in schedules:
+            # Obtener fecha y hora por separado. Va adentro del loop porque puede demorar en ejecutar scraper
+            current_date = datetime.now(ZoneInfo('America/Montevideo')).strftime("%Y-%m-%d")
+            current_time = datetime.now(ZoneInfo('America/Montevideo')).strftime("%H:%M")
 
             is_enabled = schedule["enabled_s"]
             already_ran = schedule["last_run_s"] and schedule["last_run_s"] >= current_date
