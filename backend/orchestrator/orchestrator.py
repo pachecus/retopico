@@ -25,35 +25,24 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 INTERVALO_SEGUNDOS = 300
 API_BASE_URL = os.getenv("API_BASE_URL", "http://api:8404")
 
-def mark_as_run(schedule_id):
-    """Marca un schedule como ejecutado."""
-    print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] Marcando schedule {schedule_id} como ejecutado", flush=True)
-    now_mvd = datetime.now(ZoneInfo("America/Montevideo")).strftime("%Y-%m-%dT%H:%M:%S")
+def change_schedule_status(schedule_id, status, last_error=None):
+    """Cambia el estado de un schedule en la API."""
+    payload = {"status_s": status}
+
+    if status in ["FINISHED", "ERROR"]:
+        now_mvd = datetime.now(ZoneInfo("America/Montevideo")).strftime("%Y-%m-%dT%H:%M:%S")
+        payload["last_run_s"] = now_mvd
+
+    if status == "ERROR" and last_error:
+        payload["last_error_s"] = last_error
+
     response = requests.patch(
         f"{API_BASE_URL}/scheduler/jobs/{schedule_id}",
-        json={"status_s": "FINISHED", "last_run_s": now_mvd},
+        json=payload,
         timeout=10,
     )
     response.raise_for_status()
 
-def mark_as_failed(schedule_id, error_message):
-    """Marca un schedule como fallido."""
-    now_mvd = datetime.now(ZoneInfo("America/Montevideo")).strftime("%Y-%m-%dT%H:%M:%S")
-    response = requests.patch(
-        f"{API_BASE_URL}/scheduler/jobs/{schedule_id}",
-        json={"status_s": "ERROR", "last_run_s": now_mvd, "last_error_s": error_message},
-        timeout=10,
-    )
-    response.raise_for_status()
-
-def mark_as_running(schedule_id):
-    """Marca un schedule como en ejecución."""
-    response = requests.patch(
-        f"{API_BASE_URL}/scheduler/jobs/{schedule_id}",
-        json={"status_s": "RUNNING"},
-        timeout=10,
-    )
-    response.raise_for_status()
 
 def get_schedules():
     """Consulta la API pública para obtener los schedules registrados."""
@@ -69,8 +58,8 @@ def placeholder_scraper():
 def call_scraper(social_media, schedule_id):
     """Llama al scraper correspondiente según la red social."""
     print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] Llamando al scraper para la red social: {social_media}", flush=True)
-    # TODO: aca van los scrapers de cada red social
 
+    # TODO: aca van los scrapers de cada red social
     social_media_map = {
         "Youtube": placeholder_scraper,
         "X": placeholder_scraper,
@@ -83,16 +72,17 @@ def call_scraper(social_media, schedule_id):
     scraper_function = social_media_map.get(social_media)
 
     if scraper_function:
-        mark_as_running(schedule_id)
+        change_schedule_status(schedule_id, "RUNNING")
         scraper_function()
-        mark_as_run(schedule_id)
+        change_schedule_status(schedule_id, "FINISHED")
     else:
         raise ValueError(f"No se reconoce la red social: {social_media}")
 
 
 def main() -> None:
     check_connection()
-    print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] orquestador arriba (sin tareas)", flush=True)
+    print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] orquestador arriba", flush=True)
+    
     while True:
         schedules = get_schedules()
 
@@ -114,7 +104,7 @@ def main() -> None:
                 try:
                     call_scraper(schedule["red_social"], schedule["id_schedule"])
                 except Exception as e:
-                    mark_as_failed(schedule["id_schedule"], str(e))
+                    change_schedule_status(schedule["id_schedule"], "ERROR", str(e))
                     print(f"[{datetime.now(ZoneInfo('America/Montevideo')):%Y-%m-%d %H:%M:%S}] Error al ejecutar tarea: {schedule['service_s']} - {str(e)}", flush=True)
 
         time.sleep(INTERVALO_SEGUNDOS)
