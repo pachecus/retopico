@@ -31,6 +31,7 @@ def upgrade() -> None:
     op.create_index('ix_message_versions_id_pp', 'message_versions', ['id_pp'], unique=False)
     op.create_index('ix_messages_date_m', 'messages', ['date_m'], unique=False)
     op.create_index('ix_messages_id_t', 'messages', ['id_t'], unique=False)
+    op.execute('ALTER TABLE run DROP PRIMARY KEY, ADD PRIMARY KEY (id_r)')
     op.alter_column('run', 'id_u',
                existing_type=mysql.TINYINT(display_width=4),
                nullable=True)
@@ -43,13 +44,28 @@ def downgrade() -> None:
     op.alter_column('run', 'id_u',
                existing_type=mysql.TINYINT(display_width=4),
                nullable=False)
+    op.execute('ALTER TABLE run DROP PRIMARY KEY, ADD PRIMARY KEY (id_r, id_u)')
+
+    # messages
+    op.drop_constraint('1', 'messages', type_='foreignkey')
     op.drop_index('ix_messages_id_t', table_name='messages')
     op.drop_index('ix_messages_date_m', table_name='messages')
+    op.create_foreign_key(op.f('1'), 'messages', 'thread', ['id_t'], ['id_t'])
+
+    # message_versions
+    op.drop_constraint('fk_message_versions_pipeline', 'message_versions', type_='foreignkey')
     op.drop_index('ix_message_versions_id_pp', table_name='message_versions')
     op.drop_index('ix_message_versions_date_mv', table_name='message_versions')
+    op.create_foreign_key('fk_message_versions_pipeline', 'message_versions', 'preprocessing_pipeline', ['id_pp'], ['id_pp'])
+
+    # message_dt
+    op.drop_constraint('1', 'message_dt', type_='foreignkey')
     op.drop_index('ix_message_dt_id_dt', table_name='message_dt')
-    op.add_column('dynamic_topics', sa.Column('id_u', mysql.TINYINT(display_width=4), autoincrement=False, nullable=False))
-    op.drop_constraint(None, 'dynamic_topics', type_='foreignkey')
+    op.create_foreign_key(op.f('1'), 'message_dt', 'dynamic_topics', ['id_dt'], ['id_dt'])
+
+    # dynamic_topics
+    op.add_column('dynamic_topics', sa.Column('id_u', mysql.TINYINT(display_width=4), autoincrement=False, nullable=False, server_default='0'))
+    op.drop_constraint('1', 'dynamic_topics', type_='foreignkey')
     op.create_foreign_key(op.f('1'), 'dynamic_topics', 'run', ['id_r', 'id_u'], ['id_r', 'id_u'])
     op.drop_index('ix_dynamic_topics_run', table_name='dynamic_topics')
     op.create_index(op.f('ix_dynamic_topics_run'), 'dynamic_topics', ['id_r', 'id_u'], unique=False)
