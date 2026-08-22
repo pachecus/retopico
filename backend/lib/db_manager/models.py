@@ -92,10 +92,6 @@ class Message(Base):
         # de la tabla. Es la tabla más grande del esquema, así que es donde
         # más impacta.
         Index("ix_messages_date_m", "date_m"),
-        # id_t es FK pero no forma parte de la PK de messages, así que sin
-        # este índice cualquier join/filtro por thread (traer todos los
-        # mensajes de un thread) escanea la tabla completa.
-        Index("ix_messages_id_t", "id_t"),
     )
 
     id_m = Column(BigIntPK, primary_key=True, autoincrement=True)
@@ -161,7 +157,6 @@ class MessageVersion(Base):
         # "todos los mensajes procesados con este pipeline") o por rango
         # de fecha necesita su propio índice.
         Index("ix_message_versions_date_mv", "date_mv"),
-        Index("ix_message_versions_id_pp", "id_pp"),
     )
 
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True, nullable=False)
@@ -221,9 +216,6 @@ class Run(Base):
 
 class DynamicTopic(Base):
     __tablename__ = "dynamic_topics"
-    __table_args__ = (
-        Index("ix_dynamic_topics_run", "id_r"),
-    )
 
     id_dt = Column(Integer, primary_key=True, autoincrement=True)
     id_r = Column(Integer, ForeignKey("run.id_r"), nullable=False)
@@ -248,12 +240,6 @@ class ThreadTopic(Base):
 
 class MessageTopic(Base):
     __tablename__ = "message_dt"
-    __table_args__ = (
-        # Mismo caso que message_versions: la PK compuesta (id_m, id_dt)
-        # no sirve para filtrar sólo por id_dt (ej. "todos los mensajes
-        # de este tópico dinámico").
-        Index("ix_message_dt_id_dt", "id_dt"),
-    )
 
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True)
     id_dt = Column(Integer, ForeignKey("dynamic_topics.id_dt"), primary_key=True)
