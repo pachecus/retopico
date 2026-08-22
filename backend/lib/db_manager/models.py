@@ -86,6 +86,13 @@ class Thread(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        # Sin este índice, cualquier filtro por rango de fechas (como el
+        # muestreo o las estadísticas por año) implica un escaneo completo
+        # de la tabla. Es la tabla más grande del esquema, así que es donde
+        # más impacta.
+        Index("ix_messages_date_m", "date_m"),
+    )
 
     id_m = Column(BigIntPK, primary_key=True, autoincrement=True)
     id_t = Column(Integer, ForeignKey("thread.id_t"), nullable=False)
@@ -144,6 +151,13 @@ class PipelineSequence(Base):
 
 class MessageVersion(Base):
     __tablename__ = "message_versions"
+    __table_args__ = (
+        # La PK compuesta (id_m, id_pp) sólo sirve como índice para
+        # búsquedas que arrancan por id_m; filtrar sólo por id_pp (ej.
+        # "todos los mensajes procesados con este pipeline") o por rango
+        # de fecha necesita su propio índice.
+        Index("ix_message_versions_date_mv", "date_mv"),
+    )
 
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True, nullable=False)
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), primary_key=True, nullable=False)
@@ -184,12 +198,11 @@ class Model(Base):
 class Run(Base):
     __tablename__ = "run"
 
-    # PK compuesta a propósito: un mismo id_r puede repetirse para varios
-    # id_u (cada par es una ejecución independiente, con su propio
-    # date_r/desc_r/topic_qtty_r/id_pp — no hay redundancia real entre
-    # filas que comparten id_r).
+    # id_r es la única PK (autoincrement) y por lo tanto identifica la
+    # ejecución de forma unívoca. id_u es sólo un FK para saber quién la
+    # corrió: NO forma parte de la PK.
     id_r = Column(Integer, primary_key=True, autoincrement=True)
-    id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"), primary_key=True)
+    id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"))
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), nullable=False)
     id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=False)
     date_r = Column(TIMESTAMP)
@@ -203,19 +216,13 @@ class Run(Base):
 
 class DynamicTopic(Base):
     __tablename__ = "dynamic_topics"
-    __table_args__ = (
-        ForeignKeyConstraint(["id_r", "id_u"], ["run.id_r", "run.id_u"]),
-        # InnoDB exige un índice sobre las columnas del FK compuesto. Si no se
-        # declara acá, lo crea solo con un nombre inventado (id_r_2) y alembic
-        # lo detecta como drift en cada base nueva.
-        Index("ix_dynamic_topics_run", "id_r", "id_u"),
-    )
 
     id_dt = Column(Integer, primary_key=True, autoincrement=True)
-    # FK compuesto: id_r solo ya no identifica una corrida única (ver Run.id_u).
-    id_r = Column(Integer, nullable=False)
-    id_u = Column(mysql.TINYINT(), nullable=False)
+    id_r = Column(Integer, ForeignKey("run.id_r"), nullable=False)
     name_dt = Column(String(100))
+    # No lleva id_u: el usuario que corrió el tópico se obtiene vía
+    # run.id_u haciendo join por id_r. Repetirlo acá sería una columna
+    # derivada/denormalizada sin necesidad
 
     run_1 = relationship("Run", back_populates="dynamic_topics_n")
     dt_thread = relationship("ThreadTopic", back_populates="thread_dt_dt")
