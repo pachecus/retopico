@@ -9,7 +9,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
-from datetime import time
+from datetime import time, date
 from typing import Optional
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -56,6 +56,43 @@ class ScheduleUpdate(BaseModel):
     enabled_s: Optional[bool] = None
     window_start_time_s: Optional[time] = None
     status_s: Optional[str] = None
+
+
+class ModuloPreprocesamientoCreate(BaseModel):
+    """Payload para dar de alta un módulo nuevo en el catálogo."""
+    name_p: str
+    version_p: str
+    desc_p: Optional[str] = None
+    params_p: Optional[dict] = None
+    date_p: Optional[date] = None
+
+
+class ModuloPreprocesamientoUpdate(BaseModel):
+    """Payload para editar un módulo existente (todos los campos opcionales).
+    `date_p` no se puede editar: es fija."""
+    name_p: Optional[str] = None
+    version_p: Optional[str] = None
+    desc_p: Optional[str] = None
+    params_p: Optional[dict] = None
+
+
+class PipelineCreate(BaseModel):
+    """Payload para crear un pipeline nuevo (sin pasos todavía)."""
+    name_pp: str
+    desc_pp: Optional[str] = None
+
+
+class PipelineUpdate(BaseModel):
+    """Payload para editar name_pp / desc_pp de un pipeline existente."""
+    name_pp: Optional[str] = None
+    desc_pp: Optional[str] = None
+
+
+class SecuenciaPipeline(BaseModel):
+    """Lista ordenada de id_p que define la secuencia completa de un pipeline.
+    Reemplaza la secuencia anterior entera: sirve tanto para armar un pipeline
+    nuevo como para agregar, quitar o reordenar pasos de uno existente."""
+    secuencia: list[int]
 
 
 # ── Endpoints generales ───────────────────────────────────────────────────────
@@ -225,6 +262,141 @@ def detalle_pipeline(id_pp: int, db: Session = Depends(get_db)):
             for p in pasos
         ],
     }
+
+
+# ── Endpoints de Preprocesamiento — escritura ─────────────────────────────────
+
+@app.post("/preprocessing/modules", status_code=201)
+def crear_modulo(payload: ModuloPreprocesamientoCreate, db: Session = Depends(get_db)):
+    """Da de alta un módulo nuevo en el catálogo de preprocesamiento."""
+    try:
+        nuevo = crud.crear_modulo_preprocesamiento(
+            db,
+            name_p=payload.name_p,
+            version_p=payload.version_p,
+            desc_p=payload.desc_p,
+            params_p=payload.params_p,
+            date_p=payload.date_p,
+        )
+        db.commit()
+        return {"id_p": nuevo.id_p, "mensaje": "Módulo creado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/preprocessing/modules/{id_p}")
+def actualizar_modulo(id_p: int, payload: ModuloPreprocesamientoUpdate, db: Session = Depends(get_db)):
+    """Actualiza parcialmente un módulo existente del catálogo."""
+    campos = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not campos:
+        raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
+    try:
+        actualizado = crud.actualizar_modulo_preprocesamiento(db, id_p, **campos)
+        if actualizado is None:
+            raise HTTPException(status_code=404, detail=f"Módulo {id_p} no encontrado")
+        db.commit()
+        return {"id_p": actualizado.id_p, "mensaje": "Módulo actualizado correctamente"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/preprocessing/modules/{id_p}")
+def eliminar_modulo(id_p: int, db: Session = Depends(get_db)):
+    """Borra un módulo del catálogo. Falla con 409 si está en uso en algún pipeline."""
+    try:
+        borrado = crud.eliminar_modulo_preprocesamiento(db, id_p)
+        if borrado is None:
+            raise HTTPException(status_code=404, detail=f"Módulo {id_p} no encontrado")
+        db.commit()
+        return {"mensaje": f"Módulo {id_p} eliminado correctamente"}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/preprocessing/pipelines", status_code=201)
+def crear_pipeline(payload: PipelineCreate, db: Session = Depends(get_db)):
+    """Crea un pipeline nuevo, sin pasos. Los pasos se cargan aparte con
+    PUT /preprocessing/pipelines/{id_pp}/sequence."""
+    try:
+        nuevo = crud.crear_pipeline(db, name_pp=payload.name_pp, desc_pp=payload.desc_pp)
+        db.commit()
+        return {"id_pp": nuevo.id_pp, "mensaje": "Pipeline creado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/preprocessing/pipelines/{id_pp}")
+def actualizar_pipeline(id_pp: int, payload: PipelineUpdate, db: Session = Depends(get_db)):
+    """Actualiza name_pp / desc_pp de un pipeline existente (no toca la secuencia)."""
+    campos = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not campos:
+        raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
+    try:
+        actualizado = crud.actualizar_pipeline(db, id_pp, **campos)
+        if actualizado is None:
+            raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
+        db.commit()
+        return {"id_pp": actualizado.id_pp, "mensaje": "Pipeline actualizado correctamente"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/preprocessing/pipelines/{id_pp}")
+def eliminar_pipeline(id_pp: int, db: Session = Depends(get_db)):
+    """Borra un pipeline y su secuencia. Falla con 409 si ya tiene mensajes
+    procesados o runs asociados."""
+    try:
+        borrado = crud.eliminar_pipeline(db, id_pp)
+        if borrado is None:
+            raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
+        db.commit()
+        return {"mensaje": f"Pipeline {id_pp} eliminado correctamente"}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/preprocessing/pipelines/{id_pp}/sequence")
+def reemplazar_secuencia(id_pp: int, payload: SecuenciaPipeline, db: Session = Depends(get_db)):
+    """
+    Reemplaza la secuencia completa de pasos de un pipeline por la lista
+    ordenada de `id_p` recibida (el `order_ps` sale de la posición en la
+    lista). Crear la secuencia inicial, agregar un paso, quitar uno o
+    reordenarlos son todos casos de este mismo endpoint.
+    """
+    try:
+        actualizado = crud.reemplazar_secuencia_pipeline(db, id_pp, payload.secuencia)
+        if actualizado is None:
+            raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
+        db.commit()
+        return {"id_pp": actualizado.id_pp, "mensaje": "Secuencia actualizada correctamente"}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ── Endpoints de Sandbox (comparador antes/después) ───────────────────────────
