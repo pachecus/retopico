@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule,
+    MessageVersion, Schedule, Preprocessing, PipelineSequence,
+    PreprocessingPipeline,
 )
 
 
@@ -279,3 +280,145 @@ def actualizar_schedule(
             setattr(schedule, campo, valor)
     session.flush()
     return schedule
+
+def listar_modulos_preprocesamiento(session: Session):
+    """Módulos + cantidad de pipelines donde aparecen, para la columna 'usado en N pipelines'."""
+    return (
+        session.query(
+            Preprocessing.id_p, Preprocessing.name_p, Preprocessing.version_p,
+            Preprocessing.desc_p, Preprocessing.date_p,
+            func.count(PipelineSequence.id_pp).label("pipelines_count"),
+        )
+        .outerjoin(PipelineSequence, PipelineSequence.id_p == Preprocessing.id_p)
+        .group_by(Preprocessing.id_p)
+        .order_by(Preprocessing.name_p)
+        .all()
+    )
+
+def obtener_modulo_preprocesamiento(session: Session, id_p: int):
+    return session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
+
+def listar_pipelines(session: Session):
+    return (
+        session.query(
+            PreprocessingPipeline.id_pp, PreprocessingPipeline.name_pp,
+            PreprocessingPipeline.desc_pp,
+            func.count(PipelineSequence.id_p).label("steps_count"),
+        )
+        .outerjoin(PipelineSequence, PipelineSequence.id_pp == PreprocessingPipeline.id_pp)
+        .group_by(PreprocessingPipeline.id_pp)
+        .order_by(PreprocessingPipeline.name_pp)
+        .all()
+    )
+
+def obtener_pipeline_con_pasos(session: Session, id_pp: int):
+    """Pipeline + sus pasos ordenados por order_ps, con el detalle del módulo (join a Preprocessing)."""
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    pasos = (
+        session.query(
+            PipelineSequence.order_ps, Preprocessing.id_p, Preprocessing.name_p,
+            Preprocessing.version_p, Preprocessing.params_p,
+        )
+        .join(Preprocessing, Preprocessing.id_p == PipelineSequence.id_p)
+        .filter(PipelineSequence.id_pp == id_pp)
+        .order_by(PipelineSequence.order_ps)
+        .all()
+    )
+    return pipeline, pasos
+
+
+# ============================================================
+# SANDBOX — Comparador de mensajes (antes/después de un pipeline)
+# ============================================================
+
+def _query_mensajes_procesados(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+):
+    """Base compartida: mensajes que ya tienen una versión limpia para el
+    pipeline `id_pp` dado, con los mismos filtros que `_query_mensajes_filtrados`
+    (fecha, red social). El JOIN a `MessageVersion` es lo que restringe el
+    universo a "ya procesados por este pipeline" en vez de todo el corpus."""
+    query = (
+        session.query(Message.id_m)
+        .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+    )
+    if fecha_inicio is not None:
+        query = query.filter(Message.date_m >= fecha_inicio)
+    if fecha_fin is not None:
+        query = query.filter(Message.date_m <= fecha_fin)
+    if id_sm is not None:
+        query = query.filter(SocialMedia.id_sm == id_sm)
+    return query
+
+
+def contar_mensajes_procesados(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+):
+    """Cantidad de mensajes ya procesados por el pipeline `id_pp`, dentro del
+    filtro dado. Análogo a `contar_mensajes_filtrados` pero acotado a lo que
+    ya tiene `message_versions` para ese pipeline (universo del sandbox)."""
+    return _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm).count()
+
+
+def muestrear_comparacion_mensajes(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 10,
+):
+    """
+    Muestra aleatoria de mensajes ya procesados por el pipeline `id_pp`,
+    devolviendo el texto original (`message_m`) y el limpio
+    (`clean_message_mv`) lado a lado, para el split-screen del sandbox.
+
+    Mismo patrón en dos pasos que `muestrear_mensajes`: primero se eligen
+    los IDs por RAND() sobre una columna angosta, después se trae el detalle
+    completo (los dos textos) solo para esos IDs.
+    """
+    ids_muestreados = [
+        fila[0]
+        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
+        .order_by(func.rand())
+        .limit(cantidad)
+        .all()
+    ]
+    if not ids_muestreados:
+        return []
+
+    return (
+        session.query(
+            Message.id_m,
+            SocialMedia.name_sm.label("red_social"),
+            Forum.name_f.label("foro"),
+            Thread.name_t.label("thread"),
+            Message.date_m.label("fecha"),
+            Message.message_m.label("mensaje_original"),
+            MessageVersion.clean_message_mv.label("mensaje_limpio"),
+            MessageVersion.date_mv.label("fecha_procesado"),
+        )
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
+        .filter(Message.id_m.in_(ids_muestreados))
+        .all()
+    )
