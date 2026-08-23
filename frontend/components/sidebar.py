@@ -54,6 +54,11 @@ def render_sidebar() -> None:
         st.page_link("pages/1_Scheduler.py", label="📅 Scheduler")
         st.page_link("pages/2_Mensajes.py",  label="💬 Mensajes")
         st.page_link("pages/3_Topicos.py",   label="🧠 Tópicos")
+
+        st.markdown("**Preprocesamiento**")
+        st.page_link("pages/4_M_Preprocesamiento.py", label="🧩 Módulos")
+        st.page_link("pages/5_Pipelines.py",           label="🔀 Pipelines")
+        st.page_link("pages/6_Sandbox.py",             label="🧪 Sandbox")
         st.divider()
 
         # ── Info ─────────────────────────────────────────────────────────────
