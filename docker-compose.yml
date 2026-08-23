@@ -5,6 +5,10 @@ services:
     # `unless-stopped` y no `always`: si parás el contenedor a propósito, se
     # queda parado. Mismo criterio para los cuatro servicios.
     restart: unless-stopped
+    # El buffer pool es donde InnoDB cachea páginas de datos e índices. El
+    # default de fábrica son 128 MB, y solo `messages` ya pesa más de 1 GB:
+    # cualquier consulta que la recorra desaloja todo y termina yendo a disco.
+    command: --innodb-buffer-pool-size=1G
     environment:
       # Se interpola desde el .env de la raíz (gitignoreado) para no versionar
       # la credencial. El `:?` corta el `up` con un mensaje claro si falta,
