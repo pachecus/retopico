@@ -10,6 +10,8 @@ ni la cierra ella misma) para que quien la llama controle el ciclo de
 vida de la transacción (commit/rollback) según el caso de uso.
 """
 
+import random
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -144,20 +146,34 @@ def buscar_en_mensajes(session: Session, termino: str, limite: int = 50):
 
 
 def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None):
-    """Base compartida de joins + filtros para el muestreo. Sin columnas
-    todavía: cada llamador decide qué traer (ver `muestrear_mensajes`)."""
-    query = (
-        session.query(Message.id_m)
-        .join(Thread, Thread.id_t == Message.id_t)
-        .join(Forum, Forum.id_f == Thread.id_f)
-        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
-    )
+    """Base compartida de filtros para el muestreo y el conteo. Sin columnas
+    todavía: cada llamador decide qué traer (ver `muestrear_mensajes`).
+
+    Los joins hacia thread/forum se agregan SOLO si hay que filtrar por red
+    social. Cuando no se filtra no aportan nada —todo mensaje cuelga de alguna
+    red— pero cambian el plan: el optimizador entra por `forum`, baja a
+    `thread` y llega a `messages` por `id_t`, resolviendo `date_m` fila por
+    fila en vez de usar `ix_messages_date_m`. Medido sobre el corpus real,
+    contar un rango de un año pasaba de ~1 s a ~50 s por tener los joins
+    puestos siempre.
+
+    Tampoco se joinea `social_media`: `forum.id_sm` ya es la FK, así que
+    filtrar por ahí evita una tabla más en el plan.
+    """
+    query = session.query(Message.id_m)
+
+    if id_sm is not None:
+        query = (
+            query
+            .join(Thread, Thread.id_t == Message.id_t)
+            .join(Forum, Forum.id_f == Thread.id_f)
+            .filter(Forum.id_sm == id_sm)
+        )
+
     if fecha_inicio is not None:
         query = query.filter(Message.date_m >= fecha_inicio)
     if fecha_fin is not None:
         query = query.filter(Message.date_m <= fecha_fin)
-    if id_sm is not None:
-        query = query.filter(SocialMedia.id_sm == id_sm)
     return query
 
 
@@ -170,14 +186,69 @@ def contar_mensajes_filtrados(
     """
     Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
 
-    Reutiliza `_query_mensajes_filtrados` (la misma base de joins que usa
+    Reutiliza `_query_mensajes_filtrados` (la misma base que usa
     `muestrear_mensajes`) para que el número que ve el usuario antes de
     muestrear coincida exactamente con el universo del que después se va a
-    elegir la muestra. Los joins son todos hacia el lado "uno" de la
-    relación (thread -> forum -> social_media), así que no hay fan-out y
+    elegir la muestra. Cuando hay filtro de red social los joins son hacia el
+    lado "uno" de la relación (thread -> forum), así que no hay fan-out y
     `.count()` es seguro sin necesitar DISTINCT.
     """
     return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm).count()
+
+
+# Cuántos IDs candidatos se sortean por cada mensaje pedido. Con el corpus
+# actual (~93% de densidad en id_m) un factor de 20 llena la muestra de una
+# pasada incluso con filtros que dejan afuera el 90% de las filas.
+CANDIDATOS_POR_MENSAJE = 20
+
+
+def _elegir_ids_al_azar(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 50,
+) -> list[int]:
+    """
+    Elige `cantidad` id_m al azar entre los que cumplen el filtro.
+
+    No usa ORDER BY RAND(): eso obliga a generar un número aleatorio para cada
+    una de las filas candidatas y ordenarlas todas para quedarse con unas
+    pocas. Sobre el corpus entero medía más de 55 s, aun trayendo solo `id_m`.
+
+    En su lugar sortea IDs en el rango de la PK y los busca directo. Como id_m
+    es autoincrement y casi denso, la mayoría existe; se piden de más para
+    absorber los huecos y las filas que el filtro descarta. Esa búsqueda por
+    PK tarda menos de un segundo.
+
+    Si el filtro es tan selectivo que el sorteo no llega a llenar la muestra
+    (por ejemplo un año viejo, con pocos miles de mensajes), cae al ORDER BY
+    RAND() de siempre — que sobre un conjunto chico es instantáneo.
+    """
+    max_id = session.query(func.max(Message.id_m)).scalar()
+    if max_id is None:
+        return []
+
+    cuantos = min(cantidad * CANDIDATOS_POR_MENSAJE, max_id)
+    candidatos = random.sample(range(1, max_id + 1), cuantos)
+
+    ids = [
+        fila[0]
+        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm)
+        .filter(Message.id_m.in_(candidatos))
+        .limit(cantidad)
+        .all()
+    ]
+    if len(ids) >= cantidad:
+        return ids
+
+    return [
+        fila[0]
+        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm)
+        .order_by(func.rand())
+        .limit(cantidad)
+        .all()
+    ]
 
 
 def muestrear_mensajes(
@@ -193,22 +264,15 @@ def muestrear_mensajes(
     rápida y representativa del corpus sin tener que recorrerlo entero.
 
     Se hace en dos pasos a propósito:
-    1) Se ordena por RAND() una query que solo trae `id_m` (columna angosta,
-       indexada). Si se ordenara por RAND() la query con todas las columnas
-       —en particular `message_m`, que es TEXT—, MySQL/MariaDB necesita
-       armar una tabla temporal en disco con el texto completo de cada fila
-       candidata antes de poder ordenarla, lo cual es lento y en corpus
-       grandes puede directamente agotar el timeout.
-    2) Con los `cantidad` IDs ya elegidos, se trae el detalle completo
-       (JOIN + texto) solo para esas filas.
+    1) Se eligen los `id_m` (columna angosta, indexada) con
+       `_elegir_ids_al_azar`. Si se ordenara por RAND() la query con todas las
+       columnas —en particular `message_m`, que es TEXT—, MySQL/MariaDB
+       necesita armar una tabla temporal en disco con el texto completo de
+       cada fila candidata antes de poder ordenarla.
+    2) Con los IDs ya elegidos, se trae el detalle completo (JOIN + texto)
+       solo para esas filas.
     """
-    ids_muestreados = [
-        fila[0]
-        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm)
-        .order_by(func.rand())
-        .limit(cantidad)
-        .all()
-    ]
+    ids_muestreados = _elegir_ids_al_azar(session, fecha_inicio, fecha_fin, id_sm, cantidad)
     if not ids_muestreados:
         return []
 
@@ -236,17 +300,18 @@ def estadisticas_mensajes_por_anio(session: Session, id_sm: int | None = None):
     distribución temporal del corpus.
     """
     anio = func.year(Message.date_m).label("anio")
-    query = (
-        session.query(
-            anio,
-            func.count(Message.id_m).label("cantidad"),
-        )
-        .join(Thread, Thread.id_t == Message.id_t)
-        .join(Forum, Forum.id_f == Thread.id_f)
-        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
-    )
+    query = session.query(anio, func.count(Message.id_m).label("cantidad"))
+
+    # Mismo criterio que en `_query_mensajes_filtrados`: los joins solo se
+    # agregan si hay que filtrar por red social. Sin filtro no aportan nada y
+    # arruinan el plan — medido, la consulta pasaba de ~10 s a más de 55 s.
     if id_sm is not None:
-        query = query.filter(SocialMedia.id_sm == id_sm)
+        query = (
+            query
+            .join(Thread, Thread.id_t == Message.id_t)
+            .join(Forum, Forum.id_f == Thread.id_f)
+            .filter(Forum.id_sm == id_sm)
+        )
 
     return query.group_by(anio).order_by(anio).all()
 
