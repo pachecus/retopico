@@ -334,6 +334,176 @@ def obtener_pipeline_con_pasos(session: Session, id_pp: int):
 
 
 # ============================================================
+# PREPROCESAMIENTO — ESCRITURA
+# ============================================================
+
+def crear_modulo_preprocesamiento(
+    session: Session,
+    name_p: str,
+    version_p: str,
+    desc_p: str | None = None,
+    params_p: dict | None = None,
+    date_p=None,
+):
+    """Da de alta un módulo nuevo en el catálogo de preprocesamiento.
+    No hace commit: el llamador controla la transacción."""
+    nuevo = Preprocessing(
+        name_p=name_p,
+        version_p=version_p,
+        desc_p=desc_p,
+        params_p=params_p,
+        date_p=date_p,
+    )
+    session.add(nuevo)
+    session.flush()  # para que nuevo.id_p quede disponible sin necesidad de commit
+    return nuevo
+
+
+def actualizar_modulo_preprocesamiento(session: Session, id_p: int, **campos):
+    """
+    Actualiza los campos indicados de un módulo existente.
+    Campos modificables: name_p, desc_p, version_p, params_p.
+    `date_p` no se toca acá a propósito: es fijo, registra cuándo se definió
+    el paso y no debería cambiar al editarlo.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    modulo = session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
+    if modulo is None:
+        return None
+    campos_permitidos = {"name_p", "desc_p", "version_p", "params_p"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(modulo, campo, valor)
+    session.flush()
+    return modulo
+
+
+def eliminar_modulo_preprocesamiento(session: Session, id_p: int):
+    """
+    Borra un módulo del catálogo. Lanza ValueError si el módulo está en uso
+    en algún pipeline (hay que sacarlo de la secuencia antes de borrarlo, para
+    no dejar pipelines con pasos huérfanos).
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    modulo = session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
+    if modulo is None:
+        return None
+    en_uso = session.query(PipelineSequence).filter(PipelineSequence.id_p == id_p).count()
+    if en_uso:
+        raise ValueError(
+            f"El módulo {id_p} está en uso en {en_uso} pipeline(s); sacalo de ahí antes de borrarlo."
+        )
+    session.delete(modulo)
+    session.flush()
+    return modulo
+
+
+def crear_pipeline(session: Session, name_pp: str, desc_pp: str | None = None):
+    """
+    Crea un pipeline nuevo, sin pasos. Los pasos se agregan después con
+    `reemplazar_secuencia_pipeline`.
+    No hace commit: el llamador controla la transacción.
+    """
+    nuevo = PreprocessingPipeline(name_pp=name_pp, desc_pp=desc_pp)
+    session.add(nuevo)
+    session.flush()  # para que nuevo.id_pp quede disponible sin necesidad de commit
+    return nuevo
+
+
+def actualizar_pipeline(session: Session, id_pp: int, **campos):
+    """
+    Actualiza name_pp / desc_pp de un pipeline existente.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    campos_permitidos = {"name_pp", "desc_pp"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(pipeline, campo, valor)
+    session.flush()
+    return pipeline
+
+
+def eliminar_pipeline(session: Session, id_pp: int):
+    """
+    Borra un pipeline junto con su secuencia de pasos. Lanza ValueError si el
+    pipeline ya tiene mensajes procesados (`message_versions`) o runs
+    asociados, para no perder trazabilidad de resultados ya generados.
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    if pipeline.messages_clean_n or pipeline.run_n:
+        raise ValueError(
+            f"El pipeline {id_pp} ya tiene mensajes procesados o runs asociados; no se puede borrar."
+        )
+    session.query(PipelineSequence).filter(PipelineSequence.id_pp == id_pp).delete()
+    session.delete(pipeline)
+    session.flush()
+    return pipeline
+
+
+def reemplazar_secuencia_pipeline(session: Session, id_pp: int, secuencia: list[int]):
+    """
+    Reemplaza por completo la secuencia de pasos de un pipeline.
+
+    `secuencia` es una lista ordenada de `id_p`; la posición en la lista
+    define `order_ps` (empezando en 1). Cubre en una sola operación los casos
+    de agregar, quitar y reordenar pasos: siempre se manda la lista final
+    deseada.
+
+    No permite módulos repetidos, porque la PK de `pipeline_sequence` es
+    (id_p, id_pp): un mismo módulo no puede aparecer dos veces en el mismo
+    pipeline. Tampoco permite `id_p` que no existan en el catálogo.
+
+    Borra la secuencia anterior y crea la nueva dentro de la misma
+    transacción (no hace commit acá), para no dejar el pipeline en un estado
+    intermedio si algo falla a mitad de camino.
+
+    Devuelve el pipeline, o None si no existe.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+
+    if len(secuencia) != len(set(secuencia)):
+        raise ValueError("Un mismo módulo no puede aparecer más de una vez en el pipeline.")
+
+    if secuencia:
+        existentes = {
+            id_p
+            for (id_p,) in session.query(Preprocessing.id_p)
+            .filter(Preprocessing.id_p.in_(secuencia))
+            .all()
+        }
+        faltantes = set(secuencia) - existentes
+        if faltantes:
+            raise ValueError(f"Módulo(s) inexistente(s): {sorted(faltantes)}")
+
+    session.query(PipelineSequence).filter(PipelineSequence.id_pp == id_pp).delete()
+    session.flush()
+    for orden, id_p in enumerate(secuencia, start=1):
+        session.add(PipelineSequence(id_p=id_p, id_pp=id_pp, order_ps=orden))
+    session.flush()
+    return pipeline
+
+
+# ============================================================
 # SANDBOX — Comparador de mensajes (antes/después de un pipeline)
 # ============================================================
 
