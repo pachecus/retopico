@@ -11,14 +11,19 @@ import os
 import sys
 from datetime import datetime, time
 
-import requests
 import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from components.api import fetch
 from components.sidebar import render_sidebar
-
-API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
+from components.ui import (
+    ESTADOS,
+    ESTADOS_REACTIVABLES,
+    badge_estado,
+    formatear_corrida,
+    render_log,
+)
 
 st.set_page_config(
     page_title="Scheduler — uy-social",
@@ -27,10 +32,9 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Opciones fijas para los combobox. Ajustá esta lista a los valores
-# reales que use tu orquestador (idle, running, success, error, etc.)
-ESTADOS_STATUS = ["idle", "running", "success", "error", "paused"]
-OTRO_STATUS = "Otro (personalizado)"
+# Cada cuánto se refresca sola la lista de jobs. El scraping es lento y sus
+# cambios de estado son poco frecuentes, así que no hace falta ir rápido.
+REFRESCO_JOBS = "10s"
 
 # ── Estilos específicos de esta página ────────────────────────────────────────
 st.markdown(
@@ -76,32 +80,6 @@ render_sidebar()
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
-def fetch(endpoint: str, method: str = "GET", payload: dict | None = None):
-    """Llama a la API y devuelve (data, error_msg)."""
-    url = f"{API_BASE}{endpoint}"
-    try:
-        if method == "GET":
-            r = requests.get(url, timeout=10)
-        elif method == "POST":
-            r = requests.post(url, json=payload, timeout=10)
-        elif method == "PATCH":
-            r = requests.patch(url, json=payload, timeout=10)
-        elif method == "DELETE":
-            r = requests.delete(url, timeout=10)
-        else:
-            return None, "Método HTTP no soportado"
-        r.raise_for_status()
-        return r.json(), None
-    except requests.exceptions.ConnectionError:
-        return None, f"No se puede conectar a la API en `{API_BASE}`."
-    except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
-
-
 def parse_hora(valor):
     """Convierte lo que venga de la API (string, None, time) a un time válido
     para st.time_input, o None si no se puede interpretar."""
@@ -218,12 +196,12 @@ with tab_jobs:
                     st.markdown(
                         f"""
                         <div class='job-card'>
-                            <h4>#{job['id_schedule']} &nbsp; {job['service_s']} &nbsp;
+                            <h4>{job['service_s']} &nbsp;
                                 <span class='{badge_class}'>{badge_text}</span>
                             </h4>
                             <p>
                                 <strong>Red social:</strong> {job['red_social']} &nbsp;|&nbsp;
-                                <strong>Estado:</strong> {job.get('status_s') or '—'} &nbsp;|&nbsp;
+                                <strong>Estado:</strong> {badge_estado(job.get('status_s'))} &nbsp;|&nbsp;
                                 <strong>Inicio ventana:</strong> {win_start} &nbsp;|&nbsp;
                                 <strong>Último run:</strong> {last_run}
                             </p>
@@ -252,9 +230,30 @@ with tab_jobs:
                             )
                             st.rerun()
 
+                    # ERROR es terminal: el orquestador no lo rearma nunca. Sin
+                    # este botón, un job que falló queda muerto y la única forma
+                    # de revivirlo sería tocar la base a mano.
+                    if job.get("status_s") in ESTADOS_REACTIVABLES:
+                        if st.button(
+                            "🔄 Reactivar",
+                            key=f"reactivar_{job['id_schedule']}",
+                            use_container_width=True,
+                            help="Vuelve a poner el job en READY para que el orquestador lo levante.",
+                        ):
+                            _, react_err = fetch(
+                                f"/scheduler/jobs/{job['id_schedule']}",
+                                method="PATCH",
+                                payload={"status_s": "READY"},
+                            )
+                            if react_err:
+                                st.error(react_err)
+                            else:
+                                st.toast("Job reactivado: vuelve a estar en READY.", icon="✅")
+                                st.rerun()
+
                 # ── Edición inline del job (mejora de navegabilidad: no hay
                 # que salir de la lista ni ir a otra página para editar) ──────
-                with st.expander(f"✏️ Editar job #{job['id_schedule']}"):
+                with st.expander(f"✏️ Editar «{job['service_s']}»"):
                     with st.form(f"form_editar_{job['id_schedule']}"):
                         col_e1, col_e2 = st.columns(2)
 
@@ -266,27 +265,16 @@ with tab_jobs:
                             )
 
                         with col_e2:
-                            status_actual = job.get("status_s") or ESTADOS_STATUS[0]
-                            opciones_status = ESTADOS_STATUS + [OTRO_STATUS]
-                            idx_status = (
-                                opciones_status.index(status_actual)
-                                if status_actual in ESTADOS_STATUS
-                                else len(ESTADOS_STATUS)
-                            )
-                            edit_status_sel = st.selectbox(
+                            # El estado es un ENUM cerrado en la base: cualquier
+                            # valor fuera de estos cinco hace fallar el UPDATE.
+                            status_actual = job.get("status_s") or ESTADOS[0]
+                            edit_status_final = st.selectbox(
                                 "Estado",
-                                opciones_status,
-                                index=idx_status,
+                                ESTADOS,
+                                index=ESTADOS.index(status_actual) if status_actual in ESTADOS else 0,
                                 key=f"edit_status_sel_{job['id_schedule']}",
+                                help="RUNNING lo maneja el orquestador; ponerlo a mano deja el job trabado.",
                             )
-                            if edit_status_sel == OTRO_STATUS:
-                                edit_status_final = st.text_input(
-                                    "Estado personalizado",
-                                    value=status_actual if status_actual not in ESTADOS_STATUS else "",
-                                    key=f"edit_status_custom_{job['id_schedule']}",
-                                )
-                            else:
-                                edit_status_final = edit_status_sel
 
                             edit_window_start = st.time_input(
                                 "Inicio de ventana",
@@ -313,6 +301,33 @@ with tab_jobs:
                                 st.toast("Job actualizado correctamente.", icon="✅")
                                 st.rerun()
 
+                # ── Logs de las corridas de este job ──────────────────────────
+                # Desde que `last_error_s` salió del esquema, el motivo de un
+                # fallo vive únicamente acá.
+                with st.expander(f"📄 Logs de «{job['service_s']}»"):
+                    corridas, logs_err = fetch(f"/scheduler/jobs/{job['id_schedule']}/logs")
+                    if logs_err:
+                        st.error(logs_err)
+                    elif not corridas:
+                        st.caption("Este job todavía no registró ninguna corrida.")
+                    else:
+                        # El nombre del archivo lleva la fecha; se muestra como
+                        # fecha y no como `schedule_1_20260824_030000`.
+                        corrida = st.selectbox(
+                            "Corrida",
+                            corridas,
+                            format_func=formatear_corrida,
+                            key=f"corrida_{job['id_schedule']}",
+                            help="De la más reciente a la más vieja.",
+                        )
+                        detalle, det_err = fetch(
+                            f"/scheduler/jobs/{job['id_schedule']}/logs/{corrida}"
+                        )
+                        if det_err:
+                            st.error(det_err)
+                        else:
+                            render_log(detalle["lineas"])
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — CREAR NUEVO JOB
 # ══════════════════════════════════════════════════════════════════════════════
@@ -332,14 +347,18 @@ with tab_nuevo:
                     sm for sm in social_medias if sm.get("id_sm") not in ids_sm_usados
                 ]
                 if disponibles:
+                    # Diccionario y no un `next(...)`: el selectbox recuerda su
+                    # valor entre reruns, y si esa red ya no está disponible
+                    # (alguien le creó un schedule mientras tanto) un `next` sin
+                    # default larga StopIteration y se cae la página.
+                    nombres_sm = {
+                        sm["id_sm"]: sm.get("name_sm", f"#{sm['id_sm']}")
+                        for sm in disponibles
+                    }
                     id_sm = st.selectbox(
                         "Red social",
-                        options=[sm["id_sm"] for sm in disponibles],
-                        format_func=lambda i: next(
-                            sm.get("name_sm", f"#{i}")
-                            for sm in disponibles
-                            if sm["id_sm"] == i
-                        ),
+                        options=list(nombres_sm),
+                        format_func=lambda i: nombres_sm.get(i, f"#{i}"),
                         help="Solo se muestran redes sociales que todavía no tienen un schedule.",
                     )
                 else:
@@ -373,16 +392,11 @@ with tab_nuevo:
                 value=time(0, 0, 0),
             )
         with col_d:
-            status_sel = st.selectbox(
-                "Estado inicial (opcional)",
-                ["(sin definir)"] + ESTADOS_STATUS + [OTRO_STATUS],
-            )
-            if status_sel == OTRO_STATUS:
-                status_s = st.text_input("Estado personalizado", placeholder="ej. en_espera")
-            elif status_sel == "(sin definir)":
-                status_s = ""
-            else:
-                status_s = status_sel
+            # Un job nuevo nace armado y esperando su hora. No se ofrece elegir
+            # otro estado: encolarlo en FINISHED o en ERROR sería crear algo que
+            # el orquestador no va a levantar.
+            st.markdown("<div style='margin-top:.4rem'></div>", unsafe_allow_html=True)
+            st.info("El job se crea en **READY**: queda armado esperando su hora.", icon="ℹ️")
 
         submitted = st.form_submit_button("💾 Crear job", use_container_width=True)
 
@@ -397,7 +411,6 @@ with tab_nuevo:
                     "service_s": service_s,
                     "enabled_s": enabled_s,
                     "window_start_time_s": window_start.strftime("%H:%M:%S") if window_start else "00:00:00",
-                    "status_s": status_s or None,
                 }
                 resultado, create_err = fetch("/scheduler/jobs", method="POST", payload=payload)
                 if create_err:

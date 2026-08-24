@@ -39,7 +39,7 @@ def ejecutar(run, log: JobLog) -> None:
     incluido el rango de fechas.
     """
     tipo = "preprocesamiento" if run.id_mdl is None else "modelo"
-    corpus = "corpus completo" if run.id_ss is None else f"snapshot:{run.id_ss}"
+    corpus = run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo"
     log.warning("stub", tipo=tipo, corpus=corpus,
                 detalle="todavía no existe lib/nlp_processor")
     time.sleep(5)
@@ -58,16 +58,25 @@ def ciclo() -> None:
         if run is None:
             return
 
+        # Nombres y no ids: el log lo lee una persona desde el frontend, y un
+        # `pipeline=1` no le dice nada a nadie. Las relaciones se resuelven con
+        # una consulta más por corrida, que al lado de lo que dura una corrida
+        # de verdad no se nota.
         log = JobLog(
             "processing",
             nombre_corrida_run(run.id_r),
             job=f"run:{run.id_r}",
-            pipeline=run.id_pp,
+            pipeline=run.preprocessing_pipeline_1.name_pp if run.preprocessing_pipeline_1 else None,
         )
 
         crud.iniciar_run(session, run.id_r)
         session.commit()
-        log.info("start", model=run.id_mdl, snapshot=run.id_ss)
+        log.info(
+            "start",
+            corrida=run.desc_r or f"Corrida {run.id_r}",
+            modelo=run.model_1.name_mdl if run.model_1 else "sin modelo",
+            corpus=run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo",
+        )
 
         try:
             ejecutar(run, log)

@@ -13,11 +13,11 @@ vida de la transacción (commit/rollback) según el caso de uso.
 from datetime import timedelta
 
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Snapshot, Run,
+    MessageVersion, Schedule, Snapshot, Run, Model, PreprocessingPipeline,
 )
 
 
@@ -365,14 +365,49 @@ def actualizar_schedule(
 # RUN
 # ============================================================
 
+def _run_con_nombres(session: Session):
+    """Query de runs con sus relaciones ya cargadas.
+
+    Con `joinedload` en vez de lazy loading: la vista muestra el nombre del
+    pipeline, del modelo y del snapshot de cada corrida, y sin esto cada fila
+    dispararía cuatro consultas más.
+    """
+    return session.query(Run).options(
+        joinedload(Run.preprocessing_pipeline_1),
+        joinedload(Run.model_1),
+        joinedload(Run.snapshot_1),
+        joinedload(Run.user_1),
+    )
+
+
 def listar_runs(session: Session):
     """Todas las corridas, de la más nueva a la más vieja."""
-    return session.query(Run).order_by(Run.id_r.desc()).all()
+    return _run_con_nombres(session).order_by(Run.id_r.desc()).all()
 
 
 def obtener_run(session: Session, id_r: int):
     """Una corrida por su PK. Devuelve None si no existe."""
-    return session.query(Run).filter(Run.id_r == id_r).one_or_none()
+    return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
+
+
+# ============================================================
+# CATÁLOGOS
+# ============================================================
+# Los usa el frontend para armar los combos: nadie elige un pipeline escribiendo
+# su id.
+
+def listar_pipelines(session: Session):
+    """Pipelines de preprocesamiento disponibles."""
+    return (
+        session.query(PreprocessingPipeline)
+        .order_by(PreprocessingPipeline.id_pp)
+        .all()
+    )
+
+
+def listar_modelos(session: Session):
+    """Modelos de tópicos disponibles."""
+    return session.query(Model).order_by(Model.id_mdl).all()
 
 
 def crear_run(

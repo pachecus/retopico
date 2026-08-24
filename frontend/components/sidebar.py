@@ -52,6 +52,8 @@ def render_sidebar() -> None:
         st.markdown("**Navegación**")
         st.page_link("app.py",               label="🏠 Dashboard")
         st.page_link("pages/1_Scheduler.py", label="📅 Scheduler")
+        st.page_link("pages/4_Corridas.py",  label="⚙️ Corridas")
+        st.page_link("pages/5_Snapshots.py", label="📸 Snapshots")
         st.page_link("pages/2_Mensajes.py",  label="💬 Mensajes")
         st.page_link("pages/3_Topicos.py",   label="🧠 Tópicos")
         st.divider()

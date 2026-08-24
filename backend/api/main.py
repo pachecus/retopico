@@ -82,13 +82,22 @@ class RunCreate(BaseModel):
 
 
 def _run_a_dict(run) -> dict:
-    """Una corrida como la ve el frontend."""
+    """Una corrida como la ve el frontend.
+
+    Van los ids **y** los nombres: los ids porque el frontend los necesita para
+    los combos y los links, los nombres porque son lo único que se muestra. Un
+    `id_pp: 1` no le dice nada a nadie; `legacy-preclean` sí.
+    """
     return {
         "id_r": run.id_r,
         "id_pp": run.id_pp,
         "id_mdl": run.id_mdl,
         "id_ss": run.id_ss,
         "id_u": run.id_u,
+        "pipeline": run.preprocessing_pipeline_1.name_pp if run.preprocessing_pipeline_1 else None,
+        "modelo": run.model_1.name_mdl if run.model_1 else None,
+        "snapshot": run.snapshot_1.name_ss if run.snapshot_1 else None,
+        "usuario": run.user_1.name_u if run.user_1 else None,
         "date_r": run.date_r,
         "desc_r": run.desc_r,
         "topic_qtty_r": run.topic_qtty_r,
@@ -130,6 +139,24 @@ def listar_social_media(db: Session = Depends(get_db)):
     """
     filas = crud.listar_social_media(db)
     return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
+
+
+@app.get("/preprocessing-pipelines")
+def listar_pipelines(db: Session = Depends(get_db)):
+    """Catálogo de pipelines de preprocesamiento, para el combo de encolar."""
+    return [
+        {"id_pp": p.id_pp, "name_pp": p.name_pp, "desc_pp": p.desc_pp}
+        for p in crud.listar_pipelines(db)
+    ]
+
+
+@app.get("/models")
+def listar_modelos(db: Session = Depends(get_db)):
+    """Catálogo de modelos de tópicos, para el combo de encolar."""
+    return [
+        {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
+        for m in crud.listar_modelos(db)
+    ]
 
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
