@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule,
+    MessageVersion, Schedule, Snapshot,
 )
 
 
@@ -182,6 +182,82 @@ def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
     session.add(nuevo)
     session.flush()
     return nuevo
+
+
+# ============================================================
+# SNAPSHOT
+# ============================================================
+
+def listar_snapshots(session: Session):
+    """Todos los snapshots, del más reciente al más viejo."""
+    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
+
+
+def obtener_snapshot(session: Session, id_ss: int):
+    """Un snapshot por su PK. Devuelve None si no existe."""
+    return session.query(Snapshot).filter(Snapshot.id_ss == id_ss).one_or_none()
+
+
+def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
+    """
+    Fija un corte reproducible del corpus: los mensajes hasta el `id_m` más alto
+    que exista en este momento.
+
+    Reemplaza a la vieja base congelada. En vez de copiar 12M de filas a otra
+    base, se guarda el límite y los experimentos filtran por él. El corte es por
+    orden de inserción y no por fecha del mensaje: un scrape puede traer mensajes
+    viejos y entran igual con `id_m` alto. El rango de fechas, cuando hace falta,
+    va aparte en `run.params_r`.
+
+    `msg_qtty_ss` se calcula una sola vez, acá, y no se recalcula nunca: es un
+    cache para no barrer la tabla entera cada vez que se lista un snapshot. Si
+    alguien borra mensajes por debajo del corte, esa cuenta queda mintiendo.
+
+    El COUNT recorre la tabla de mensajes, así que tarda unos segundos. Es el
+    precio de crear un snapshot, y se paga una vez.
+
+    No hace commit: el llamador controla la transacción.
+    """
+    max_id_m = session.query(func.max(Message.id_m)).scalar()
+    if max_id_m is None:
+        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
+
+    cantidad = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= max_id_m)
+        .scalar()
+    )
+
+    nuevo = Snapshot(
+        name_ss=name_ss,
+        desc_ss=desc_ss,
+        max_id_m_ss=max_id_m,
+        msg_qtty_ss=cantidad,
+        # La fecha la pone la base y no Python: así todas las marcas de tiempo
+        # del sistema salen del mismo reloj, sin depender de la zona horaria que
+        # tenga configurada el contenedor que haya originado la llamada.
+        date_ss=func.now(),
+    )
+    session.add(nuevo)
+    session.flush()  # id_ss queda disponible sin commit
+    return nuevo
+
+
+def mensajes_de_snapshot(session: Session, id_ss: int):
+    """
+    Query de los mensajes que entran en un snapshot, sin ejecutar.
+
+    Es el filtro que reemplaza a la base congelada: quien la reciba le agrega sus
+    propias condiciones antes de correrla. Con `id_ss` en None devuelve el corpus
+    entero, que es lo que hace un run sin snapshot asociado.
+    """
+    query = session.query(Message)
+    if id_ss is None:
+        return query
+    snap = obtener_snapshot(session, id_ss)
+    if snap is None:
+        raise ValueError(f"El snapshot {id_ss} no existe")
+    return query.filter(Message.id_m <= snap.max_id_m_ss)
 
 
 # ============================================================
