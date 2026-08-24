@@ -90,16 +90,33 @@ def nombre_corrida_run(id_r: int) -> str:
 
 # ── Lectura (la usa la API) ──────────────────────────────────────────────────
 
-def listar_logs(area: str) -> list[str]:
+def listar_logs(area: str, prefijo: str | None = None) -> list[str]:
     """Nombres de las corridas registradas en un área, de la más reciente a la
-    más vieja. Devuelve lista vacía si todavía no corrió nada."""
+    más vieja. Devuelve lista vacía si todavía no corrió nada.
+
+    Con `prefijo` devuelve sólo las de un job puntual: `schedule_1_` trae las
+    corridas del schedule 1 y no las del 10. El filtro vive acá y no en la API
+    porque el que sabe cómo se arman los nombres es este módulo.
+    """
     if not _NOMBRE_VALIDO.match(area):
         raise ValueError(f"Área inválida: {area}")
+    if prefijo is not None and not _NOMBRE_VALIDO.match(prefijo):
+        raise ValueError(f"Prefijo inválido: {prefijo}")
     carpeta = LOGS_DIR / area
     if not carpeta.is_dir():
         return []
-    archivos = sorted(carpeta.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    patron = f"{prefijo}*.jsonl" if prefijo else "*.jsonl"
+    archivos = sorted(carpeta.glob(patron), key=lambda p: p.stat().st_mtime, reverse=True)
     return [p.stem for p in archivos]
+
+
+def prefijo_schedule(id_schedule: int) -> str:
+    """`schedule_1_` — para filtrar las corridas de un job puntual.
+
+    El guión bajo final importa: sin él, el schedule 1 se llevaría también las
+    corridas del 10, del 11 y del 100.
+    """
+    return f"schedule_{id_schedule}_"
 
 
 def leer_log(area: str, nombre: str) -> list[dict]:

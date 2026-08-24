@@ -362,6 +362,54 @@ def actualizar_schedule(
 
 
 # ============================================================
+# RUN
+# ============================================================
+
+def listar_runs(session: Session):
+    """Todas las corridas, de la más nueva a la más vieja."""
+    return session.query(Run).order_by(Run.id_r.desc()).all()
+
+
+def obtener_run(session: Session, id_r: int):
+    """Una corrida por su PK. Devuelve None si no existe."""
+    return session.query(Run).filter(Run.id_r == id_r).one_or_none()
+
+
+def crear_run(
+    session: Session,
+    id_pp: int,
+    id_mdl: int | None = None,
+    id_ss: int | None = None,
+    id_u: int | None = None,
+    desc_r: str | None = None,
+    params_r: dict | None = None,
+):
+    """
+    Encola una corrida nueva. No hace commit: el llamador controla la transacción.
+
+    `status_r` no se toca: queda librada a su default ('READY'), que es lo que
+    hace que el orquestador de procesamiento la levante en su próximo ciclo.
+    Encolar es, literalmente, insertar la fila.
+
+    `date_r` tampoco: la sella el orquestador al empezar a ejecutar, porque
+    interesa cuándo corrió y no cuándo se pidió.
+
+    Lanza IntegrityError si `id_pp`, `id_mdl` o `id_ss` no existen.
+    """
+    nuevo = Run(
+        id_pp=id_pp,
+        id_mdl=id_mdl,
+        id_ss=id_ss,
+        id_u=id_u,
+        desc_r=desc_r,
+        params_r=params_r,
+    )
+    session.add(nuevo)
+    session.flush()  # id_r queda disponible sin commit
+    return nuevo
+
+
+# ============================================================
 # ORQUESTACIÓN
 # ============================================================
 # Las que usan los dos orquestadores para tomar trabajo y marcar su resultado.

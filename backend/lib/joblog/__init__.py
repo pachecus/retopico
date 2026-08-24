@@ -23,6 +23,7 @@ from .jsonl import (
     listar_logs,
     nombre_corrida_run,
     nombre_corrida_schedule,
+    prefijo_schedule,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "listar_logs",
     "nombre_corrida_run",
     "nombre_corrida_schedule",
+    "prefijo_schedule",
 ]
