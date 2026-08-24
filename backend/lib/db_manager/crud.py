@@ -10,12 +10,14 @@ ni la cierra ella misma) para que quien la llama controle el ciclo de
 vida de la transacción (commit/rollback) según el caso de uso.
 """
 
-from sqlalchemy import func, select
+from datetime import timedelta
+
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Snapshot,
+    MessageVersion, Schedule, Snapshot, Run,
 )
 
 
@@ -357,3 +359,154 @@ def actualizar_schedule(
             setattr(schedule, campo, valor)
     session.flush()
     return schedule
+
+
+# ============================================================
+# ORQUESTACIÓN
+# ============================================================
+# Las que usan los dos orquestadores para tomar trabajo y marcar su resultado.
+# Viven acá y no en `orchestrators/` porque nadie toca MariaDB salvo db_manager.
+#
+# Los cooldowns NO son parámetros de la base: llegan desde el orquestador, que
+# los tiene como constantes de módulo. Acá sólo se aplican.
+
+def _antes_de(cooldown: timedelta):
+    """Momento a partir del cual algo terminado hace `cooldown` ya lo cumplió.
+
+    La resta la hace la base y no Python: así el cooldown se mide contra el mismo
+    reloj con el que se escribió `last_run_s`, sin depender de la zona horaria
+    que tenga el contenedor que hace la pregunta.
+    """
+    segundos = int(cooldown.total_seconds())
+    return func.date_sub(func.now(), text(f"INTERVAL {segundos} SECOND"))
+
+
+def recuperar_schedules_colgados(session: Session) -> int:
+    """Pasa a INTERRUPTED todo schedule que haya quedado en RUNNING.
+
+    Se llama al arrancar el orquestador, y sólo ahí. Con un solo worker por
+    contenedor es correcto por construcción: si el proceso recién arranca, no hay
+    nadie ejecutando nada, así que cualquier RUNNING es basura de una corrida que
+    murió sin avisar. Sin esto esa fila queda trabada para siempre, porque el
+    orquestador sólo levanta las que están en READY.
+    """
+    return (
+        session.query(Schedule)
+        .filter(Schedule.status_s == "RUNNING")
+        .update({Schedule.status_s: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def rearmar_schedules(session: Session, cooldown_ok: timedelta,
+                      cooldown_interrumpido: timedelta) -> int:
+    """Devuelve a READY los schedules que ya cumplieron su cooldown.
+
+    ERROR queda deliberadamente afuera: es terminal. Un job que falló por algo no
+    controlado no se reintenta solo — alguien tiene que mirarlo y reactivarlo
+    desde el frontend. Es la diferencia con INTERRUPTED, que sí se reintenta pero
+    con un cooldown más largo.
+    """
+    total = 0
+    for estado, cooldown in (("FINISHED", cooldown_ok),
+                             ("INTERRUPTED", cooldown_interrumpido)):
+        total += (
+            session.query(Schedule)
+            .filter(
+                Schedule.status_s == estado,
+                Schedule.last_run_s.isnot(None),
+                Schedule.last_run_s < _antes_de(cooldown),
+            )
+            .update({Schedule.status_s: "READY"}, synchronize_session=False)
+        )
+    return total
+
+
+def proximo_schedule(session: Session):
+    """El próximo schedule a ejecutar, o None si no hay ninguno listo.
+
+    Cuatro condiciones: que esté habilitado, que esté armado, que haya llegado su
+    hora, y que no haya corrido ya hoy. La última es la que evita que un job con
+    cooldown corto se dispare varias veces en el mismo día.
+    """
+    return (
+        session.query(Schedule)
+        .filter(
+            Schedule.enabled_s.is_(True),
+            Schedule.status_s == "READY",
+            func.curtime() >= Schedule.window_start_time_s,
+            or_(
+                Schedule.last_run_s.is_(None),
+                func.date(Schedule.last_run_s) < func.curdate(),
+            ),
+        )
+        .order_by(Schedule.window_start_time_s)
+        .first()
+    )
+
+
+def iniciar_schedule(session: Session, id_schedule: int) -> None:
+    """Marca el schedule como RUNNING, que además de informar es el lock: sin
+    esto, un scrape de seis horas se volvería a disparar en cada ciclo."""
+    (
+        session.query(Schedule)
+        .filter(Schedule.id_schedule == id_schedule)
+        .update({Schedule.status_s: "RUNNING"}, synchronize_session=False)
+    )
+
+
+def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
+    """Cierra la corrida con su resultado y sella `last_run_s`.
+
+    `last_run_s` se escribe acá y no al arrancar: el cooldown se mide desde que
+    la corrida terminó, así que `last_run_s + cooldown` es la cuenta directa.
+    """
+    (
+        session.query(Schedule)
+        .filter(Schedule.id_schedule == id_schedule)
+        .update({Schedule.status_s: estado, Schedule.last_run_s: func.now()},
+                synchronize_session=False)
+    )
+
+
+def recuperar_runs_colgados(session: Session) -> int:
+    """Pasa a INTERRUPTED todo run que haya quedado en RUNNING. Mismo criterio
+    que `recuperar_schedules_colgados`, y también sólo al arrancar."""
+    return (
+        session.query(Run)
+        .filter(Run.status_r == "RUNNING")
+        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def proximo_run(session: Session):
+    """El primero de la cola, o None si está vacía.
+
+    A diferencia de `schedule`, acá no hay reloj ni cooldown: un run es de un solo
+    uso. Se encola en READY desde la API y se atiende por orden de llegada.
+    """
+    return (
+        session.query(Run)
+        .filter(Run.status_r == "READY")
+        .order_by(Run.id_r)
+        .first()
+    )
+
+
+def iniciar_run(session: Session, id_r: int) -> None:
+    """Toma el run de la cola. `date_r` se sella acá porque es cuándo se ejecutó,
+    no cuándo se encoló."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r)
+        .update({Run.status_r: "RUNNING", Run.date_r: func.now()},
+                synchronize_session=False)
+    )
+
+
+def cerrar_run(session: Session, id_r: int, estado: str) -> None:
+    """Cierra el run con su resultado."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r)
+        .update({Run.status_r: estado}, synchronize_session=False)
+    )
