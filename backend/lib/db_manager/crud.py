@@ -203,7 +203,6 @@ def listar_schedules(session: Session):
             Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .order_by(Schedule.id_schedule)
@@ -226,7 +225,6 @@ def obtener_schedule(session: Session, id_schedule: int):
             Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(Schedule.id_schedule == id_schedule)
@@ -246,13 +244,17 @@ def crear_schedule(
     Inserta un schedule nuevo para una red social.
     No hace commit: el llamador controla la transacción.
     Lanza IntegrityError si id_sm ya tiene un schedule (UNIQUE).
+
+    Si no se indica `status_s`, la columna queda librada a su default ('READY')
+    en vez de recibir un NULL explícito: `status_s` es NOT NULL, y un schedule
+    nuevo nace justamente pendiente de ejecutar.
     """
     nuevo = Schedule(
         id_sm=id_sm,
         service_s=service_s,
         enabled_s=enabled_s,
         window_start_time_s=window_start_time_s,
-        status_s=status_s,
+        **({"status_s": status_s} if status_s is not None else {}),
     )
     session.add(nuevo)
     session.flush()  # id_schedule queda disponible sin commit
