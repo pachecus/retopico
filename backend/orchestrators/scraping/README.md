@@ -1,7 +1,8 @@
 # orchestrators/scraping
 
-**Esqueleto.** El contenedor levanta y se mantiene vivo, pero todavía no dispara
-ninguna tarea: `main.py` sólo se conecta a la base y espera.
+El ciclo está entero: selección, lock, cierre, cooldown, recuperación y logs.
+**Lo que es stub es el ejecutor** — todavía no hay scrapers portados, así que
+`ejecutar()` loguea y espera cinco segundos. El resto funciona de verdad.
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la

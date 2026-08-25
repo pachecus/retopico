@@ -1,7 +1,9 @@
 # orchestrators/processing
 
-**Esqueleto.** El contenedor levanta y se mantiene vivo, pero todavía no dispara
-ninguna tarea: `main.py` sólo se conecta a la base y espera.
+El ciclo está entero: cola, lock, cierre, recuperación y logs. **Lo que es stub
+es el ejecutor** — `lib/nlp_processor` no existe todavía, así que `ejecutar()`
+loguea qué tendría que hacer y espera cinco segundos. El resto funciona de
+verdad.
 
 Dispara **por demanda**. La tabla `run` es su cola de trabajo: la API inserta una
 fila en `READY` cuando el usuario encola una corrida desde el frontend, y este
