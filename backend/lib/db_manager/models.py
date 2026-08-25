@@ -24,13 +24,9 @@ from sqlalchemy.dialects.mysql import BIGINT as MYSQL_BIGINT
 # necesitan esta variante para autoincrementar BIGINT correctamente.
 BigIntPK = MYSQL_BIGINT().with_variant(Integer, "sqlite")
 
-# Estados del ciclo de vida de un job, compartidos por `schedule`, `run` y
-# `evaluation`. El orden importa: MariaDB guarda el ENUM como el índice de la
-# posición declarada, así que un ORDER BY ordena por este orden y no
-# alfabéticamente.
-#
-# ERROR es terminal: FINISHED e INTERRUPTED vuelven solos a READY cuando se cumple
-# su cooldown, pero un job en ERROR se queda ahí hasta que alguien lo reactive.
+# Estados compartidos por `schedule`, `run` y `evaluation`. El orden importa:
+# MariaDB guarda el ENUM como índice, así que un ORDER BY usa este orden.
+# ERROR es terminal; FINISHED e INTERRUPTED vuelven solos a READY.
 ESTADOS_JOB = ("READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR")
 
 Base = declarative_base()
@@ -47,13 +43,10 @@ class Schedule(Base):
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
     window_start_time_s = Column(TIME, nullable=False)
-    # Se escribe al TERMINAR la corrida, no al arrancarla: así `last_run_s +
-    # cooldown` es la cuenta directa para saber cuándo el job vuelve a READY.
+    # Se escribe al terminar, no al arrancar: `last_run_s + cooldown` es la cuenta.
     last_run_s = Column(TIMESTAMP, nullable=True)
-    # NOT NULL con default: el orquestador selecciona por `status_s = 'READY'`, y
-    # una fila en NULL quedaría afuera de esa comparación para siempre — un job
-    # invisible que nunca corre y que nada delata. Se resuelve en el esquema para
-    # no tener que acordarse en cada query.
+    # NOT NULL: el orquestador selecciona por `status_s = 'READY'`, y una fila en
+    # NULL quedaría afuera de esa comparación para siempre.
     status_s = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
     red_social_1 = relationship("SocialMedia", back_populates="schedule_1")
@@ -203,16 +196,10 @@ class Model(Base):
     run_n = relationship("Run", back_populates="model_1")
 
 class Snapshot(Base):
-    """Corte reproducible del corpus: los mensajes hasta `max_id_m_ss` inclusive.
+    """Corte reproducible del corpus: los mensajes hasta `max_id_m_ss`.
 
-    Reemplaza a la base congelada. En vez de duplicar el corpus entero en otra
-    base, un experimento reproducible es un `WHERE id_m <= max_id_m_ss` sobre la
-    base viva.
-
-    El corte es por **orden de inserción**, no por fecha del mensaje: un scrape
-    puede traer mensajes viejos y entran igual con id_m alto. Por eso el rango de
-    fechas va aparte, en `run.params_r`. Los dos filtros son complementarios: el
-    snapshot dice qué había cargado, `params_r` dice qué ventana temporal usar.
+    Corta por orden de inserción, no por fecha del mensaje; el rango de fechas va
+    aparte en `run.params_r`. Reemplaza a la vieja base congelada.
     """
     __tablename__ = "snapshot"
 
@@ -220,22 +207,15 @@ class Snapshot(Base):
     name_ss = Column(String(100), nullable=False)
     max_id_m_ss = Column(BigInteger, nullable=False)
     desc_ss = Column(String(500))
-    # Cache calculado al crear el snapshot, no una verdad viva: si alguien borra
-    # mensajes por debajo del corte, esta cuenta queda mintiendo. Se acepta a
-    # cambio de no barrer 12M de filas cada vez que se lista un snapshot.
+    # Cache: si se borran mensajes por debajo del corte, queda mintiendo.
     msg_qtty_ss = Column(Integer)
     date_ss = Column(TIMESTAMP)
 
     run_n = relationship("Run", back_populates="snapshot_1")
 
 class Run(Base):
-    """Una ejecución de preprocesamiento o de modelado.
-
-    Además de registrar la corrida, es la **cola de trabajo** del orquestador de
-    procesamiento: la API inserta la fila en READY y el worker la levanta en su
-    próximo ciclo. Los dos no se hablan; se coordinan por esta tabla, igual que
-    la API y el scraper lo hacen por `schedule`.
-    """
+    """Una ejecución de preprocesamiento o de modelado, y la cola de trabajo del
+    orquestador: la API inserta en READY y el worker la levanta."""
     __tablename__ = "run"
 
     # id_r es la única PK (autoincrement) y por lo tanto identifica la
@@ -244,16 +224,14 @@ class Run(Base):
     id_r = Column(Integer, primary_key=True, autoincrement=True)
     id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"))
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), nullable=False)
-    # Nullable a propósito: un run sin modelo es una corrida de sólo
-    # preprocesamiento. Es lo único que distingue un tipo de run del otro — no hay
-    # columna de tipo, el tipo es implícito.
+    # Sin modelo = corrida de sólo preprocesamiento. No hay columna de tipo.
     id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=True)
     # En NULL, el run corre contra todo lo que haya en la base.
     id_ss = Column(Integer, ForeignKey("snapshot.id_ss"), nullable=True)
     date_r = Column(TIMESTAMP)
     desc_r = Column(String(500))
     topic_qtty_r = Column(Integer)
-    # Parámetros de la corrida, incluido el rango de fechas de mensajes a usar.
+    # Incluye el rango de fechas de mensajes a usar.
     params_r = Column(JSON(), nullable=True)
     status_r = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
@@ -300,11 +278,7 @@ class MessageTopic(Base):
 
 ### EVALUATION BRANCH
 class EvaluationMethod(Base):
-    """Catálogo de métricas de evaluación.
-
-    Las métricas se implementan por código; acá sólo vive el nombre con el que se
-    las referencia, igual que `model` no guarda la implementación del modelo.
-    """
+    """Catálogo de métricas. Se implementan por código; acá va el nombre."""
     __tablename__ = "evaluation_method"
 
     id_em = Column(Integer, primary_key=True, autoincrement=True)
@@ -316,9 +290,7 @@ class EvaluationMethod(Base):
 class Evaluation(Base):
     """Resultado de aplicar una métrica a un run.
 
-    La PK compuesta implica que un run se evalúa una sola vez por método: volver a
-    correr la misma métrica pisa el resultado anterior. Si en algún momento hace
-    falta historial de evaluaciones sobre el mismo run, va a necesitar un id propio.
+    La PK compuesta implica una evaluación por método: reevaluar pisa la anterior.
     """
     __tablename__ = "evaluation"
 

@@ -60,19 +60,13 @@ class ScheduleUpdate(BaseModel):
 
 
 class SnapshotCreate(BaseModel):
-    """Payload para fijar un corte del corpus. El límite y la cantidad no se
-    piden: los resuelve la base en el momento."""
+    """El límite y la cantidad no se piden: los resuelve la base."""
     name_ss: str
     desc_ss: Optional[str] = None
 
 
 class RunCreate(BaseModel):
-    """Payload para encolar una corrida.
-
-    `status_r` no se acepta a propósito: una corrida nueva siempre nace en READY.
-    Dejar que el cliente elija el estado sería dejarlo encolar algo que el
-    orquestador nunca va a levantar.
-    """
+    """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
     id_pp: int
     id_mdl: Optional[int] = None
     id_ss: Optional[int] = None
@@ -82,12 +76,8 @@ class RunCreate(BaseModel):
 
 
 def _run_a_dict(run) -> dict:
-    """Una corrida como la ve el frontend.
-
-    Van los ids **y** los nombres: los ids porque el frontend los necesita para
-    los combos y los links, los nombres porque son lo único que se muestra. Un
-    `id_pp: 1` no le dice nada a nadie; `legacy-preclean` sí.
-    """
+    """Una corrida como la ve el frontend: ids para los combos, nombres para
+    mostrar. Un `id_pp: 1` no le dice nada a nadie."""
     return {
         "id_r": run.id_r,
         "id_pp": run.id_pp,
@@ -103,7 +93,7 @@ def _run_a_dict(run) -> dict:
         "topic_qtty_r": run.topic_qtty_r,
         "params_r": run.params_r,
         "status_r": run.status_r,
-        # El tipo de corrida es implícito: sin modelo, es sólo preprocesamiento.
+        # Implícito: sin modelo, es sólo preprocesamiento.
         "tipo": "preprocesamiento" if run.id_mdl is None else "modelo",
     }
 
@@ -143,7 +133,7 @@ def listar_social_media(db: Session = Depends(get_db)):
 
 @app.get("/preprocessing-pipelines")
 def listar_pipelines(db: Session = Depends(get_db)):
-    """Catálogo de pipelines de preprocesamiento, para el combo de encolar."""
+    """Catálogo de pipelines, para el combo de encolar."""
     return [
         {"id_pp": p.id_pp, "name_pp": p.name_pp, "desc_pp": p.desc_pp}
         for p in crud.listar_pipelines(db)
@@ -152,7 +142,7 @@ def listar_pipelines(db: Session = Depends(get_db)):
 
 @app.get("/models")
 def listar_modelos(db: Session = Depends(get_db)):
-    """Catálogo de modelos de tópicos, para el combo de encolar."""
+    """Catálogo de modelos, para el combo de encolar."""
     return [
         {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
         for m in crud.listar_modelos(db)
@@ -217,11 +207,9 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
 
 @app.get("/scheduler/jobs/{id_schedule}/logs")
 def listar_logs_de_job(id_schedule: int):
-    """
-    Corridas registradas de un schedule, de la más reciente a la más vieja.
+    """Corridas de un schedule, de la más reciente a la más vieja.
 
-    No consulta la base: los logs son archivos en el volumen compartido. Un job
-    puede tener corridas registradas y no existir más en `schedule`, o al revés.
+    No consulta la base: los logs son archivos en el volumen compartido.
     """
     return joblog.listar_logs("scraping", prefijo=joblog.prefijo_schedule(id_schedule))
 
@@ -253,12 +241,7 @@ def listar_snapshots(db: Session = Depends(get_db)):
 
 @app.post("/snapshots", status_code=201)
 def crear_snapshot(payload: SnapshotCreate, db: Session = Depends(get_db)):
-    """
-    Fija un corte reproducible del corpus.
-
-    Tarda unos segundos: cuenta los mensajes una sola vez para no tener que
-    barrer la tabla en cada listado posterior.
-    """
+    """Fija un corte del corpus. Tarda unos segundos: cuenta los mensajes."""
     try:
         nuevo = crud.crear_snapshot(db, name_ss=payload.name_ss, desc_ss=payload.desc_ss)
         db.commit()
@@ -292,10 +275,7 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 
 @app.post("/runs", status_code=201)
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
-    """
-    Encola una corrida. Nace en READY y el orquestador de procesamiento la
-    levanta en su próximo ciclo — la API no espera a que termine.
-    """
+    """Encola una corrida. La API no espera a que termine."""
     try:
         nuevo = crud.crear_run(
             db,
@@ -315,12 +295,8 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
 
 @app.get("/runs/{id_r}/log")
 def leer_log_de_run(id_r: int):
-    """
-    Las líneas del log de una corrida. Un run tiene exactamente uno.
-
-    Devuelve 404 mientras el run está encolado y todavía no arrancó: el archivo
-    recién existe cuando el orquestador lo levanta.
-    """
+    """El log de una corrida. 404 mientras no arrancó: el archivo recién existe
+    cuando el orquestador la levanta."""
     nombre = joblog.nombre_corrida_run(id_r)
     try:
         return {"nombre": nombre, "lineas": joblog.leer_log("processing", nombre)}

@@ -196,24 +196,11 @@ def listar_snapshots(session: Session):
 
 
 def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
-    """
-    Fija un corte reproducible del corpus: los mensajes hasta el `id_m` más alto
-    que exista en este momento.
+    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
 
-    Reemplaza a la vieja base congelada. En vez de copiar 12M de filas a otra
-    base, se guarda el límite y los experimentos filtran por él. El corte es por
-    orden de inserción y no por fecha del mensaje: un scrape puede traer mensajes
-    viejos y entran igual con `id_m` alto. El rango de fechas, cuando hace falta,
-    va aparte en `run.params_r`.
-
-    `msg_qtty_ss` se calcula una sola vez, acá, y no se recalcula nunca: es un
-    cache para no barrer la tabla entera cada vez que se lista un snapshot. Si
-    alguien borra mensajes por debajo del corte, esa cuenta queda mintiendo.
-
-    El COUNT recorre la tabla de mensajes, así que tarda unos segundos. Es el
-    precio de crear un snapshot, y se paga una vez.
-
-    No hace commit: el llamador controla la transacción.
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
+    un cache que no se recalcula: si se borran mensajes por debajo del corte,
+    miente. El COUNT tarda unos segundos. No hace commit.
     """
     max_id_m = session.query(func.max(Message.id_m)).scalar()
     if max_id_m is None:
@@ -230,19 +217,15 @@ def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
         desc_ss=desc_ss,
         max_id_m_ss=max_id_m,
         msg_qtty_ss=cantidad,
-        # La fecha la pone la base y no Python: así todas las marcas de tiempo
-        # del sistema salen del mismo reloj, sin depender de la zona horaria que
-        # tenga configurada el contenedor que haya originado la llamada.
-        date_ss=func.now(),
+        date_ss=func.now(),  # el reloj de la base, no el del contenedor
     )
     session.add(nuevo)
     session.flush()  # id_ss queda disponible sin commit
     return nuevo
 
 
-# El filtro que aplica un snapshot (`WHERE id_m <= max_id_m_ss`) va a hacer falta
-# cuando exista `lib/nlp_processor` y haya un ejecutor de verdad. No se escribe
-# todavía: sin nadie que lo llame, sería adivinar la forma que va a necesitar.
+# El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) se escribe cuando exista
+# `lib/nlp_processor` y haya un ejecutor que lo llame.
 
 
 # ============================================================
@@ -349,12 +332,8 @@ def actualizar_schedule(
 # ============================================================
 
 def _run_con_nombres(session: Session):
-    """Query de runs con sus relaciones ya cargadas.
-
-    Con `joinedload` en vez de lazy loading: la vista muestra el nombre del
-    pipeline, del modelo y del snapshot de cada corrida, y sin esto cada fila
-    dispararía cuatro consultas más.
-    """
+    """Runs con sus relaciones cargadas: la vista muestra nombres, y sin
+    `joinedload` cada fila dispararía cuatro consultas más."""
     return session.query(Run).options(
         joinedload(Run.preprocessing_pipeline_1),
         joinedload(Run.model_1),
@@ -376,8 +355,7 @@ def obtener_run(session: Session, id_r: int):
 # ============================================================
 # CATÁLOGOS
 # ============================================================
-# Los usa el frontend para armar los combos: nadie elige un pipeline escribiendo
-# su id.
+# Para los combos del frontend: nadie elige un pipeline escribiendo su id.
 
 def listar_pipelines(session: Session):
     """Pipelines de preprocesamiento disponibles."""
@@ -402,17 +380,10 @@ def crear_run(
     desc_r: str | None = None,
     params_r: dict | None = None,
 ):
-    """
-    Encola una corrida nueva. No hace commit: el llamador controla la transacción.
+    """Encola una corrida. No hace commit.
 
-    `status_r` no se toca: queda librada a su default ('READY'), que es lo que
-    hace que el orquestador de procesamiento la levante en su próximo ciclo.
-    Encolar es, literalmente, insertar la fila.
-
-    `date_r` tampoco: la sella el orquestador al empezar a ejecutar, porque
-    interesa cuándo corrió y no cuándo se pidió.
-
-    Lanza IntegrityError si `id_pp`, `id_mdl` o `id_ss` no existen.
+    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
+    orquestador la levante, y `date_r` la sella él al empezar.
     """
     nuevo = Run(
         id_pp=id_pp,
@@ -430,32 +401,18 @@ def crear_run(
 # ============================================================
 # ORQUESTACIÓN
 # ============================================================
-# Las que usan los dos orquestadores para tomar trabajo y marcar su resultado.
 # Viven acá y no en `orchestrators/` porque nadie toca MariaDB salvo db_manager.
-#
-# Los cooldowns NO son parámetros de la base: llegan desde el orquestador, que
-# los tiene como constantes de módulo. Acá sólo se aplican.
+# Los cooldowns llegan como parámetro: su constante vive en el orquestador.
 
 def _antes_de(cooldown: timedelta):
-    """Momento a partir del cual algo terminado hace `cooldown` ya lo cumplió.
-
-    La resta la hace la base y no Python: así el cooldown se mide contra el mismo
-    reloj con el que se escribió `last_run_s`, sin depender de la zona horaria
-    que tenga el contenedor que hace la pregunta.
-    """
+    """La resta la hace la base: mismo reloj con el que se escribió `last_run_s`."""
     segundos = int(cooldown.total_seconds())
     return func.date_sub(func.now(), text(f"INTERVAL {segundos} SECOND"))
 
 
 def recuperar_schedules_colgados(session: Session) -> int:
-    """Pasa a INTERRUPTED todo schedule que haya quedado en RUNNING.
-
-    Se llama al arrancar el orquestador, y sólo ahí. Con un solo worker por
-    contenedor es correcto por construcción: si el proceso recién arranca, no hay
-    nadie ejecutando nada, así que cualquier RUNNING es basura de una corrida que
-    murió sin avisar. Sin esto esa fila queda trabada para siempre, porque el
-    orquestador sólo levanta las que están en READY.
-    """
+    """RUNNING -> INTERRUPTED. Sólo al arrancar: con un worker único, cualquier
+    RUNNING en ese momento es de una corrida que murió sin avisar."""
     return (
         session.query(Schedule)
         .filter(Schedule.status_s == "RUNNING")
@@ -465,12 +422,9 @@ def recuperar_schedules_colgados(session: Session) -> int:
 
 def rearmar_schedules(session: Session, cooldown_ok: timedelta,
                       cooldown_interrumpido: timedelta) -> int:
-    """Devuelve a READY los schedules que ya cumplieron su cooldown.
+    """Devuelve a READY los que cumplieron su cooldown.
 
-    ERROR queda deliberadamente afuera: es terminal. Un job que falló por algo no
-    controlado no se reintenta solo — alguien tiene que mirarlo y reactivarlo
-    desde el frontend. Es la diferencia con INTERRUPTED, que sí se reintenta pero
-    con un cooldown más largo.
+    ERROR queda afuera a propósito: es terminal, lo reactiva una persona.
     """
     total = 0
     for estado, cooldown in (("FINISHED", cooldown_ok),
@@ -488,12 +442,8 @@ def rearmar_schedules(session: Session, cooldown_ok: timedelta,
 
 
 def proximo_schedule(session: Session):
-    """El próximo schedule a ejecutar, o None si no hay ninguno listo.
-
-    Cuatro condiciones: que esté habilitado, que esté armado, que haya llegado su
-    hora, y que no haya corrido ya hoy. La última es la que evita que un job con
-    cooldown corto se dispare varias veces en el mismo día.
-    """
+    """El próximo a ejecutar, o None. La condición de `last_run_s` es la que
+    evita que un job con cooldown corto se dispare varias veces el mismo día."""
     return (
         session.query(Schedule)
         .filter(
@@ -511,8 +461,7 @@ def proximo_schedule(session: Session):
 
 
 def iniciar_schedule(session: Session, id_schedule: int) -> None:
-    """Marca el schedule como RUNNING, que además de informar es el lock: sin
-    esto, un scrape de seis horas se volvería a disparar en cada ciclo."""
+    """RUNNING es además el lock: sin él un scrape largo se redispararía."""
     (
         session.query(Schedule)
         .filter(Schedule.id_schedule == id_schedule)
@@ -521,11 +470,8 @@ def iniciar_schedule(session: Session, id_schedule: int) -> None:
 
 
 def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
-    """Cierra la corrida con su resultado y sella `last_run_s`.
-
-    `last_run_s` se escribe acá y no al arrancar: el cooldown se mide desde que
-    la corrida terminó, así que `last_run_s + cooldown` es la cuenta directa.
-    """
+    """Cierra la corrida. `last_run_s` se sella acá y no al arrancar: el
+    cooldown se mide desde que terminó."""
     (
         session.query(Schedule)
         .filter(Schedule.id_schedule == id_schedule)
@@ -535,8 +481,7 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
 
 
 def recuperar_runs_colgados(session: Session) -> int:
-    """Pasa a INTERRUPTED todo run que haya quedado en RUNNING. Mismo criterio
-    que `recuperar_schedules_colgados`, y también sólo al arrancar."""
+    """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
     return (
         session.query(Run)
         .filter(Run.status_r == "RUNNING")
@@ -545,11 +490,8 @@ def recuperar_runs_colgados(session: Session) -> int:
 
 
 def proximo_run(session: Session):
-    """El primero de la cola, o None si está vacía.
-
-    A diferencia de `schedule`, acá no hay reloj ni cooldown: un run es de un solo
-    uso. Se encola en READY desde la API y se atiende por orden de llegada.
-    """
+    """El primero de la cola, o None. Sin reloj ni cooldown: un run es de un
+    solo uso y se atiende por orden de llegada."""
     return (
         session.query(Run)
         .filter(Run.status_r == "READY")
@@ -559,8 +501,7 @@ def proximo_run(session: Session):
 
 
 def iniciar_run(session: Session, id_r: int) -> None:
-    """Toma el run de la cola. `date_r` se sella acá porque es cuándo se ejecutó,
-    no cuándo se encoló."""
+    """Toma el run. `date_r` es cuándo se ejecutó, no cuándo se encoló."""
     (
         session.query(Run)
         .filter(Run.id_r == id_r)

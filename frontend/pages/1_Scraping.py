@@ -1,11 +1,8 @@
 """
-Página: Scraping.
+Página: Scraping. Qué se scrapea, a qué hora y cómo salió la última vez.
 
-La recolección de datos: qué se scrapea, a qué hora y cómo salió la última vez.
-Cada red social tiene a lo sumo un job (`schedule.id_sm` es UNIQUE), y el
-orquestador de scraping los dispara por reloj.
-
-Los datos se leen y escriben a través de la API (`/scheduler/*`).
+Cada red social tiene a lo sumo un job (`schedule.id_sm` es UNIQUE). Los datos
+van y vienen por la API (`/scheduler/*`).
 """
 
 import os
@@ -33,9 +30,8 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Esta página no se refresca sola, a diferencia de Tareas: la lista de jobs
-# tiene formularios de edición y expanders adentro, y un fragment reejecutándose
-# solo los pisaría. El refresco es manual, con el botón de arriba.
+# Sin auto-refresco, a diferencia de Tareas: la lista tiene formularios de edición
+# adentro y un fragment los pisaría. El botón de arriba refresca a mano.
 
 # ── Estilos específicos de esta página ────────────────────────────────────────
 st.markdown(
@@ -231,9 +227,8 @@ with tab_jobs:
                             )
                             st.rerun()
 
-                    # ERROR es terminal: el orquestador no lo rearma nunca. Sin
-                    # este botón, un job que falló queda muerto y la única forma
-                    # de revivirlo sería tocar la base a mano.
+                    # ERROR es terminal: sin este botón, un job que falló queda
+                    # muerto salvo que alguien toque la base.
                     if job.get("status_s") in ESTADOS_REACTIVABLES:
                         if st.button(
                             "🔄 Reactivar",
@@ -266,8 +261,7 @@ with tab_jobs:
                             )
 
                         with col_e2:
-                            # El estado es un ENUM cerrado en la base: cualquier
-                            # valor fuera de estos cinco hace fallar el UPDATE.
+                            # ENUM cerrado: otro valor hace fallar el UPDATE.
                             status_actual = job.get("status_s") or ESTADOS[0]
                             edit_status_final = st.selectbox(
                                 "Estado",
@@ -302,7 +296,6 @@ with tab_jobs:
                                 st.toast("Job actualizado correctamente.", icon="✅")
                                 st.rerun()
 
-                # ── Logs de las corridas de este job ──────────────────────────
                 # Desde que `last_error_s` salió del esquema, el motivo de un
                 # fallo vive únicamente acá.
                 with st.expander(f"📄 Logs de «{job['service_s']}»"):
@@ -312,8 +305,7 @@ with tab_jobs:
                     elif not corridas:
                         st.caption("Este job todavía no registró ninguna corrida.")
                     else:
-                        # El nombre del archivo lleva la fecha; se muestra como
-                        # fecha y no como `schedule_1_20260824_030000`.
+                        # El archivo lleva la fecha; se muestra como fecha.
                         corrida = st.selectbox(
                             "Corrida",
                             corridas,
@@ -348,10 +340,7 @@ with tab_nuevo:
                     sm for sm in social_medias if sm.get("id_sm") not in ids_sm_usados
                 ]
                 if disponibles:
-                    # Diccionario y no un `next(...)`: el selectbox recuerda su
-                    # valor entre reruns, y si esa red ya no está disponible
-                    # (alguien le creó un schedule mientras tanto) un `next` sin
-                    # default larga StopIteration y se cae la página.
+                    # Diccionario y no `next(...)`: sin default larga StopIteration.
                     nombres_sm = {
                         sm["id_sm"]: sm.get("name_sm", f"#{sm['id_sm']}")
                         for sm in disponibles
@@ -393,8 +382,7 @@ with tab_nuevo:
                 value=time(0, 0, 0),
             )
         with col_d:
-            # Un job nuevo nace armado y esperando su hora. No se ofrece elegir
-            # otro estado: encolarlo en FINISHED o en ERROR sería crear algo que
+            # Nace armado: no se ofrece elegir otro estado, sería crear algo que
             # el orquestador no va a levantar.
             st.markdown("<div style='margin-top:.4rem'></div>", unsafe_allow_html=True)
             st.info("El job se crea en **READY**: queda armado esperando su hora.", icon="ℹ️")

@@ -1,13 +1,8 @@
 """
-Página: Tareas.
+Página: Tareas. La tabla `run` es la cola del orquestador de procesamiento.
 
-La tabla `run` es la cola de trabajo del orquestador de procesamiento. Acá se
-encolan tareas y se sigue su estado y su log.
-
-Nada de esto es sincrónico: encolar una tarea devuelve enseguida y el
-orquestador la levanta en su próximo ciclo. Por eso la vista se refresca sola con
-`st.fragment(run_every=...)`, que reejecuta sólo ese pedazo de la página en vez
-de recargarla entera.
+Nada es sincrónico: encolar devuelve enseguida y el orquestador levanta la tarea
+después. Por eso la vista se refresca sola con `st.fragment`.
 """
 
 import os
@@ -28,8 +23,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Cada cuánto se refrescan solos los paneles. La cola cambia poco; un log en
-# vivo se mira de cerca y conviene que vaya más rápido.
+# La cola cambia poco; un log en vivo se mira de cerca.
 REFRESCO_COLA = "5s"
 REFRESCO_LOG = "3s"
 
@@ -52,7 +46,6 @@ with tab_cola:
 
     @st.fragment(run_every=REFRESCO_COLA)
     def panel_cola():
-        """Se reejecuta solo cada pocos segundos, sin recargar la página."""
         runs, err = fetch("/runs")
         if err:
             st.error(err)
@@ -97,15 +90,13 @@ with tab_cola:
     st.divider()
     st.subheader("📄 Log de una tarea")
 
-    # El selector va afuera del fragment: si se reejecutara con él, la selección
-    # se perdería cada pocos segundos.
+    # Afuera del fragment: si se reejecutara con él, la selección se perdería.
     runs_para_log, _ = fetch("/runs")
     if not runs_para_log:
         st.caption("No hay tareas para inspeccionar.")
     else:
-        # Diccionario y no un `next(...)` dentro del format_func: el selectbox
-        # recuerda su valor entre reruns, y si esa tarea ya no está en la lista
-        # un `next` sin default larga StopIteration y se cae la página entera.
+        # Diccionario y no `next(...)`: el selectbox recuerda su valor entre
+        # reruns, y un `next` sin default larga StopIteration y tira la página.
         etiquetas_run = {}
         for r in runs_para_log:
             titulo = r.get("desc_r") or f"Tarea {r['id_r']}"
@@ -143,8 +134,7 @@ with tab_nueva:
     pipelines = fetch("/preprocessing-pipelines")[0] or []
     modelos = fetch("/models")[0] or []
 
-    # Todas las etiquetas se arman como diccionarios id -> texto legible. El
-    # usuario elige por nombre; el id sólo viaja en el payload.
+    # El usuario elige por nombre; el id sólo viaja en el payload.
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
     etiquetas_snap = {
@@ -196,8 +186,7 @@ with tab_nueva:
                 help="Sin modelo, la tarea sólo preprocesa. El tipo de tarea sale de acá.",
             )
 
-        # Las descripciones de lo elegido, para no tener que ir a otra página a
-        # recordar qué hace cada pipeline.
+        # La descripción de lo elegido, para no ir a buscarla a otra página.
         for elegido, catalogo, clave_id, clave_desc in (
             (id_pp, pipelines, "id_pp", "desc_pp"),
             (id_mdl, modelos, "id_mdl", "desc_mdl"),
@@ -215,9 +204,8 @@ with tab_nueva:
         encolar = st.form_submit_button("▶️ Encolar", use_container_width=True)
 
         if encolar:
-            # El nombre es obligatorio acá y no en la base: `run` no tiene una
-            # columna de nombre propio, sólo `desc_r`. Sin él la lista tendría
-            # que mostrar el id, que es justo lo que no queremos que se vea.
+            # Obligatorio acá y no en la base: `run` no tiene columna de nombre,
+            # sólo `desc_r`, y sin él la lista mostraría el id.
             if not desc_r.strip():
                 st.error("El nombre de la tarea es obligatorio.")
             else:

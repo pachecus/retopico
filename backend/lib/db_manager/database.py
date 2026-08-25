@@ -1,11 +1,9 @@
 """
-Configuración central de conexión a la base.
-Cualquier módulo que necesite hablar con la DB importa `SessionLocal`
-desde aquí, en vez de crear su propio engine.
+Conexión a la base. Todo módulo que hable con la DB importa `SessionLocal` de acá
+en vez de crear su propio engine.
 
-**Hay una sola base.** Un corpus reproducible ya no es una segunda base con una
-copia del corpus, sino un corte lógico sobre ésta: la tabla `snapshot` guarda un
-`max_id_m_ss` y los experimentos filtran por él. Ver `crud.crear_snapshot()`.
+Hay una sola base: un corpus reproducible es un corte lógico sobre ésta, con la
+tabla `snapshot`. Ver `crud.crear_snapshot()`.
 """
 
 import os

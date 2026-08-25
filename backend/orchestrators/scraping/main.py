@@ -1,15 +1,7 @@
 """
-Orquestador de scraping.
+Orquestador de scraping: dispara por reloj leyendo la tabla `schedule`.
 
-Corre por su cuenta, en su propio contenedor, y dispara **por reloj**: lee la
-tabla `schedule`, se fija cuáles jobs llegaron a su hora y los ejecuta. No expone
-puerto ni recibe pedidos — el frontend cambia la configuración a través de la
-API, que la escribe en la base, y este proceso la lee en su próximo ciclo.
-Ninguno de los dos necesita que el otro esté vivo.
-
-El ejecutor todavía es un stub: los scrapers se portan a `lib/scrapers/` en otra
-branch. Lo que sí está entero es el cableado — selección, lock, cierre, cooldown,
-recuperación y logs.
+El ejecutor es un stub. Ver README.md.
 """
 
 import sys
@@ -22,38 +14,23 @@ from lib.joblog import JobLog, nombre_corrida_schedule
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-# Cada cuánto despierta a mirar si hay algo para hacer.
 INTERVALO_SEGUNDOS = 60
 
-# Cuánto espera un job terminado antes de volver a quedar armado. Son constantes
-# del módulo y no columnas de la base: si algún día distintos jobs necesitan
-# cooldowns distintos, ahí sí habrá que subirlo al esquema.
-#
-# Tienen que ser MENORES A 24 HORAS. Con un cooldown más largo, el job llegaría a
-# su próxima ventana todavía en FINISHED y se saltearía un día entero.
+# Menores a 24h: con un cooldown más largo, el job llegaría a su próxima ventana
+# todavía en FINISHED y se saltearía un día entero.
 COOLDOWN_OK = timedelta(hours=1)
 COOLDOWN_INTERRUMPIDO = timedelta(hours=6)
 
 
 def ejecutar(job, log: JobLog) -> None:
-    """Corre el scraper que le toca a este job.
-
-    **Stub.** Cuando los scrapers estén portados, acá se despacha según
-    `job.service_s` al módulo que corresponda en `lib/scrapers/`. Por ahora
-    simula trabajo para que el ciclo se pueda ejercitar de punta a punta.
-    """
+    """Stub. Acá va el despacho a `lib/scrapers/` según `job.service_s`."""
     log.warning("stub", detalle="todavía no hay scrapers portados; ver lib/scrapers/")
     time.sleep(5)
 
 
 def ciclo() -> None:
-    """Un paso del orquestador. Sesión propia y corta a propósito.
-
-    MariaDB usa REPEATABLE READ: una sesión que mantiene la transacción abierta
-    sigue viendo la foto del momento en que empezó, así que un daemon con una
-    sesión eterna nunca se enteraría de los schedules nuevos. Abrir y cerrar en
-    cada ciclo evita el problema sin tener que pensarlo.
-    """
+    # Una sesión por ciclo: con REPEATABLE READ, una sesión eterna seguiría viendo
+    # la foto del momento en que arrancó y nunca vería los schedules nuevos.
     with SessionLocal() as session:
         rearmados = crud.rearmar_schedules(session, COOLDOWN_OK, COOLDOWN_INTERRUMPIDO)
         session.commit()
@@ -78,9 +55,7 @@ def ciclo() -> None:
         try:
             ejecutar(job, log)
         except Exception as e:
-            # Cualquier cosa no prevista cae acá y el job queda en ERROR, que es
-            # terminal: no se rearma solo. El motivo va al log, que es el único
-            # lugar donde queda desde que `last_error_s` salió del esquema.
+            # ERROR es terminal: no se rearma solo. El motivo queda en el log.
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
             crud.cerrar_schedule(session, job.id_schedule, "ERROR")
             session.commit()
@@ -95,9 +70,8 @@ def ciclo() -> None:
 def main() -> None:
     check_connection()
 
-    # Antes de mirar la cola, limpiar lo que quedó de una muerte anterior. Si el
-    # contenedor se cayó a mitad de una corrida, esa fila quedó en RUNNING y
-    # nadie la va a tocar nunca más: el orquestador sólo levanta las READY.
+    # Con un solo worker, cualquier RUNNING al arrancar es de una corrida que
+    # murió sin avisar. Sin esto la fila queda trabada para siempre.
     with SessionLocal() as session:
         colgados = crud.recuperar_schedules_colgados(session)
         session.commit()
@@ -110,8 +84,7 @@ def main() -> None:
         try:
             ciclo()
         except Exception as e:
-            # Un fallo del ciclo en sí (la base caída, por ejemplo) no puede
-            # matar el proceso: se reporta y se reintenta en el próximo turno.
+            # Un fallo del ciclo (la base caída) no puede matar el proceso.
             print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] error en el ciclo:"
                   f" {type(e).__name__}: {e}", flush=True)
         time.sleep(INTERVALO_SEGUNDOS)

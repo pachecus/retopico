@@ -1,13 +1,8 @@
 """
-Página: Snapshots.
+Página: Snapshots. Un corte reproducible del corpus: los mensajes hasta un `id_m`
+dado, en vez de duplicar el corpus en otra base.
 
-Un snapshot fija un corte reproducible del corpus: todos los mensajes hasta un
-`id_m` dado. Reemplaza a la vieja base congelada — en vez de duplicar 12 millones
-de filas en otra base, se guarda el límite y las corridas filtran por él.
-
-El corte es por **orden de inserción**, no por fecha del mensaje: un scrape puede
-traer mensajes viejos y entran igual con id alto. El rango de fechas, cuando hace
-falta, va aparte en los parámetros de la corrida.
+Corta por orden de inserción, no por fecha del mensaje.
 """
 
 import os
@@ -65,9 +60,7 @@ with st.expander("➕ Fijar un snapshot nuevo", expanded=False):
                 st.error("El nombre es obligatorio.")
             else:
                 with st.spinner("Contando el corpus..."):
-                    # Timeout largo: el COUNT sobre 12,5M de mensajes tarda unos
-                    # 15 segundos, muy por encima del default pensado para los
-                    # paneles que refrescan solos.
+                    # El COUNT sobre 12,5M de mensajes tarda unos 15 segundos.
                     resultado, err = fetch(
                         "/snapshots",
                         method="POST",

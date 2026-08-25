@@ -1,20 +1,16 @@
-"""
-Componente compartido: piezas visuales que usan varias páginas.
+"""Componente compartido: badges de estado y render de logs.
 
-Los estados y los logs se muestran igual en Scraping y en Tareas, así que
-el color de cada estado y el formato del log se definen una sola vez.
+Se usan igual en Scraping y en Tareas, así que se definen una sola vez.
 """
 
 from datetime import datetime
 
 import streamlit as st
 
-# Los cinco estados del ENUM, en el mismo orden que en la base.
+# Mismo orden que el ENUM de la base.
 ESTADOS = ["READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR"]
 
-# Estados desde los que tiene sentido reactivar a mano. ERROR es terminal: no
-# vuelve solo a READY nunca. INTERRUPTED sí se rearma con su cooldown, pero
-# poder adelantarlo es útil.
+# ERROR es terminal; INTERRUPTED se rearma solo, pero poder adelantarlo sirve.
 ESTADOS_REACTIVABLES = {"ERROR", "INTERRUPTED"}
 
 _COLOR_ESTADO = {
@@ -89,9 +85,7 @@ def badge_estado(estado: str | None) -> str:
 def formatear_corrida(nombre: str) -> str:
     """`schedule_1_20260824_030000` → `24/08/2026 03:00:00`.
 
-    El nombre del archivo lo arma `lib/joblog` del lado del backend; acá sólo se
-    traduce a algo que un humano quiera leer en un desplegable. Si no matchea el
-    formato esperado se devuelve tal cual, que es mejor que romper.
+    Si no matchea el formato de `lib/joblog` se devuelve tal cual.
     """
     partes = nombre.rsplit("_", 2)
     if len(partes) == 3:
@@ -104,19 +98,14 @@ def formatear_corrida(nombre: str) -> str:
 
 
 def render_log(lineas: list[dict], vacio: str = "Todavía no hay líneas.") -> None:
-    """Pinta las líneas de un log JSONL.
-
-    Los campos de contexto que se repiten en todas las líneas (`job`, `service`)
-    se muestran igual: son pocos y ayudan a no perderse cuando se copia un
-    fragmento del log a otro lado.
-    """
+    """Pinta las líneas de un log JSONL."""
     if not lineas:
         st.caption(vacio)
         return
 
     filas = []
     for linea in lineas:
-        ts = str(linea.get("ts", ""))[11:23]  # sólo la hora, la fecha está en el nombre
+        ts = str(linea.get("ts", ""))[11:23]  # la fecha ya está en el nombre del archivo
         nivel = linea.get("level", "INFO")
         evento = linea.get("event", "")
         color = _COLOR_NIVEL.get(nivel, "#94a3b8")

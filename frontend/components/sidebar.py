@@ -49,10 +49,8 @@ def render_sidebar() -> None:
         st.divider()
 
         # ── Navegación ──────────────────────────────────────────────────────
-        # El orden sigue el flujo de trabajo real: traer los datos, fijar el
-        # corpus, correr sobre él, mirar los resultados. Los números de los
-        # archivos no lo reflejan porque la navegación automática de Streamlit
-        # está oculta y sólo cuenta este orden.
+        # El orden sigue el flujo de trabajo, no el número de archivo: la
+        # navegación automática de Streamlit está oculta.
         st.markdown("**Navegación**")
         st.page_link("app.py",               label="🏠 Dashboard")
         st.page_link("pages/1_Scraping.py",  label="🕸️ Scraping")

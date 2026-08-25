@@ -374,9 +374,8 @@ def op_eliminar_backup():
 # MENÚ PRINCIPAL
 # ============================================================
 
-# Ya no hay opción de "congelar corpus": no existe una segunda base a la que
-# copiar. Un corpus reproducible se define ahora con un snapshot — un corte
-# lógico sobre esta misma base — y se crea desde el frontend, no desde acá.
+# Sin "congelar corpus": ya no hay segunda base. Los snapshots la reemplazan y se
+# crean desde el frontend.
 
 OPCIONES = [
     ("💾  Generar backup",           op_generar_backup),
