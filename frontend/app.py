@@ -114,9 +114,9 @@ with q1:
     st.markdown(
         """
         <div style='background:#1e293b;border-radius:12px;padding:1.2rem;border:1px solid #334155;'>
-            <h4 style='color:#60a5fa;margin:0'>📅 Scheduler</h4>
+            <h4 style='color:#60a5fa;margin:0'>🕸️ Scraping</h4>
             <p style='color:#94a3b8;font-size:0.85rem;margin:.5rem 0 0'>
-                Administrá los jobs del orquestador: fechas, intervalos y estado.
+                Qué se scrapea, a qué hora y cómo salió la última vez.
             </p>
         </div>
         """,

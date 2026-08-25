@@ -305,15 +305,18 @@ Cuando quieras empezar a experimentar sobre un corpus que no se mueva, andá a
 segundos: cuenta el corpus una única vez para no tener que barrerlo después en
 cada consulta.
 
-Ese snapshot después se elige al encolar una corrida, en **⚙️ Corridas**.
+Ese snapshot después se elige al encolar una tarea, en **⚙️ Tareas**.
 
 ## Ver qué está pasando
 
 Cada corrida deja un archivo `.jsonl` en un volumen compartido, y la API los
 sirve al frontend:
 
-- **📅 Scheduler** — estado de cada job y el log de cada una de sus corridas.
-- **⚙️ Corridas** — la cola, con el estado y el log refrescándose solos.
+- **🕸️ Scraping** — estado de cada job y el log de cada una de sus corridas.
+- **⚙️ Tareas** — la cola de procesamiento, con el estado y el log refrescándose solos.
+
+Las dos páginas espejan los dos orquestadores: **Scraping** ↔
+`orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
 
 Desde la consola, `docker logs scraping_orchestrator` muestra lo mismo: los
 orquestadores escriben cada línea al archivo y a stdout.

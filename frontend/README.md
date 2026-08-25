@@ -9,13 +9,27 @@ Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 ## Páginas
 
+En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
+
 | Página | Para qué |
 |---|---|
 | 🏠 Dashboard | Totales del corpus y salud del sistema. |
-| 📅 Scheduler | Jobs del orquestador de scraping: crear, pausar, editar, reactivar y ver sus logs. |
-| ⚙️ Corridas | Encolar corridas y seguir su estado y su log en vivo. |
+| 🕸️ Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
 | 📸 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
+| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. |
 | 💬 Mensajes · 🧠 Tópicos | Pendientes. |
+
+Las dos primeras espejan los dos orquestadores: **Scraping** ↔
+`orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
+
+Los números de los archivos (`1_Scraping.py`, `4_Tareas.py`…) no siguen ese
+orden: la navegación automática de Streamlit está oculta por CSS, así que el
+único orden que se ve es el del sidebar.
+
+Una aclaración de vocabulario, porque las dos páginas hablan de cosas parecidas:
+una **tarea** es una fila de `run` —se encola una vez y se ejecuta una vez—,
+mientras que una **corrida** es cada ejecución de un job de scraping, que se
+repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 
 ## Componentes compartidos
 
@@ -33,13 +47,16 @@ que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 
 | Panel | Cada |
 |---|---|
-| Cola de corridas | 5 s |
+| Cola de tareas | 5 s |
 | Log en vivo | 3 s |
-| Lista de jobs | 10 s |
 
 Un detalle que cuesta una tarde si se pasa por alto: **los selectores van afuera
 del fragment**. Si el `st.selectbox` que elige qué log mirar se reejecutara con
 el panel, la selección se perdería cada tres segundos.
+
+Por lo mismo, la lista de jobs de Scraping **no** se refresca sola: tiene
+formularios de edición adentro, y un fragment reejecutándose los pisaría. Ahí el
+refresco es manual.
 
 ## Dos cosas que se rompieron una vez y conviene no repetir
 

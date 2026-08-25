@@ -1,10 +1,11 @@
 """
-Página: Administrador del Scheduler del Orquestador.
+Página: Scraping.
 
-Permite visualizar, crear, editar y pausar los jobs programados
-que el orquestador ejecuta periódicamente.
+La recolección de datos: qué se scrapea, a qué hora y cómo salió la última vez.
+Cada red social tiene a lo sumo un job (`schedule.id_sm` es UNIQUE), y el
+orquestador de scraping los dispara por reloj.
 
-Los datos se leen/escriben a través de la API REST (`/scheduler/*`).
+Los datos se leen y escriben a través de la API (`/scheduler/*`).
 """
 
 import os
@@ -26,15 +27,15 @@ from components.ui import (
 )
 
 st.set_page_config(
-    page_title="Scheduler — uy-social",
-    page_icon="📅",
+    page_title="Scraping — uy-social",
+    page_icon="🕸️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Cada cuánto se refresca sola la lista de jobs. El scraping es lento y sus
-# cambios de estado son poco frecuentes, así que no hace falta ir rápido.
-REFRESCO_JOBS = "10s"
+# Esta página no se refresca sola, a diferencia de Tareas: la lista de jobs
+# tiene formularios de edición y expanders adentro, y un fragment reejecutándose
+# solo los pisaría. El refresco es manual, con el botón de arriba.
 
 # ── Estilos específicos de esta página ────────────────────────────────────────
 st.markdown(
@@ -104,10 +105,10 @@ if "jobs_refresh" not in st.session_state:
 # ══════════════════════════════════════════════════════════════════════════════
 # ENCABEZADO
 # ══════════════════════════════════════════════════════════════════════════════
-st.title("📅 Administrador del Scheduler")
+st.title("🕸️ Scraping")
 st.markdown(
-    "Gestioná los **jobs programados** del orquestador: creá, pausá y editá "
-    "las tareas que se ejecutan periódicamente."
+    "La recolección de datos: **qué se scrapea, a qué hora y cómo salió** la "
+    "última vez. Cada red social tiene un job, y el orquestador los dispara por reloj."
 )
 st.divider()
 

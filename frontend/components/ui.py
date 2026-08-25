@@ -1,7 +1,7 @@
 """
 Componente compartido: piezas visuales que usan varias páginas.
 
-Los estados y los logs se muestran igual en el Scheduler y en Corridas, así que
+Los estados y los logs se muestran igual en Scraping y en Tareas, así que
 el color de cada estado y el formato del log se definen una sola vez.
 """
 

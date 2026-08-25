@@ -1,10 +1,10 @@
 """
-Página: Corridas.
+Página: Tareas.
 
 La tabla `run` es la cola de trabajo del orquestador de procesamiento. Acá se
-encolan corridas y se sigue su estado y su log.
+encolan tareas y se sigue su estado y su log.
 
-Nada de esto es sincrónico: encolar una corrida devuelve enseguida y el
+Nada de esto es sincrónico: encolar una tarea devuelve enseguida y el
 orquestador la levanta en su próximo ciclo. Por eso la vista se refresca sola con
 `st.fragment(run_every=...)`, que reejecuta sólo ese pedazo de la página en vez
 de recargarla entera.
@@ -22,7 +22,7 @@ from components.sidebar import render_sidebar
 from components.ui import CSS_COMUN, badge_estado, render_log
 
 st.set_page_config(
-    page_title="Corridas — uy-social",
+    page_title="Tareas — uy-social",
     page_icon="⚙️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -36,14 +36,14 @@ REFRESCO_LOG = "3s"
 st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
 
-st.title("⚙️ Corridas")
+st.title("⚙️ Tareas")
 st.markdown(
-    "Encolá corridas de **preprocesamiento** o de **modelo** y seguí su estado en vivo. "
+    "Encolá tareas de **preprocesamiento** o de **modelo** y seguí su estado en vivo. "
     "El orquestador levanta la primera que encuentre en `READY`."
 )
 st.divider()
 
-tab_cola, tab_nueva = st.tabs(["📋 Cola de corridas", "➕ Encolar corrida"])
+tab_cola, tab_nueva = st.tabs(["📋 Cola de tareas", "➕ Encolar tarea"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — COLA
@@ -59,7 +59,7 @@ with tab_cola:
             return
         if not runs:
             st.info(
-                "No hay corridas todavía. Usá la pestaña 'Encolar corrida' para crear la primera.",
+                "No hay tareas todavía. Usá la pestaña 'Encolar tarea' para crear la primera.",
                 icon="📭",
             )
             return
@@ -74,7 +74,7 @@ with tab_cola:
         for run in runs:
             corpus = run.get("snapshot") or "corpus completo"
             modelo = run.get("modelo") or "sin modelo"
-            titulo = run.get("desc_r") or f"Corrida {run['id_r']}"
+            titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
             ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
             st.markdown(
                 f"""
@@ -95,23 +95,23 @@ with tab_cola:
     panel_cola()
 
     st.divider()
-    st.subheader("📄 Log de una corrida")
+    st.subheader("📄 Log de una tarea")
 
     # El selector va afuera del fragment: si se reejecutara con él, la selección
     # se perdería cada pocos segundos.
     runs_para_log, _ = fetch("/runs")
     if not runs_para_log:
-        st.caption("No hay corridas para inspeccionar.")
+        st.caption("No hay tareas para inspeccionar.")
     else:
         # Diccionario y no un `next(...)` dentro del format_func: el selectbox
-        # recuerda su valor entre reruns, y si esa corrida ya no está en la lista
+        # recuerda su valor entre reruns, y si esa tarea ya no está en la lista
         # un `next` sin default larga StopIteration y se cae la página entera.
         etiquetas_run = {}
         for r in runs_para_log:
-            titulo = r.get("desc_r") or f"Corrida {r['id_r']}"
+            titulo = r.get("desc_r") or f"Tarea {r['id_r']}"
             etiquetas_run[r["id_r"]] = f"{titulo} — {r['status_r']}"
         elegido = st.selectbox(
-            "Corrida",
+            "Tarea",
             options=list(etiquetas_run),
             format_func=lambda i: etiquetas_run.get(i, f"#{i}"),
             key="run_para_log",
@@ -125,7 +125,7 @@ with tab_cola:
                 return
             if datos is None:
                 st.caption(
-                    "La corrida todavía no arrancó: el log aparece cuando el "
+                    "La tarea todavía no arrancó: el log aparece cuando el "
                     "orquestador la levanta."
                 )
                 return
@@ -137,7 +137,7 @@ with tab_cola:
 # TAB 2 — ENCOLAR
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_nueva:
-    st.subheader("➕ Encolar corrida")
+    st.subheader("➕ Encolar tarea")
 
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing-pipelines")[0] or []
@@ -153,12 +153,12 @@ with tab_nueva:
 
     if not pipelines:
         st.warning(
-            "No hay ningún pipeline de preprocesamiento cargado, y una corrida "
+            "No hay ningún pipeline de preprocesamiento cargado, y una tarea "
             "necesita uno. Hay que crearlo antes de poder encolar.",
             icon="⚠️",
         )
 
-    with st.form("form_nueva_corrida"):
+    with st.form("form_nueva_tarea"):
         col_a, col_b = st.columns(2)
 
         with col_a:
@@ -169,9 +169,9 @@ with tab_nueva:
                 help="Con qué receta se limpia el texto. Es obligatorio.",
             )
             desc_r = st.text_input(
-                "Nombre de la corrida",
+                "Nombre de la tarea",
                 placeholder="ej. BERTopic sobre el corpus 2020-2026",
-                help="Es lo que vas a ver en la lista para reconocerla.",
+                help="Obligatorio: es lo único que identifica a la tarea en la lista.",
             )
 
         with col_b:
@@ -183,7 +183,7 @@ with tab_nueva:
                     if i is None
                     else etiquetas_snap.get(i, str(i))
                 ),
-                help="Un snapshot fija el corte del corpus para que la corrida sea reproducible.",
+                help="Un snapshot fija el corte del corpus para que la tarea sea reproducible.",
             )
             id_mdl = st.selectbox(
                 "Modelo de tópicos",
@@ -193,7 +193,7 @@ with tab_nueva:
                     if i is None
                     else etiquetas_mdl.get(i, str(i))
                 ),
-                help="Sin modelo, la corrida sólo preprocesa. El tipo de corrida sale de acá.",
+                help="Sin modelo, la tarea sólo preprocesa. El tipo de tarea sale de acá.",
             )
 
         # Las descripciones de lo elegido, para no tener que ir a otra página a
@@ -209,24 +209,29 @@ with tab_nueva:
 
         st.caption(
             "El rango de fechas y el resto de la configuración van en los parámetros "
-            "de la corrida, que por ahora se dejan vacíos."
+            "de la tarea, que por ahora se dejan vacíos."
         )
 
         encolar = st.form_submit_button("▶️ Encolar", use_container_width=True)
 
         if encolar:
-            payload = {
-                "id_pp": int(id_pp),
-                "id_ss": int(id_ss) if id_ss else None,
-                "id_mdl": int(id_mdl) if id_mdl else None,
-                "desc_r": desc_r or None,
-            }
-            resultado, err = fetch("/runs", method="POST", payload=payload)
-            if err:
-                st.error(err)
+            # El nombre es obligatorio acá y no en la base: `run` no tiene una
+            # columna de nombre propio, sólo `desc_r`. Sin él la lista tendría
+            # que mostrar el id, que es justo lo que no queremos que se vea.
+            if not desc_r.strip():
+                st.error("El nombre de la tarea es obligatorio.")
             else:
-                nombre = desc_r or f"Corrida {resultado['id_r']}"
-                st.success(
-                    f"✅ **{nombre}** quedó encolada. Mirala en la pestaña "
-                    "'Cola de corridas': el orquestador la levanta en su próximo ciclo."
-                )
+                payload = {
+                    "id_pp": int(id_pp),
+                    "id_ss": int(id_ss) if id_ss else None,
+                    "id_mdl": int(id_mdl) if id_mdl else None,
+                    "desc_r": desc_r.strip(),
+                }
+                resultado, err = fetch("/runs", method="POST", payload=payload)
+                if err:
+                    st.error(err)
+                else:
+                    st.success(
+                        f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
+                        "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
+                    )
