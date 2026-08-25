@@ -195,11 +195,6 @@ def listar_snapshots(session: Session):
     return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
 
 
-def obtener_snapshot(session: Session, id_ss: int):
-    """Un snapshot por su PK. Devuelve None si no existe."""
-    return session.query(Snapshot).filter(Snapshot.id_ss == id_ss).one_or_none()
-
-
 def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
     """
     Fija un corte reproducible del corpus: los mensajes hasta el `id_m` más alto
@@ -245,21 +240,9 @@ def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
     return nuevo
 
 
-def mensajes_de_snapshot(session: Session, id_ss: int):
-    """
-    Query de los mensajes que entran en un snapshot, sin ejecutar.
-
-    Es el filtro que reemplaza a la base congelada: quien la reciba le agrega sus
-    propias condiciones antes de correrla. Con `id_ss` en None devuelve el corpus
-    entero, que es lo que hace un run sin snapshot asociado.
-    """
-    query = session.query(Message)
-    if id_ss is None:
-        return query
-    snap = obtener_snapshot(session, id_ss)
-    if snap is None:
-        raise ValueError(f"El snapshot {id_ss} no existe")
-    return query.filter(Message.id_m <= snap.max_id_m_ss)
+# El filtro que aplica un snapshot (`WHERE id_m <= max_id_m_ss`) va a hacer falta
+# cuando exista `lib/nlp_processor` y haya un ejecutor de verdad. No se escribe
+# todavía: sin nadie que lo llame, sería adivinar la forma que va a necesitar.
 
 
 # ============================================================

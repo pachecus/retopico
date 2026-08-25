@@ -18,7 +18,6 @@ verificarlo.
 
 from .jsonl import (
     JobLog,
-    LOGS_DIR,
     leer_log,
     listar_logs,
     nombre_corrida_run,
@@ -28,7 +27,6 @@ from .jsonl import (
 
 __all__ = [
     "JobLog",
-    "LOGS_DIR",
     "leer_log",
     "listar_logs",
     "nombre_corrida_run",
