@@ -90,39 +90,48 @@ with tab_cola:
     st.divider()
     st.subheader("📄 Log de una tarea")
 
-    # Afuera del fragment: si se reejecutara con él, la selección se perdería.
-    runs_para_log, _ = fetch("/runs")
-    if not runs_para_log:
-        st.caption("No hay tareas para inspeccionar.")
-    else:
-        # Diccionario y no `next(...)`: el selectbox recuerda su valor entre
-        # reruns, y un `next` sin default larga StopIteration y tira la página.
+    # El selector va ADENTRO del fragment. Cuando un fragment se reejecuta solo,
+    # el script de afuera no corre, así que una variable capturada por closure
+    # queda desactualizada. Con `key`, el widget conserva su valor igual.
+    @st.fragment(run_every=REFRESCO_LOG)
+    def panel_log():
+        runs_para_log, err = fetch("/runs")
+        if err:
+            st.error(err)
+            return
+        if not runs_para_log:
+            st.caption("No hay tareas para inspeccionar.")
+            return
+
+        # Diccionario y no `next(...)`: un `next` sin default larga
+        # StopIteration cuando el valor guardado ya no está en la lista.
         etiquetas_run = {}
         for r in runs_para_log:
             titulo = r.get("desc_r") or f"Tarea {r['id_r']}"
             etiquetas_run[r["id_r"]] = f"{titulo} — {r['status_r']}"
+
         elegido = st.selectbox(
             "Tarea",
             options=list(etiquetas_run),
             format_func=lambda i: etiquetas_run.get(i, f"#{i}"),
             key="run_para_log",
         )
+        if elegido is None:
+            return
 
-        @st.fragment(run_every=REFRESCO_LOG)
-        def panel_log():
-            datos, err = fetch_silencioso(f"/runs/{elegido}/log")
-            if err:
-                st.error(err)
-                return
-            if datos is None:
-                st.caption(
-                    "La tarea todavía no arrancó: el log aparece cuando el "
-                    "orquestador la levanta."
-                )
-                return
-            render_log(datos["lineas"])
+        datos, err = fetch_silencioso(f"/runs/{elegido}/log")
+        if err:
+            st.error(err)
+            return
+        if datos is None:
+            st.caption(
+                "La tarea todavía no arrancó: el log aparece cuando el "
+                "orquestador la levanta."
+            )
+            return
+        render_log(datos["lineas"])
 
-        panel_log()
+    panel_log()
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — ENCOLAR

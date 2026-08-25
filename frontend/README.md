@@ -50,9 +50,14 @@ que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 | Cola de tareas | 5 s |
 | Log en vivo | 3 s |
 
-Un detalle que cuesta una tarde si se pasa por alto: **los selectores van afuera
-del fragment**. Si el `st.selectbox` que elige qué log mirar se reejecutara con
-el panel, la selección se perdería cada tres segundos.
+Un detalle que cuesta una tarde si se pasa por alto: **todo lo que el fragment
+necesita va adentro del fragment**. Cuando se reejecuta solo, el script de afuera
+**no corre**, así que una variable capturada por closure queda desactualizada —
+en nuestro caso el `id` de la tarea elegida llegaba en `None` y la llamada salía
+como `/runs/None/log`, que devuelve 422.
+
+Meter el `st.selectbox` adentro no pierde la selección: un widget con `key`
+conserva su valor entre reruns.
 
 Por lo mismo, la lista de jobs de Scraping **no** se refresca sola: tiene
 formularios de edición adentro, y un fragment reejecutándose los pisaría. Ahí el
