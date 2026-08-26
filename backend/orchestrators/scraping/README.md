@@ -53,6 +53,11 @@ el proceso recién arranca, no hay nadie ejecutando nada, así que cualquier
 `RUNNING` es basura de una corrida que murió sin avisar. Sin esto, esa fila
 quedaría trabada para siempre.
 
+**Toda interrupción consume el intento del día.** Sea por timeout o porque el
+proceso murió, se sella `last_run_s`, así que el job no vuelve a correr hasta su
+próxima ventana. Es lo que evita que un contenedor en loop de reinicio dispare el
+mismo scraper una y otra vez.
+
 El cooldown tiene que ser **menor a 24 horas**: si fuera más largo, el job
 llegaría a su próxima ventana todavía en `FINISHED` y se saltearía un día entero.
 
@@ -62,7 +67,6 @@ llegaría a su próxima ventana todavía en `FINISHED` y se saltearía un día e
   `add-youtube-db`) tiene lógica ganada a los golpes: rotación de API keys,
   reintentos de red, y semántica de "esto quedó incompleto" para no marcar como
   terminado lo que falló. Van a vivir en `lib/scrapers/`.
-- **La tabla `schedule` se queda corta.** `id_sm` sigue siendo `NOT NULL` y
-  `UNIQUE`: una red social, un solo schedule. Alcanza mientras el scraping sea lo
-  único que dispara por reloj, pero no deja lugar a horarios múltiples para una
-  misma red.
+- **La tabla `schedule` todavía se queda corta.** Una red social ya puede tener
+  varios schedules, pero `id_sm` sigue siendo `NOT NULL`: no entra nada que no
+  esté atado a una red, como generar tópicos sobre todo el corpus.

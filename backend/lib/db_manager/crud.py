@@ -285,9 +285,8 @@ def crear_schedule(
     status_s: str | None = None,
 ):
     """
-    Inserta un schedule nuevo para una red social.
+    Inserta un schedule nuevo para una red social. Una red puede tener varios.
     No hace commit: el llamador controla la transacción.
-    Lanza IntegrityError si id_sm ya tiene un schedule (UNIQUE).
 
     Si no se indica `status_s`, la columna queda librada a su default ('READY')
     en vez de recibir un NULL explícito: `status_s` es NOT NULL, y un schedule
@@ -412,11 +411,21 @@ def _antes_de(cooldown: timedelta):
 
 def recuperar_schedules_colgados(session: Session) -> int:
     """RUNNING -> INTERRUPTED. Sólo al arrancar: con un worker único, cualquier
-    RUNNING en ese momento es de una corrida que murió sin avisar."""
+    RUNNING en ese momento es de una corrida que murió sin avisar.
+
+    Sella `last_run_s` igual que un cierre normal: toda interrupción consume el
+    intento del día. Sin esto, un contenedor en loop de reinicio volvería a
+    disparar el mismo job en cada arranque.
+
+    Queda registrada la hora de la recuperación y no la de la corrida, que no se
+    guarda en ningún lado. Sólo se nota si el proceso murió cruzando la
+    medianoche: ahí la interrupción consume el día siguiente en vez del propio.
+    """
     return (
         session.query(Schedule)
         .filter(Schedule.status_s == "RUNNING")
-        .update({Schedule.status_s: "INTERRUPTED"}, synchronize_session=False)
+        .update({Schedule.status_s: "INTERRUPTED", Schedule.last_run_s: func.now()},
+                synchronize_session=False)
     )
 
 
