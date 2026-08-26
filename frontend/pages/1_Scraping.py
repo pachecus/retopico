@@ -1,8 +1,8 @@
 """
 Página: Scraping. Qué se scrapea, a qué hora y cómo salió la última vez.
 
-Cada red social tiene a lo sumo un job (`schedule.id_sm` es UNIQUE). Los datos
-van y vienen por la API (`/scheduler/*`).
+Una red social puede tener varios jobs: distintos horarios, o distintos
+servicios. Los datos van y vienen por la API (`/scheduler/*`).
 """
 
 import os
@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch
 from components.sidebar import render_sidebar
 from components.ui import (
-    ESTADOS,
     ESTADOS_REACTIVABLES,
     badge_estado,
     formatear_corrida,
@@ -104,7 +103,7 @@ if "jobs_refresh" not in st.session_state:
 st.title("🕸️ Scraping")
 st.markdown(
     "La recolección de datos: **qué se scrapea, a qué hora y cómo salió** la "
-    "última vez. Cada red social tiene un job, y el orquestador los dispara por reloj."
+    "última vez. Una red puede tener varios jobs, y el orquestador los dispara por reloj."
 )
 st.divider()
 
@@ -190,16 +189,17 @@ with tab_jobs:
                 with c_info:
                     last_run = job.get("last_run_s") or "—"
                     win_start = job.get("window_start_time_s") or "—"
+                    # La hora va en el título y no en el cuerpo: con varios jobs
+                    # por red social, es lo único que los distingue de un vistazo.
                     st.markdown(
                         f"""
                         <div class='job-card'>
-                            <h4>{job['service_s']} &nbsp;
+                            <h4>{job['red_social']} &nbsp;·&nbsp; {win_start} &nbsp;
                                 <span class='{badge_class}'>{badge_text}</span>
                             </h4>
                             <p>
-                                <strong>Red social:</strong> {job['red_social']} &nbsp;|&nbsp;
+                                <strong>Servicio:</strong> {job['service_s']} &nbsp;|&nbsp;
                                 <strong>Estado:</strong> {badge_estado(job.get('status_s'))} &nbsp;|&nbsp;
-                                <strong>Inicio ventana:</strong> {win_start} &nbsp;|&nbsp;
                                 <strong>Último run:</strong> {last_run}
                             </p>
                         </div>
@@ -249,7 +249,7 @@ with tab_jobs:
 
                 # ── Edición inline del job (mejora de navegabilidad: no hay
                 # que salir de la lista ni ir a otra página para editar) ──────
-                with st.expander(f"✏️ Editar «{job['service_s']}»"):
+                with st.expander(f"✏️ Editar «{job['red_social']} · {win_start}»"):
                     with st.form(f"form_editar_{job['id_schedule']}"):
                         col_e1, col_e2 = st.columns(2)
 
@@ -261,16 +261,9 @@ with tab_jobs:
                             )
 
                         with col_e2:
-                            # ENUM cerrado: otro valor hace fallar el UPDATE.
-                            status_actual = job.get("status_s") or ESTADOS[0]
-                            edit_status_final = st.selectbox(
-                                "Estado",
-                                ESTADOS,
-                                index=ESTADOS.index(status_actual) if status_actual in ESTADOS else 0,
-                                key=f"edit_status_sel_{job['id_schedule']}",
-                                help="RUNNING lo maneja el orquestador; ponerlo a mano deja el job trabado.",
-                            )
-
+                            # El estado no se edita: lo escribe el orquestador. Lo
+                            # unico que puede hacer una persona es rearmar el job,
+                            # y para eso esta el boton Reactivar.
                             edit_window_start = st.time_input(
                                 "Inicio de ventana",
                                 value=parse_hora(job.get("window_start_time_s")),
@@ -282,7 +275,6 @@ with tab_jobs:
                         if guardar:
                             payload_edit = {
                                 "service_s": edit_service_s or None,
-                                "status_s": edit_status_final or None,
                                 "window_start_time_s": edit_window_start.strftime("%H:%M:%S") if edit_window_start else None,
                             }
                             _, edit_err = fetch(
@@ -298,7 +290,7 @@ with tab_jobs:
 
                 # Desde que `last_error_s` salió del esquema, el motivo de un
                 # fallo vive únicamente acá.
-                with st.expander(f"📄 Logs de «{job['service_s']}»"):
+                with st.expander(f"📄 Logs de «{job['red_social']} · {win_start}»"):
                     corridas, logs_err = fetch(f"/scheduler/jobs/{job['id_schedule']}/logs")
                     if logs_err:
                         st.error(logs_err)
@@ -327,33 +319,24 @@ with tab_jobs:
 with tab_nuevo:
     st.subheader("➕ Crear nuevo job")
 
-    # IDs de red social que ya tienen un schedule asignado (id_sm es UNIQUE
-    # en la tabla, así que no tiene sentido ofrecerlos de nuevo en el combo).
-    ids_sm_usados = {j["id_sm"] for j in jobs} if jobs else set()
-
     with st.form("form_nuevo_job"):
         col_a, col_b = st.columns(2)
 
         with col_a:
             if hay_endpoint_sm:
-                disponibles = [
-                    sm for sm in social_medias if sm.get("id_sm") not in ids_sm_usados
-                ]
-                if disponibles:
-                    # Diccionario y no `next(...)`: sin default larga StopIteration.
-                    nombres_sm = {
-                        sm["id_sm"]: sm.get("name_sm", f"#{sm['id_sm']}")
-                        for sm in disponibles
-                    }
-                    id_sm = st.selectbox(
-                        "Red social",
-                        options=list(nombres_sm),
-                        format_func=lambda i: nombres_sm.get(i, f"#{i}"),
-                        help="Solo se muestran redes sociales que todavía no tienen un schedule.",
-                    )
-                else:
-                    st.info("Todas las redes sociales ya tienen un schedule asignado.")
-                    id_sm = None
+                # Se ofrecen todas: una red social puede tener varios schedules,
+                # a distintas horas o con distintos servicios.
+                # Diccionario y no `next(...)`: sin default larga StopIteration.
+                nombres_sm = {
+                    sm["id_sm"]: sm.get("name_sm", f"#{sm['id_sm']}")
+                    for sm in (social_medias or [])
+                }
+                id_sm = st.selectbox(
+                    "Red social",
+                    options=list(nombres_sm),
+                    format_func=lambda i: nombres_sm.get(i, f"#{i}"),
+                    help="Una red puede tener más de un job: distintos horarios o distintos servicios.",
+                )
             else:
                 # Fallback: no existe (todavía) un endpoint /social-media
                 st.caption(

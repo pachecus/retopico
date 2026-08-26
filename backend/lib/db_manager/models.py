@@ -34,12 +34,17 @@ Base = declarative_base()
 ### ORQUESTRATOR
 class Schedule(Base):
     __tablename__ = "schedule"
+    __table_args__ = (
+        # MariaDB exige un indice sobre la columna de una FK. Hasta que id_sm
+        # dejo de ser unica lo cubria el UNIQUE; ahora hay que declararlo.
+        Index("ix_schedule_id_sm", "id_sm"),
+    )
 
     id_schedule = Column(Integer, primary_key=True, autoincrement=True)
-    # Una red social tiene un único schedule: UNIQUE, no parte de la PK
-    # (id_schedule ya identifica la fila por sí solo). Con PK compuesta la
-    # unicidad aplicaría al par y una red social podría tener varios schedules.
-    id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False, unique=True)
+    # Sin UNIQUE: una red social puede tener varios schedules, sea a distintas
+    # horas o con distintos `service_s`. Sigue siendo NOT NULL, así que todo
+    # schedule apunta a una red.
+    id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False)
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
     window_start_time_s = Column(TIME, nullable=False)
@@ -49,7 +54,7 @@ class Schedule(Base):
     # NULL quedaría afuera de esa comparación para siempre.
     status_s = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
-    red_social_1 = relationship("SocialMedia", back_populates="schedule_1")
+    red_social_1 = relationship("SocialMedia", back_populates="schedule_n")
 
 ### SOCIAL MEDIA BRANCH
 class SocialMedia(Base):
@@ -59,7 +64,7 @@ class SocialMedia(Base):
     name_sm = Column(String(50), nullable=False)
 
     forum_n = relationship("Forum", back_populates="red_social_1")
-    schedule_1 = relationship("Schedule", back_populates="red_social_1", uselist=False)
+    schedule_n = relationship("Schedule", back_populates="red_social_1")
 
 class Forum(Base):
     __tablename__ = "forum"
