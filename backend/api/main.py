@@ -10,7 +10,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 
 from contextlib import asynccontextmanager
 from datetime import time
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel
@@ -43,20 +43,25 @@ def get_db():
 # ── Schemas Pydantic ──────────────────────────────────────────────────────────
 
 class ScheduleCreate(BaseModel):
-    """Payload para crear un schedule nuevo."""
+    """El estado no se acepta: un schedule nuevo siempre nace en READY."""
     id_sm: int
     service_s: str
     window_start_time_s: time
     enabled_s: bool = True
-    status_s: Optional[str] = None
 
 
 class ScheduleUpdate(BaseModel):
-    """Payload para actualizar un schedule existente (todos los campos opcionales)."""
+    """Todos los campos opcionales.
+
+    `status_s` solo acepta READY: los otros cuatro estados son resultados de una
+    ejecucion y los escribe el orquestador. Un cliente poniendo FINISHED sobre un
+    job que nunca corrio lo deja muerto — el cooldown exige `last_run_s IS NOT
+    NULL` para rearmar, y el ciclo solo levanta READY.
+    """
     service_s: Optional[str] = None
     enabled_s: Optional[bool] = None
     window_start_time_s: Optional[time] = None
-    status_s: Optional[str] = None
+    status_s: Optional[Literal["READY"]] = None
 
 
 class SnapshotCreate(BaseModel):
@@ -169,7 +174,7 @@ def detalle_job(id_schedule: int, db: Session = Depends(get_db)):
 
 @app.post("/scheduler/jobs", status_code=201)
 def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
-    """Crea un schedule nuevo para una red social (id_sm debe ser único)."""
+    """Crea un schedule nuevo. Una red social puede tener varios."""
     try:
         nuevo = crud.crear_schedule(
             db,
@@ -177,7 +182,6 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
             service_s=payload.service_s,
             enabled_s=payload.enabled_s,
             window_start_time_s=payload.window_start_time_s,
-            status_s=payload.status_s,
         )
         db.commit()
         return {"id_schedule": nuevo.id_schedule, "mensaje": "Schedule creado correctamente"}
