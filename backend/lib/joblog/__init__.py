@@ -7,18 +7,22 @@ no generar dudas al leer el archivo.
 
 from .jsonl import (
     JobLog,
+    escribir_diagnostico,
     leer_log,
     listar_logs,
     nombre_corrida_run,
     nombre_corrida_schedule,
     prefijo_schedule,
+    ultimo_diagnostico,
 )
 
 __all__ = [
     "JobLog",
+    "escribir_diagnostico",
     "leer_log",
     "listar_logs",
     "nombre_corrida_run",
     "nombre_corrida_schedule",
     "prefijo_schedule",
+    "ultimo_diagnostico",
 ]

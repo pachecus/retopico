@@ -63,6 +63,39 @@ class JobLog:
         self._escribir("ERROR", event, **campos)
 
 
+# El reporte de salud no es un log de corrida: es un JSON por parada. Vive en el
+# mismo volumen porque la asimetría es la misma —el orquestador escribe, la API
+# lee— y así la convención del volumen queda en un solo módulo.
+_AREA_SALUD = "salud"
+
+
+def escribir_diagnostico(datos: dict) -> str:
+    """Deja el reporte en el volumen y devuelve su nombre. Uno por parada:
+    quedan como historial, y el valor está en compararlos.
+    """
+    carpeta = LOGS_DIR / _AREA_SALUD
+    carpeta.mkdir(parents=True, exist_ok=True)
+    nombre = f"{datetime.now():%Y%m%d_%H%M%S}"
+    (carpeta / f"{nombre}.json").write_text(
+        json.dumps(datos, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+    )
+    return nombre
+
+
+def ultimo_diagnostico() -> dict | None:
+    """El reporte más reciente, o None si todavía no hubo ninguna parada."""
+    carpeta = LOGS_DIR / _AREA_SALUD
+    if not carpeta.is_dir():
+        return None
+    archivos = sorted(carpeta.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not archivos:
+        return None
+    try:
+        return json.loads(archivos[0].read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
 def nombre_corrida_schedule(id_schedule: int, momento: datetime | None = None) -> str:
     """`schedule_1_20260824_030000` — un job de scraping no tiene id de corrida."""
     momento = momento or datetime.now()
