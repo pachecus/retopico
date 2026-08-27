@@ -48,7 +48,8 @@ class Schedule(Base):
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
     window_start_time_s = Column(TIME, nullable=False)
-    # Se escribe al terminar, no al arrancar: `last_run_s + cooldown` es la cuenta.
+    # Se escribe al terminar, no al arrancar: es contra esta marca que el reset
+    # diario decide qué vuelve a READY.
     last_run_s = Column(TIMESTAMP, nullable=True)
     # NOT NULL: el orquestador selecciona por `status_s = 'READY'`, y una fila en
     # NULL quedaría afuera de esa comparación para siempre.

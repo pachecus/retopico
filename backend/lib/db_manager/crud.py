@@ -10,9 +10,9 @@ ni la cierra ella misma) para que quien la llama controle el ciclo de
 vida de la transacción (commit/rollback) según el caso de uso.
 """
 
-from datetime import timedelta
+from datetime import time, timedelta
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from .models import (
@@ -401,68 +401,140 @@ def crear_run(
 # ORQUESTACIÓN
 # ============================================================
 # Viven acá y no en `orchestrators/` porque nadie toca MariaDB salvo db_manager.
-# Los cooldowns llegan como parámetro: su constante vive en el orquestador.
+# La hora de reset y el máximo de ejecución llegan como parámetro: sus constantes
+# viven en el orquestador.
 
-def _antes_de(cooldown: timedelta):
-    """La resta la hace la base: mismo reloj con el que se escribió `last_run_s`."""
-    segundos = int(cooldown.total_seconds())
-    return func.date_sub(func.now(), text(f"INTERVAL {segundos} SECOND"))
+def schedules_colgados(session: Session) -> list[str]:
+    """Los que quedaron en RUNNING. Sólo tiene sentido al arrancar: con un
+    worker único, todavía no hay nadie ejecutando nada.
+    """
+    filas = (
+        session.query(Schedule.id_schedule, Schedule.service_s)
+        .filter(Schedule.status_s == "RUNNING")
+        .order_by(Schedule.id_schedule)
+        .all()
+    )
+    return [f"schedule:{f.id_schedule} — {f.service_s}" for f in filas]
 
 
-def recuperar_schedules_colgados(session: Session) -> int:
-    """RUNNING -> INTERRUPTED. Sólo al arrancar: con un worker único, cualquier
-    RUNNING en ese momento es de una corrida que murió sin avisar.
+def detener_todo(session: Session) -> int:
+    """Todos los schedules a ERROR: un scrape cortado pudo dejar marcas de
+    actualización adelantadas, y eso no se detecta después.
 
-    Sella `last_run_s` igual que un cierre normal: toda interrupción consume el
-    intento del día. Sin esto, un contenedor en loop de reinicio volvería a
-    disparar el mismo job en cada arranque.
-
-    Queda registrada la hora de la recuperación y no la de la corrida, que no se
-    guarda en ningún lado. Sólo se nota si el proceso murió cruzando la
-    medianoche: ahí la interrupción consume el día siguiente en vez del propio.
+    No toca `last_run_s`: la parada no es una corrida.
     """
     return (
         session.query(Schedule)
-        .filter(Schedule.status_s == "RUNNING")
-        .update({Schedule.status_s: "INTERRUPTED", Schedule.last_run_s: func.now()},
-                synchronize_session=False)
+        .update({Schedule.status_s: "ERROR"}, synchronize_session=False)
     )
 
 
-def rearmar_schedules(session: Session, cooldown_ok: timedelta,
-                      cooldown_interrumpido: timedelta) -> int:
-    """Devuelve a READY los que cumplieron su cooldown.
+def diagnostico(session: Session) -> dict:
+    """Foto del estado de la base, para mirar después de una parada.
 
-    ERROR queda afuera a propósito: es terminal, lo reactiva una persona.
+    Foto y no veredicto: de cuatro chequeos que probamos contra datos reales,
+    tres daban falsas alarmas. Queda uno solo, y el resto son números para
+    comparar contra el reporte anterior. Tarda cerca de un minuto.
     """
-    total = 0
-    for estado, cooldown in (("FINISHED", cooldown_ok),
-                             ("INTERRUPTED", cooldown_interrumpido)):
-        total += (
-            session.query(Schedule)
-            .filter(
-                Schedule.status_s == estado,
-                Schedule.last_run_s.isnot(None),
-                Schedule.last_run_s < _antes_de(cooldown),
-            )
-            .update({Schedule.status_s: "READY"}, synchronize_session=False)
+    foros_sin_threads = (
+        session.query(func.count(Forum.id_f))
+        .filter(~Forum.thread_n.any())
+        .scalar()
+    )
+
+    ultimo_por_foro = (
+        session.query(Forum.name_f, func.max(Message.date_m))
+        .join(Thread, Thread.id_f == Forum.id_f)
+        .join(Message, Message.id_t == Thread.id_t)
+        .group_by(Forum.id_f, Forum.name_f)
+        .all()
+    )
+
+    return {
+        "conteos": {
+            "mensajes": session.query(func.count(Message.id_m)).scalar(),
+            "threads": session.query(func.count(Thread.id_t)).scalar(),
+            "foros": session.query(func.count(Forum.id_f)).scalar(),
+            "message_versions": session.query(func.count(MessageVersion.id_m)).scalar(),
+        },
+        "ultimo_mensaje_por_foro": {
+            nombre: fecha.isoformat() if fecha else None
+            for nombre, fecha in ultimo_por_foro
+        },
+        "chequeos": {
+            "foros_sin_threads": {
+                "estado": "OK" if foros_sin_threads == 0 else "FALLA",
+                "valor": foros_sin_threads,
+            },
+        },
+    }
+
+
+def hay_schedules_en_error(session: Session) -> bool:
+    """Si queda alguno en ERROR, la parada sigue vigente."""
+    return (
+        session.query(Schedule.id_schedule)
+        .filter(Schedule.status_s == "ERROR")
+        .first()
+    ) is not None
+
+
+def reactivar_todos(session: Session) -> int:
+    """Todos a READY. Los que ya vencieron su franja no arrancan igual."""
+    return (
+        session.query(Schedule)
+        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+    )
+
+
+def _como_time(delta: timedelta) -> str:
+    """timedelta -> "HH:MM:SS", que es lo que entiende ADDTIME."""
+    total = int(delta.total_seconds())
+    return f"{total // 3600:02d}:{(total % 3600) // 60:02d}:{total % 60:02d}"
+
+
+def _ultimo_borde(hora_reset: time):
+    """El último cruce de la hora de reset: hoy si ya pasó, ayer si no."""
+    h = hora_reset.strftime("%H:%M:%S")
+    return case(
+        (func.curtime() >= h, func.timestamp(func.curdate(), h)),
+        else_=func.timestamp(func.date_sub(func.curdate(), text("INTERVAL 1 DAY")), h),
+    )
+
+
+def resetear_schedules(session: Session, hora_reset: time) -> int:
+    """Devuelve a READY lo que cerró antes del último reset.
+
+    ERROR queda afuera: es lo que persiste una parada. Idempotente.
+    """
+    return (
+        session.query(Schedule)
+        .filter(
+            Schedule.status_s.in_(("FINISHED", "INTERRUPTED")),
+            or_(
+                Schedule.last_run_s.is_(None),
+                Schedule.last_run_s < _ultimo_borde(hora_reset),
+            ),
         )
-    return total
+        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+    )
 
 
-def proximo_schedule(session: Session):
-    """El próximo a ejecutar, o None. La condición de `last_run_s` es la que
-    evita que un job con cooldown corto se dispare varias veces el mismo día."""
+def proximo_schedule(session: Session, max_execution: timedelta):
+    """El próximo a ejecutar, o None.
+
+    La franja va de `window_start_time_s` hasta esa hora más `max_execution`;
+    pasada, ya no arranca. Sin guarda diaria: con un reset por día, el estado
+    alcanza.
+    """
+    limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
     return (
         session.query(Schedule)
         .filter(
             Schedule.enabled_s.is_(True),
             Schedule.status_s == "READY",
             func.curtime() >= Schedule.window_start_time_s,
-            or_(
-                Schedule.last_run_s.is_(None),
-                func.date(Schedule.last_run_s) < func.curdate(),
-            ),
+            func.curtime() < limite,
         )
         .order_by(Schedule.window_start_time_s)
         .first()
@@ -479,8 +551,8 @@ def iniciar_schedule(session: Session, id_schedule: int) -> None:
 
 
 def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
-    """Cierra la corrida. `last_run_s` se sella acá y no al arrancar: el
-    cooldown se mide desde que terminó."""
+    """Cierra la corrida. `last_run_s` se sella acá y no al arrancar: es contra
+    esa marca que el reset decide si el job ya cerró en el día en curso."""
     (
         session.query(Schedule)
         .filter(Schedule.id_schedule == id_schedule)
@@ -499,7 +571,7 @@ def recuperar_runs_colgados(session: Session) -> int:
 
 
 def proximo_run(session: Session):
-    """El primero de la cola, o None. Sin reloj ni cooldown: un run es de un
+    """El primero de la cola, o None. Sin reloj ni franja: un run es de un
     solo uso y se atiende por orden de llegada."""
     return (
         session.query(Run)
