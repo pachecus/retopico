@@ -307,7 +307,7 @@ with tab_muestreo:
 with tab_stats:
     st.subheader("📊 Estadísticas del corpus")
 
-    col_filtro, _ = st.columns([1, 2])
+    col_filtro, col_fecha_stats = st.columns([1, 1])
     with col_filtro:
         if redes_sociales:
             opciones_sm_stats = ["Todas"] + [rs["name_sm"] for rs in redes_sociales]
@@ -316,6 +316,27 @@ with tab_stats:
             )
         else:
             red_social_stats = "Todas"
+
+    with col_fecha_stats:
+        # Sin valor por defecto: a diferencia del muestreo, acá "sin fecha"
+        # significa "todo el histórico", que es un caso de uso válido y
+        # frecuente para estadísticas (no queremos forzar un último año).
+        rango_fechas_stats = st.date_input(
+            "Franja de fechas (opcional)",
+            value=(),
+            help="Dejá vacío para ver el total histórico. Aplica a los gráficos por red social/foro.",
+            key="rango_fechas_stats",
+        )
+
+    fecha_inicio_stats = fecha_fin_stats = None
+    if isinstance(rango_fechas_stats, tuple) and len(rango_fechas_stats) == 2:
+        fecha_inicio_stats, fecha_fin_stats = rango_fechas_stats
+    elif isinstance(rango_fechas_stats, date):
+        fecha_inicio_stats = fecha_fin_stats = rango_fechas_stats
+
+    if fecha_inicio_stats and fecha_fin_stats and fecha_inicio_stats > fecha_fin_stats:
+        st.error("La fecha de inicio no puede ser posterior a la fecha de fin.")
+        fecha_inicio_stats = fecha_fin_stats = None
 
     id_sm_stats = None
     if red_social_stats != "Todas" and redes_sociales:
@@ -329,8 +350,14 @@ with tab_stats:
     # ── Mensajes por año (pie chart) ───────────────────────────────────────
     with col_anio:
         st.markdown("**Mensajes por año**")
-        params_anio = {"id_sm": id_sm_stats} if id_sm_stats is not None else None
-        stats_anio, err_anio = fetch("/mensajes/estadisticas/por-anio", params=params_anio, timeout=30)
+        params_anio = {}
+        if id_sm_stats is not None:
+            params_anio["id_sm"] = id_sm_stats
+        if fecha_inicio_stats:
+            params_anio["fecha_inicio"] = fecha_inicio_stats.isoformat()
+        if fecha_fin_stats:
+            params_anio["fecha_fin"] = fecha_fin_stats.isoformat()
+        stats_anio, err_anio = fetch("/mensajes/estadisticas/por-anio", params=params_anio or None, timeout=30)
 
         if err_anio:
             st.error(err_anio)
@@ -357,20 +384,41 @@ with tab_stats:
             st.plotly_chart(fig_anio, use_container_width=True)
             st.caption(f"Total: {int(df_anio['cantidad'].sum()):,} mensajes".replace(",", "."))
 
-    # ── Mensajes por red social (pie chart) ────────────────────────────────
+    # ── Mensajes por red social, o por foro si hay una red elegida ─────────
     with col_red:
-        st.markdown("**Mensajes por red social**")
-        stats_red, err_red = fetch("/mensajes/estadisticas/por-red-social", timeout=30)
+        params_red = {}
+        if fecha_inicio_stats:
+            params_red["fecha_inicio"] = fecha_inicio_stats.isoformat()
+        if fecha_fin_stats:
+            params_red["fecha_fin"] = fecha_fin_stats.isoformat()
+
+        if id_sm_stats is not None:
+            # Con una red social puntual elegida, un gráfico "por red social"
+            # sería un solo gajo contra sí mismo, así que en vez de eso
+            # bajamos un nivel: mostramos cómo se reparten sus mensajes
+            # entre sus distintos foros.
+            st.markdown(f"**Mensajes por foro — {red_social_stats}**")
+            params_foro = {**params_red, "id_sm": id_sm_stats}
+            stats_red, err_red = fetch("/mensajes/estadisticas/por-foro", params=params_foro, timeout=30)
+            campo_nombre, etiqueta_legenda = "foro", "Foro"
+        else:
+            st.markdown("**Mensajes por red social**")
+            stats_red, err_red = fetch(
+                "/mensajes/estadisticas/por-red-social",
+                params=params_red or None,
+                timeout=30,
+            )
+            campo_nombre, etiqueta_legenda = "red_social", "Red social"
 
         if err_red:
             st.error(err_red)
         elif not stats_red:
-            st.info("No hay datos para graficar.")
+            st.info("No hay datos para graficar con este filtro.")
         else:
             df_red = pd.DataFrame(stats_red)
             fig_red = px.pie(
                 df_red,
-                names="red_social",
+                names=campo_nombre,
                 values="cantidad",
                 hole=0.35,
                 template=PLOTLY_TEMPLATE,
@@ -381,7 +429,7 @@ with tab_stats:
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 margin=dict(t=10, b=10, l=10, r=10),
-                legend_title_text="Red social",
+                legend_title_text=etiqueta_legenda,
             )
             st.plotly_chart(fig_red, use_container_width=True)
             st.caption(f"Total: {int(df_red['cantidad'].sum()):,} mensajes".replace(",", "."))
