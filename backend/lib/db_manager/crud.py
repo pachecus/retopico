@@ -293,44 +293,140 @@ def muestrear_mensajes(
     )
 
 
-def estadisticas_mensajes_por_anio(session: Session, id_sm: int | None = None):
+def _conteo_mensajes_por_thread(fecha_inicio=None, fecha_fin=None):
     """
-    Cantidad de mensajes agrupados por año, opcionalmente filtrados por red
-    social. Pensado para alimentar un gráfico (torta, barras) de la
-    distribución temporal del corpus.
+    Subquery: cantidad de mensajes por thread, agrupando ANTES de tocar
+    threads/forums/social_media.
+
+    Esta es la optimización clave para las estadísticas por foro/red social:
+    en vez de unir la tabla completa de `messages` (la más grande, por lejos)
+    contra las tablas de dimensión y recién ahí agrupar, primero se agrupa
+    `messages` por `id_t` —columna angosta e indexada— sola. El resultado
+    tiene una fila por thread (miles, no millones), así que el join contra
+    threads/forums que viene después es liviano: se está uniendo una tabla
+    chica con otra tabla chica, nunca con `messages` entera.
+    """
+    query = select(Message.id_t, func.count(Message.id_m).label("cnt")).group_by(Message.id_t)
+    if fecha_inicio is not None:
+        query = query.where(Message.date_m >= fecha_inicio)
+    if fecha_fin is not None:
+        query = query.where(Message.date_m <= fecha_fin)
+    return query.subquery()
+
+
+def _conteo_mensajes_por_thread_y_anio(fecha_inicio=None, fecha_fin=None):
+    """
+    Igual que `_conteo_mensajes_por_thread`, pero agrupando también por año.
+    Sigue habiendo una sola pasada por `messages`, con muchas menos filas de
+    salida que mensajes (una por combinación thread/año), lo que mantiene
+    liviano el join contra threads/forums que se hace después para filtrar
+    por red social.
     """
     anio = func.year(Message.date_m).label("anio")
-    query = session.query(anio, func.count(Message.id_m).label("cantidad"))
+    query = select(Message.id_t, anio, func.count(Message.id_m).label("cnt")).group_by(
+        Message.id_t, anio
+    )
+    if fecha_inicio is not None:
+        query = query.where(Message.date_m >= fecha_inicio)
+    if fecha_fin is not None:
+        query = query.where(Message.date_m <= fecha_fin)
+    return query.subquery()
 
-    # Mismo criterio que en `_query_mensajes_filtrados`: los joins solo se
-    # agregan si hay que filtrar por red social. Sin filtro no aportan nada y
-    # arruinan el plan — medido, la consulta pasaba de ~10 s a más de 55 s.
-    if id_sm is not None:
-        query = (
-            query
-            .join(Thread, Thread.id_t == Message.id_t)
-            .join(Forum, Forum.id_f == Thread.id_f)
-            .filter(Forum.id_sm == id_sm)
+
+def estadisticas_mensajes_por_anio(session: Session, id_sm: int | None = None, fecha_inicio=None, fecha_fin=None):
+    """
+    Cantidad de mensajes agrupados por año, opcionalmente filtrados por red
+    social y/o una franja de fechas. Pensado para alimentar un gráfico
+    (torta, barras) de la distribución temporal del corpus.
+    """
+    if id_sm is None:
+        # Sin filtro de red social no hace falta tocar threads/forums: se
+        # agrupa `messages` directo por año, en una sola pasada sobre la
+        # tabla grande. El filtro de fecha va en el WHERE de esa misma
+        # pasada, no cambia el plan.
+        anio = func.year(Message.date_m).label("anio")
+        query = session.query(anio, func.count(Message.id_m).label("cantidad"))
+        if fecha_inicio is not None:
+            query = query.filter(Message.date_m >= fecha_inicio)
+        if fecha_fin is not None:
+            query = query.filter(Message.date_m <= fecha_fin)
+        return query.group_by(anio).order_by(anio).all()
+
+    # Con filtro de red social: se pre-agrega por (thread, año) —aplicando
+    # ahí mismo el filtro de fecha— y el join contra threads/forums para
+    # filtrar por id_sm ocurre sobre ese resultado ya reducido, no sobre
+    # `messages` fila por fila.
+    conteo_sq = _conteo_mensajes_por_thread_y_anio(fecha_inicio, fecha_fin)
+    return (
+        session.query(
+            conteo_sq.c.anio.label("anio"),
+            func.sum(conteo_sq.c.cnt).label("cantidad"),
         )
+        .select_from(conteo_sq)
+        .join(Thread, Thread.id_t == conteo_sq.c.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(conteo_sq.c.anio)
+        .order_by(conteo_sq.c.anio)
+        .all()
+    )
 
-    return query.group_by(anio).order_by(anio).all()
 
-
-def estadisticas_mensajes_por_red_social(session: Session):
+def estadisticas_mensajes_por_red_social(session: Session, fecha_inicio=None, fecha_fin=None):
     """
-    Cantidad de mensajes por red social. Complementa la estadística por año
-    para armar, por ejemplo, un gráfico de torta de participación por red.
+    Cantidad de mensajes por red social, opcionalmente acotada a una franja de
+    fechas. Complementa la estadística por año para armar, por ejemplo, un
+    gráfico de torta de participación por red.
+
+    Se apoya en `_conteo_mensajes_por_thread`: el filtro de fecha se aplica
+    dentro de esa subquery (sobre `messages`, con su propio índice), y el
+    join hacia forum/social_media se hace sobre el resultado ya agrupado por
+    thread, no sobre cada mensaje.
     """
+    conteo_sq = _conteo_mensajes_por_thread(fecha_inicio, fecha_fin)
     return (
         session.query(
             SocialMedia.name_sm.label("red_social"),
-            func.count(Message.id_m).label("cantidad"),
+            func.sum(conteo_sq.c.cnt).label("cantidad"),
         )
+        .select_from(SocialMedia)
         .join(Forum, Forum.id_sm == SocialMedia.id_sm)
         .join(Thread, Thread.id_f == Forum.id_f)
-        .join(Message, Message.id_t == Thread.id_t)
+        .join(conteo_sq, conteo_sq.c.id_t == Thread.id_t)
         .group_by(SocialMedia.name_sm)
-        .order_by(func.count(Message.id_m).desc())
+        .order_by(func.sum(conteo_sq.c.cnt).desc())
+        .all()
+    )
+
+
+def estadisticas_mensajes_por_foro(
+    session: Session,
+    id_sm: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+):
+    """
+    Cantidad de mensajes por foro dentro de UNA red social puntual,
+    opcionalmente acotada a una franja de fechas.
+
+    Es el "nivel de abajo" de `estadisticas_mensajes_por_red_social`: cuando
+    el usuario ya eligió una red social en el gráfico de torta, en vez de
+    seguir mostrando un solo gajo (esa red social contra sí misma) tiene más
+    sentido desglosar cómo se reparten sus mensajes entre sus distintos
+    foros. Misma optimización: se agrupa por thread antes de tocar forum.
+    """
+    conteo_sq = _conteo_mensajes_por_thread(fecha_inicio, fecha_fin)
+    return (
+        session.query(
+            Forum.name_f.label("foro"),
+            func.sum(conteo_sq.c.cnt).label("cantidad"),
+        )
+        .select_from(Forum)
+        .join(Thread, Thread.id_f == Forum.id_f)
+        .join(conteo_sq, conteo_sq.c.id_t == Thread.id_t)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(Forum.name_f)
+        .order_by(func.sum(conteo_sq.c.cnt).desc())
         .all()
     )
 
