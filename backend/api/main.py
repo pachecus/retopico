@@ -133,16 +133,49 @@ def muestreo_mensajes(
 
 
 @app.get("/mensajes/estadisticas/por-anio")
-def estadisticas_mensajes_por_anio(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
-    """Cantidad de mensajes por año, opcionalmente filtrado por red social."""
-    filas = crud.estadisticas_mensajes_por_anio(db, id_sm)
+def estadisticas_mensajes_por_anio(
+    id_sm: Optional[int] = None,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """Cantidad de mensajes por año, opcionalmente filtrado por red social y/o franja de fechas."""
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_anio(db, id_sm, fecha_inicio, fecha_fin)
     return [{"anio": int(row.anio), "cantidad": row.cantidad} for row in filas]
 
 
 @app.get("/mensajes/estadisticas/por-red-social")
-def estadisticas_mensajes_por_red_social(db: Session = Depends(get_db)):
-    """Cantidad de mensajes por red social."""
-    filas = crud.estadisticas_mensajes_por_red_social(db)
+def estadisticas_mensajes_por_red_social(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """Cantidad de mensajes por red social, opcionalmente acotada a una franja de fechas."""
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_red_social(db, fecha_inicio, fecha_fin)
+    return [row._asdict() for row in filas]
+
+
+@app.get("/mensajes/estadisticas/por-foro")
+def estadisticas_mensajes_por_foro(
+    id_sm: int,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Cantidad de mensajes por foro dentro de una red social puntual,
+    opcionalmente acotada a una franja de fechas. Es el "nivel de abajo" del
+    gráfico de torta por red social: al elegir una red social específica,
+    el frontend usa este endpoint para mostrar cómo se reparten sus
+    mensajes entre sus distintos foros.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_foro(db, id_sm, fecha_inicio, fecha_fin)
     return [row._asdict() for row in filas]
 
 
