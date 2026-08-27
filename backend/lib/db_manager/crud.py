@@ -10,12 +10,14 @@ ni la cierra ella misma) para que quien la llama controle el ciclo de
 vida de la transacción (commit/rollback) según el caso de uso.
 """
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from datetime import time, timedelta
+
+from sqlalchemy import case, func, or_, select, text
+from sqlalchemy.orm import Session, joinedload
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule,
+    MessageVersion, Schedule, Snapshot, Run, Model, PreprocessingPipeline,
 )
 
 
@@ -185,6 +187,48 @@ def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
 
 
 # ============================================================
+# SNAPSHOT
+# ============================================================
+
+def listar_snapshots(session: Session):
+    """Todos los snapshots, del más reciente al más viejo."""
+    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
+
+
+def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
+    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
+
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
+    un cache que no se recalcula: si se borran mensajes por debajo del corte,
+    miente. El COUNT tarda unos segundos. No hace commit.
+    """
+    max_id_m = session.query(func.max(Message.id_m)).scalar()
+    if max_id_m is None:
+        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
+
+    cantidad = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= max_id_m)
+        .scalar()
+    )
+
+    nuevo = Snapshot(
+        name_ss=name_ss,
+        desc_ss=desc_ss,
+        max_id_m_ss=max_id_m,
+        msg_qtty_ss=cantidad,
+        date_ss=func.now(),  # el reloj de la base, no el del contenedor
+    )
+    session.add(nuevo)
+    session.flush()  # id_ss queda disponible sin commit
+    return nuevo
+
+
+# El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) se escribe cuando exista
+# `lib/nlp_processor` y haya un ejecutor que lo llame.
+
+
+# ============================================================
 # SCHEDULE
 # ============================================================
 
@@ -203,7 +247,6 @@ def listar_schedules(session: Session):
             Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .order_by(Schedule.id_schedule)
@@ -226,7 +269,6 @@ def obtener_schedule(session: Session, id_schedule: int):
             Schedule.window_start_time_s,
             Schedule.last_run_s,
             Schedule.status_s,
-            Schedule.last_error_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(Schedule.id_schedule == id_schedule)
@@ -243,16 +285,19 @@ def crear_schedule(
     status_s: str | None = None,
 ):
     """
-    Inserta un schedule nuevo para una red social.
+    Inserta un schedule nuevo para una red social. Una red puede tener varios.
     No hace commit: el llamador controla la transacción.
-    Lanza IntegrityError si id_sm ya tiene un schedule (UNIQUE).
+
+    Si no se indica `status_s`, la columna queda librada a su default ('READY')
+    en vez de recibir un NULL explícito: `status_s` es NOT NULL, y un schedule
+    nuevo nace justamente pendiente de ejecutar.
     """
     nuevo = Schedule(
         id_sm=id_sm,
         service_s=service_s,
         enabled_s=enabled_s,
         window_start_time_s=window_start_time_s,
-        status_s=status_s,
+        **({"status_s": status_s} if status_s is not None else {}),
     )
     session.add(nuevo)
     session.flush()  # id_schedule queda disponible sin commit
@@ -279,3 +324,277 @@ def actualizar_schedule(
             setattr(schedule, campo, valor)
     session.flush()
     return schedule
+
+
+# ============================================================
+# RUN
+# ============================================================
+
+def _run_con_nombres(session: Session):
+    """Runs con sus relaciones cargadas: la vista muestra nombres, y sin
+    `joinedload` cada fila dispararía cuatro consultas más."""
+    return session.query(Run).options(
+        joinedload(Run.preprocessing_pipeline_1),
+        joinedload(Run.model_1),
+        joinedload(Run.snapshot_1),
+        joinedload(Run.user_1),
+    )
+
+
+def listar_runs(session: Session):
+    """Todas las corridas, de la más nueva a la más vieja."""
+    return _run_con_nombres(session).order_by(Run.id_r.desc()).all()
+
+
+def obtener_run(session: Session, id_r: int):
+    """Una corrida por su PK. Devuelve None si no existe."""
+    return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
+
+
+# ============================================================
+# CATÁLOGOS
+# ============================================================
+# Para los combos del frontend: nadie elige un pipeline escribiendo su id.
+
+def listar_pipelines(session: Session):
+    """Pipelines de preprocesamiento disponibles."""
+    return (
+        session.query(PreprocessingPipeline)
+        .order_by(PreprocessingPipeline.id_pp)
+        .all()
+    )
+
+
+def listar_modelos(session: Session):
+    """Modelos de tópicos disponibles."""
+    return session.query(Model).order_by(Model.id_mdl).all()
+
+
+def crear_run(
+    session: Session,
+    id_pp: int,
+    id_mdl: int | None = None,
+    id_ss: int | None = None,
+    id_u: int | None = None,
+    desc_r: str | None = None,
+    params_r: dict | None = None,
+):
+    """Encola una corrida. No hace commit.
+
+    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
+    orquestador la levante, y `date_r` la sella él al empezar.
+    """
+    nuevo = Run(
+        id_pp=id_pp,
+        id_mdl=id_mdl,
+        id_ss=id_ss,
+        id_u=id_u,
+        desc_r=desc_r,
+        params_r=params_r,
+    )
+    session.add(nuevo)
+    session.flush()  # id_r queda disponible sin commit
+    return nuevo
+
+
+# ============================================================
+# ORQUESTACIÓN
+# ============================================================
+# Viven acá y no en `orchestrators/` porque nadie toca MariaDB salvo db_manager.
+# La hora de reset y el máximo de ejecución llegan como parámetro: sus constantes
+# viven en el orquestador.
+
+def schedules_colgados(session: Session) -> list[str]:
+    """Los que quedaron en RUNNING. Sólo tiene sentido al arrancar: con un
+    worker único, todavía no hay nadie ejecutando nada.
+    """
+    filas = (
+        session.query(Schedule.id_schedule, Schedule.service_s)
+        .filter(Schedule.status_s == "RUNNING")
+        .order_by(Schedule.id_schedule)
+        .all()
+    )
+    return [f"schedule:{f.id_schedule} — {f.service_s}" for f in filas]
+
+
+def detener_todo(session: Session) -> int:
+    """Todos los schedules a ERROR: un scrape cortado pudo dejar marcas de
+    actualización adelantadas, y eso no se detecta después.
+
+    No toca `last_run_s`: la parada no es una corrida.
+    """
+    return (
+        session.query(Schedule)
+        .update({Schedule.status_s: "ERROR"}, synchronize_session=False)
+    )
+
+
+def diagnostico(session: Session) -> dict:
+    """Foto del estado de la base, para mirar después de una parada.
+
+    Foto y no veredicto: de cuatro chequeos que probamos contra datos reales,
+    tres daban falsas alarmas. Queda uno solo, y el resto son números para
+    comparar contra el reporte anterior. Tarda cerca de un minuto.
+    """
+    foros_sin_threads = (
+        session.query(func.count(Forum.id_f))
+        .filter(~Forum.thread_n.any())
+        .scalar()
+    )
+
+    ultimo_por_foro = (
+        session.query(Forum.name_f, func.max(Message.date_m))
+        .join(Thread, Thread.id_f == Forum.id_f)
+        .join(Message, Message.id_t == Thread.id_t)
+        .group_by(Forum.id_f, Forum.name_f)
+        .all()
+    )
+
+    return {
+        "conteos": {
+            "mensajes": session.query(func.count(Message.id_m)).scalar(),
+            "threads": session.query(func.count(Thread.id_t)).scalar(),
+            "foros": session.query(func.count(Forum.id_f)).scalar(),
+            "message_versions": session.query(func.count(MessageVersion.id_m)).scalar(),
+        },
+        "ultimo_mensaje_por_foro": {
+            nombre: fecha.isoformat() if fecha else None
+            for nombre, fecha in ultimo_por_foro
+        },
+        "chequeos": {
+            "foros_sin_threads": {
+                "estado": "OK" if foros_sin_threads == 0 else "FALLA",
+                "valor": foros_sin_threads,
+            },
+        },
+    }
+
+
+def hay_schedules_en_error(session: Session) -> bool:
+    """Si queda alguno en ERROR, la parada sigue vigente."""
+    return (
+        session.query(Schedule.id_schedule)
+        .filter(Schedule.status_s == "ERROR")
+        .first()
+    ) is not None
+
+
+def reactivar_todos(session: Session) -> int:
+    """Todos a READY. Los que ya vencieron su franja no arrancan igual."""
+    return (
+        session.query(Schedule)
+        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+    )
+
+
+def _como_time(delta: timedelta) -> str:
+    """timedelta -> "HH:MM:SS", que es lo que entiende ADDTIME."""
+    total = int(delta.total_seconds())
+    return f"{total // 3600:02d}:{(total % 3600) // 60:02d}:{total % 60:02d}"
+
+
+def _ultimo_borde(hora_reset: time):
+    """El último cruce de la hora de reset: hoy si ya pasó, ayer si no."""
+    h = hora_reset.strftime("%H:%M:%S")
+    return case(
+        (func.curtime() >= h, func.timestamp(func.curdate(), h)),
+        else_=func.timestamp(func.date_sub(func.curdate(), text("INTERVAL 1 DAY")), h),
+    )
+
+
+def resetear_schedules(session: Session, hora_reset: time) -> int:
+    """Devuelve a READY lo que cerró antes del último reset.
+
+    ERROR queda afuera: es lo que persiste una parada. Idempotente.
+    """
+    return (
+        session.query(Schedule)
+        .filter(
+            Schedule.status_s.in_(("FINISHED", "INTERRUPTED")),
+            or_(
+                Schedule.last_run_s.is_(None),
+                Schedule.last_run_s < _ultimo_borde(hora_reset),
+            ),
+        )
+        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+    )
+
+
+def proximo_schedule(session: Session, max_execution: timedelta):
+    """El próximo a ejecutar, o None.
+
+    La franja va de `window_start_time_s` hasta esa hora más `max_execution`;
+    pasada, ya no arranca. Sin guarda diaria: con un reset por día, el estado
+    alcanza.
+    """
+    limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
+    return (
+        session.query(Schedule)
+        .filter(
+            Schedule.enabled_s.is_(True),
+            Schedule.status_s == "READY",
+            func.curtime() >= Schedule.window_start_time_s,
+            func.curtime() < limite,
+        )
+        .order_by(Schedule.window_start_time_s)
+        .first()
+    )
+
+
+def iniciar_schedule(session: Session, id_schedule: int) -> None:
+    """RUNNING es además el lock: sin él un scrape largo se redispararía."""
+    (
+        session.query(Schedule)
+        .filter(Schedule.id_schedule == id_schedule)
+        .update({Schedule.status_s: "RUNNING"}, synchronize_session=False)
+    )
+
+
+def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
+    """Cierra la corrida. `last_run_s` se sella acá y no al arrancar: es contra
+    esa marca que el reset decide si el job ya cerró en el día en curso."""
+    (
+        session.query(Schedule)
+        .filter(Schedule.id_schedule == id_schedule)
+        .update({Schedule.status_s: estado, Schedule.last_run_s: func.now()},
+                synchronize_session=False)
+    )
+
+
+def recuperar_runs_colgados(session: Session) -> int:
+    """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
+    return (
+        session.query(Run)
+        .filter(Run.status_r == "RUNNING")
+        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def proximo_run(session: Session):
+    """El primero de la cola, o None. Sin reloj ni franja: un run es de un
+    solo uso y se atiende por orden de llegada."""
+    return (
+        session.query(Run)
+        .filter(Run.status_r == "READY")
+        .order_by(Run.id_r)
+        .first()
+    )
+
+
+def iniciar_run(session: Session, id_r: int) -> None:
+    """Toma el run. `date_r` es cuándo se ejecutó, no cuándo se encoló."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r)
+        .update({Run.status_r: "RUNNING", Run.date_r: func.now()},
+                synchronize_session=False)
+    )
+
+
+def cerrar_run(session: Session, id_r: int, estado: str) -> None:
+    """Cierra el run con su resultado."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r)
+        .update({Run.status_r: estado}, synchronize_session=False)
+    )

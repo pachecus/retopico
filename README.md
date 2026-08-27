@@ -103,38 +103,97 @@ Análisis de tópicos en redes sociales con participación uruguaya mediante té
 
 ```
 backend/
-├── lib/                 # Librerías compartidas: se importan, no son contenedores
-│   ├── db_manager/       # Único acceso a la base (modelos, migraciones, CRUD)
-│   └── nlp_processor/    # Tópicos y embeddings — pendiente
-├── api/                 # FastAPI. Única puerta pública
-└── orchestrator/        # Corre según `schedule` en la DB — esqueleto
-frontend/                # Streamlit. Solo habla con api/
+├── lib/                  # Librerías compartidas: se importan, no son contenedores
+│   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
+│   ├── nlp_processor/     # Tópicos y embeddings — pendiente
+│   ├── scrapers/          # Un módulo por red social — pendiente
+│   └── joblog/            # Log de corridas en JSONL, compartido
+├── api/                  # FastAPI. Única puerta pública
+└── orchestrators/
+    ├── scraping/          # Dispara por reloj, lee `schedule`
+    └── processing/        # Consume la cola de `run`
+frontend/                 # Streamlit. Solo habla con api/
 ```
 
-El frontend solo consume la API. `api` y `orchestrator` importan `lib/` en su
-propio proceso, así el trabajo pesado (scrapear, calcular embeddings sobre el
-corpus entero) no pasa por HTTP. **Nadie toca MariaDB salvo `db_manager`.**
+El frontend solo consume la API. Los tres servicios de backend importan `lib/`
+en su propio proceso, así el trabajo pesado (scrapear, calcular embeddings sobre
+el corpus entero) no pasa por HTTP. **Nadie toca MariaDB salvo `db_manager`.**
 
-La API y el orquestador **no se hablan entre sí**: se coordinan a través de la
-tabla `schedule`. El frontend cambia un horario, la API lo escribe, y el
-orquestador lo lee en su próximo ciclo.
+### Los dos orquestadores
 
-Hoy levantan los cuatro contenedores. El orquestador todavía es un esqueleto
-—se conecta a la base y espera, sin disparar tareas— y `nlp_processor` está
-pendiente.
+Son dos animales distintos y por eso viven en contenedores separados:
 
-## Las dos bases
+| | Dispara por | Lee | Duración típica |
+|---|---|---|---|
+| `scraping` | reloj | `schedule` | minutos |
+| `processing` | demanda | `run` | horas |
 
-Ambas tienen el mismo esquema:
+Uno es un *scheduler* y el otro un *consumidor de cola*. Además, una corrida de
+modelo no tiene por qué arrastrar al scraper si se cae, y sus dependencias
+(bertopic, sentence-transformers) son mucho más pesadas.
 
-| Base | Para qué |
-|---|---|
-| `social_media_db` | **Viva.** El orquestador la sigue llenando todos los días. |
-| `social_media_db_frozen` | **Congelada.** Una foto del corpus, para que los experimentos den resultados comparables entre sí. |
+**Ninguno se habla con la API.** Se coordinan por la base: el frontend cambia un
+horario o encola una corrida, la API lo escribe, y el orquestador lo lee en su
+próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
-Los datos scrapeados quedan quietos en la congelada, pero los derivados
-(`run`, `dynamic_topics`, `message_versions`) siguen creciendo ahí: es donde se
-trabaja.
+Los ejecutores todavía son stubs: los scrapers hay que portarlos a
+`lib/scrapers/` y `lib/nlp_processor/` está pendiente. Lo que sí está entero es
+el cableado — selección, lock, cierre, reset, parada y logs.
+
+### Estados de un job
+
+Los mismos cinco para `schedule`, `run` y `evaluation`:
+
+```
+READY ──> RUNNING ──┬──> FINISHED     terminó bien
+                    ├──> INTERRUPTED  timeout, o el proceso murió
+                    └──> ERROR        error no controlado
+```
+
+`RUNNING` además de informar funciona como **lock**: sin él, un scrape de seis
+horas se volvería a disparar en cada ciclo.
+
+En `schedule`, `FINISHED` e `INTERRUPTED` vuelven a `READY` en el reset diario de
+las 00:30. **`ERROR` queda afuera del reset**: es lo que persiste una parada hasta
+que alguien la levante desde el frontend. Un `run` no vuelve a `READY` nunca — es
+de un solo uso.
+
+Cada job tiene además una **franja**: desde su ventana hasta esa hora más
+`MAX_EXECUTION_TIME`. Pasada la franja no arranca, así que reactivar después de
+una parada no relanza el día entero.
+
+Si al arrancar el orquestador de scraping encuentra algo en `RUNNING`, el
+contenedor murió a mitad de una corrida: **se detiene todo**, se escribe un
+reporte de salud y queda esperando a que alguien reactive. Ver el
+[README de scraping](backend/orchestrators/scraping/README.md).
+
+## Corpus reproducible: los snapshots
+
+Para que dos corridas del modelo sean comparables hace falta que corran sobre el
+mismo corpus, aunque el scraper siga trayendo mensajes. Eso se resuelve con la
+tabla `snapshot`: guarda el `id_m` más alto del momento, y las corridas filtran
+por él.
+
+Antes esto era una segunda base con una copia entera del corpus. Ya no: eran
+12,5 millones de filas duplicadas en disco y la cadena de migraciones había que
+correrla dos veces.
+
+Un detalle que conviene tener claro: el corte es por **orden de inserción**, no
+por fecha del mensaje. Un scrape puede traer mensajes viejos y entran igual con
+`id_m` alto. El rango de fechas, cuando hace falta, va aparte en los parámetros
+de la corrida. Los dos filtros son complementarios: el snapshot dice *qué había
+cargado*, los parámetros dicen *qué ventana temporal usar*.
+
+## Zona horaria
+
+Todos los contenedores corren en `America/Montevideo` y MariaDB con
+`--default-time-zone=-03:00`. No es cosmético: el orquestador de scraping
+dispara comparando `CURTIME()` contra la hora del job, y con el default UTC un
+schedule de las 03:00 saldría a medianoche hora local.
+
+Va el offset fijo y no el nombre de la zona porque los nombres necesitan las
+tablas de timezone importadas dentro de la base, que la imagen no trae. Uruguay
+no tiene horario de verano desde 2015, así que `-03:00` es exacto.
 
 ---
 
@@ -161,7 +220,7 @@ Las `YT_API_KEY` se pueden dejar vacías — solo hacen falta para el scraper.
 docker compose up -d --build
 ```
 
-Esto levanta MariaDB (con las dos bases, vacías), la API, el orquestador y el
+Esto levanta los cinco contenedores: MariaDB, la API, los dos orquestadores y el
 frontend. Confirmá que arrancaron con `docker ps`; la base pasa a `healthy` en
 unos segundos.
 
@@ -171,13 +230,15 @@ unos segundos.
 > Hasta que no corras el paso 3, la base está vacía y el dashboard va a mostrar
 > un error: todavía no existen las tablas. Es esperable.
 
-> **¿Ya tenías el volumen de antes?** Las dos bases se crean solo cuando el
-> volumen está vacío, así que si venís de una instalación previa te va a faltar
-> la congelada. Creala a mano una vez:
+> **¿Venís de antes de esta versión?** Tenés una base `social_media_db_frozen`
+> dando vueltas que ya no usa nadie. Borrala cuando quieras:
 >
 > ```bash
-> docker exec -i mi_mariadb mariadb -uroot -p<password> < docker/mariadb-init/01-crear-bases.sql
+> docker exec mi_mariadb mariadb -uroot -p<password> -e "DROP DATABASE social_media_db_frozen"
 > ```
+>
+> Los snapshots la reemplazan. Y si tu `.env` todavía tiene `DB_NAME_FROZEN`,
+> podés sacarlo: ya no lo lee nadie.
 
 ## 3. Crear el esquema
 
@@ -185,11 +246,7 @@ Alembic viene dentro de la imagen de `api`, así que no hace falta instalar nada
 
 ```bash
 docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
-docker exec -e DB_NAME=social_media_db_frozen api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 ```
-
-Es la misma cadena de migraciones corrida dos veces, una por base. Cada una
-lleva su propio control de versión, así que no hace falta nada especial.
 
 <details>
 <summary>Alternativa: correrlo desde tu máquina</summary>
@@ -200,8 +257,7 @@ python -m venv .venv
 .venv/Scripts/activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 
-alembic upgrade head                                  # base viva
-DB_NAME=social_media_db_frozen alembic upgrade head   # base congelada
+alembic upgrade head
 ```
 </details>
 
@@ -237,7 +293,7 @@ Se corren desde `backend/`, con el venv activado:
 | Comando | Para qué |
 |---|---|
 | `python -m lib.db_manager.menu` | Explorar la base: foros, threads, mensajes, consola SQL. |
-| `python -m lib.db_manager.backup` | Backups: generar, restaurar, listar, borrar y **congelar el corpus**. |
+| `python -m lib.db_manager.backup` | Backups: generar, restaurar, listar y borrar. |
 
 Y desde `backend/lib/db_manager/`:
 
@@ -246,27 +302,36 @@ Y desde `backend/lib/db_manager/`:
 | `alembic upgrade head` | Aplicar las migraciones pendientes. |
 | `alembic current` | Ver en qué revisión está la base. |
 
-## Congelar el corpus
+## Fijar un snapshot
 
-Cuando quieras fijar una foto para empezar a experimentar, desde `backend/`:
+Cuando quieras empezar a experimentar sobre un corpus que no se mueva, andá a
+**📸 Snapshots** en el frontend, ponele un nombre y listo. Tarda unos quince
+segundos: cuenta el corpus una única vez para no tener que barrerlo después en
+cada consulta.
 
-```bash
-python -m lib.db_manager.backup     # opción "❄️ Congelar corpus"
-```
+Ese snapshot después se elige al encolar una tarea, en **⚙️ Tareas**.
 
-Copia la viva sobre la congelada. Pide confirmación escribiendo el nombre de la
-base, porque **pisa todo lo que haya** en la congelada, incluidos resultados de
-experimentos anteriores.
+## Ver qué está pasando
+
+Cada corrida deja un archivo `.jsonl` en un volumen compartido, y la API los
+sirve al frontend:
+
+- **🕸️ Scraping** — estado de cada job y el log de cada una de sus corridas.
+- **⚙️ Tareas** — la cola de procesamiento, con el estado y el log refrescándose solos.
+
+Las dos páginas espejan los dos orquestadores: **Scraping** ↔
+`orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
+
+Desde la consola, `docker logs scraping_orchestrator` muestra lo mismo: los
+orquestadores escriben cada línea al archivo y a stdout.
 
 ## Cuando cambia el esquema
 
-Si alguien commitea una migración, después del `git pull` **aplicala vos** — en
-las dos bases:
+Si alguien commitea una migración, después del `git pull` **aplicala vos**:
 
 ```bash
-docker compose up -d --build api                      # la imagen trae la migración nueva
+docker compose up -d --build api    # la imagen trae la migración nueva
 docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
-docker exec -e DB_NAME=social_media_db_frozen api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 ```
 
 Git te trae el archivo, pero no toca tu base. Si te lo salteás, vas a ver

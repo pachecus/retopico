@@ -1,8 +1,28 @@
 # nlp_processor
 
-**Pendiente.** Librería, no contenedor: la importan `api` y `orchestrator`.
+**Pendiente.** Librería, no contenedor: la importa `orchestrators/processing`.
 
 Se encarga de la limpieza de texto, los embeddings y la generación de tópicos.
+
+## Dónde encaja
+
+`orchestrators/processing` ya tiene el ciclo entero: consume la tabla `run` como
+cola, toma la primera corrida en `READY`, la marca `RUNNING` y la cierra con su
+resultado. Lo único que falta es el ejecutor — hoy es un stub que loguea y
+espera cinco segundos.
+
+Cuando esta librería exista, ese ejecutor va a despachar según lo que traiga el
+run:
+
+| | |
+|---|---|
+| `id_mdl IS NULL` | corrida de sólo preprocesamiento |
+| `id_mdl` con valor | corrida de modelo |
+| `id_ss` | contra qué snapshot corre; en NULL, contra todo el corpus |
+| `params_r` | el resto de la configuración, incluido el rango de fechas |
+
+El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) todavía no está escrito en
+`crud.py`: se suma cuando haya un ejecutor que lo llame.
 
 ## Cómo se modela el preprocesamiento
 
