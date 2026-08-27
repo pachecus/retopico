@@ -41,6 +41,7 @@ def get_db():
         session.close()
 
 # ── Schemas Pydantic ──────────────────────────────────────────────────────────
+# Payloads de entrada.
 
 class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
