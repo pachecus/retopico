@@ -55,9 +55,9 @@ class ScheduleUpdate(BaseModel):
     """Payload para actualizar un schedule existente (todos los campos opcionales).
 
     `status_s` solo acepta READY: los otros cuatro estados son resultados de una
-    ejecucion y los escribe el orquestador. Un cliente poniendo FINISHED sobre un
-    job que nunca corrio lo deja muerto — el cooldown exige `last_run_s IS NOT
-    NULL` para rearmar, y el ciclo solo levanta READY.
+    ejecucion y los escribe el orquestador. Un cliente poniendo RUNNING deja el job
+    trabado hasta el proximo arranque del orquestador, que es el unico que saca de
+    ese estado.
     """
     service_s: Optional[str] = None
     enabled_s: Optional[bool] = None
@@ -205,6 +205,34 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
         return {"id_schedule": actualizado.id_schedule, "mensaje": "Schedule actualizado correctamente"}
     except HTTPException:
         raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/scheduler/salud")
+def diagnostico_de_salud():
+    """El último reporte de salud, o 404 si nunca hubo una parada.
+
+    Lo escribe el orquestador; acá sólo se sirve el archivo. Calcularlo tarda un
+    minuto y no puede estar en una request.
+    """
+    reporte = joblog.ultimo_diagnostico()
+    if reporte is None:
+        raise HTTPException(status_code=404, detail="No hay reportes de salud")
+    return reporte
+
+
+@app.post("/scheduler/reactivar")
+def reactivar_schedules(db: Session = Depends(get_db)):
+    """Levanta el sistema después de una parada: todos los schedules a READY.
+
+    Endpoint propio y no un campo del PATCH porque es una acción.
+    """
+    try:
+        cantidad = crud.reactivar_todos(db)
+        db.commit()
+        return {"reactivados": cantidad, "mensaje": "Schedules reactivados"}
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
