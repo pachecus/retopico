@@ -13,7 +13,7 @@ import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.api import fetch
+from components.api import fetch, fetch_silencioso
 from components.sidebar import render_sidebar
 from components.ui import (
     ESTADOS_REACTIVABLES,
@@ -111,6 +111,66 @@ st.divider()
 # CARGA DE DATOS COMUNES
 # ══════════════════════════════════════════════════════════════════════════════
 jobs, err = fetch("/scheduler/jobs")
+
+# ══════════════════════════════════════════════════════════════════════════════
+# BANNER DE PARADA
+# ══════════════════════════════════════════════════════════════════════════════
+# El reporte existe desde la primera parada y no se borra: queda como historial.
+# Lo que dice si la parada sigue vigente es que haya schedules en ERROR, así que
+# el banner mira las dos cosas.
+hay_error = any(j.get("status_s") == "ERROR" for j in (jobs or []))
+salud, _ = fetch_silencioso("/scheduler/salud")
+
+if hay_error and salud:
+    st.error(
+        f"**Sistema detenido.** {salud.get('motivo', 'parada')} — "
+        f"{', '.join(salud.get('colgados', []))}",
+        icon="🛑",
+    )
+    st.caption(
+        "Una corrida quedó colgada, así que se detuvieron todos los jobs. Un scrape "
+        "cortado a la mitad puede haber dejado marcas de actualización adelantadas, "
+        "y eso no se detecta después."
+    )
+
+    with st.expander("🩺 Análisis de la base al momento de la parada", expanded=True):
+        st.caption(f"Tomado el {str(salud.get('ts', '')).replace('T', ' ')}")
+
+        conteos = salud.get("conteos", {})
+        cols = st.columns(len(conteos) or 1)
+        for col, (nombre, valor) in zip(cols, conteos.items()):
+            col.metric(nombre.replace("_", " ").capitalize(), f"{valor:,}")
+
+        for nombre, res in salud.get("chequeos", {}).items():
+            etiqueta = nombre.replace("_", " ")
+            if res.get("estado") == "OK":
+                st.success(f"{etiqueta}: {res.get('valor')}", icon="✅")
+            else:
+                st.error(f"{etiqueta}: {res.get('valor')}", icon="❌")
+
+        por_foro = salud.get("ultimo_mensaje_por_foro", {})
+        if por_foro:
+            st.markdown("**Último mensaje por foro** — un foro muy atrasado puede ser "
+                        "señal de un scrape cortado.")
+            st.dataframe(
+                [{"Foro": k, "Último mensaje": str(v).replace("T", " ")}
+                 for k, v in sorted(por_foro.items(), key=lambda kv: str(kv[1]))],
+                use_container_width=True,
+                hide_index=True,
+                height=260,
+            )
+
+    if st.button("🔓 Reactivar todos los schedules", use_container_width=True,
+                 key="btn_reactivar_todos"):
+        resultado, react_err = fetch("/scheduler/reactivar", method="POST")
+        if react_err:
+            st.error(react_err)
+        else:
+            st.toast(f"{resultado['reactivados']} schedule(s) en READY. El orquestador "
+                     "retoma en menos de un minuto.", icon="✅")
+            st.rerun()
+
+    st.divider()
 
 # Intentamos traer el catálogo de redes sociales para armar el combobox de id_sm.
 # Si el endpoint todavía no existe, hacemos fallback al number_input original.
