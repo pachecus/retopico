@@ -41,8 +41,8 @@ ventana temporal usar** (corta por fecha del mensaje).
 ## Estados
 
 Los mismos que en `schedule`, con la misma semántica de lock y de recuperación al
-arrancar. La diferencia es que un `run` es de un solo uso: no vuelve a `READY`
-por cooldown, porque no es recurrente.
+arrancar. La diferencia es que un `run` es de un solo uso: no vuelve a `READY` en
+el reset diario, porque no es recurrente.
 
 ## Antes de implementarlo
 

@@ -24,12 +24,12 @@ Está en el [README de la raíz](../../../README.md).
 ## Las funciones de orquestación
 
 `crud.py` tiene una sección aparte con lo que usan los dos orquestadores:
-recuperar corridas colgadas, rearmar por cooldown, seleccionar la próxima tarea,
-tomarla y cerrarla.
+detectar corridas colgadas, detener todo, resetear el día, seleccionar la próxima
+tarea, tomarla y cerrarla.
 
 Vive acá y no en `orchestrators/` por la misma regla de siempre: **nadie toca
-MariaDB salvo db_manager**. Los cooldowns, en cambio, no son de acá — llegan como
-parámetro desde el orquestador, que los tiene como constantes de módulo.
+MariaDB salvo db_manager**. La hora de reset y el máximo de ejecución no son de
+acá — llegan como parámetro desde el orquestador, que los tiene como constantes.
 
 Un detalle a tener presente si escribís algo parecido: los orquestadores abren
 **una sesión por ciclo**, no una eterna. MariaDB usa REPEATABLE READ, así que un

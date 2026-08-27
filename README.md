@@ -138,7 +138,7 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 Los ejecutores todavía son stubs: los scrapers hay que portarlos a
 `lib/scrapers/` y `lib/nlp_processor/` está pendiente. Lo que sí está entero es
-el cableado — selección, lock, cierre, cooldown, recuperación y logs.
+el cableado — selección, lock, cierre, reset, parada y logs.
 
 ### Estados de un job
 
@@ -153,15 +153,19 @@ READY ──> RUNNING ──┬──> FINISHED     terminó bien
 `RUNNING` además de informar funciona como **lock**: sin él, un scrape de seis
 horas se volvería a disparar en cada ciclo.
 
-En `schedule`, `FINISHED` e `INTERRUPTED` vuelven solos a `READY` cuando se
-cumple su cooldown. **`ERROR` es terminal**: queda así hasta que alguien lo
-reactive desde el frontend. Un `run` no vuelve a `READY` nunca — es de un solo
-uso.
+En `schedule`, `FINISHED` e `INTERRUPTED` vuelven a `READY` en el reset diario de
+las 00:30. **`ERROR` queda afuera del reset**: es lo que persiste una parada hasta
+que alguien la levante desde el frontend. Un `run` no vuelve a `READY` nunca — es
+de un solo uso.
 
-Al arrancar, cada orquestador pasa a `INTERRUPTED` lo que encuentre en
-`RUNNING`: si el proceso recién arranca, no hay nadie ejecutando nada, así que
-eso es basura de una corrida que murió sin avisar. Sin esa limpieza la fila
-quedaría trabada para siempre.
+Cada job tiene además una **franja**: desde su ventana hasta esa hora más
+`MAX_EXECUTION_TIME`. Pasada la franja no arranca, así que reactivar después de
+una parada no relanza el día entero.
+
+Si al arrancar el orquestador de scraping encuentra algo en `RUNNING`, el
+contenedor murió a mitad de una corrida: **se detiene todo**, se escribe un
+reporte de salud y queda esperando a que alguien reactive. Ver el
+[README de scraping](backend/orchestrators/scraping/README.md).
 
 ## Corpus reproducible: los snapshots
 
