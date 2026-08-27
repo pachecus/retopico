@@ -43,7 +43,7 @@ def get_db():
 # ── Schemas Pydantic ──────────────────────────────────────────────────────────
 
 class ScheduleCreate(BaseModel):
-    """El estado no se acepta: un schedule nuevo siempre nace en READY."""
+    """Payload para crear un schedule nuevo."""
     id_sm: int
     service_s: str
     window_start_time_s: time
@@ -51,7 +51,7 @@ class ScheduleCreate(BaseModel):
 
 
 class ScheduleUpdate(BaseModel):
-    """Todos los campos opcionales.
+    """Payload para actualizar un schedule existente (todos los campos opcionales).
 
     `status_s` solo acepta READY: los otros cuatro estados son resultados de una
     ejecucion y los escribe el orquestador. Un cliente poniendo FINISHED sobre un
