@@ -1,4 +1,4 @@
-# Dependencias de db_manager. `api` y `orchestrator` instalan este archivo
+# Dependencias de db_manager. `api` y los orquestadores instalan este archivo
 # además del propio, así no hay que repetirlas ni mantenerlas sincronizadas.
 # Versiones fijas: un build dentro de seis meses tiene que dar lo mismo.
 SQLAlchemy==2.0.51

@@ -24,32 +24,38 @@ from sqlalchemy.dialects.mysql import BIGINT as MYSQL_BIGINT
 # necesitan esta variante para autoincrementar BIGINT correctamente.
 BigIntPK = MYSQL_BIGINT().with_variant(Integer, "sqlite")
 
-# Estados del ciclo de vida de un schedule. El orden importa: MariaDB guarda el
-# ENUM como el índice de la posición declarada, así que un ORDER BY status_s
-# ordena por este orden y no alfabéticamente.
-ESTADOS_SCHEDULE = ("READY", "INITIATING", "RUNNING", "FINISHED", "PAUSED", "ERROR")
+# Estados compartidos por `schedule`, `run` y `evaluation`. El orden importa:
+# MariaDB guarda el ENUM como índice, así que un ORDER BY usa este orden.
+# ERROR es terminal; FINISHED e INTERRUPTED vuelven solos a READY.
+ESTADOS_JOB = ("READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR")
 
 Base = declarative_base()
 
 ### ORQUESTRATOR
 class Schedule(Base):
     __tablename__ = "schedule"
+    __table_args__ = (
+        # MariaDB exige un indice sobre la columna de una FK. Hasta que id_sm
+        # dejo de ser unica lo cubria el UNIQUE; ahora hay que declararlo.
+        Index("ix_schedule_id_sm", "id_sm"),
+    )
 
     id_schedule = Column(Integer, primary_key=True, autoincrement=True)
-    # Una red social tiene un único schedule: UNIQUE, no parte de la PK
-    # (id_schedule ya identifica la fila por sí solo). Con PK compuesta la
-    # unicidad aplicaría al par y una red social podría tener varios schedules.
-    id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False, unique=True)
+    # Sin UNIQUE: una red social puede tener varios schedules, sea a distintas
+    # horas o con distintos `service_s`. Sigue siendo NOT NULL, así que todo
+    # schedule apunta a una red.
+    id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False)
     service_s = Column(String(100), nullable=False)
     enabled_s = Column(mysql.BOOLEAN(), default=True)
     window_start_time_s = Column(TIME, nullable=False)
+    # Se escribe al terminar, no al arrancar: es contra esta marca que el reset
+    # diario decide qué vuelve a READY.
     last_run_s = Column(TIMESTAMP, nullable=True)
-    status_s = Column(mysql.ENUM(*ESTADOS_SCHEDULE))
-    # Motivo del último fallo. PAUSED se solapa con enabled_s a propósito: esa
-    # coherencia la garantiza la API, no la base.
-    last_error_s = Column(String(500))
+    # NOT NULL: el orquestador selecciona por `status_s = 'READY'`, y una fila en
+    # NULL quedaría afuera de esa comparación para siempre.
+    status_s = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
-    red_social_1 = relationship("SocialMedia", back_populates="schedule_1")
+    red_social_1 = relationship("SocialMedia", back_populates="schedule_n")
 
 ### SOCIAL MEDIA BRANCH
 class SocialMedia(Base):
@@ -59,7 +65,7 @@ class SocialMedia(Base):
     name_sm = Column(String(50), nullable=False)
 
     forum_n = relationship("Forum", back_populates="red_social_1")
-    schedule_1 = relationship("Schedule", back_populates="red_social_1", uselist=False)
+    schedule_n = relationship("Schedule", back_populates="red_social_1")
 
 class Forum(Base):
     __tablename__ = "forum"
@@ -195,7 +201,27 @@ class Model(Base):
 
     run_n = relationship("Run", back_populates="model_1")
 
+class Snapshot(Base):
+    """Corte reproducible del corpus: los mensajes hasta `max_id_m_ss`.
+
+    Corta por orden de inserción, no por fecha del mensaje; el rango de fechas va
+    aparte en `run.params_r`. Reemplaza a la vieja base congelada.
+    """
+    __tablename__ = "snapshot"
+
+    id_ss = Column(Integer, primary_key=True, autoincrement=True)
+    name_ss = Column(String(100), nullable=False)
+    max_id_m_ss = Column(BigInteger, nullable=False)
+    desc_ss = Column(String(500))
+    # Cache: si se borran mensajes por debajo del corte, queda mintiendo.
+    msg_qtty_ss = Column(Integer)
+    date_ss = Column(TIMESTAMP)
+
+    run_n = relationship("Run", back_populates="snapshot_1")
+
 class Run(Base):
+    """Una ejecución de preprocesamiento o de modelado, y la cola de trabajo del
+    orquestador: la API inserta en READY y el worker la levanta."""
     __tablename__ = "run"
 
     # id_r es la única PK (autoincrement) y por lo tanto identifica la
@@ -204,15 +230,23 @@ class Run(Base):
     id_r = Column(Integer, primary_key=True, autoincrement=True)
     id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"))
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), nullable=False)
-    id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=False)
+    # Sin modelo = corrida de sólo preprocesamiento. No hay columna de tipo.
+    id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=True)
+    # En NULL, el run corre contra todo lo que haya en la base.
+    id_ss = Column(Integer, ForeignKey("snapshot.id_ss"), nullable=True)
     date_r = Column(TIMESTAMP)
     desc_r = Column(String(500))
     topic_qtty_r = Column(Integer)
+    # Incluye el rango de fechas de mensajes a usar.
+    params_r = Column(JSON(), nullable=True)
+    status_r = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
     preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="run_n")
     model_1 = relationship("Model", back_populates="run_n")
     user_1 = relationship("User", back_populates="runs_n")
+    snapshot_1 = relationship("Snapshot", back_populates="run_n")
     dynamic_topics_n = relationship("DynamicTopic", back_populates="run_1")
+    evaluation_n = relationship("Evaluation", back_populates="run_1")
 
 class DynamicTopic(Base):
     __tablename__ = "dynamic_topics"
@@ -247,3 +281,29 @@ class MessageTopic(Base):
 
     message_dt_m = relationship("Message", back_populates="message_dt")
     message_dt_dt = relationship("DynamicTopic", back_populates="dt_message")
+
+### EVALUATION BRANCH
+class EvaluationMethod(Base):
+    """Catálogo de métricas. Se implementan por código; acá va el nombre."""
+    __tablename__ = "evaluation_method"
+
+    id_em = Column(Integer, primary_key=True, autoincrement=True)
+    name_em = Column(String(50), nullable=False)
+    desc_em = Column(String(500))
+
+    evaluation_n = relationship("Evaluation", back_populates="evaluation_method_1")
+
+class Evaluation(Base):
+    """Resultado de aplicar una métrica a un run.
+
+    La PK compuesta implica una evaluación por método: reevaluar pisa la anterior.
+    """
+    __tablename__ = "evaluation"
+
+    id_r = Column(Integer, ForeignKey("run.id_r"), primary_key=True)
+    id_em = Column(Integer, ForeignKey("evaluation_method.id_em"), primary_key=True)
+    status_ev = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
+    results_ev = Column(JSON(), nullable=True)
+
+    run_1 = relationship("Run", back_populates="evaluation_n")
+    evaluation_method_1 = relationship("EvaluationMethod", back_populates="evaluation_n")

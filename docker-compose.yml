@@ -3,25 +3,29 @@ services:
     image: mariadb:latest  # O la versión específica que estés usando
     container_name: mi_mariadb
     # `unless-stopped` y no `always`: si parás el contenedor a propósito, se
-    # queda parado. Mismo criterio para los cuatro servicios.
+    # queda parado. Mismo criterio para los cinco servicios.
     restart: unless-stopped
+    command:
     # El buffer pool es donde InnoDB cachea páginas de datos e índices. El
     # default de fábrica son 128 MB, y solo `messages` ya pesa más de 1 GB:
     # cualquier consulta que la recorra desaloja todo y termina yendo a disco.
-    command: --innodb-buffer-pool-size=1G
+    - --innodb-buffer-pool-size=1G
+    # Offset fijo en vez del nombre de la zona: los nombres tipo
+    # 'America/Montevideo' necesitan las tablas de timezone importadas dentro de
+    # la propia base, que la imagen no trae. Uruguay no tiene horario de verano
+    # desde 2015, así que -03:00 es exacto y no se desactualiza.
+    - --default-time-zone=-03:00
     environment:
       # Se interpola desde el .env de la raíz (gitignoreado) para no versionar
       # la credencial. El `:?` corta el `up` con un mensaje claro si falta,
       # en vez de arrancar con contraseña vacía.
       - MARIADB_ROOT_PASSWORD=${DB_PASSWORD:?falta DB_PASSWORD en el .env}
       - MARIADB_DATABASE=social_media_db
+      - TZ=America/Montevideo
     ports:
       - "3306:3306"
     volumes:
       - mariadb_data:/var/lib/mysql
-      # Crea la base congelada al inicializar un volumen vacío. La viva la crea
-      # el entrypoint con MARIADB_DATABASE.
-      - ./docker/mariadb-init:/docker-entrypoint-initdb.d:ro
     # Permite que otros servicios esperen con `depends_on: condition:
     # service_healthy` en vez de arrancar contra una base a medio inicializar.
     healthcheck:
@@ -41,6 +45,8 @@ services:
     volumes:
       - ./backend/api:/app
       - ./backend/lib:/app/lib
+      # Sólo lectura: la API sirve los logs al frontend, no los escribe.
+      - logs:/app/logs:ro
     container_name: api
     restart: unless-stopped
     environment:
@@ -51,7 +57,7 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
-      DB_NAME_FROZEN: social_media_db_frozen
+      TZ: America/Montevideo
     ports:
       - "8404:8404"
     depends_on:
@@ -67,21 +73,50 @@ services:
       retries: 5
       start_period: 15s
 
-  # ── Orquestador: corre por su cuenta, nadie le pega ────────────
-  # Esqueleto: se conecta a la base y se queda vivo, todavía no dispara nada.
-  orchestrator:
+  # ── Orquestador de scraping: dispara por reloj ─────────────────
+  # Lee la tabla `schedule`. Esqueleto: se conecta y se queda vivo.
+  scraping_orchestrator:
     build:
       context: ./backend
-      dockerfile: orchestrator/Dockerfile
-    container_name: orchestrator
+      dockerfile: orchestrators/scraping/Dockerfile
+    container_name: scraping_orchestrator
     restart: unless-stopped
+    volumes:
+      - ./backend/orchestrators/scraping:/app
+      - ./backend/lib:/app/lib
+      - logs:/app/logs
     environment:
       DB_USER: ${DB_USER:?falta DB_USER en el .env}
       DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
-      DB_NAME_FROZEN: social_media_db_frozen
+      # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
+      # medianoche hora uruguaya.
+      TZ: America/Montevideo
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── Orquestador de procesamiento: consume la cola de `run` ─────
+  # Preprocesamiento, modelos y evaluación. Esqueleto por ahora.
+  processing_orchestrator:
+    build:
+      context: ./backend
+      dockerfile: orchestrators/processing/Dockerfile
+    container_name: processing_orchestrator
+    restart: unless-stopped
+    volumes:
+      - ./backend/orchestrators/processing:/app
+      - ./backend/lib:/app/lib
+      - logs:/app/logs
+    environment:
+      DB_USER: ${DB_USER:?falta DB_USER en el .env}
+      DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: social_media_db
+      TZ: America/Montevideo
     depends_on:
       db:
         condition: service_healthy
@@ -96,6 +131,7 @@ services:
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8404
+      TZ: America/Montevideo
     ports:
       - "8808:8808"
     depends_on:
@@ -104,3 +140,7 @@ services:
 
 volumes:
   mariadb_data:
+  # Los orquestadores escriben acá un .jsonl por corrida; la API los lee para
+  # servirlos al frontend. Es la única forma que tienen de compartir archivos:
+  # son contenedores distintos con filesystems separados.
+  logs:
