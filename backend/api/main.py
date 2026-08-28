@@ -9,7 +9,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
-from datetime import time
+from datetime import date, time
 from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -174,15 +174,6 @@ def listar_social_media(db: Session = Depends(get_db)):
     return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
 
 
-@app.get("/preprocessing-pipelines")
-def listar_pipelines(db: Session = Depends(get_db)):
-    """Catálogo de pipelines, para el combo de encolar."""
-    return [
-        {"id_pp": p.id_pp, "name_pp": p.name_pp, "desc_pp": p.desc_pp}
-        for p in crud.listar_pipelines(db)
-    ]
-
-
 @app.get("/models")
 def listar_modelos(db: Session = Depends(get_db)):
     """Catálogo de modelos, para el combo de encolar."""
@@ -343,6 +334,11 @@ def crear_modulo(payload: ModuloPreprocesamientoCreate, db: Session = Depends(ge
         )
         db.commit()
         return {"id_p": nuevo.id_p, "mensaje": "Módulo creado correctamente"}
+    except Exception as e:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(e))
+
+    
 @app.get("/scheduler/salud")
 def diagnostico_de_salud():
     """El último reporte de salud, o 404 si nunca hubo una parada.
@@ -610,6 +606,7 @@ def muestreo_comparacion_mensajes(
         raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
     filas = crud.muestrear_comparacion_mensajes(db, id_pp, fecha_inicio, fecha_fin, id_sm, cantidad)
     return [row._asdict() for row in filas]
+
 @app.get("/runs/{id_r}/log")
 def leer_log_de_run(id_r: int):
     """El log de una corrida. 404 mientras no arrancó: el archivo recién existe

@@ -655,14 +655,6 @@ def obtener_run(session: Session, id_r: int):
 # ============================================================
 # Para los combos del frontend: nadie elige un pipeline escribiendo su id.
 
-def listar_pipelines(session: Session):
-    """Pipelines de preprocesamiento disponibles."""
-    return (
-        session.query(PreprocessingPipeline)
-        .order_by(PreprocessingPipeline.id_pp)
-        .all()
-    )
-
 def listar_modelos(session: Session):
     """Modelos de tópicos disponibles."""
     return session.query(Model).order_by(Model.id_mdl).all()
