@@ -137,6 +137,24 @@ def listar_social_media(db: Session = Depends(get_db)):
     return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
 
 
+@app.get("/preprocessing-pipelines")
+def listar_pipelines(db: Session = Depends(get_db)):
+    """Catálogo de pipelines, para el combo de encolar."""
+    return [
+        {"id_pp": p.id_pp, "name_pp": p.name_pp, "desc_pp": p.desc_pp}
+        for p in crud.listar_pipelines(db)
+    ]
+
+
+@app.get("/models")
+def listar_modelos(db: Session = Depends(get_db)):
+    """Catálogo de modelos, para el combo de encolar."""
+    return [
+        {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
+        for m in crud.listar_modelos(db)
+    ]
+
+
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
 
 @app.get("/mensajes/conteo")
@@ -223,24 +241,6 @@ def estadisticas_mensajes_por_foro(
         raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
     filas = crud.estadisticas_mensajes_por_foro(db, id_sm, fecha_inicio, fecha_fin)
     return [row._asdict() for row in filas]
-
-    
-@app.get("/preprocessing-pipelines")
-def listar_pipelines(db: Session = Depends(get_db)):
-    """Catálogo de pipelines, para el combo de encolar."""
-    return [
-        {"id_pp": p.id_pp, "name_pp": p.name_pp, "desc_pp": p.desc_pp}
-        for p in crud.listar_pipelines(db)
-    ]
-
-
-@app.get("/models")
-def listar_modelos(db: Session = Depends(get_db)):
-    """Catálogo de modelos, para el combo de encolar."""
-    return [
-        {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
-        for m in crud.listar_modelos(db)
-    ]
 
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
