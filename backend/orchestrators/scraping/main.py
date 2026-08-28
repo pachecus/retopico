@@ -1,0 +1,138 @@
+"""
+Orquestador de scraping: dispara por reloj leyendo la tabla `schedule`.
+
+El ejecutor es un stub. Ver README.md.
+"""
+
+import sys
+import time
+from datetime import datetime, timedelta
+from datetime import time as hora
+
+from lib.db_manager import crud
+from lib.db_manager.database import SessionLocal, check_connection
+from lib.joblog import JobLog, escribir_diagnostico, nombre_corrida_schedule
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+INTERVALO_SEGUNDOS = 60
+
+# Cada cuánto, estando detenido, avisa y se fija si ya lo reactivaron.
+INTERVALO_DETENIDO_SEGUNDOS = 30
+
+# A esta hora arranca el día: todo lo que quedó cerrado vuelve a READY. ERROR no,
+# que es lo que persiste una parada hasta que alguien la levante.
+HORA_RESET = hora(0, 30)
+
+# Hasta cuándo tiene sentido que un job arranque, contado desde su ventana. Pasada
+# esa franja no arranca: reactivar tras una parada no relanza el día entero.
+#
+# Tiene que ser mayor que (HORA_RESET - la ventana más temprana), o ese job vence
+# antes de que el reset lo habilite y no corre nunca.
+MAX_EXECUTION_TIME = timedelta(hours=2)
+
+
+def ejecutar(job, log: JobLog) -> None:
+    """Stub. Acá va el despacho a `lib/scrapers/` según `job.service_s`."""
+    log.warning("stub", detalle="todavía no hay scrapers portados; ver lib/scrapers/")
+    time.sleep(5)
+
+
+def ciclo() -> None:
+    # Una sesión por ciclo: con REPEATABLE READ, una sesión eterna seguiría viendo
+    # la foto del momento en que arrancó y nunca vería los schedules nuevos.
+    with SessionLocal() as session:
+        reseteados = crud.resetear_schedules(session, HORA_RESET)
+        session.commit()
+        if reseteados:
+            print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {reseteados} schedule(s) reseteados a READY", flush=True)
+
+        job = crud.proximo_schedule(session, MAX_EXECUTION_TIME)
+        if job is None:
+            return
+
+        log = JobLog(
+            "scraping",
+            nombre_corrida_schedule(job.id_schedule),
+            job=f"schedule:{job.id_schedule}",
+            service=job.service_s,
+        )
+
+        crud.iniciar_schedule(session, job.id_schedule)
+        session.commit()
+        log.info("start")
+
+        try:
+            ejecutar(job, log)
+        except Exception as e:
+            # ERROR es terminal: no se rearma solo. El motivo queda en el log.
+            log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
+            crud.cerrar_schedule(session, job.id_schedule, "ERROR")
+            session.commit()
+            log.info("end", status="ERROR", secs=log.segundos)
+            return
+
+        crud.cerrar_schedule(session, job.id_schedule, "FINISHED")
+        session.commit()
+        log.info("end", status="FINISHED", secs=log.segundos)
+
+
+def esperar_reactivacion(colgados: list[str]) -> None:
+    """Bloquea hasta que no quede ningún schedule en ERROR.
+
+    No termina el proceso: con `restart: unless-stopped` Docker lo levantaría,
+    encontraría el mismo estado y volvería a parar, en loop.
+    """
+    detalle = ", ".join(colgados)
+    while True:
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] DETENIDO por corrida colgada"
+              f" ({detalle}). Reactivá desde el frontend.", flush=True)
+        time.sleep(INTERVALO_DETENIDO_SEGUNDOS)
+        with SessionLocal() as session:
+            if not crud.hay_schedules_en_error(session):
+                return
+
+
+def main() -> None:
+    check_connection()
+
+    # Con un solo worker, cualquier RUNNING al arrancar es de una corrida que
+    # murió sin avisar. Un scrape cortado pudo dejar marcas de agua adelantadas,
+    # así que se para todo hasta que una persona lo revise.
+    with SessionLocal() as session:
+        colgados = crud.schedules_colgados(session)
+        if colgados:
+            detenidos = crud.detener_todo(session)
+            session.commit()
+            # Tarda cerca de un minuto por el detalle por foro. No molesta a
+            # nadie: el sistema ya está parado esperando a una persona.
+            reporte = escribir_diagnostico({
+                "ts": datetime.now().isoformat(timespec="seconds"),
+                "motivo": "corrida colgada al arrancar",
+                "colgados": colgados,
+                **crud.diagnostico(session),
+            })
+
+    momento = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+
+    if colgados:
+        print(f"[{momento}] PARADA: {len(colgados)} corrida(s) colgada(s);"
+              f" {detenidos} schedule(s) a ERROR; reporte {reporte}", flush=True)
+        esperar_reactivacion(colgados)
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] reactivado, retomando el ciclo",
+              flush=True)
+    else:
+        print(f"[{momento}] orquestador de scraping arriba", flush=True)
+
+    while True:
+        try:
+            ciclo()
+        except Exception as e:
+            # Un fallo del ciclo (la base caída) no puede matar el proceso.
+            print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] error en el ciclo:"
+                  f" {type(e).__name__}: {e}", flush=True)
+        time.sleep(INTERVALO_SEGUNDOS)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+# Las de db_manager se instalan aparte, desde lib/db_manager/requirements.txt
+# (ver el Dockerfile).
+#
+# Acá van las de nlp_processor cuando exista: sentence-transformers, bertopic,
+# umap-learn... Son pesadas, y es parte de por qué este orquestador vive en su
+# propia imagen y no comparte la del scraper.

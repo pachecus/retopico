@@ -27,12 +27,41 @@ docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 Para **crearlas** hace falta el entorno local — ver el
 [README de db_manager](../lib/db_manager/README.md).
 
+Además monta el volumen `logs` en **solo lectura**: los logs los escriben los
+orquestadores y la API sólo los sirve al frontend. Es la única forma que tienen
+de compartir archivos, siendo contenedores distintos.
+
 ## Endpoints
 
-Por ahora solo lo mínimo. Las estadísticas se suman cuando el frontend las
-necesite.
+No se listan acá: FastAPI los documenta solo, con el esquema de cada payload y un
+formulario para probarlos desde el navegador.
 
-| Ruta | Devuelve |
+| | |
 |---|---|
-| `GET /health` | Estado del servicio y de la conexión a la base. |
-| `GET /resumen` | Totales por tabla. |
+| Swagger | <http://localhost:8404/docs> |
+| ReDoc | <http://localhost:8404/redoc> |
+| OpenAPI | <http://localhost:8404/openapi.json> |
+
+Tener la lista también en este archivo sería mantener dos fuentes que se
+contradicen: la tabla se desactualiza en el primer endpoint que alguien agregue
+sin acordarse de tocarla.
+
+Lo que sí vive acá es lo que redoc no puede contar — la **forma** de la API la
+genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar endpoints:
+
+- **Los catálogos devuelven id y nombre.** El frontend no muestra ids: un
+  `id_pp: 1` no le dice nada a nadie. `/runs` devuelve las dos cosas — el id
+  porque viaja en los payloads, el nombre porque es lo que se ve.
+- **El cliente no elige el estado.** `POST /runs` y `POST /scheduler/jobs` no
+  aceptan estado: se nace en `READY`. Y `PATCH /scheduler/jobs/{id}` sólo admite
+  `READY`, que es rearmar un job. Los otros cuatro estados son resultados de una
+  ejecución y los escribe el orquestador; un cliente poniéndolos no informa nada,
+  miente sobre algo que no pasó.
+
+## Nada de esto es sincrónico
+
+Encolar una corrida devuelve enseguida; el orquestador la levanta en su próximo
+ciclo. La API no espera, no puede cancelar y no se entera de los errores en el
+momento — para eso están `status_r` y los logs. Por lo mismo, `GET
+/runs/{id}/log` devuelve 404 mientras la corrida está encolada: el archivo
+recién existe cuando el orquestador la empieza.

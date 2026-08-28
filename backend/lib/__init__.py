@@ -1,1 +1,1 @@
-"""Librerías compartidas: las importan `api` y `orchestrator`, no son contenedores."""
+"""Librerías compartidas: las importan `api` y los orquestadores, no son contenedores."""

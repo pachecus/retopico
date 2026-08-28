@@ -1,14 +1,12 @@
 # db_manager
 
-Único punto de acceso a la base MariaDB. Vive en `backend/lib/`: `api` y
-`orchestrator` lo importan como **librería Python** en su propio proceso — no
-es un servicio con puerto propio, y nadie más se conecta a la base por su
-cuenta.
+Único punto de acceso a la base MariaDB. Vive en `backend/lib/`: la API y los dos
+orquestadores lo importan como **librería Python** en su propio proceso — no es
+un servicio con puerto propio, y nadie más se conecta a la base por su cuenta.
 
-Hay **dos bases con el mismo esquema**: la viva (`DB_NAME`), que el orquestador
-llena todos los días, y la congelada (`DB_NAME_FROZEN`), una foto del corpus
-para que los experimentos den resultados comparables. Todo apunta a la viva por
-defecto.
+**Hay una sola base.** Un corpus reproducible ya no es una segunda base con una
+copia entera, sino un corte lógico sobre ésta: la tabla `snapshot` guarda un
+`max_id_m_ss` y las corridas filtran por él. Ver `crud.crear_snapshot()`.
 
 | Archivo | Qué es |
 |---|---|
@@ -16,14 +14,27 @@ defecto.
 | `database.py` | Engine y sesiones. Todo lo demás importa la conexión desde acá. |
 | `crud.py` | Funciones de lectura/escritura sobre una `session` ya abierta. |
 | `menu.py` | Menú interactivo para explorar la base (foros, threads, mensajes, consola SQL). |
-| `backup.py` | Backups: generar, restaurar, listar, borrar y **congelar el corpus**. |
+| `backup.py` | Backups: generar, restaurar, listar y borrar. |
 | `alembic/` | Migraciones versionadas del esquema. |
 
 ## Puesta en marcha
 
-Está en el [README de la raíz](../../../README.md). En resumen: la misma cadena
-de migraciones se corre dos veces, una por base. Cada una lleva su propio
-`alembic_version`, así que no hace falta la plantilla multidb de Alembic.
+Está en el [README de la raíz](../../../README.md).
+
+## Las funciones de orquestación
+
+`crud.py` tiene una sección aparte con lo que usan los dos orquestadores:
+detectar corridas colgadas, detener todo, resetear el día, seleccionar la próxima
+tarea, tomarla y cerrarla.
+
+Vive acá y no en `orchestrators/` por la misma regla de siempre: **nadie toca
+MariaDB salvo db_manager**. La hora de reset y el máximo de ejecución no son de
+acá — llegan como parámetro desde el orquestador, que los tiene como constantes.
+
+Un detalle a tener presente si escribís algo parecido: los orquestadores abren
+**una sesión por ciclo**, no una eterna. MariaDB usa REPEATABLE READ, así que un
+daemon que mantiene la transacción abierta sigue viendo la foto del momento en
+que arrancó y nunca se entera de las filas nuevas.
 
 ## Aplicar vs. crear migraciones
 
@@ -54,7 +65,7 @@ Se invocan como módulos desde `backend/`, porque `db_manager` es un paquete:
 
 ```bash
 python -m lib.db_manager.menu      # explorar la base
-python -m lib.db_manager.backup    # backups y congelar el corpus
+python -m lib.db_manager.backup    # backups: generar, restaurar, listar, borrar
 ```
 
 ## Flujo normal de trabajo (cada vez que cambiás models.py)
@@ -108,9 +119,14 @@ Estos casos hay que escribirlos a mano en el archivo generado:
 - **Cambios de primary key** (por ejemplo pasar de simple a compuesta): no los
   detecta. Se resuelven con `op.execute("ALTER TABLE ... DROP PRIMARY KEY, ADD
   PRIMARY KEY (...)")`.
-- **Cambios de tipo** de una columna: por default no compara tipos, solo
-  presencia/ausencia. Se puede habilitar con `compare_type=True` en
-  `context.configure()` dentro de `env.py`.
+- **`server_default`**: no compara defaults del servidor. Si un modelo declara
+  `server_default='READY'`, la migración generada no lo va a emitir y hay que
+  agregarlo a mano — sin él, un INSERT que no mencione la columna choca contra
+  el `NOT NULL`.
+- **Nombres de foreign key**: emite `op.create_foreign_key(None, ...)`. Sin
+  nombre, MariaDB las llama `1`, `2`… y el número depende de cuántas haya en la
+  tabla, lo que vuelve frágil el `downgrade` — que además sale como
+  `op.drop_constraint(None, ...)` y directamente falla. **Nombralas siempre.**
 - **Columnas `NOT NULL` sobre tablas que ya tienen filas**: autogenerate las
   agrega directo, y MariaDB rellena las filas existentes con `0`/`''`. Si
   además hay una foreign key, la migración explota con un error 1452. El patrón
@@ -118,7 +134,30 @@ Estos casos hay que escribirlos a mano en el archivo generado:
   ahí ponerla `NOT NULL` y agregar las constraints.
 
 Regla general: probá la migración contra una copia con datos reales, no solo
-contra una base vacía. Varios de estos casos solo fallan cuando hay filas.
+contra una base vacía. Varios de estos casos solo fallan cuando hay filas. Y
+corré el `downgrade` antes de commitear: es el camino que nadie prueba y el que
+más se rompe.
+
+> Alembic **sí** compara tipos desde la 1.12: `compare_type` viene en `True` por
+> default y no hace falta habilitarlo en `env.py`. Verificado con 1.18.5, que
+> detectó solo un cambio de valores en un ENUM.
+
+## Cambiar valores de un ENUM
+
+Un caso que aparece seguido acá y que tiene su truco. Antes del `ALTER` hay que
+dejar la tabla en un estado que el tipo nuevo acepte, o `STRICT_TRANS_TABLES`
+corta la migración:
+
+```python
+op.execute(
+    "UPDATE schedule SET status_s = 'ERROR' "
+    "WHERE status_s IS NOT NULL AND status_s NOT IN (...los valores nuevos...)"
+)
+op.alter_column('schedule', 'status_s', type_=mysql.ENUM(*ESTADOS_NUEVOS), ...)
+```
+
+Y lo mismo en el `downgrade`, al revés: un valor que sólo existe en el ENUM nuevo
+hay que colapsarlo antes de volver al viejo.
 
 ## Comandos de referencia
 
