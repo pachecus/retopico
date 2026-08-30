@@ -152,7 +152,7 @@ with tab_muestreo:
         hoy = date.today()
         rango_fechas = st.date_input(
             "Rango de fechas",
-            value=(hoy - timedelta(days=365), hoy),
+            value=(hoy - timedelta(days=7), hoy),
             help="Se filtran mensajes con fecha dentro de este rango (inclusive).",
         )
 
