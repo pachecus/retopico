@@ -207,19 +207,34 @@ with tab_muestreo:
             st.metric("💬 Mensajes disponibles con este filtro", f"{cantidad_disponible:,}".replace(",", "."))
 
     with st.form("form_muestreo"):
-        # El tope del slider se ajusta al universo real filtrado (hasta 300),
-        # para no ofrecer "muestrear 300" cuando en realidad hay 12.
         tope = min(300, cantidad_disponible) if cantidad_disponible else 300
-        tope = max(tope, 5)  # el slider necesita min < max siempre
-        valor_default = min(30, tope)
 
-        cantidad = st.slider(
-            "Cantidad a muestrear",
-            min_value=5,
-            max_value=tope,
-            value=valor_default,
-            step=5,
-        )
+        if cantidad_disponible is not None and cantidad_disponible <= 1:
+            # Con 0 o 1 mensaje disponible no hay rango que ofrecer: un
+            # slider necesita min_value < max_value siempre, así que acá no
+            # se puede mostrar. Directamente fijamos la cantidad.
+            cantidad = cantidad_disponible
+            if cantidad_disponible == 1:
+                st.caption("Solo hay 1 mensaje disponible con este filtro: se va a mostrar ese.")
+        elif cantidad_disponible is not None and cantidad_disponible < 5:
+            # Entre 2 y 4 disponibles: slider de paso 1, tope siempre ≥2.
+            cantidad = st.slider(
+                "Cantidad a muestrear",
+                min_value=1,
+                max_value=tope,
+                value=tope,
+                step=1,
+            )
+        else:
+            tope = max(tope, 5)
+            valor_default = min(30, tope)
+            cantidad = st.slider(
+                "Cantidad a muestrear",
+                min_value=5,
+                max_value=tope,
+                value=valor_default,
+                step=5,
+            )
 
         submitted = st.form_submit_button(
             "🎲 Muestrear",
