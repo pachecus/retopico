@@ -14,7 +14,7 @@ import random
 
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta
 
 
 from .models import (
@@ -203,9 +203,15 @@ def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=Non
         )
 
     if fecha_inicio is not None:
-        query = query.filter(Message.date_m >= fecha_inicio)
+        # Fuerza la hora a 00:00:00
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+
     if fecha_fin is not None:
-        query = query.filter(Message.date_m <= fecha_fin)
+        # Fuerza la hora a 23:59:59.999999
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
     return query
 
 
@@ -340,9 +346,15 @@ def _conteo_mensajes_por_thread(fecha_inicio=None, fecha_fin=None):
     """
     query = select(Message.id_t, func.count(Message.id_m).label("cnt")).group_by(Message.id_t)
     if fecha_inicio is not None:
-        query = query.where(Message.date_m >= fecha_inicio)
+        # Fuerza la hora a 00:00:00
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+
     if fecha_fin is not None:
-        query = query.where(Message.date_m <= fecha_fin)
+        # Fuerza la hora a 23:59:59.999999
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
     return query.subquery()
 
 
@@ -359,9 +371,15 @@ def _conteo_mensajes_por_thread_y_anio(fecha_inicio=None, fecha_fin=None):
         Message.id_t, anio
     )
     if fecha_inicio is not None:
-        query = query.where(Message.date_m >= fecha_inicio)
+        # Fuerza la hora a 00:00:00
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+
     if fecha_fin is not None:
-        query = query.where(Message.date_m <= fecha_fin)
+        # Fuerza la hora a 23:59:59.999999
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
     return query.subquery()
 
 
@@ -379,9 +397,13 @@ def estadisticas_mensajes_por_anio(session: Session, id_sm: int | None = None, f
         anio = func.year(Message.date_m).label("anio")
         query = session.query(anio, func.count(Message.id_m).label("cantidad"))
         if fecha_inicio is not None:
-            query = query.filter(Message.date_m >= fecha_inicio)
+            # Fuerza la hora a 00:00:00
+            inicio_dia = datetime.combine(fecha_inicio, time.min)
+            query = query.filter(Message.date_m >= inicio_dia)
         if fecha_fin is not None:
-            query = query.filter(Message.date_m <= fecha_fin)
+            # Fuerza la hora a 23:59:59.999999
+            fin_dia = datetime.combine(fecha_fin, time.max)
+            query = query.filter(Message.date_m <= fin_dia)
         return query.group_by(anio).order_by(anio).all()
 
     # Con filtro de red social: se pre-agrega por (thread, año) —aplicando
