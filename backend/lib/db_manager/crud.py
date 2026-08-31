@@ -13,6 +13,7 @@ vida de la transacción (commit/rollback) según el caso de uso.
 import random
 
 from sqlalchemy import case, func, or_, select, text
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
 from datetime import datetime, time, timedelta
 
@@ -511,6 +512,136 @@ def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
     session.add(nuevo)
     session.flush()
     return nuevo
+
+
+# ============================================================
+# SNAPSHOT
+# ============================================================
+
+def listar_snapshots(session: Session):
+    """Todos los snapshots, del más reciente al más viejo."""
+    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
+
+
+def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
+    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
+
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
+    un cache que no se recalcula: si se borran mensajes por debajo del corte,
+    miente. El COUNT tarda unos segundos. No hace commit.
+    """
+    max_id_m = session.query(func.max(Message.id_m)).scalar()
+    if max_id_m is None:
+        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
+
+    cantidad = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= max_id_m)
+        .scalar()
+    )
+
+    nuevo = Snapshot(
+        name_ss=name_ss,
+        desc_ss=desc_ss,
+        max_id_m_ss=max_id_m,
+        msg_qtty_ss=cantidad,
+        date_ss=func.now(),  # el reloj de la base, no el del contenedor
+    )
+    session.add(nuevo)
+    session.flush()  # id_ss queda disponible sin commit
+    return nuevo
+
+
+# ============================================================
+# EJECUCIÓN DE PREPROCESAMIENTO
+# ============================================================
+# El puente entre un `run` y `lib/preprocessing`: qué mensajes le tocan y
+# dónde queda el resultado. La lógica de limpieza en sí (aplicar los pasos)
+# no vive acá — de esta capa solo sale y entra data, quien llama decide qué
+# hacer con `pipeline.aplicar()` en el medio.
+
+def mensajes_para_run(session: Session, run: Run):
+    """Mensajes que le corresponden a un run de preprocesamiento.
+
+    Dos filtros independientes, como documenta el README del orquestador:
+    el snapshot (`run.id_ss`) dice qué había cargado y corta por `id_m`
+    (orden de inserción); `params_r` dice qué ventana temporal usar y corta
+    por `date_m`. Ninguno de los dos implica el otro, y un run puede no
+    tener ninguno (corre contra todo el corpus).
+
+    `params_r` es JSON de forma libre; las claves que esta función entiende
+    son "fecha_inicio" / "fecha_fin" (mismo nombre que ya usan los filtros
+    del sandbox), ambas opcionales.
+
+    Excluye por outer join los mensajes que ya tienen una versión para este
+    pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
+    reprocesar lo que ya quedó guardado, y con 12,5M de mensajes en juego
+    eso no es un detalle menor.
+
+    Devuelve la Query sin materializar (no `.all()`): con ese volumen, quien
+    la consuma debería iterarla con `.yield_per()` en vez de traerla entera
+    a memoria.
+    """
+    query = (
+        session.query(Message)
+        .outerjoin(
+            MessageVersion,
+            (MessageVersion.id_m == Message.id_m)
+            & (MessageVersion.id_pp == run.id_pp),
+        )
+        .filter(MessageVersion.id_m.is_(None))
+    )
+
+    if run.id_ss is not None:
+        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
+
+    params = run.params_r or {}
+    if params.get("fecha_inicio"):
+        query = query.filter(Message.date_m >= params["fecha_inicio"])
+    if params.get("fecha_fin"):
+        query = query.filter(Message.date_m <= params["fecha_fin"])
+
+    return query
+
+
+def guardar_versiones_mensajes(
+    session: Session,
+    id_pp: int,
+    versiones: list[tuple[int, str]],
+) -> None:
+    """Guarda en bloque el resultado de correr un pipeline sobre mensajes.
+
+    `versiones` es una lista de `(id_m, clean_message_mv)`. `embedding_mv`
+    no se toca acá: en esta etapa solo se limpia texto, el embedding llega
+    después con `nlp_processor` (ver README) y se actualiza aparte.
+
+    Es upsert (`INSERT ... ON DUPLICATE KEY UPDATE`) y no un INSERT liso
+    porque la PK compuesta es `(id_m, id_pp)`: si el run se reintenta sobre
+    un mensaje que ya se había guardado, un INSERT normal rompería contra
+    esa PK. Va en un solo statement multi-fila en vez de un loop de
+    `session.merge()` porque a la escala de este backfill (millones de
+    filas) esa diferencia sí importa.
+
+    No hace commit: quien llama decide cada cuántos mensajes cierra el lote.
+    """
+    if not versiones:
+        return
+
+    filas = [
+        {
+            "id_m": id_m,
+            "id_pp": id_pp,
+            "clean_message_mv": clean_message_mv,
+            "date_mv": func.now(),
+        }
+        for id_m, clean_message_mv in versiones
+    ]
+    stmt = mysql_insert(MessageVersion).values(filas)
+    stmt = stmt.on_duplicate_key_update(
+        clean_message_mv=stmt.inserted.clean_message_mv,
+        date_mv=stmt.inserted.date_mv,
+    )
+    session.execute(stmt)
 
 
 # ============================================================
