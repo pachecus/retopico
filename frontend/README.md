@@ -23,6 +23,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. |
 | 🖧 Tópicos | Pendiente. |
+| 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
 
 ### Sección Corpus
 
