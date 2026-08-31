@@ -140,7 +140,7 @@ with tab_nueva:
     st.subheader("➕ Encolar tarea")
 
     snapshots = fetch("/snapshots")[0] or []
-    pipelines = fetch("/preprocessing-pipelines")[0] or []
+    pipelines = fetch("/preprocessing/pipelines")[0] or []
     modelos = fetch("/models")[0] or []
 
     # El usuario elige por nombre; el id sólo viaja en el payload.
