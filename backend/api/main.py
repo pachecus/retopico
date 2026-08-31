@@ -9,7 +9,7 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
 from contextlib import asynccontextmanager
-from datetime import date, time
+from datetime import time, date
 from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -181,6 +181,94 @@ def listar_modelos(db: Session = Depends(get_db)):
         {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
         for m in crud.listar_modelos(db)
     ]
+
+
+# ── Endpoints de Mensajes ──────────────────────────────────────────────────────
+
+@app.get("/mensajes/conteo")
+def contar_mensajes(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_sm: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Cantidad de mensajes que cumplen el filtro de fecha y/o red social.
+    Pensado para que el frontend muestre "hay N mensajes disponibles" antes
+    de que el usuario dispare el muestreo, así puede ajustar el rango o la
+    cantidad con esa información a la vista.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    total = crud.contar_mensajes_filtrados(db, fecha_inicio, fecha_fin, id_sm)
+    return {"cantidad": total}
+
+
+@app.get("/mensajes/muestreo")
+def muestreo_mensajes(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_sm: Optional[int] = None,
+    cantidad: int = 50,
+    db: Session = Depends(get_db),
+):
+    """
+    Muestra aleatoria de mensajes filtrada por rango de fechas y/o red social.
+    `cantidad` acotada a [1, 500] para no castigar la base con muestreos gigantes.
+    """
+    if cantidad < 1 or cantidad > 500:
+        raise HTTPException(status_code=400, detail="cantidad debe estar entre 1 y 500")
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.muestrear_mensajes(db, fecha_inicio, fecha_fin, id_sm, cantidad)
+    return [row._asdict() for row in filas]
+
+
+@app.get("/mensajes/estadisticas/por-anio")
+def estadisticas_mensajes_por_anio(
+    id_sm: Optional[int] = None,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """Cantidad de mensajes por año, opcionalmente filtrado por red social y/o franja de fechas."""
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_anio(db, id_sm, fecha_inicio, fecha_fin)
+    return [{"anio": int(row.anio), "cantidad": row.cantidad} for row in filas]
+
+
+@app.get("/mensajes/estadisticas/por-red-social")
+def estadisticas_mensajes_por_red_social(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """Cantidad de mensajes por red social, opcionalmente acotada a una franja de fechas."""
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_red_social(db, fecha_inicio, fecha_fin)
+    return [row._asdict() for row in filas]
+
+
+@app.get("/mensajes/estadisticas/por-foro")
+def estadisticas_mensajes_por_foro(
+    id_sm: int,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Cantidad de mensajes por foro dentro de una red social puntual,
+    opcionalmente acotada a una franja de fechas. Es el "nivel de abajo" del
+    gráfico de torta por red social: al elegir una red social específica,
+    el frontend usa este endpoint para mostrar cómo se reparten sus
+    mensajes entre sus distintos foros.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_foro(db, id_sm, fecha_inicio, fecha_fin)
+    return [row._asdict() for row in filas]
 
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────

@@ -44,24 +44,26 @@ def render_sidebar() -> None:
 
     with st.sidebar:
         # ── Encabezado ──────────────────────────────────────────────────────
-        st.markdown("## 📊 **Topic Modeling**")
+        st.markdown("## **Topic Modeling**")
         st.caption("uy-social-topic-modeling")
+        st.page_link("app.py",             label="📊 Dashboard")
         st.divider()
 
         # ── Navegación ──────────────────────────────────────────────────────
         # El orden sigue el flujo de trabajo, no el número de archivo: la
         # navegación automática de Streamlit está oculta.
-        st.markdown("**Navegación**")
-        st.page_link("app.py",               label="🏠 Dashboard")
-        st.page_link("pages/1_Scraping.py",  label="🕸️ Scraping")
-        st.page_link("pages/5_Snapshots.py", label="📸 Snapshots")
-        st.page_link("pages/4_Tareas.py",    label="⚙️ Tareas")
-        st.page_link("pages/2_Mensajes.py",  label="💬 Mensajes")
-        st.page_link("pages/3_Topicos.py",   label="🧠 Tópicos")
-
-        st.markdown("**Preprocesamiento**")
-        st.page_link("pages/5_Pipelines.py",           label="🔀 Pipelines")
+        st.markdown("**Gestión de Modelos**")
+        st.page_link("pages/Tareas.py",    label="⚙️ Tareas")
+        st.page_link("pages/Topicos.py",   label="🖧 Tópicos")
+        st.page_link("pages/Pipelines.py", label="🔀 Pipelines")
+        st.divider()
+        st.markdown("**Gestión de Mensajes**")
+        st.page_link("pages/Mensajes.py",  label="💬 Mensajes")
+        st.page_link("pages/Scraping.py",  label="🌐 Scraping")
+        st.page_link("pages/Snapshots.py", label="💾 Snapshots")
         st.divider()
 
         # ── Info ─────────────────────────────────────────────────────────────
-        st.markdown(f"🔗 API: `{API_BASE}`")
+        st.caption("API Documentation")
+        st.markdown(f"🔗 `{API_BASE}/redoc`")
+        st.markdown(f"🔗 `{API_BASE}/docs`")

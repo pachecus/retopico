@@ -3,7 +3,7 @@
 Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 | | |
-|---|---|
+| --- | --- |
 | Puerto | 8808 |
 | A dónde apunta | `API_BASE_URL` (por defecto `http://api:8404`, la red interna de Docker) |
 
@@ -11,19 +11,31 @@ Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 
+### Sección General
+
 | Página | Para qué |
 |---|---|
 | 🏠 Dashboard | Totales del corpus y salud del sistema. |
-| 🕸️ Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
-| 📸 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
+
+### Sección Tópicos
+
+| Página | Para qué |
+| --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. |
-| 💬 Mensajes · 🧠 Tópicos | Pendientes. |
+| 🖧 Tópicos | Pendiente. |
+
+### Sección Corpus
+
+| Página | Para qué |
+| --- | --- |
+| 💬 Mensajes | Estadísticas y muestreo aleatorio de mensajes. |
+| 🌐 Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
+| 📸 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
 
 Las dos primeras espejan los dos orquestadores: **Scraping** ↔
 `orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
 
-Los números de los archivos (`1_Scraping.py`, `4_Tareas.py`…) no siguen ese
-orden: la navegación automática de Streamlit está oculta por CSS, así que el
+La navegación automática de Streamlit está oculta por CSS, así que el
 único orden que se ve es el del sidebar.
 
 Una aclaración de vocabulario, porque las dos páginas hablan de cosas parecidas:
@@ -34,7 +46,7 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 ## Componentes compartidos
 
 | Archivo | Qué es |
-|---|---|
+| --- | --- |
 | `components/api.py` | Las llamadas a la API. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. |
 | `components/ui.py` | Badges de estado, render de logs y formateo de nombres de corrida. |
 | `components/sidebar.py` | Navegación. |
@@ -46,7 +58,7 @@ orquestador la levanta después. Por eso las vistas usan `st.fragment(run_every=
 que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 
 | Panel | Cada |
-|---|---|
+| --- | --- |
 | Cola de tareas | 5 s |
 | Log en vivo | 3 s |
 
