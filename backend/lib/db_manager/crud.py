@@ -11,12 +11,11 @@ vida de la transacción (commit/rollback) según el caso de uso.
 """
 
 import random
+from datetime import datetime, time, timedelta
 
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
-from datetime import datetime, time, timedelta
-
 
 from .models import (
     SocialMedia, Forum, Thread, Message, DynamicTopic,
@@ -24,45 +23,6 @@ from .models import (
     PreprocessingPipeline, Snapshot, Run, Model,
 )
 
-
-# ============================================================
-# GENERALES Y CATÁLOGOS
-# ============================================================
-# Para los combos del frontend y el panorama general: nadie elige un
-# pipeline o un modelo escribiendo su id.
-
-def listar_social_media(session: Session):
-    """Todas las redes sociales registradas."""
-    return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
-
-
-def contar_registros(session: Session):
-    """Resumen general: total de filas por tabla clave. Para op_resumen()."""
-    return {
-        "forum": session.query(func.count(Forum.id_f)).scalar(),
-        "thread": session.query(func.count(Thread.id_t)).scalar(),
-        "messages": session.query(func.count(Message.id_m)).scalar(),
-        "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
-    }
-
-
-def listar_pipelines(session: Session):
-    """Pipelines de preprocesamiento disponibles."""
-    return (
-        session.query(PreprocessingPipeline)
-        .order_by(PreprocessingPipeline.id_pp)
-        .all()
-    )
-
-
-def listar_modelos(session: Session):
-    """Modelos de tópicos disponibles."""
-    return session.query(Model).order_by(Model.id_mdl).all()
-
-
-# ============================================================
-# MENSAJES
-# ============================================================
 
 def _ultima_version_limpia():
     """Subquery correlacionada: el `clean_message_mv` más reciente de un mensaje.
@@ -83,6 +43,15 @@ def _ultima_version_limpia():
         .correlate(Message)
         .scalar_subquery()
     )
+
+
+# ============================================================
+# LECTURA
+# ============================================================
+
+def listar_social_media(session: Session):
+    """Todas las redes sociales registradas."""
+    return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
 
 
 def listar_foros(session: Session):
@@ -178,6 +147,20 @@ def buscar_en_mensajes(session: Session, termino: str, limite: int = 50):
         .all()
     )
 
+
+def contar_registros(session: Session):
+    """Resumen general: total de filas por tabla clave. Para op_resumen()."""
+    return {
+        "forum": session.query(func.count(Forum.id_f)).scalar(),
+        "thread": session.query(func.count(Thread.id_t)).scalar(),
+        "messages": session.query(func.count(Message.id_m)).scalar(),
+        "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
+    }
+
+
+# ============================================================
+# MUESTREO Y ESTADÍSTICAS DE MENSAJES
+# ============================================================
 
 def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None):
     """Base compartida de filtros para el muestreo y el conteo. Sin columnas
@@ -487,6 +470,10 @@ def estadisticas_mensajes_por_foro(
     )
 
 
+# ============================================================
+# ESCRITURA
+# ============================================================
+
 def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     """
     Inserta un mensaje nuevo en un thread existente.
@@ -740,48 +727,6 @@ def actualizar_schedule(
             setattr(schedule, campo, valor)
     session.flush()
     return schedule
-
-
-# ============================================================
-# SNAPSHOT
-# ============================================================
-
-def listar_snapshots(session: Session):
-    """Todos los snapshots, del más reciente al más viejo."""
-    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
-
-
-def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
-    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
-
-    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
-    un cache que no se recalcula: si se borran mensajes por debajo del corte,
-    miente. El COUNT tarda unos segundos. No hace commit.
-    """
-    max_id_m = session.query(func.max(Message.id_m)).scalar()
-    if max_id_m is None:
-        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
-
-    cantidad = (
-        session.query(func.count(Message.id_m))
-        .filter(Message.id_m <= max_id_m)
-        .scalar()
-    )
-
-    nuevo = Snapshot(
-        name_ss=name_ss,
-        desc_ss=desc_ss,
-        max_id_m_ss=max_id_m,
-        msg_qtty_ss=cantidad,
-        date_ss=func.now(),  # el reloj de la base, no el del contenedor
-    )
-    session.add(nuevo)
-    session.flush()  # id_ss queda disponible sin commit
-    return nuevo
-
-
-# El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) se escribe cuando exista
-# `lib/nlp_processor` y haya un ejecutor que lo llame.
 
 # ============================================================
 # PREPROCESAMIENTO
@@ -1107,25 +1052,26 @@ def obtener_run(session: Session, id_r: int):
     """Una corrida por su PK. Devuelve None si no existe."""
     return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
 
-
 # ============================================================
 # CATÁLOGOS
 # ============================================================
 # Para los combos del frontend: nadie elige un pipeline escribiendo su id.
 
-def listar_pipelines(session: Session):
-    """Pipelines de preprocesamiento disponibles."""
+def listar_modelos(session: Session):
+    """Modelos de tópicos disponibles."""
+    return session.query(Model).order_by(Model.id_mdl).all()
+
+def listar_pipelines_combo(session: Session):
+    """Pipelines de preprocesamiento, sin agregaciones — para un <select>.
+
+    No es `listar_pipelines`: esa devuelve filas con `steps_count` para la
+    tabla de administración, join que acá no hace falta ni conviene pagar.
+    """
     return (
         session.query(PreprocessingPipeline)
         .order_by(PreprocessingPipeline.id_pp)
         .all()
     )
-
-
-def listar_modelos(session: Session):
-    """Modelos de tópicos disponibles."""
-    return session.query(Model).order_by(Model.id_mdl).all()
-
 
 def crear_run(
     session: Session,
