@@ -1,5 +1,11 @@
 # Las de db_manager se instalan aparte, desde lib/db_manager/requirements.txt
 # (ver el Dockerfile).
 #
-# Acá van las de los scrapers cuando se porten desde `insertScrap_v2.py`:
-# google-api-python-client, praw, requests...
+# Acá van las de los scrapers de `lib/scrapers`. Versiones fijas, mismo criterio
+# que db_manager: un build dentro de seis meses tiene que dar lo mismo.
+
+# YouTube. `httplib2` la arrastra google-api-python-client, pero se declara
+# igual porque el scraper la importa directo para ponerle timeout al socket:
+# sin eso una request colgada deja el proceso esperando para siempre.
+google-api-python-client==2.199.0
+httplib2==0.32.0

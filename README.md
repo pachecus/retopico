@@ -106,7 +106,7 @@ backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── nlp_processor/     # Tópicos y embeddings — pendiente
-│   ├── scrapers/          # Un módulo por red social — pendiente
+│   ├── scrapers/          # Un módulo por red social — sólo YouTube
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública
 └── orchestrators/
@@ -136,9 +136,11 @@ modelo no tiene por qué arrastrar al scraper si se cae, y sus dependencias
 horario o encola una corrida, la API lo escribe, y el orquestador lo lee en su
 próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
-Los ejecutores todavía son stubs: los scrapers hay que portarlos a
-`lib/scrapers/` y `lib/nlp_processor/` está pendiente. Lo que sí está entero es
-el cableado — selección, lock, cierre, reset, parada y logs.
+El cableado está entero en los dos: selección, lock, cierre, reset, parada y
+logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por `service_s` y
+tiene portado el de **YouTube**; faltan Reddit, Forobolso, GameOver Uruguay, X y
+UruguayMilitaria. `processing` sigue siendo un stub, a la espera de
+`lib/nlp_processor/`.
 
 ### Estados de un job
 
@@ -212,7 +214,11 @@ Completá **`DB_PASSWORD`** con la contraseña que quieras. Es la que usa MariaD
 al inicializarse, así que **no tiene que coincidir con la de nadie más**: cada
 uno tiene su base local.
 
-Las `YT_API_KEY` se pueden dejar vacías — solo hacen falta para el scraper.
+Las `YT_API_KEY_N` se pueden dejar vacías si no vas a scrapear YouTube: el resto
+del sistema levanta igual, y sólo ese job cierra en `ERROR` si falta la primera.
+Las tres suman cuota, pero **cada una tiene que ser de un proyecto de Google
+Cloud distinto**: el límite diario es por proyecto, así que dos del mismo
+proyecto comparten cupo y no suman nada.
 
 ## 2. Levantar todo
 

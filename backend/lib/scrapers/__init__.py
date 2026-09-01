@@ -1,18 +1,44 @@
-"""Scrapers por red social. Pendiente.
+"""Scrapers por red social.
 
-Librería, no contenedor: la importa `orchestrators/scraping`. Va acá para que el
-código de scraping sea testeable sin levantar el ciclo entero.
+Librería, no contenedor de Docker: la importa `orchestrators/scraping`. Va acá
+para que el código de scraping sea testeable sin levantar el ciclo entero.
 
-Lo que viene acá se porta, no se reescribe: `insertScrap_v2.py` (branch
-`add-youtube-db`) ya resuelve rotación de API keys, reintentos y la semántica de
-"esto quedó incompleto".
+Cada scraper expone `ejecutar(session, id_sm, log, plazo)`:
 
-Redes sociales a incluir: Youtube, Reddit, Forobolso y GameOver Uruguay, X y
+- **`session`** ya viene con el schedule en RUNNING y commiteado. El scraper
+  commitea sus propios lotes.
+- **`id_sm`** sale del schedule, no de una constante.
+- **`plazo`** es cuándo vence la franja, o None. Se chequea entre hilos.
+- Volver sin excepción cierra el job en FINISHED. `ScraperInterrumpido` lo
+  cierra en INTERRUPTED, que vuelve solo a READY en el reset. Cualquier otra
+  excepción lo cierra en ERROR, que es terminal.
+
+Cada red implementa un `Adaptador` con tres métodos —`resolver`, `hilos`,
+`mensajes`— y nada más. El resto lo pone `base.py`: la ventana del corpus, la
+atomicidad de las marcas, la reconciliación y los estados. Lo que sea «cómo se
+recorre» vive en cada red, aunque a primera vista se parezcan.
+
+Portados: YouTube. Faltan Reddit, Forobolso, GameOver Uruguay, X y
 UruguayMilitaria.
-
-El orquestador va a pedir el scraper por `service_s` y no por red social: desde
-que `id_sm` dejó de ser única, una red puede tener varios jobs con servicios
-distintos. **Un `service_s` sin scraper tiene que lanzar**, no pasar de largo:
-así el job cierra en ERROR y se ve, en vez de dar por terminado algo que nunca
-corrió.
 """
+
+from .base import (
+    Adaptador,
+    Corrida,
+    CuotaAgotada,
+    Foro,
+    Hilo,
+    PlazoVencido,
+    ScraperInterrumpido,
+    abrir,
+    correr,
+    recorrer,
+)
+from .registro import SCRAPERS, ScraperNoRegistrado, obtener
+from . import youtube
+
+__all__ = [
+    "Adaptador", "Corrida", "CuotaAgotada", "Foro", "Hilo", "PlazoVencido",
+    "SCRAPERS", "ScraperNoRegistrado", "ScraperInterrumpido",
+    "abrir", "correr", "obtener", "recorrer", "youtube",
+]

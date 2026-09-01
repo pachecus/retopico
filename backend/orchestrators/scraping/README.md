@@ -1,8 +1,8 @@
 # orchestrators/scraping
 
-El ciclo está entero: selección, lock, cierre, reset diario, parada y logs.
-**Lo que es stub es el ejecutor** — todavía no hay scrapers portados, así que
-`ejecutar()` loguea y espera cinco segundos. El resto funciona de verdad.
+El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
+logs. El ejecutor despacha a `lib/scrapers` según el `service_s` del job.
+**Portado hasta ahora: YouTube** (`youtube_scraper`); las otras cinco redes no.
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
@@ -13,7 +13,36 @@ Va en un contenedor aparte del de procesamiento porque son dos animales
 distintos: éste es un scheduler y el otro un consumidor de cola. Y porque una
 corrida de modelo puede durar horas sin tener que arrastrar al scraper si se cae.
 
-Importa `lib/db_manager` y, cuando existan, `lib/scrapers`.
+Importa `lib/db_manager` y `lib/scrapers`.
+
+## Qué se recolecta
+
+Una **ventana de un año**, la misma para las seis redes, guardada en la tabla
+`config`. Se recolecta 2019 entero, se congela un snapshot, se pasa a 2020, y
+así hasta el presente.
+
+Lo que define si un mensaje entra es **su propia fecha**, no la del video o el
+hilo que lo contiene: un comentario de 2019 sobre un video de 2015 entra igual.
+El borde es medianoche uruguaya, guardado en UTC — `date_m >= AAAA-01-01 03:00`.
+
+Se eligió una ventana y no un piso abierto porque **un año pasado cierra de
+verdad**: nada nuevo puede fecharse en 2019, así que "2019 está completo" es una
+afirmación permanente, y el snapshot que se saca encima cubre un período entero
+en vez de un corte arbitrario.
+
+De ahí salen dos reglas que conviene tener presentes:
+
+- **El catálogo se puede podar hacia adelante, nunca hacia atrás.** Un mensaje no
+  puede ser anterior a su hilo, así que para 2019 no hace falta abrir nada
+  publicado después. Pero un video de 2015 sí se abre, porque puede tener
+  comentarios de 2019.
+- **Mover la ventana invalida todas las marcas de completitud.** Es lo que hace
+  `ventana_cambiada_en`: sin eso, cada hilo se saltearía porque su señal no
+  cambió, y el año nuevo no se recolectaría nunca. Por eso el año y esa marca se
+  escriben en la misma operación y no por separado.
+
+El año está cubierto cuando ningún foro queda pendiente. Ese es el momento de
+congelar y avanzar, y el frontend lo muestra.
 
 ## Selección de tareas
 
@@ -109,12 +138,62 @@ para comparar contra el reporte anterior sí dicen algo.
 Tarda cerca de un minuto por el detalle por foro. Corre una sola vez, con el
 sistema ya detenido, así que no molesta a nadie.
 
-## Antes de implementarlo
+## El ejecutor
 
-- **Portar los scrapers, no reescribirlos.** `insertScrap_v2.py` (branch
-  `add-youtube-db`) tiene lógica ganada a los golpes: rotación de API keys,
-  reintentos de red, y semántica de "esto quedó incompleto" para no marcar como
-  terminado lo que falló. Van a vivir en `lib/scrapers/`.
-- **La tabla `schedule` todavía se queda corta.** Una red social ya puede tener
-  varios schedules, pero `id_sm` sigue siendo `NOT NULL`: no entra nada que no
-  esté atado a una red, como generar tópicos sobre todo el corpus.
+`ejecutar()` busca el scraper en el registro de `lib/scrapers` por el `service_s`
+del job y lo llama con `(session, id_sm, log, plazo)`. **Un `service_s` sin
+scraper lanza**, no pasa de largo: el job cierra en `ERROR` y se ve, en vez de
+darse por terminado sin haber corrido. Como ese campo se escribe a mano en el
+frontend, un typo es el caso más probable de todos.
+
+El scraper commitea sus propios lotes sobre la sesión del ciclo. Cómo sale
+decide el estado:
+
+| Cómo termina | Cierra en |
+|---|---|
+| Vuelve sin excepción | `FINISHED` |
+| `ScraperInterrumpido` — cuota agotada, franja vencida | `INTERRUPTED` |
+| Cualquier otra excepción | `ERROR` |
+
+**`INTERRUPTED` es el caso que hace que esto funcione día a día.** Quedarse sin
+cuota es lo esperable, no una falla, y ese estado vuelve solo a `READY` en el
+reset de las 00:30. Con `ERROR` habría que reactivar a mano todas las mañanas.
+
+Antes de cerrar el job se hace `rollback()`. Si el scraper murió con la
+transacción rota, el `UPDATE` del cierre fallaría también y el schedule quedaría
+en `RUNNING` — que al arrancar de nuevo se lee como corrida colgada y dispara la
+parada total, por una causa que no es.
+
+## El plazo
+
+`window_start_time_s + MAX_EXECUTION_TIME` de hoy. Se le pasa al scraper, que lo
+chequea **entre hilos** y corta limpio: un corte a mitad de un commit dejaría la
+marca de agua sin sus mensajes, que es justo lo que motiva la parada total.
+
+Las fuentes que paginan mucho pueden consultarlo también entre páginas, pero
+devolviendo lo que llevan en vez de lanzar. Un video grande son miles de
+páginas y perderlas sería tirar horas de trabajo.
+
+De acá sale la única regla al configurar schedules: **van separados por al menos
+dos horas**. Hay un solo worker, así que dos en la misma ventana no pueden
+correr a la vez y el segundo perdería su franja sin que nada lo avise.
+
+## Portar los scrapers, no reescribirlos
+
+El código original vive en la branch `experimentation`, bajo `Exp/Scrappers/`, y
+tiene lógica ganada a los golpes: rotación de API keys entre proyectos, timeout
+de socket, reintentos de red separados de los de cuota. Al portar cada uno hay
+dos cosas que sí cambian:
+
+- **Sacarle la orquestación.** Los de `experimentation` consultaban `schedule`
+  ellos mismos, con su propia ventana horaria. Eso ahora es de acá.
+- **Revisar la atomicidad de la marca de agua.** Tienen que avanzar en la misma
+  transacción que los mensajes del lote. Los de YouTube y GameOver la
+  adelantaban sin mirar si un hilo había quedado a medias, y eso pierde datos en
+  silencio.
+
+## Lo que la tabla `schedule` todavía no cubre
+
+Una red social ya puede tener varios schedules, pero `id_sm` sigue siendo
+`NOT NULL`: no entra nada que no esté atado a una red, como generar tópicos
+sobre todo el corpus.
