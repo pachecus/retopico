@@ -13,7 +13,7 @@ traduce como borrar + crear (ver el README de db_manager).
 
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, TIMESTAMP, Date, JSON,
-    ForeignKey, ForeignKeyConstraint, Index, TIME
+    ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint, TIME
 )
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import relationship, declarative_base
@@ -30,6 +30,22 @@ BigIntPK = MYSQL_BIGINT().with_variant(Integer, "sqlite")
 ESTADOS_JOB = ("READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR")
 
 Base = declarative_base()
+
+### CONFIGURACION
+class Config(Base):
+    """Parámetros globales en clave/valor. Qué hace cada clave lo dice su
+    propio `desc_cfg`.
+
+    Tabla aparte y no columnas de `schedule` o `social_media`: son valores
+    únicos para todo el sistema, y ahí serían una copia por fila que hay que
+    mantener sincronizada.
+    """
+    __tablename__ = "config"
+
+    key_cfg = Column(String(50), primary_key=True)
+    value_cfg = Column(String(200), nullable=False)
+    desc_cfg = Column(String(500))
+
 
 ### ORQUESTRATOR
 class Schedule(Base):
@@ -68,22 +84,48 @@ class SocialMedia(Base):
     schedule_n = relationship("Schedule", back_populates="red_social_1")
 
 class Forum(Base):
+    """Lo que agrupa hilos en una red: un canal de YouTube, un subreddit, un
+    foro de discusión."""
     __tablename__ = "forum"
+    __table_args__ = (
+        UniqueConstraint("id_sm", "external_id_f", name="ux_forum_externo"),
+    )
 
     id_f = Column(Integer, primary_key=True, autoincrement=True)
     id_sm = Column(Integer, ForeignKey("social_media.id_sm"), nullable=False)
     name_f = Column(String(200), nullable=False)
+    # Con qué se consulta a la fuente. Separado de `name_f` porque el nombre lo
+    # controla quien publica: si se renombra, buscar por nombre duplica la fila.
+    external_id_f = Column(String(200), nullable=True)
+    # Cuándo terminó la última pasada limpia sobre el año en curso. No es un
+    # cursor: qué se recolecta lo fija la ventana de `config`.
     last_update_f = Column(TIMESTAMP)
 
     red_social_1 = relationship("SocialMedia", back_populates="forum_n")
     thread_n = relationship("Thread", back_populates="forum_1")
 
 class Thread(Base):
+    """Item dentro de un foro: un video, un post, un hilo de discusión."""
     __tablename__ = "thread"
+    __table_args__ = (
+        UniqueConstraint("id_f", "external_id_t", name="ux_thread_externo"),
+    )
 
     id_t = Column(Integer, primary_key=True, autoincrement=True)
     id_f = Column(Integer, ForeignKey("forum.id_f"), nullable=False)
     name_t = Column(String(200), nullable=False)
+    # Mismo motivo que en `forum`: el título de un video lo cambia su autor.
+    external_id_t = Column(String(200), nullable=True)
+    # Lo último que dijo la fuente sobre el item: un conteo, una fecha de última
+    # actividad, o NULL si no informa nada. Opaca —se compara por igualdad, no
+    # se interpreta— porque cada red la reporta distinto.
+    external_rev_t = Column(String(100), nullable=True)
+    # Cuándo se publicó el item. No la usa la recolección; está porque con el
+    # corpus filtrado por fecha de mensaje MIN(date_m) deja de aproximarla, y
+    # las fuentes la dan gratis en la misma respuesta.
+    date_t = Column(TIMESTAMP, nullable=True)
+    # Cuándo el item quedó completo. Se BORRA al interrumpir: si quedara puesta,
+    # uno a medio bajar se saltearía mientras su `external_rev_t` no se mueva.
     last_update_t = Column(TIMESTAMP)
 
     forum_1 = relationship("Forum", back_populates="thread_n")
@@ -98,6 +140,9 @@ class Message(Base):
         # de la tabla. Es la tabla más grande del esquema, así que es donde
         # más impacta.
         Index("ix_messages_date_m", "date_m"),
+        # Reconciliar acotado a la ventana: WHERE id_t = ? AND date_m entre
+        # sus bordes. Con los índices sueltos son cientos de miles de filas.
+        Index("ix_messages_thread_fecha", "id_t", "date_m"),
     )
 
     id_m = Column(BigIntPK, primary_key=True, autoincrement=True)
