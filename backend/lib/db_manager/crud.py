@@ -162,7 +162,13 @@ def contar_registros(session: Session):
 # MUESTREO Y ESTADÍSTICAS DE MENSAJES
 # ============================================================
 
-def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None):
+def _query_mensajes_filtrados(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    id_ss: int | None = None,
+    ):
     """Base compartida de filtros para el muestreo y el conteo. Sin columnas
     todavía: cada llamador decide qué traer (ver `muestrear_mensajes`).
 
@@ -176,6 +182,11 @@ def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=Non
 
     Tampoco se joinea `social_media`: `forum.id_sm` ya es la FK, así que
     filtrar por ahí evita una tabla más en el plan.
+
+    `id_ss` es opcional y acota por `id_m <= snapshot.max_id_m_ss`, igual que
+    hace `mensajes_para_run` para un run real. Se resuelve con una subquery
+    (no con un SELECT aparte) para no pagar un roundtrip extra ni desalinear
+    el número mostrado del que después ejecuta el run.
     """
     query = session.query(Message.id_m)
 
@@ -185,6 +196,15 @@ def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=Non
             .join(Thread, Thread.id_t == Message.id_t)
             .join(Forum, Forum.id_f == Thread.id_f)
             .filter(Forum.id_sm == id_sm)
+        )
+
+    if id_ss is not None:
+        query = query.filter(
+            Message.id_m <= (
+                session.query(Snapshot.max_id_m_ss)
+                .filter(Snapshot.id_ss == id_ss)
+                .scalar_subquery()
+            )
         )
 
     if fecha_inicio is not None:
@@ -205,6 +225,7 @@ def contar_mensajes_filtrados(
     fecha_inicio=None,
     fecha_fin=None,
     id_sm: int | None = None,
+    id_ss: int | None = None,
 ):
     """
     Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
@@ -216,7 +237,7 @@ def contar_mensajes_filtrados(
     lado "uno" de la relación (thread -> forum), así que no hay fan-out y
     `.count()` es seguro sin necesitar DISTINCT.
     """
-    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm).count()
+    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss).count()
 
 
 # Cuántos IDs candidatos se sortean por cada mensaje pedido. Con el corpus
@@ -588,7 +609,11 @@ def mensajes_para_run(session: Session, run: Run):
     if params.get("fecha_fin"):
         query = query.filter(Message.date_m <= params["fecha_fin"])
 
-    return query
+    # order_by determinístico: no es solo prolijidad, hace que paginar con
+    # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
+    # índice de la PK en vez de un orden arbitrario que puede cambiar entre
+    # llamadas y saltear o repetir filas de una vuelta a la otra.
+    return query.order_by(Message.id_m)
 
 
 def guardar_versiones_mensajes(
@@ -955,21 +980,29 @@ def _query_mensajes_procesados(
 ):
     """Base compartida: mensajes que ya tienen una versión limpia para el
     pipeline `id_pp` dado, con los mismos filtros que `_query_mensajes_filtrados`
-    (fecha, red social). El JOIN a `MessageVersion` es lo que restringe el
-    universo a "ya procesados por este pipeline" en vez de todo el corpus."""
+    (fecha, red social).
+
+    Igual que en `_query_mensajes_filtrados`: los joins hacia thread/forum
+    se agregan SOLO si hay que filtrar por red social. Sin `id_sm` no aportan
+    nada (todo mensaje procesado cuelga de alguna red) pero obligan al
+    optimizador a entrar por ahí en vez de por `ix_messages_date_m` o por el
+    índice de `id_pp` en `message_versions`.
+    """
     query = (
         session.query(Message.id_m)
         .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
-        .join(Thread, Thread.id_t == Message.id_t)
-        .join(Forum, Forum.id_f == Thread.id_f)
-        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
     )
+    if id_sm is not None:
+        query = (
+            query
+            .join(Thread, Thread.id_t == Message.id_t)
+            .join(Forum, Forum.id_f == Thread.id_f)
+            .filter(Forum.id_sm == id_sm)
+        )
     if fecha_inicio is not None:
         query = query.filter(Message.date_m >= fecha_inicio)
     if fecha_fin is not None:
         query = query.filter(Message.date_m <= fecha_fin)
-    if id_sm is not None:
-        query = query.filter(SocialMedia.id_sm == id_sm)
     return query
 
 def contar_mensajes_procesados(
@@ -984,6 +1017,51 @@ def contar_mensajes_procesados(
     ya tiene `message_versions` para ese pipeline (universo del sandbox)."""
     return _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm).count()
 
+
+def _elegir_ids_procesados_al_azar(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 10,
+) -> list[int]:
+    """Análogo a `_elegir_ids_al_azar` pero acotado a mensajes ya procesados
+    por `id_pp`. Mismo motivo: ORDER BY RAND() sobre el universo de
+    `message_versions` para este pipeline exige generar un número aleatorio
+    por fila candidata y ordenarlas todas, y acá encima el candidato sale de
+    un JOIN. Sortear ids en el rango de la PK y buscarlos directo evita eso.
+
+    El corpus procesado por un pipeline dado suele ser un subconjunto de
+    `messages` (rara vez el 100% ya corrió) — por eso el fallback a RAND()
+    sobre filtros muy chicos/selectivos sigue siendo necesario acá también.
+    """
+    max_id = session.query(func.max(Message.id_m)).scalar()
+    if max_id is None:
+        return []
+
+    cuantos = min(cantidad * CANDIDATOS_POR_MENSAJE, max_id)
+    candidatos = random.sample(range(1, max_id + 1), cuantos)
+
+    ids = [
+        fila[0]
+        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
+        .filter(Message.id_m.in_(candidatos))
+        .limit(cantidad)
+        .all()
+    ]
+    if len(ids) >= cantidad:
+        return ids
+
+    return [
+        fila[0]
+        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
+        .order_by(func.rand())
+        .limit(cantidad)
+        .all()
+    ]
+
+
 def muestrear_comparacion_mensajes(
     session: Session,
     id_pp: int,
@@ -997,17 +1075,14 @@ def muestrear_comparacion_mensajes(
     devolviendo el texto original (`message_m`) y el limpio
     (`clean_message_mv`) lado a lado, para el split-screen del sandbox.
 
-    Mismo patrón en dos pasos que `muestrear_mensajes`: primero se eligen
-    los IDs por RAND() sobre una columna angosta, después se trae el detalle
-    completo (los dos textos) solo para esos IDs.
+    Dos pasos, mismo patrón que `muestrear_mensajes`: primero se eligen los
+    `id_m` (columna angosta, indexada) con `_elegir_ids_procesados_al_azar`,
+    después se trae el detalle completo — acá con dos TEXT (`message_m` y
+    `clean_message_mv`) — solo para esas filas.
     """
-    ids_muestreados = [
-        fila[0]
-        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
-        .order_by(func.rand())
-        .limit(cantidad)
-        .all()
-    ]
+    ids_muestreados = _elegir_ids_procesados_al_azar(
+        session, id_pp, fecha_inicio, fecha_fin, id_sm, cantidad
+    )
     if not ids_muestreados:
         return []
 
@@ -1292,6 +1367,26 @@ def iniciar_run(session: Session, id_r: int) -> None:
                 synchronize_session=False)
     )
 
+
+def reintentar_run(session: Session, id_r: int) -> Run | None:
+    """Reencola un run que terminó en ERROR: lo manda de vuelta a READY para
+    que el orquestador lo levante en su próximo ciclo.
+
+    Sólo se puede reintentar un run en ERROR. Si está en otro estado (por
+    ejemplo RUNNING o READY) se rechaza: no tiene sentido resucitar algo que
+    ya está corriendo o que ya está en cola.
+    """
+    run = session.query(Run).filter(Run.id_r == id_r).one_or_none()
+    if run is None:
+        return None
+    if run.status_r != "ERROR":
+        raise ValueError(
+            f"El run {id_r} está en estado '{run.status_r}'; sólo se puede "
+            "reintentar uno en ERROR"
+        )
+    run.status_r = "READY"
+    session.flush()
+    return run
 
 def cerrar_run(session: Session, id_r: int, estado: str) -> None:
     """Cierra el run con su resultado."""
