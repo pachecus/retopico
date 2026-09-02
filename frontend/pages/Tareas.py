@@ -10,6 +10,8 @@ import sys
 
 import streamlit as st
 
+from urllib.parse import urlencode
+
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
@@ -84,6 +86,17 @@ with tab_cola:
                 """,
                 unsafe_allow_html=True,
             )
+            if run["status_r"] == "ERROR":
+                if st.button(
+                    "🔁 Reintentar",
+                    key=f"reintentar_{run['id_r']}",
+                    help="Vuelve a poner esta tarea en READY para que el orquestador la retome.",
+                ):
+                    _, err = fetch(f"/runs/{run['id_r']}/reintentar", method="POST", payload={})
+                    if err:
+                        st.error(err)
+                    else:
+                        st.rerun()
 
     panel_cola()
 
@@ -143,7 +156,6 @@ with tab_nueva:
     pipelines = fetch("/preprocessing/pipelines")[0] or []
     modelos = fetch("/models")[0] or []
 
-    # El usuario elige por nombre; el id sólo viaja en el payload.
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
     etiquetas_snap = {
@@ -157,10 +169,48 @@ with tab_nueva:
             icon="⚠️",
         )
 
-    with st.form("form_nueva_tarea"):
-        col_a, col_b = st.columns(2)
+    # Snapshot y rango de fechas van FUERA del form: definen el scope del run
+    # y el usuario necesita ver el conteo actualizarse a medida que los toca.
+    col_a, col_b = st.columns(2)
+    with col_a:
+        id_ss = st.selectbox(
+            "Corpus",
+            options=[None] + list(etiquetas_snap),
+            format_func=lambda i: (
+                "Corpus completo (sin snapshot)" if i is None else etiquetas_snap.get(i, str(i))
+            ),
+            help="Un snapshot fija el corte del corpus para que la tarea sea reproducible.",
+            key="nueva_tarea_id_ss",
+        )
+    with col_b:
+        fecha_inicio, fecha_fin = st.columns(2)
+        f_inicio = fecha_inicio.date_input("Desde", value=None, key="nueva_tarea_fecha_inicio")
+        f_fin = fecha_fin.date_input("Hasta", value=None, key="nueva_tarea_fecha_fin")
 
-        with col_a:
+    if f_inicio and f_fin and f_inicio > f_fin:
+        st.error("'Desde' no puede ser posterior a 'Hasta'.")
+    else:
+        query_params = {
+            k: v for k, v in {
+                "fecha_inicio": f_inicio.isoformat() if f_inicio else None,
+                "fecha_fin": f_fin.isoformat() if f_fin else None,
+                "id_ss": id_ss,
+            }.items()
+            if v is not None
+        }
+        conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params)}")
+        if err:
+            st.warning(f"No se pudo calcular el conteo: {err}")
+        else:
+            alcance = "en el snapshot elegido" if id_ss else "en el corpus completo"
+            if f_inicio or f_fin:
+                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} dentro de ese rango.")
+            else:
+                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} (sin filtro de fecha).")
+
+    with st.form("form_nueva_tarea"):
+        col_c, col_d = st.columns(2)
+        with col_c:
             id_pp = st.selectbox(
                 "Pipeline de preprocesamiento",
                 options=list(etiquetas_pp),
@@ -172,30 +222,16 @@ with tab_nueva:
                 placeholder="ej. BERTopic sobre el corpus 2020-2026",
                 help="Obligatorio: es lo único que identifica a la tarea en la lista.",
             )
-
-        with col_b:
-            id_ss = st.selectbox(
-                "Corpus",
-                options=[None] + list(etiquetas_snap),
-                format_func=lambda i: (
-                    "Corpus completo (sin snapshot)"
-                    if i is None
-                    else etiquetas_snap.get(i, str(i))
-                ),
-                help="Un snapshot fija el corte del corpus para que la tarea sea reproducible.",
-            )
+        with col_d:
             id_mdl = st.selectbox(
                 "Modelo de tópicos",
                 options=[None] + list(etiquetas_mdl),
                 format_func=lambda i: (
-                    "Sin modelo (sólo preprocesamiento)"
-                    if i is None
-                    else etiquetas_mdl.get(i, str(i))
+                    "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mdl.get(i, str(i))
                 ),
                 help="Sin modelo, la tarea sólo preprocesa. El tipo de tarea sale de acá.",
             )
 
-        # La descripción de lo elegido, para no ir a buscarla a otra página.
         for elegido, catalogo, clave_id, clave_desc in (
             (id_pp, pipelines, "id_pp", "desc_pp"),
             (id_mdl, modelos, "id_mdl", "desc_mdl"),
@@ -205,24 +241,26 @@ with tab_nueva:
                 if item and item.get(clave_desc):
                     st.caption(f"ℹ️ {item[clave_desc]}")
 
-        st.caption(
-            "El rango de fechas y el resto de la configuración van en los parámetros "
-            "de la tarea, que por ahora se dejan vacíos."
-        )
-
         encolar = st.form_submit_button("▶️ Encolar", use_container_width=True)
 
         if encolar:
-            # Obligatorio acá y no en la base: `run` no tiene columna de nombre,
-            # sólo `desc_r`, y sin él la lista mostraría el id.
             if not desc_r.strip():
                 st.error("El nombre de la tarea es obligatorio.")
+            elif f_inicio and f_fin and f_inicio > f_fin:
+                st.error("'Desde' no puede ser posterior a 'Hasta'.")
             else:
+                params_r = {}
+                if f_inicio:
+                    params_r["fecha_inicio"] = f_inicio.isoformat()
+                if f_fin:
+                    params_r["fecha_fin"] = f_fin.isoformat()
+
                 payload = {
                     "id_pp": int(id_pp),
                     "id_ss": int(id_ss) if id_ss else None,
                     "id_mdl": int(id_mdl) if id_mdl else None,
                     "desc_r": desc_r.strip(),
+                    "params_r": params_r or None,
                 }
                 resultado, err = fetch("/runs", method="POST", payload=payload)
                 if err:
