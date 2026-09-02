@@ -190,6 +190,7 @@ def contar_mensajes(
     fecha_inicio: Optional[date] = None,
     fecha_fin: Optional[date] = None,
     id_sm: Optional[int] = None,
+    id_ss: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
     """
@@ -200,7 +201,7 @@ def contar_mensajes(
     """
     if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
         raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
-    total = crud.contar_mensajes_filtrados(db, fecha_inicio, fecha_fin, id_sm)
+    total = crud.contar_mensajes_filtrados(db, fecha_inicio, fecha_fin, id_sm, id_ss)
     return {"cantidad": total}
 
 
@@ -542,6 +543,26 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
 
+
+@app.post("/runs/{id_r}/reintentar")
+def reintentar_run(id_r: int, db: Session = Depends(get_db)):
+    """Reencola un run que terminó en ERROR: lo vuelve a READY para que el
+    orquestador lo retome en su próximo ciclo."""
+    try:
+        actualizado = crud.reintentar_run(db, id_r)
+        if actualizado is None:
+            raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+        db.commit()
+        return {"id_r": actualizado.id_r, "mensaje": "Run reencolado correctamente"}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    
 
 @app.patch("/preprocessing/modules/{id_p}")
 def actualizar_modulo(id_p: int, payload: ModuloPreprocesamientoUpdate, db: Session = Depends(get_db)):
