@@ -16,12 +16,12 @@
 `idioma` es el código de dos letras que cada librería espera ("es", "en", ...);
 default "es" porque las listas de `hardware/` y el diccionario de Uruguay
 sugieren que ese es el caso de uso principal. Ambas librerías cargan un
-diccionario entero al instanciarse, por eso `_obtener_corrector` cachea la
-instancia por (libreria, idioma) con `lru_cache` en vez de crear una por
-mensaje — importa en un backfill de millones de filas.
+diccionario entero al instanciarse, por eso `_get_corrector` cachea la
+instancia por (library, language) con `lru_cache` en vez de crear una por
+mensaje: importa en un backfill de millones de filas.
 
 Aviso operativo: `autocorrect` trae embebidos los datos de algunos idiomas
-(inglés incluido) pero no todos — para idiomas que no trae, los descarga la
+(inglés incluido) pero no todos. Para idiomas que no trae, los descarga la
 primera vez desde una URL externa (IPFS / Dropbox) al instanciar `Speller`.
 Si el contenedor de `orchestrators/processing` no tiene salida a internet (o
 esos hosts están caídos, cosa que pasó al probarlo acá), instanciarlo para
@@ -34,71 +34,71 @@ empaquetados con la librería.
 import re
 from functools import lru_cache
 
-from . import paso
+from . import step
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
-_LIBRERIAS_VALIDAS = ("spellchecker", "autocorrect")
+_VALID_LIBRARIES = ("spellchecker", "autocorrect")
 
 
 @lru_cache(maxsize=None)
-def _obtener_corrector(libreria: str, idioma: str):
-    """Devuelve una función `palabra: str -> str`, ya con el diccionario de
-    la librería elegida cargado. Cacheada por (libreria, idioma): instanciar
+def _get_corrector(library: str, language: str):
+    """Devuelve una función `word: str -> str`, ya con el diccionario de la
+    librería elegida cargado. Cacheada por (library, language): instanciar
     `SpellChecker` o `Speller` es lo caro acá, no corregir una palabra.
     """
-    if libreria == "spellchecker":
+    if library == "spellchecker":
         from spellchecker import SpellChecker
 
-        corrector = SpellChecker(language=idioma)
+        corrector = SpellChecker(language=language)
 
-        def _corregir(palabra: str) -> str:
-            sugerencia = corrector.correction(palabra)
-            return palabra if sugerencia is None else sugerencia
+        def _correct(word: str) -> str:
+            suggestion = corrector.correction(word)
+            return word if suggestion is None else suggestion
 
-        return _corregir
+        return _correct
 
-    if libreria == "autocorrect":
+    if library == "autocorrect":
         from autocorrect import Speller
 
         # Speller es invocable directamente: speller("qeu") -> "que".
-        return Speller(lang=idioma)
+        return Speller(lang=language)
 
     raise ValueError(
-        f"normalize_orthography no reconoce la librería '{libreria}'. "
-        f"Opciones válidas: {', '.join(_LIBRERIAS_VALIDAS)}."
+        f"normalize_orthography no reconoce la librería '{library}'. "
+        f"Opciones válidas: {', '.join(_VALID_LIBRARIES)}."
     )
 
 
-def _con_mismo_casing(original: str, corregida: str) -> str:
-    """Aplica a `corregida` el patrón de mayúsculas de `original`, porque
+def _with_same_casing(original: str, corrected: str) -> str:
+    """Aplica a `corrected` el patrón de mayúsculas de `original`, porque
     ambas librerías trabajan mejor recibiendo la palabra en minúsculas y acá
     no queremos perder "Montevideo" -> "montevideo" en el camino.
     """
     if len(original) > 1 and original.isupper():
-        return corregida.upper()
+        return corrected.upper()
     if original[:1].isupper():
-        return corregida[:1].upper() + corregida[1:]
-    return corregida
+        return corrected[:1].upper() + corrected[1:]
+    return corrected
 
 
-@paso("normalize_orthography")
-def ejecutar(texto: str, params: dict) -> str:
-    libreria = params.get("libreria")
-    if libreria not in _LIBRERIAS_VALIDAS:
+@step("normalize_orthography")
+def execute(text: str, params: dict) -> str:
+    library = params.get("libreria")
+    if library not in _VALID_LIBRARIES:
         raise ValueError(
             "normalize_orthography necesita 'libreria' en params_p, con "
-            f"valor 'spellchecker' o 'autocorrect'. Recibido: {libreria!r}."
+            f"valor 'spellchecker' o 'autocorrect'. Recibido: {library!r}."
         )
 
-    idioma = params.get("idioma", "es")
-    corregir = _obtener_corrector(libreria, idioma)
+    language = params.get("idioma", "es")
+    correct = _get_corrector(library, language)
 
-    def _corregir_match(match: re.Match) -> str:
-        palabra = match.group(0)
-        if palabra.isdigit():
-            return palabra
-        corregida = corregir(palabra.lower())
-        return _con_mismo_casing(palabra, corregida)
+    def _correct_match(match: re.Match) -> str:
+        word = match.group(0)
+        if word.isdigit():
+            return word
+        corrected = correct(word.lower())
+        return _with_same_casing(word, corrected)
 
-    return _TOKEN_RE.sub(_corregir_match, texto)
+    return _TOKEN_RE.sub(_correct_match, text)

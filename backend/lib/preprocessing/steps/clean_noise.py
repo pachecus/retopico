@@ -1,7 +1,7 @@
 """Paso que saca ruido superficial del texto: URLs, menciones, emojis y
 puntuación.
 
-No toca stopwords ni ortografía — esto es limpieza de "basura" que no aporta
+No toca stopwords ni ortografía: esto es limpieza de "basura" que no aporta
 señal para tópicos (un link, un @usuario, un emoji) y que además rompe la
 tokenización de los pasos que vienen después si se deja pasar. Por eso suele
 ir primero en el pipeline, aunque nada acá lo obliga.
@@ -16,20 +16,20 @@ quita todo menos las URLs. Sin `params` (o con `{}`) se aplican los cuatro.
 Los emojis se identifican por rango de código Unicode en vez de con una
 librería aparte (como `emoji`): son rangos estables del estándar y no vale la
 pena una dependencia nueva sólo para esto. La lista de rangos cubre los
-bloques más comunes, no absolutamente todo el plano Unicode de símbolos —
+bloques más comunes, no absolutamente todo el plano Unicode de símbolos;
 alcanza para el ruido real de redes sociales.
 """
 
 import re
 
-from . import paso
+from . import step
 
 # Compilados a nivel de módulo: este paso corre por mensaje en un backfill de
 # millones de filas, y no tiene sentido recompilar el mismo patrón cada vez.
 
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
 
-_MENCION_RE = re.compile(r"(?<!\w)@\w+")
+_MENTION_RE = re.compile(r"(?<!\w)@\w+")
 
 _EMOJI_RE = re.compile(
     "["
@@ -53,28 +53,28 @@ _EMOJI_RE = re.compile(
 
 # string.punctuation es ASCII y se queda corto para español (¿ ¡ « » " ' — –
 # etc.), así que se arma la clase de caracteres a mano en vez de importarlo.
-_PUNTUACION_RE = re.compile(
+_PUNCTUATION_RE = re.compile(
     r"""[!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~¿¡«»“”‘’—–…]"""
 )
 
-_ESPACIOS_RE = re.compile(r"\s+")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
-@paso("clean_noise")
-def ejecutar(texto: str, params: dict) -> str:
+@step("clean_noise")
+def execute(text: str, params: dict) -> str:
     if params.get("quitar_urls", True):
-        texto = _URL_RE.sub(" ", texto)
+        text = _URL_RE.sub(" ", text)
 
     if params.get("quitar_menciones", True):
-        texto = _MENCION_RE.sub(" ", texto)
+        text = _MENTION_RE.sub(" ", text)
 
     if params.get("quitar_emojis", True):
-        texto = _EMOJI_RE.sub(" ", texto)
+        text = _EMOJI_RE.sub(" ", text)
 
     if params.get("quitar_puntuacion", True):
-        texto = _PUNTUACION_RE.sub(" ", texto)
+        text = _PUNCTUATION_RE.sub(" ", text)
 
     # Cada sustitución de arriba deja un espacio en el lugar de lo que sacó,
     # para no pegar palabras que quedaban separadas sólo por la URL/emoji/etc.
     # Esto colapsa esos espacios sueltos al final, no antes.
-    return _ESPACIOS_RE.sub(" ", texto).strip()
+    return _WHITESPACE_RE.sub(" ", text).strip()

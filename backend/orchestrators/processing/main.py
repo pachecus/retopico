@@ -11,7 +11,7 @@ from datetime import datetime
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
 from lib.joblog import JobLog, nombre_corrida_run
-from lib.preprocessing import aplicar, desde_pasos_db
+from lib.preprocessing import apply, from_db_steps
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -28,7 +28,7 @@ TAMAÑO_LOTE = 1000
 def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
     """`id_mdl IS NULL`: limpia texto con el pipeline de `run.id_pp` y guarda
     cada lote en `message_versions`. Implementa la receta del README:
-    `aplicar()` no sabe nada de la base, `crud` es lo único que la toca.
+    `apply()` no sabe nada de la base, `crud` es lo único que la toca.
 
     Pide el lote de nuevo a `crud.mensajes_para_run` en cada vuelta en vez de
     sostener un cursor (`yield_per`) entre commits: un cursor server-side no
@@ -38,7 +38,7 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
     commit trae lo que falta, no lo mismo de antes.
     """
     _, pasos_db = crud.obtener_pipeline_con_pasos(session, run.id_pp)
-    pasos = desde_pasos_db(pasos_db)
+    pasos = from_db_steps(pasos_db)
 
     procesados = 0
     while True:
@@ -46,7 +46,7 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
         if not lote:
             break
 
-        versiones = [(m.id_m, aplicar(m.message_m, pasos)) for m in lote]
+        versiones = [(m.id_m, apply(m.message_m, pasos)) for m in lote]
         crud.guardar_versiones_mensajes(session, run.id_pp, versiones)
         session.commit()  # un commit por lote, no uno por mensaje ni uno solo al final
         procesados += len(versiones)

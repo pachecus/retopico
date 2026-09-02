@@ -13,7 +13,7 @@ lee está fija a `hardware/`, un `params_p` no debería poder hacer leer
 cualquier archivo del filesystem.
 
 El archivo se lee una sola vez por proceso y se cachea en memoria
-(`_cargar_stopwords` con `lru_cache`): en un backfill de millones de mensajes
+(`_load_stopwords` con `lru_cache`): en un backfill de millones de mensajes
 esto corre una vez por mensaje, y volver a abrir y parsear el mismo .txt en
 cada llamada sería puro desperdicio.
 """
@@ -22,7 +22,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from . import paso
+from . import step
 
 _HARDWARE_DIR = Path(__file__).resolve().parent.parent / "hardware"
 
@@ -30,48 +30,49 @@ _HARDWARE_DIR = Path(__file__).resolve().parent.parent / "hardware"
 # tokenizador de verdad; este paso no necesita entender la gramática del
 # texto, sólo levantar y sacar tokens sueltos.
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-_ESPACIOS_RE = re.compile(r"\s+")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
 @lru_cache(maxsize=None)
-def _cargar_stopwords(archivo: str) -> frozenset[str]:
-    """Lee `hardware/<archivo>` (una palabra por línea) a un set en minúsculas.
+def _load_stopwords(file_name: str) -> frozenset[str]:
+    """Lee `hardware/<file_name>` (una palabra por línea) a un set en
+    minúsculas.
 
     Cacheada por nombre de archivo: distintos pipelines pueden apuntar al
     mismo archivo de stopwords sin que cada uno pague el costo de leerlo.
     """
-    nombre = Path(archivo).name
-    ruta = _HARDWARE_DIR / nombre
+    name = Path(file_name).name
+    path = _HARDWARE_DIR / name
 
-    if not ruta.is_file():
-        disponibles = sorted(p.name for p in _HARDWARE_DIR.glob("*.txt"))
+    if not path.is_file():
+        available_files = sorted(p.name for p in _HARDWARE_DIR.glob("*.txt"))
         raise FileNotFoundError(
-            f"delete_stopwords: no se encontró '{nombre}' en {_HARDWARE_DIR}. "
-            f"Archivos disponibles: {disponibles}."
+            f"delete_stopwords: no se encontró '{name}' en {_HARDWARE_DIR}. "
+            f"Archivos disponibles: {available_files}."
         )
 
-    with ruta.open(encoding="utf-8") as f:
-        return frozenset(linea.strip().lower() for linea in f if linea.strip())
+    with path.open(encoding="utf-8") as f:
+        return frozenset(line.strip().lower() for line in f if line.strip())
 
 
-@paso("delete_stopwords")
-def ejecutar(texto: str, params: dict) -> str:
-    archivo = params.get("archivo")
-    if not archivo:
+@step("delete_stopwords")
+def execute(text: str, params: dict) -> str:
+    file_name = params.get("archivo")
+    if not file_name:
         raise ValueError(
             "delete_stopwords necesita 'archivo' en params_p: el nombre del "
             "archivo de stopwords dentro de lib/preprocessing/hardware/ "
             "(por ejemplo 'spanish.txt' o 'english.txt')."
         )
 
-    stopwords = _cargar_stopwords(archivo)
+    stopwords = _load_stopwords(file_name)
 
-    def _filtrar(match: re.Match) -> str:
-        palabra = match.group(0)
-        return "" if palabra.lower() in stopwords else palabra
+    def _filter_word(match: re.Match) -> str:
+        word = match.group(0)
+        return "" if word.lower() in stopwords else word
 
-    sin_stopwords = _TOKEN_RE.sub(_filtrar, texto)
+    without_stopwords = _TOKEN_RE.sub(_filter_word, text)
     # Sacar un token dentro de la frase deja el espacio o la puntuación que
     # lo rodeaba: "el perro, el gato" -> " perro,  gato". Se colapsa acá,
     # después de filtrar, no antes.
-    return _ESPACIOS_RE.sub(" ", sin_stopwords).strip()
+    return _WHITESPACE_RE.sub(" ", without_stopwords).strip()
