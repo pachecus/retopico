@@ -18,8 +18,8 @@ Cada red implementa un `Adaptador` con tres métodos —`resolver`, `hilos`,
 atomicidad de las marcas, la reconciliación y los estados. Lo que sea «cómo se
 recorre» vive en cada red, aunque a primera vista se parezcan.
 
-Portados: YouTube. Faltan Reddit, Forobolso, GameOver Uruguay, X y
-UruguayMilitaria.
+Portados: YouTube.
+Faltan Reddit, Forobolso, GameOver Uruguay, X y UruguayMilitaria.
 """
 
 from .base import (

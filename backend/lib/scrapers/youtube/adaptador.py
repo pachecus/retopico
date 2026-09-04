@@ -12,14 +12,13 @@ from datetime import datetime
 from .. import base
 from .cliente import ClienteYouTube, CuotaSinKeys, leer_keys
 
-NOMBRE = "youtube"
-SERVICE_S = "youtube_scraper"
+# El `name_sm` que atiende. El despacho sale de acá y no del `service_s` del
+# schedule: así el nombre del job es libre y no puede discrepar de la red.
+RED = "youtube"
 
 
 class AdaptadorYouTube:
     """Traduce la Data API de YouTube a la interfaz del esqueleto."""
-
-    nombre = NOMBRE
 
     def __init__(self, cliente: ClienteYouTube, corrida: base.Corrida):
         self._cli = cliente

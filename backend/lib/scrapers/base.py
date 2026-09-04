@@ -1,12 +1,8 @@
-"""
-Lo que las seis redes comparten: el contrato con el orquestador, la ventana
-del corpus, la disciplina de commits y los estados.
+"""Las piezas que comparten las seis redes.
 
-Son **piezas que cada scraper llama**, no un bucle donde se enchufa. La
-diferencia importa: Reddit va a leer de BigQuery con una consulta masiva, sin
-recorrer ningún catálogo, y va a querer igual el filtro de la ventana, la
-reconciliación y las marcas. `recorrer()` está para las fuentes que sí se
-paginan; las que no, usan `Corrida` directo.
+No es un armazón donde se enchufa un scraper: son piezas que cada uno llama.
+`recorrer()` sirve a las fuentes que se paginan; las que no usan `abrir()` y
+`Corrida` directo, y se llevan igual la ventana, la reconciliación y las marcas.
 """
 
 from dataclasses import dataclass, field
@@ -19,8 +15,7 @@ from ..db_manager import crud
 class ScraperInterrumpido(Exception):
     """Lo cortó un límite, no un error. El orquestador lo cierra en INTERRUPTED.
 
-    A diferencia de ERROR, ese estado vuelve solo a READY en el reset diario: no
-    hace falta que nadie lo reactive a mano todas las mañanas.
+    Vuelve solo a READY en el reset diario.
     """
 
 
@@ -61,8 +56,6 @@ class Adaptador(Protocol):
     Los tres métodos son lo único que cada red escribe; todo lo demás es
     compartido. El nombre es el patrón: no scrapea, traduce.
     """
-
-    nombre: str
 
     def resolver(self, foro: Foro) -> Foro | None:
         """Confirma que el foro existe y devuelve su nombre actualizado,

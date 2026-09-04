@@ -45,12 +45,17 @@ def plazo_de(job) -> datetime:
 
 
 def ejecutar(session, job, log: JobLog) -> None:
-    """Despacha al scraper que corresponda al `service_s` del job.
+    """Despacha al scraper de la red del job.
+
+    Por la red y no por `service_s`: ese se escribe a mano y es sólo una
+    etiqueta, así que un schedule puede llamarse como quiera. Además evita que
+    el nombre del job y la red discrepen y termine corriendo el scraper
+    equivocado sobre los foros de otra.
 
     `obtener` lanza si no hay ninguno registrado, y eso es lo que se quiere: el
     job cierra en ERROR y se ve, en vez de darse por terminado sin haber corrido.
     """
-    scraper = scrapers.obtener(job.service_s)
+    scraper = scrapers.obtener(job.red_social_1.name_sm)
     scraper(session, job.id_sm, log, plazo_de(job))
 
 

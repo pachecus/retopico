@@ -1,8 +1,8 @@
 # orchestrators/scraping
 
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
-logs. El ejecutor despacha a `lib/scrapers` según el `service_s` del job.
-**Portado hasta ahora: YouTube** (`youtube_scraper`); las otras cinco redes no.
+logs. El ejecutor despacha a `lib/scrapers` según la red social del job.
+**Portado hasta ahora: YouTube**; las otras cinco redes no.
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
@@ -140,11 +140,17 @@ sistema ya detenido, así que no molesta a nadie.
 
 ## El ejecutor
 
-`ejecutar()` busca el scraper en el registro de `lib/scrapers` por el `service_s`
-del job y lo llama con `(session, id_sm, log, plazo)`. **Un `service_s` sin
+`ejecutar()` busca el scraper en el registro de `lib/scrapers` por el `name_sm`
+de la red del job y lo llama con `(session, id_sm, log, plazo)`. **Una red sin
 scraper lanza**, no pasa de largo: el job cierra en `ERROR` y se ve, en vez de
-darse por terminado sin haber corrido. Como ese campo se escribe a mano en el
-frontend, un typo es el caso más probable de todos.
+darse por terminado sin haber corrido.
+
+Va por la red y no por `service_s` a propósito. Ese campo se escribe a mano en
+el frontend, así que un schedule puede llamarse como quiera —`yt nocturno`,
+`youtube-catchup`— y sigue despachando bien. Y sobre todo, no puede discrepar
+de `id_sm`: si decidiera el despacho, un schedule con la red de YouTube y el
+nombre de otra correría el scraper equivocado sobre los foros de YouTube, no
+resolvería ninguno y cerraría en `FINISHED` sin haber hecho nada.
 
 El scraper commitea sus propios lotes sobre la sesión del ciclo. Cómo sale
 decide el estado:

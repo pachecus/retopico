@@ -106,7 +106,7 @@ backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── nlp_processor/     # Tópicos y embeddings — pendiente
-│   ├── scrapers/          # Un módulo por red social — sólo YouTube
+│   ├── scrapers/          # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública
 └── orchestrators/
@@ -137,8 +137,8 @@ horario o encola una corrida, la API lo escribe, y el orquestador lo lee en su
 próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
-logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por `service_s` y
-tiene portado el de **YouTube**; faltan Reddit, Forobolso, GameOver Uruguay, X y
+logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
+del job y tiene portado el de **YouTube**; faltan Reddit, Forobolso, GameOver Uruguay, X y
 UruguayMilitaria. `processing` sigue siendo un stub, a la espera de
 `lib/nlp_processor/`.
 
