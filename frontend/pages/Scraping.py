@@ -2,7 +2,10 @@
 Página: Scraping. Qué se scrapea, a qué hora y cómo salió la última vez.
 
 Una red social puede tener varios jobs: distintos horarios, o distintos
-servicios. Los datos van y vienen por la API (`/scheduler/*`).
+servicios. Los datos van y vienen por la API (`/scheduler/*` y `/scraping/*`).
+
+La pestaña de corpus maneja la ventana anual —qué año se está recolectando, en
+todas las redes— y qué foros se recorren.
 """
 
 import os
@@ -180,7 +183,8 @@ hay_endpoint_sm = sm_endpoint_err is None and social_medias is not None
 # ══════════════════════════════════════════════════════════════════════════════
 # PESTAÑAS: mejora de navegabilidad principal (separa "ver" de "crear")
 # ══════════════════════════════════════════════════════════════════════════════
-tab_jobs, tab_nuevo = st.tabs(["📋 Jobs Programados", "➕ Crear Nuevo Job"])
+tab_jobs, tab_nuevo, tab_corpus = st.tabs(
+    ["📋 Jobs Programados", "➕ Crear Nuevo Job", "🗓️ Corpus y foros"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — LISTA DE JOBS
@@ -453,3 +457,181 @@ with tab_nuevo:
                         "Andá a la pestaña 'Jobs Programados' para verlo."
                     )
                     st.session_state["jobs_refresh"] += 1
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 3 — EL CORPUS: PISO Y CONTENEDORES
+# ══════════════════════════════════════════════════════════════════════════════
+with tab_corpus:
+    st.subheader("🗓️ Ventana del corpus")
+    st.caption(
+        "Qué año se está recolectando, en todas las redes. Cuenta la fecha del "
+        "mensaje y no la del video: un comentario de este año sobre un video "
+        "viejo entra igual. Cuando el año cierra se congela y se avanza."
+    )
+
+    cfg, cfg_err = fetch("/scraping/config")
+    if cfg_err:
+        st.error(cfg_err)
+    else:
+        cob = cfg["cobertura"]
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Año", cfg["anio"])
+        c2.metric("Foros cubiertos", f"{cob['cubiertos']} / {cob['total']}")
+        c3.metric("Pendientes", cob["pendientes"])
+
+        if cob["total"] and cob["pendientes"] == 0:
+            st.success(
+                f"**{cfg['anio']} está cerrado.** Todos los foros completaron "
+                "una pasada limpia sobre este año, y un año pasado no vuelve a "
+                "cambiar. Es el momento de congelar un snapshot y avanzar al "
+                "siguiente."
+            )
+        elif cob["pendientes"]:
+            st.info(
+                f"Faltan **{cob['pendientes']}** foros para cerrar "
+                f"{cfg['anio']}. Conviene esperar a que estén en cero antes de "
+                "congelar: un snapshot sacado ahora deja tramos a medio recolectar."
+            )
+
+        v = cfg["ventana_utc"]
+        st.caption(
+            f"Ventana `{v['desde']}` a `{v['hasta']}` UTC — del 1 de enero al "
+            f"31 de diciembre, en hora uruguaya. El corpus arrancó en "
+            f"{cfg['anio_inicio']}. Última vez que se movió: `{cfg['cambiada_en']}`."
+        )
+
+        st.divider()
+        st.markdown("##### Avanzar al año siguiente")
+        st.caption(
+            "**Invalida todas las marcas de completitud**, así que la próxima "
+            "corrida vuelve a revisar el catálogo entero — es lo que hace que "
+            "el año nuevo se recolecte de verdad. Sólo se avanza de a un año: "
+            "saltear uno dejaría un hueco en el corpus que después no se nota."
+        )
+
+        siguiente = int(cfg["anio"]) + 1
+        col_txt, col_btn = st.columns([2, 1])
+        with col_txt:
+            st.markdown(f"### {cfg['anio']} → {siguiente}")
+        with col_btn:
+            st.markdown("<div style='margin-top:0.8rem'></div>", unsafe_allow_html=True)
+            aplicar = st.button(f"Avanzar a {siguiente}", use_container_width=True,
+                                type="primary", key="corpus_btn",
+                                disabled=cob["pendientes"] > 0)
+
+        if cob["pendientes"]:
+            st.caption(
+                "Deshabilitado hasta que no queden foros pendientes: avanzar "
+                f"ahora dejaría {cfg['anio']} a medias y sin forma de volver."
+            )
+        nuevo_anio = siguiente
+
+        if aplicar:
+            r, err = fetch("/scraping/config/anio", method="PUT",
+                           payload={"anio": int(nuevo_anio)})
+            if err:
+                st.error(err)
+            else:
+                st.success(r["mensaje"])
+                st.rerun()
+
+    st.divider()
+    st.subheader("📡 Foros")
+    st.caption(
+        "Lo que el scraper recorre: un canal de YouTube, un subreddit, un foro. "
+        "Se identifican por el handle con el que se le pregunta a la fuente y no "
+        "por su nombre, porque el nombre lo cambia quien publica."
+    )
+
+    redes, _ = fetch("/social-media")
+    if redes:
+        with st.expander("➕  Agregar un foro", expanded=False):
+            with st.form("form_foro"):
+                f1, f2 = st.columns([1, 2])
+                with f1:
+                    red_sel = st.selectbox(
+                        "Red social", options=redes,
+                        format_func=lambda r: r["name_sm"], key="foro_red")
+                with f2:
+                    ext = st.text_input(
+                        "Identificador en la fuente", placeholder="tibsonm",
+                        help="El handle del canal, el nombre del subreddit o el "
+                             "id del foro. El nombre para mostrar lo completa el "
+                             "scraper la primera vez que lo resuelve.")
+                if st.form_submit_button("Agregar", type="primary"):
+                    if not ext.strip():
+                        st.error("Falta el identificador.")
+                    else:
+                        r, err = fetch("/scraping/foros", method="POST",
+                                       payload={"id_sm": red_sel["id_sm"],
+                                                "external_id_f": ext.strip()})
+                        if err:
+                            st.error(err)
+                        else:
+                            st.success(r["mensaje"])
+                            st.rerun()
+
+    foros, cont_err = fetch("/scraping/foros")
+    if cont_err:
+        st.error(cont_err)
+    elif not foros:
+        st.info("Todavía no hay foros cargados.")
+    else:
+        sin_id = [f for f in foros if f["estado"] == "sin_identificador"]
+        if sin_id:
+            st.warning(
+                f"**{len(sin_id)} foro(s) sin identificador.** El scraper los "
+                "saltea y cierra como si hubiera terminado, así que no se "
+                "recolecta nada de ellos. Cargá el handle en cada uno."
+            )
+
+        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️"}
+        for f in foros:
+            col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1])
+
+            col_a.markdown(
+                f"{ICONO[f['estado']]} **{f['nombre']}**  \n<small>{f['red']}</small>",
+                unsafe_allow_html=True)
+
+            with col_b:
+                if f["external_id_f"]:
+                    st.markdown(f"`{f['external_id_f']}`")
+                else:
+                    # Se puede arreglar acá mismo: verlo sin poder corregirlo
+                    # obligaba a entrar a la base.
+                    nuevo_id = st.text_input(
+                        "handle", key=f"id_{f['id_f']}", placeholder="handle",
+                        label_visibility="collapsed")
+                    if nuevo_id.strip():
+                        _, err = fetch(f"/scraping/foros/{f['id_f']}", method="PATCH",
+                                       payload={"external_id_f": nuevo_id.strip()})
+                        if err:
+                            st.error(err)
+                        else:
+                            st.rerun()
+
+            col_c.markdown(
+                f"<small>{f['hilos']:,} publicaciones</small>".replace(",", "."),
+                unsafe_allow_html=True)
+
+            with col_d:
+                if f["hilos"] == 0:
+                    if st.button("Eliminar", key=f"del_{f['id_f']}",
+                                 use_container_width=True):
+                        _, err = fetch(f"/scraping/foros/{f['id_f']}", method="DELETE")
+                        if err:
+                            st.error(err)
+                        else:
+                            st.rerun()
+                else:
+                    st.markdown(
+                        "<small style='color:#64748b'>con datos<br>no se elimina</small>",
+                        unsafe_allow_html=True)
+
+        st.caption(
+            "✅ cubierto sobre el año en curso  ·  ⏳ le falta una pasada limpia  ·  "
+            "⚠️ sin identificador, el scraper lo saltea. "
+            "Un foro con publicaciones bajadas no se puede eliminar: se llevaría "
+            "mensajes que son parte del corpus."
+        )

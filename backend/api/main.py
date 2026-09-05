@@ -13,7 +13,7 @@ from datetime import time, date
 from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -49,6 +49,29 @@ class ScheduleCreate(BaseModel):
     service_s: str
     window_start_time_s: time
     enabled_s: bool = True
+
+
+
+class AnioUpdate(BaseModel):
+    """Payload para avanzar la ventana del corpus."""
+    anio: int = Field(ge=2000, le=2100)
+
+
+class ForoUpdate(BaseModel):
+    """Payload para corregir el identificador con el que se consulta la fuente."""
+    external_id_f: str
+
+
+class ForoCreate(BaseModel):
+    """Payload para agregar un canal, subreddit o foro.
+
+    `external_id_f` es con qué se le pregunta a la fuente —un handle, un nombre
+    de subreddit, un id de foro—, no cómo se muestra. El nombre visible lo
+    escribe el scraper cuando lo resuelve por primera vez.
+    """
+    id_sm: int
+    external_id_f: str
+    name_f: Optional[str] = None
 
 
 class ScheduleUpdate(BaseModel):
@@ -483,6 +506,113 @@ def leer_log_de_job(id_schedule: int, nombre: str):
 
 
 # ── Endpoints de Snapshot ─────────────────────────────────────────────────────
+
+
+# ── Configuración del corpus ─────────────────────────────────────────────────
+
+@app.get("/scraping/config")
+def config_de_scraping(db: Session = Depends(get_db)):
+    """La ventana vigente del corpus y cuándo se movió por última vez."""
+    cfg = crud.config_de_scraping(db)
+    inicio, fin = cfg["ventana"]
+    return {
+        "anio": cfg["anio"],
+        "anio_inicio": cfg["anio_inicio"],
+        "ventana_utc": {"desde": inicio, "hasta": fin},
+        "cambiada_en": cfg["cambiada_en"],
+        "cobertura": crud.cobertura_de_la_ventana(db),
+    }
+
+
+@app.put("/scraping/config/anio")
+def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
+    """Avanza la ventana al año siguiente.
+
+    Endpoint propio y no un PATCH genérico porque **son dos escrituras que tienen
+    que ir juntas**: el año y la marca que invalida las pasadas hechas sobre el
+    año anterior. Separadas, avanzar no recolectaría nada nuevo y no habría forma
+    de darse cuenta.
+    """
+    try:
+        r = crud.avanzar_ventana(db, payload.anio)
+        db.commit()
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if not r["cambio"]:
+        return {"anio": r["anio"], "mensaje": "La ventana ya estaba en ese año"}
+    return {
+        "anio": r["anio"],
+        "mensaje": (f"Ventana movida de {r['desde']} a {r['anio']}. Todas las "
+                    f"marcas de completitud quedaron invalidadas: la próxima "
+                    f"corrida revisa el catálogo entero."),
+    }
+
+
+@app.get("/scraping/cobertura")
+def cobertura(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
+    """Cuántos foros faltan para que el año en curso esté cubierto.
+
+    En cero, el año cerró: es el momento de congelar un snapshot y avanzar al
+    siguiente.
+    """
+    return crud.cobertura_de_la_ventana(db, id_sm)
+
+
+# ── Foros: canales, subreddits, hilos ─────────────────────────────────
+
+@app.get("/scraping/foros")
+def foros_con_estado(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
+    """Lo que el scraper recorre, con su estado frente al año en curso."""
+    return crud.foros_con_estado(db, id_sm)
+
+
+@app.post("/scraping/foros", status_code=201)
+def crear_foro(payload: ForoCreate, db: Session = Depends(get_db)):
+    """Agrega un canal, subreddit o foro. Entra en la próxima corrida."""
+    try:
+        nuevo = crud.crear_foro(db, payload.id_sm, payload.external_id_f,
+                                      payload.name_f)
+        db.commit()
+        return {"id_f": nuevo.id_f, "mensaje": "Foro agregado"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/scraping/foros/{id_f}")
+def actualizar_foro(id_f: int, payload: ForoUpdate, db: Session = Depends(get_db)):
+    """Corrige el identificador de un foro. Sin él, el scraper lo saltea."""
+    try:
+        crud.actualizar_identificador(db, id_f, payload.external_id_f.strip())
+        db.commit()
+        return {"mensaje": "Identificador actualizado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/scraping/foros/{id_f}")
+def borrar_foro(id_f: int, db: Session = Depends(get_db)):
+    """Saca un foro. Sólo si todavía no bajó nada."""
+    try:
+        crud.borrar_foro(db, id_f)
+        db.commit()
+        return {"mensaje": "Foro eliminado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/snapshots")
 def listar_snapshots(db: Session = Depends(get_db)):
