@@ -29,6 +29,10 @@ st.set_page_config(
 REFRESCO_COLA = "5s"
 REFRESCO_LOG = "3s"
 
+# Estados que todavía requieren atención. Lo que no esté acá se considera
+# "terminado" (completado, cancelado, etc.) y se puede ocultar de la cola.
+ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
+
 st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
 
@@ -59,14 +63,33 @@ with tab_cola:
             )
             return
 
-        en_curso = sum(1 for r in runs if r["status_r"] == "RUNNING")
         en_espera = sum(1 for r in runs if r["status_r"] == "READY")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Total", len(runs))
-        c2.metric("En espera", en_espera)
-        c3.metric("Ejecutando", en_curso)
+        con_error = sum(1 for r in runs if r["status_r"] == "ERROR")
+        terminadas = sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS)
+        # "Otro" = activas que no son ni READY ni ERROR (típicamente RUNNING o INTERRUPTED).
+        otro = len(runs) - en_espera - con_error - terminadas
 
-        for run in runs:
+        c1, c2, c3, c4, c5 = st.columns(5)
+        c1.metric("En espera", en_espera)
+        c2.metric("Con error", con_error)
+        c3.metric("Otro", otro)
+        c4.metric("Terminadas", terminadas)
+        c5.metric("Total", len(runs))
+
+        ocultar_terminadas = st.checkbox(
+            "Ocultar tareas terminadas",
+            value=True,
+            key="cola_ocultar_terminadas",
+            help="Muestra sólo las que están en espera, ejecutando, con error o interrumpidas.",
+        )
+        runs_a_mostrar = (
+            [r for r in runs if r["status_r"] in ESTADOS_ACTIVOS] if ocultar_terminadas else runs
+        )
+        if not runs_a_mostrar:
+            st.caption("No hay tareas activas ahora mismo. 🎉")
+            return
+
+        for run in runs_a_mostrar:
             corpus = run.get("snapshot") or "corpus completo"
             modelo = run.get("modelo") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
@@ -86,7 +109,7 @@ with tab_cola:
                 """,
                 unsafe_allow_html=True,
             )
-            if run["status_r"] == "ERROR":
+            if run["status_r"] in ("ERROR", "INTERRUPTED"):
                 if st.button(
                     "🔁 Reintentar",
                     key=f"reintentar_{run['id_r']}",
@@ -114,6 +137,14 @@ with tab_cola:
             return
         if not runs_para_log:
             st.caption("No hay tareas para inspeccionar.")
+            return
+
+        # Mismo filtro que en la cola: si está tildado "Ocultar tareas
+        # terminadas", el combo tampoco las ofrece.
+        if st.session_state.get("cola_ocultar_terminadas", True):
+            runs_para_log = [r for r in runs_para_log if r["status_r"] in ESTADOS_ACTIVOS]
+        if not runs_para_log:
+            st.caption("No hay tareas activas para inspeccionar.")
             return
 
         # Diccionario y no `next(...)`: un `next` sin default larga
