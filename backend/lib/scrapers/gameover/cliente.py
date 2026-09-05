@@ -136,9 +136,32 @@ def _entero(texto: str) -> int | None:
     return int(re.sub(r"[.,]", "", m.group(1))) if m else None
 
 
+def recomponer(texto: str) -> str:
+    """Rearma los pares sustitutos que deja el parseo de entidades numéricas.
+
+    El foro es ISO-8859-1, así que un emoji no viaja como carácter sino como dos
+    entidades separadas —`&#55357;&#56842;`—, las dos mitades de un par UTF-16.
+    El parser convierte cada una por su lado y quedan sustitutos sueltos, que
+    **no se pueden codificar a UTF-8**: al insertar, pymysql corta con
+    `UnicodeEncodeError`, y como eso pasa dentro de `guardar` se lleva puesta la
+    corrida entera. Ya cerró un job en ERROR.
+
+    Recombinarlos recupera el carácter real, y `message_m` es utf8mb4, así que
+    entra sin pérdida.
+    """
+    if not any("\ud800" <= c <= "\udfff" for c in texto):
+        return texto
+    try:
+        return texto.encode("utf-16", "surrogatepass").decode("utf-16")
+    except UnicodeDecodeError:
+        # Un sustituto sin su otra mitad no representa ningún carácter: se cae.
+        return "".join(c for c in texto if not ("\ud800" <= c <= "\udfff"))
+
+
 def _texto(nodo) -> str:
     """El texto de un nodo con los espacios duros y los saltos normalizados."""
-    return re.sub(r"\s+", " ", nodo.get_text(" ", strip=True).replace(" ", " "))
+    crudo = nodo.get_text(" ", strip=True).replace(" ", " ")
+    return re.sub(r"\s+", " ", recomponer(crudo))
 
 
 class ClienteGameOver:
@@ -343,5 +366,5 @@ class ClienteGameOver:
             if momento is None:
                 fallos += 1
                 continue
-            salida.append((cuerpo.get_text("\n").strip(), momento))
+            salida.append((recomponer(cuerpo.get_text("\n").strip()), momento))
         return salida, fallos
