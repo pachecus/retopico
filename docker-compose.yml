@@ -5,11 +5,16 @@ services:
     # `unless-stopped` y no `always`: si parás el contenedor a propósito, se
     # queda parado. Mismo criterio para los cinco servicios.
     restart: unless-stopped
+    command:
+    # El buffer pool es donde InnoDB cachea páginas de datos e índices. El
+    # default de fábrica son 128 MB, y solo `messages` ya pesa más de 1 GB:
+    # cualquier consulta que la recorra desaloja todo y termina yendo a disco.
+    - --innodb-buffer-pool-size=1G
     # Offset fijo en vez del nombre de la zona: los nombres tipo
     # 'America/Montevideo' necesitan las tablas de timezone importadas dentro de
     # la propia base, que la imagen no trae. Uruguay no tiene horario de verano
     # desde 2015, así que -03:00 es exacto y no se desactualiza.
-    command: ["--default-time-zone=-03:00"]
+    - --default-time-zone=-03:00
     environment:
       # Se interpola desde el .env de la raíz (gitignoreado) para no versionar
       # la credencial. El `:?` corta el `up` con un mensaje claro si falta,

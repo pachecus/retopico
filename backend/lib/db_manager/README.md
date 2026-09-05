@@ -36,6 +36,28 @@ Un detalle a tener presente si escribís algo parecido: los orquestadores abren
 daemon que mantiene la transacción abierta sigue viendo la foto del momento en
 que arrancó y nunca se entera de las filas nuevas.
 
+## Las funciones de scraping
+
+`crud.py` tiene otra sección para lo que usa `lib/scrapers`: la ventana del
+corpus, el orden en que se recorren los foros, el alta de hilos, las marcas de
+agua y la inserción de mensajes.
+
+Dos cosas de esa sección no son detalles de implementación sino reglas:
+
+- **Ninguna commitea.** El scraper agrupa los mensajes de un lote y el avance de
+  la marca en una sola transacción. Si la marca avanzara sin los mensajes, la
+  corrida siguiente arrancaría desde una marca que miente y esos mensajes no se
+  recuperarían nunca — no es corrupción, es pérdida silenciosa.
+- **El filtro de la ventana vive acá y no en cada scraper.** Es *la* regla que
+  define el corpus, y repartirla entre seis implementaciones es garantizar que
+  alguna quede distinta.
+
+Y una que sorprende: `insertar_mensajes` compara **cantidades**, no presencia.
+Seis personas pueden escribir lo mismo en el mismo segundo, y son seis mensajes
+distintos; un conjunto los colapsaría a uno. Como el scraper relee cada hilo
+entero, lo que hace es agregar la diferencia entre lo que trae la fuente y lo
+que ya está.
+
 ## Aplicar vs. crear migraciones
 
 No es lo mismo y conviene tenerlo claro:
