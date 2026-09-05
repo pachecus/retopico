@@ -14,3 +14,5 @@ backfill_state.json*
 run_reports.jsonl
 run_log.txt
 force_run_*.log
+
+backend/lib/preprocessing/hardware/*

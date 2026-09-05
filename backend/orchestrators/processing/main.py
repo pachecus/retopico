@@ -11,6 +11,7 @@ from datetime import datetime
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
 from lib.joblog import JobLog, nombre_corrida_run
+from lib.preprocessing import apply, from_db_steps
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -18,14 +19,56 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 # arrancar, no es un job nocturno.
 INTERVALO_SEGUNDOS = 15
 
+# Tamaño de lote para el backfill de preprocesamiento. Es una elección del
+# ejecutor (ver README): ni `mensajes_para_run` ni `guardar_versiones_mensajes`
+# lo fijan.
+TAMAÑO_LOTE = 1000
 
-def ejecutar(run, log: JobLog) -> None:
-    """Stub. Acá va el despacho a `lib/nlp_processor` según el tipo de run."""
-    tipo = "preprocesamiento" if run.id_mdl is None else "modelo"
-    corpus = run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo"
-    log.warning("stub", tipo=tipo, corpus=corpus,
-                detalle="todavía no existe lib/nlp_processor")
-    time.sleep(5)
+
+def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
+    """`id_mdl IS NULL`: limpia texto con el pipeline de `run.id_pp` y guarda
+    cada lote en `message_versions`. Implementa la receta del README:
+    `apply()` no sabe nada de la base, `crud` es lo único que la toca.
+
+    Pide el lote de nuevo a `crud.mensajes_para_run` en cada vuelta en vez de
+    sostener un cursor (`yield_per`) entre commits: un cursor server-side no
+    sobrevive al `session.commit()` de la vuelta anterior, y eso hacía que
+    solo se procesara el primer lote. Como `mensajes_para_run` ya excluye lo
+    que tiene `MessageVersion` para este pipeline, cada llamada después de un
+    commit trae lo que falta, no lo mismo de antes.
+    """
+    _, pasos_db = crud.obtener_pipeline_con_pasos(session, run.id_pp)
+    pasos = from_db_steps(pasos_db)
+
+    procesados = 0
+    while True:
+        lote = crud.mensajes_para_run(session, run).limit(TAMAÑO_LOTE).all()
+        if not lote:
+            break
+
+        versiones = [(m.id_m, apply(m.message_m, pasos)) for m in lote]
+        crud.guardar_versiones_mensajes(session, run.id_pp, versiones)
+        session.commit()  # un commit por lote, no uno por mensaje ni uno solo al final
+        procesados += len(versiones)
+        log.info("progreso", procesados=procesados, secs=log.segundos)
+
+    log.info("preprocesamiento_completo", procesados=procesados)
+
+
+def ejecutar(run, log: JobLog, session) -> None:
+    """Despacha según el tipo de run (implícito por `id_mdl`, ver README).
+
+    Preprocesamiento (`id_mdl IS NULL`) ya corre de verdad. Modelo sigue stub:
+    bloqueado por `lib/nlp_processor`, que todavía no existe.
+    """
+    if run.id_mdl is not None:
+        corpus = run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo"
+        log.warning("stub", tipo="modelo", corpus=corpus,
+                    detalle="todavía no existe lib/nlp_processor")
+        time.sleep(5)
+        return
+
+    _ejecutar_preprocesamiento(run, log, session)
 
 
 def ciclo() -> None:
@@ -54,7 +97,7 @@ def ciclo() -> None:
         )
 
         try:
-            ejecutar(run, log)
+            ejecutar(run, log, session)
         except Exception as e:
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
             crud.cerrar_run(session, run.id_r, "ERROR")

@@ -8,81 +8,53 @@ o un script, sin necesidad de tener el servidor HTTP corriendo.
 Convención: cada función recibe una `session` ya abierta (no la crea
 ni la cierra ella misma) para que quien la llama controle el ciclo de
 vida de la transacción (commit/rollback) según el caso de uso.
+
+Organización del archivo: las funciones están agrupadas por la tabla
+(objeto) que afectan principalmente, en el orden en que aparecen en el
+modelo de datos. Dentro de cada tabla van primero las de lectura
+(listar/obtener/buscar/contar), después las de creación, después las
+de modificación y por último las de borrado. Los helpers privados
+(prefijo `_`) se ubican justo antes de la primera función pública que
+los usa.
+
+Nota de arquitectura: las funciones de orquestación (reset de
+schedules, cola de runs, diagnóstico) viven acá y no en `orchestrators/`
+porque nadie toca MariaDB salvo `db_manager`. Constantes como la hora
+de reset o el máximo de ejecución llegan como parámetro; sus valores
+por defecto viven en el orquestador.
 """
 
 import random
 from collections import Counter
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import case, func, insert, or_, select, text
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
-from datetime import datetime, time, timedelta
-
 
 from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Snapshot, Run, Model, PreprocessingPipeline,
+    MessageVersion, Schedule, Preprocessing, PipelineSequence,
+    PreprocessingPipeline, Snapshot, Run, Model, Evaluation,
 )
 
 
 # ============================================================
-# GENERALES Y CATÁLOGOS
+# SOCIAL MEDIA
 # ============================================================
-# Para los combos del frontend y el panorama general: nadie elige un
-# pipeline o un modelo escribiendo su id.
+
+# --- Lectura ---
 
 def listar_social_media(session: Session):
     """Todas las redes sociales registradas."""
     return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
 
 
-def contar_registros(session: Session):
-    """Resumen general: total de filas por tabla clave. Para op_resumen()."""
-    return {
-        "forum": session.query(func.count(Forum.id_f)).scalar(),
-        "thread": session.query(func.count(Thread.id_t)).scalar(),
-        "messages": session.query(func.count(Message.id_m)).scalar(),
-        "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
-    }
-
-
-def listar_pipelines(session: Session):
-    """Pipelines de preprocesamiento disponibles."""
-    return (
-        session.query(PreprocessingPipeline)
-        .order_by(PreprocessingPipeline.id_pp)
-        .all()
-    )
-
-
-def listar_modelos(session: Session):
-    """Modelos de tópicos disponibles."""
-    return session.query(Model).order_by(Model.id_mdl).all()
-
-
 # ============================================================
-# MENSAJES
+# FORUM
 # ============================================================
 
-def _ultima_version_limpia():
-    """Subquery correlacionada: el `clean_message_mv` más reciente de un mensaje.
-
-    El texto limpio no vive en `messages` sino en `message_versions`, con una
-    fila por pipeline de preprocesamiento aplicado. Devuelve NULL si el mensaje
-    todavía no fue preprocesado.
-
-    Ordena por `date_mv`, que registra cuándo se procesó ese mensaje con ese
-    pipeline. La fecha no puede salir del pipeline: el mismo pipeline se aplica
-    a distintos conjuntos de mensajes en distintos momentos.
-    """
-    return (
-        select(MessageVersion.clean_message_mv)
-        .where(MessageVersion.id_m == Message.id_m)
-        .order_by(MessageVersion.date_mv.desc())
-        .limit(1)
-        .correlate(Message)
-        .scalar_subquery()
-    )
-
+# --- Lectura ---
 
 def listar_foros(session: Session):
     """
@@ -105,6 +77,176 @@ def listar_foros(session: Session):
     )
 
 
+def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
+    """Los foros con su estado frente al año en curso.
+
+    Cuenta hilos y no mensajes a propósito: contar mensajes obliga a agregar
+    sobre toda la tabla agrupando por foro, y eso son veinte segundos contra un
+    frontend que corta a los diez.
+    """
+    corte = ventana_cambiada_en(session)
+    q = (
+        session.query(
+            Forum.id_f, Forum.id_sm, Forum.name_f, Forum.external_id_f,
+            Forum.last_update_f, SocialMedia.name_sm,
+            func.count(Thread.id_t).label("hilos"),
+        )
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .outerjoin(Thread, Thread.id_f == Forum.id_f)
+        .group_by(Forum.id_f)
+        .order_by(SocialMedia.name_sm, Forum.name_f)
+    )
+    if id_sm is not None:
+        q = q.filter(Forum.id_sm == id_sm)
+
+    return [{
+        "id_f": f.id_f,
+        "id_sm": f.id_sm,
+        "red": f.name_sm,
+        "nombre": f.name_f,
+        "external_id_f": f.external_id_f,
+        "hilos": f.hilos,
+        "last_update_f": f.last_update_f,
+        # Tres estados que conviene no confundir: sin identificador el scraper
+        # lo saltea, y con marca vieja la pasada fue sobre otro año.
+        "estado": (
+            "sin_identificador" if not f.external_id_f
+            else "cubierto" if f.last_update_f and f.last_update_f >= corte
+            else "pendiente"
+        ),
+    } for f in q.all()]
+
+
+def foros_a_recorrer(session: Session, id_sm: int) -> list[Forum]:
+    """Los foros de una red, en el orden en que conviene recorrerlos.
+
+    Primero los que nunca completaron una pasada limpia, **del más chico al más
+    grande**; después los ya cubiertos, del que hace más que no se revisa.
+
+    El desempate por volumen es lo que evita que un canal enorme acapare todas
+    las corridas. Un canal con millones de comentarios no entra en una franja de
+    dos horas, así que nunca completa, así que su marca sigue en NULL y vuelve a
+    ir primero al día siguiente: los demás no reciben nada durante semanas. Yendo
+    de menor a mayor, los chicos cierran en una o dos noches y el grande avanza
+    con lo que sobra.
+
+    El volumen es el que ya está bajado, no el real de la fuente. Sirve igual
+    porque se autoajusta: un foro poco recolectado va primero, y a medida que se
+    llena baja en la lista.
+    """
+    foros = session.query(Forum).filter(Forum.id_sm == id_sm).all()
+
+    volumen = dict(
+        session.query(Forum.id_f, func.count(Message.id_m))
+        .outerjoin(Thread, Thread.id_f == Forum.id_f)
+        .outerjoin(Message, Message.id_t == Thread.id_t)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(Forum.id_f)
+        .all()
+    )
+
+    return sorted(foros, key=lambda f: (
+        f.last_update_f is not None,                              # pendientes primero
+        volumen.get(f.id_f, 0) if f.last_update_f is None else 0,  # entre ellos, el más chico
+        f.last_update_f or datetime.min,                           # entre los cubiertos, el más viejo
+    ))
+
+
+def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
+    """Cuántos foros completaron una pasada limpia sobre el año en curso.
+
+    En cero pendientes, el año está cubierto: es el momento de congelar un
+    snapshot y avanzar al siguiente.
+
+    **Los foros sin identificador quedan fuera de la cuenta.** El scraper los
+    saltea, así que nunca pueden quedar cubiertos: incluirlos dejaría
+    `pendientes` clavado por encima de cero para siempre, y la señal de "el año
+    cerró" no se encendería nunca. Se siguen viendo en `foros_con_estado`, que
+    es donde hay que ir a arreglarlos.
+    """
+    corte = ventana_cambiada_en(session)
+    q = session.query(Forum).filter(Forum.external_id_f.isnot(None))
+    if id_sm is not None:
+        q = q.filter(Forum.id_sm == id_sm)
+
+    total = q.count()
+    al_dia = q.filter(Forum.last_update_f.isnot(None),
+                      Forum.last_update_f >= corte).count()
+    return {"total": total, "cubiertos": al_dia, "pendientes": total - al_dia}
+
+# --- Creación ---
+
+def crear_foro(session: Session, id_sm: int, external_id_f: str,
+               name_f: str | None = None) -> Forum:
+    """Alta de un canal, subreddit o foro. El scraper lo toma en su próxima corrida.
+
+    `name_f` es provisorio: el scraper lo reemplaza por el que devuelva la fuente
+    la primera vez que lo resuelva.
+    """
+    nuevo = Forum(id_sm=id_sm, external_id_f=external_id_f,
+                  name_f=name_f or external_id_f, last_update_f=None)
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+# --- Modificación ---
+
+def renombrar_foro(session: Session, id_f: int, nombre: str) -> None:
+    """El nombre visible lo controla la fuente y puede cambiar; lo que identifica
+    la fila es `external_id_f`."""
+    (
+        session.query(Forum)
+        .filter(Forum.id_f == id_f)
+        .update({Forum.name_f: nombre}, synchronize_session=False)
+    )
+
+
+def actualizar_identificador(session: Session, id_f: int, external_id_f: str) -> None:
+    """Cambia con qué se le pregunta a la fuente por este foro."""
+    if session.get(Forum, id_f) is None:
+        raise LookupError(f"No existe el foro {id_f}")
+    (
+        session.query(Forum)
+        .filter(Forum.id_f == id_f)
+        .update({Forum.external_id_f: external_id_f}, synchronize_session=False)
+    )
+
+
+def marcar_foro_completo(session: Session, id_f: int, momento: datetime) -> None:
+    """Sólo si se recorrió entero y ningún hilo quedó a medias."""
+    (
+        session.query(Forum)
+        .filter(Forum.id_f == id_f)
+        .update({Forum.last_update_f: momento}, synchronize_session=False)
+    )
+
+# --- Borrado ---
+
+def borrar_foro(session: Session, id_f: int) -> None:
+    """Baja de un foro. **Sólo si no tiene nada bajado.**
+
+    Con hilos adentro no se borra: arrastraría mensajes que son corpus. Sacar un
+    foro conservando lo que aportó es otra cosa y todavía no está resuelta.
+    """
+    fila = session.get(Forum, id_f)
+    if fila is None:
+        raise LookupError(f"No existe el foro {id_f}")
+
+    hilos = session.query(func.count(Thread.id_t)).filter(Thread.id_f == id_f).scalar()
+    if hilos:
+        raise ValueError(
+            f"El foro tiene {hilos} hilo(s) con datos. Borrarlo se llevaría "
+            f"mensajes del corpus."
+        )
+    session.delete(fila)
+
+
+# ============================================================
+# THREAD
+# ============================================================
+
+# --- Lectura ---
+
 def listar_threads_de_foro(session: Session, id_f: int):
     """
     Threads de un foro puntual, con cantidad de mensajes y rango de fechas.
@@ -124,6 +266,102 @@ def listar_threads_de_foro(session: Session, id_f: int):
         .group_by(Thread.id_t, Thread.name_t, Thread.last_update_t)
         .order_by(func.max(Message.date_m).desc())
         .all()
+    )
+
+
+def hilos_del_foro(session: Session, id_f: int) -> dict[str, tuple]:
+    """`{external_id_t: (id_t, last_update_t, external_rev_t)}` de un foro.
+
+    Una consulta por foro y no una por hilo: el scraper decide en memoria
+    cuáles saltear, y son miles.
+    """
+    filas = (
+        session.query(Thread.external_id_t, Thread.id_t,
+                      Thread.last_update_t, Thread.external_rev_t)
+        .filter(Thread.id_f == id_f, Thread.external_id_t.isnot(None))
+        .all()
+    )
+    return {f.external_id_t: (f.id_t, f.last_update_t, f.external_rev_t) for f in filas}
+
+# --- Creación ---
+
+def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
+    """Crea un thread nuevo dentro de un foro existente."""
+    nuevo = Thread(id_f=id_f, name_t=name_t, last_update_t=last_update_t)
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+
+def crear_hilo(session: Session, id_f: int, external_id_t: str,
+               name_t: str, date_t: datetime | None = None) -> int:
+    """Crea un hilo sin marcar, o sea pendiente de recorrer. Devuelve su `id_t`."""
+    nuevo = Thread(id_f=id_f, external_id_t=external_id_t, name_t=name_t,
+                   date_t=date_t, last_update_t=None, external_rev_t=None)
+    session.add(nuevo)
+    session.flush()
+    return nuevo.id_t
+
+# --- Modificación ---
+
+# Usadas por lib/scrapers para marcar avance. Ninguna commitea acá: el
+# scraper agrupa el avance de la marca junto con sus mensajes en la
+# misma transacción, porque si la marca avanza sin los mensajes esos
+# mensajes no se recuperan nunca.
+
+
+def marcar_hilo_completo(session: Session, id_t: int, momento: datetime,
+                         revision: str | None) -> None:
+    """El hilo se recorrió hasta el final. Guarda la señal con la que se saltea
+    la próxima vez. Va en el mismo commit que sus mensajes.
+    """
+    (
+        session.query(Thread)
+        .filter(Thread.id_t == id_t)
+        .update({Thread.last_update_t: momento, Thread.external_rev_t: revision},
+                synchronize_session=False)
+    )
+
+
+def marcar_hilo_incompleto(session: Session, id_t: int) -> None:
+    """El recorrido se cortó a mitad de este hilo.
+
+    Borra la marca aunque el hilo estuviera completo de antes: si quedara
+    puesta, se saltearía mientras su señal no se mueva y lo que falta no se
+    bajaría nunca. La señal vieja se deja adrede, así deja de coincidir con la
+    de la fuente y el hilo vuelve a entrar aunque nadie publique nada.
+    """
+    (
+        session.query(Thread)
+        .filter(Thread.id_t == id_t)
+        .update({Thread.last_update_t: None}, synchronize_session=False)
+    )
+
+
+# ============================================================
+# MESSAGE
+# ============================================================
+
+# --- Lectura ---
+
+def _ultima_version_limpia():
+    """Subquery correlacionada: el `clean_message_mv` más reciente de un mensaje.
+
+    El texto limpio no vive en `messages` sino en `message_versions`, con una
+    fila por pipeline de preprocesamiento aplicado. Devuelve NULL si el mensaje
+    todavía no fue preprocesado.
+
+    Ordena por `date_mv`, que registra cuándo se procesó ese mensaje con ese
+    pipeline. La fecha no puede salir del pipeline: el mismo pipeline se aplica
+    a distintos conjuntos de mensajes en distintos momentos.
+    """
+    return (
+        select(MessageVersion.clean_message_mv)
+        .where(MessageVersion.id_m == Message.id_m)
+        .order_by(MessageVersion.date_mv.desc())
+        .limit(1)
+        .correlate(Message)
+        .scalar_subquery()
     )
 
 
@@ -178,7 +416,41 @@ def buscar_en_mensajes(session: Session, termino: str, limite: int = 50):
     )
 
 
-def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None):
+def total_mensajes(session: Session) -> int:
+    """Para el resumen de fin de corrida."""
+    return session.query(func.count(Message.id_m)).scalar() or 0
+
+
+def mensajes_existentes(session: Session, id_t: int,
+                        ventana: tuple[datetime, datetime]) -> Counter:
+    """Cuántas veces está guardado cada `(texto, fecha)` de un hilo, dentro de
+    la ventana.
+
+    Un **conteo** y no un conjunto: seis personas distintas pueden escribir lo
+    mismo en el mismo segundo —el ritual del primer comentario— y son seis
+    mensajes reales. Un conjunto los colapsaría a uno. Hay 11.908 casos así en
+    el corpus.
+
+    Acotado a la ventana porque sólo se insertan mensajes de la ventana. Va
+    por `ix_messages_thread_fecha`.
+    """
+    inicio, fin = ventana
+    filas = (
+        session.query(Message.message_m, Message.date_m)
+        .filter(Message.id_t == id_t,
+                Message.date_m >= inicio, Message.date_m < fin)
+        .all()
+    )
+    return Counter((f.message_m, f.date_m) for f in filas)
+
+
+def _query_mensajes_filtrados(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    id_ss: int | None = None,
+    ):
     """Base compartida de filtros para el muestreo y el conteo. Sin columnas
     todavía: cada llamador decide qué traer (ver `muestrear_mensajes`).
 
@@ -192,6 +464,11 @@ def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=Non
 
     Tampoco se joinea `social_media`: `forum.id_sm` ya es la FK, así que
     filtrar por ahí evita una tabla más en el plan.
+
+    `id_ss` es opcional y acota por `id_m <= snapshot.max_id_m_ss`, igual que
+    hace `mensajes_para_run` para un run real. Se resuelve con una subquery
+    (no con un SELECT aparte) para no pagar un roundtrip extra ni desalinear
+    el número mostrado del que después ejecuta el run.
     """
     query = session.query(Message.id_m)
 
@@ -201,6 +478,15 @@ def _query_mensajes_filtrados(session: Session, fecha_inicio=None, fecha_fin=Non
             .join(Thread, Thread.id_t == Message.id_t)
             .join(Forum, Forum.id_f == Thread.id_f)
             .filter(Forum.id_sm == id_sm)
+        )
+
+    if id_ss is not None:
+        query = query.filter(
+            Message.id_m <= (
+                session.query(Snapshot.max_id_m_ss)
+                .filter(Snapshot.id_ss == id_ss)
+                .scalar_subquery()
+            )
         )
 
     if fecha_inicio is not None:
@@ -221,6 +507,7 @@ def contar_mensajes_filtrados(
     fecha_inicio=None,
     fecha_fin=None,
     id_sm: int | None = None,
+    id_ss: int | None = None,
 ):
     """
     Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
@@ -232,12 +519,14 @@ def contar_mensajes_filtrados(
     lado "uno" de la relación (thread -> forum), así que no hay fan-out y
     `.count()` es seguro sin necesitar DISTINCT.
     """
-    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm).count()
+    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss).count()
 
 
 # Cuántos IDs candidatos se sortean por cada mensaje pedido. Con el corpus
 # actual (~93% de densidad en id_m) un factor de 20 llena la muestra de una
 # pasada incluso con filtros que dejan afuera el 90% de las filas.
+
+
 CANDIDATOS_POR_MENSAJE = 20
 
 
@@ -485,6 +774,7 @@ def estadisticas_mensajes_por_foro(
         .all()
     )
 
+# --- Creación ---
 
 def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     """
@@ -505,27 +795,301 @@ def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     return nuevo
 
 
-def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
-    """Crea un thread nuevo dentro de un foro existente."""
-    nuevo = Thread(id_f=id_f, name_t=name_t, last_update_t=last_update_t)
-    session.add(nuevo)
-    session.flush()
-    return nuevo
+def insertar_mensajes(session: Session, id_t: int,
+                      mensajes: list[tuple[str, datetime]],
+                      existentes: Counter,
+                      ventana: tuple[datetime, datetime]) -> int:
+    """Inserta lo que falte para que la base tenga lo mismo que la fuente.
 
+    Compara cantidades, no presencia: si la fuente trae siete copias de un texto
+    y hay seis guardadas, entra una. Así se conservan los mensajes distintos que
+    coinciden en texto y segundo, y a la vez releer el hilo entero no duplica
+    nada.
+
+    Se insertan filas nuevas en vez de reemplazar las viejas a propósito. Borrar
+    y reinsertar daría `id_m` nuevos, y de eso cuelgan tres cosas: la FK de
+    `message_versions` lo impediría, las asignaciones de tópicos quedarían
+    huérfanas, y los snapshots —que cortan por orden de inserción— perderían
+    retroactivamente mensajes que ya contenían.
+
+    El filtro de la ventana se aplica acá y no en cada scraper: es *la* regla
+    que define el corpus.
+    """
+    inicio, fin = ventana
+    entrantes = Counter(
+        (texto, fecha) for texto, fecha in mensajes
+        if inicio <= fecha < fin and texto.strip()
+    )
+    faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
+
+    a_insertar = [
+        {"id_t": id_t, "message_m": texto, "date_m": fecha}
+        for (texto, fecha), veces in faltantes.items()
+        for _ in range(veces)
+    ]
+    if a_insertar:
+        session.execute(insert(Message), a_insertar)
+    return len(a_insertar)
 
 
 # ============================================================
-# SCRAPING
+# MESSAGE VERSION
 # ============================================================
-# Las usa `lib/scrapers`. **Ninguna commitea**: el scraper agrupa los mensajes de
-# un lote y el avance de la marca en la misma transacción, porque si la marca
-# avanza sin los mensajes esos mensajes no se recuperan nunca.
+
+# El puente entre un `run` y `lib/preprocessing`: qué mensajes le tocan y
+# dónde queda el resultado. La lógica de limpieza en sí (aplicar los pasos)
+# no vive acá — de esta capa solo sale y entra data, quien llama decide qué
+# hacer con `pipeline.aplicar()` en el medio.
+
+# --- Lectura ---
+
+def mensajes_para_run(session: Session, run: Run):
+    """Mensajes que le corresponden a un run de preprocesamiento.
+
+    Dos filtros independientes, como documenta el README del orquestador:
+    el snapshot (`run.id_ss`) dice qué había cargado y corta por `id_m`
+    (orden de inserción); `params_r` dice qué ventana temporal usar y corta
+    por `date_m`. Ninguno de los dos implica el otro, y un run puede no
+    tener ninguno (corre contra todo el corpus).
+
+    `params_r` es JSON de forma libre; las claves que esta función entiende
+    son "fecha_inicio" / "fecha_fin" (mismo nombre que ya usan los filtros
+    del sandbox), ambas opcionales. Llegan como string "YYYY-MM-DD" (así las
+    guarda el frontend con `date.isoformat()`), así que se llevan a límites
+    de día -00:00:00 y 23:59:59.999999- antes de comparar contra `date_m`,
+    mismo criterio que `_query_mensajes_filtrados`. Sin esto, "fecha_fin"
+    comparaba un DATETIME contra la fecha pelada (medianoche) y descartaba
+    casi todos los mensajes del último día del rango.
+
+    Excluye por outer join los mensajes que ya tienen una versión para este
+    pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
+    reprocesar lo que ya quedó guardado, y con 12,5M de mensajes en juego
+    eso no es un detalle menor.
+
+    Devuelve la Query sin materializar (no `.all()`): con ese volumen, quien
+    la consuma debería iterarla con `.yield_per()` en vez de traerla entera
+    a memoria.
+    """
+    query = (
+        session.query(Message)
+        .outerjoin(
+            MessageVersion,
+            (MessageVersion.id_m == Message.id_m)
+            & (MessageVersion.id_pp == run.id_pp),
+        )
+        .filter(MessageVersion.id_m.is_(None))
+    )
+
+    if run.id_ss is not None:
+        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
+
+    params = run.params_r or {}
+    if params.get("fecha_inicio"):
+        # Fuerza la hora a 00:00:00, mismo criterio que _query_mensajes_filtrados.
+        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+    if params.get("fecha_fin"):
+        # Fuerza la hora a 23:59:59.999999: si no, un date_m con hora >00:00
+        # ese día queda afuera al comparar contra la fecha "pelada".
+        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    # order_by determinístico: no es solo prolijidad, hace que paginar con
+    # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
+    # índice de la PK en vez de un orden arbitrario que puede cambiar entre
+    # llamadas y saltear o repetir filas de una vuelta a la otra.
+    return query.order_by(Message.id_m)
+
+
+def _query_mensajes_procesados(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+):
+    """Base compartida: mensajes que ya tienen una versión limpia para el
+    pipeline `id_pp` dado, con los mismos filtros que `_query_mensajes_filtrados`
+    (fecha, red social).
+
+    Igual que en `_query_mensajes_filtrados`: los joins hacia thread/forum
+    se agregan SOLO si hay que filtrar por red social. Sin `id_sm` no aportan
+    nada (todo mensaje procesado cuelga de alguna red) pero obligan al
+    optimizador a entrar por ahí en vez de por `ix_messages_date_m` o por el
+    índice de `id_pp` en `message_versions`.
+    """
+    query = (
+        session.query(Message.id_m)
+        .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
+    )
+    if id_sm is not None:
+        query = (
+            query
+            .join(Thread, Thread.id_t == Message.id_t)
+            .join(Forum, Forum.id_f == Thread.id_f)
+            .filter(Forum.id_sm == id_sm)
+        )
+    if fecha_inicio is not None:
+        query = query.filter(Message.date_m >= fecha_inicio)
+    if fecha_fin is not None:
+        query = query.filter(Message.date_m <= fecha_fin)
+    return query
+
+
+def contar_mensajes_procesados(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+):
+    """Cantidad de mensajes ya procesados por el pipeline `id_pp`, dentro del
+    filtro dado. Análogo a `contar_mensajes_filtrados` pero acotado a lo que
+    ya tiene `message_versions` para ese pipeline (universo del sandbox)."""
+    return _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm).count()
+
+
+def _elegir_ids_procesados_al_azar(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 10,
+) -> list[int]:
+    """Análogo a `_elegir_ids_al_azar` pero acotado a mensajes ya procesados
+    por `id_pp`. Mismo motivo: ORDER BY RAND() sobre el universo de
+    `message_versions` para este pipeline exige generar un número aleatorio
+    por fila candidata y ordenarlas todas, y acá encima el candidato sale de
+    un JOIN. Sortear ids en el rango de la PK y buscarlos directo evita eso.
+
+    El corpus procesado por un pipeline dado suele ser un subconjunto de
+    `messages` (rara vez el 100% ya corrió) — por eso el fallback a RAND()
+    sobre filtros muy chicos/selectivos sigue siendo necesario acá también.
+    """
+    max_id = session.query(func.max(Message.id_m)).scalar()
+    if max_id is None:
+        return []
+
+    cuantos = min(cantidad * CANDIDATOS_POR_MENSAJE, max_id)
+    candidatos = random.sample(range(1, max_id + 1), cuantos)
+
+    ids = [
+        fila[0]
+        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
+        .filter(Message.id_m.in_(candidatos))
+        .limit(cantidad)
+        .all()
+    ]
+    if len(ids) >= cantidad:
+        return ids
+
+    return [
+        fila[0]
+        for fila in _query_mensajes_procesados(session, id_pp, fecha_inicio, fecha_fin, id_sm)
+        .order_by(func.rand())
+        .limit(cantidad)
+        .all()
+    ]
+
+
+def muestrear_comparacion_mensajes(
+    session: Session,
+    id_pp: int,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    cantidad: int = 10,
+):
+    """
+    Muestra aleatoria de mensajes ya procesados por el pipeline `id_pp`,
+    devolviendo el texto original (`message_m`) y el limpio
+    (`clean_message_mv`) lado a lado, para el split-screen del sandbox.
+
+    Dos pasos, mismo patrón que `muestrear_mensajes`: primero se eligen los
+    `id_m` (columna angosta, indexada) con `_elegir_ids_procesados_al_azar`,
+    después se trae el detalle completo — acá con dos TEXT (`message_m` y
+    `clean_message_mv`) — solo para esas filas.
+    """
+    ids_muestreados = _elegir_ids_procesados_al_azar(
+        session, id_pp, fecha_inicio, fecha_fin, id_sm, cantidad
+    )
+    if not ids_muestreados:
+        return []
+
+    return (
+        session.query(
+            Message.id_m,
+            SocialMedia.name_sm.label("red_social"),
+            Forum.name_f.label("foro"),
+            Thread.name_t.label("thread"),
+            Message.date_m.label("fecha"),
+            Message.message_m.label("mensaje_original"),
+            MessageVersion.clean_message_mv.label("mensaje_limpio"),
+            MessageVersion.date_mv.label("fecha_procesado"),
+        )
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
+        .filter(Message.id_m.in_(ids_muestreados))
+        .all()
+    )
+
+# --- Creación ---
+
+def guardar_versiones_mensajes(
+    session: Session,
+    id_pp: int,
+    versiones: list[tuple[int, str]],
+) -> None:
+    """Guarda en bloque el resultado de correr un pipeline sobre mensajes.
+
+    `versiones` es una lista de `(id_m, clean_message_mv)`. `embedding_mv`
+    no se toca acá: en esta etapa solo se limpia texto, el embedding llega
+    después con `nlp_processor` (ver README) y se actualiza aparte.
+
+    Es upsert (`INSERT ... ON DUPLICATE KEY UPDATE`) y no un INSERT liso
+    porque la PK compuesta es `(id_m, id_pp)`: si el run se reintenta sobre
+    un mensaje que ya se había guardado, un INSERT normal rompería contra
+    esa PK. Va en un solo statement multi-fila en vez de un loop de
+    `session.merge()` porque a la escala de este backfill (millones de
+    filas) esa diferencia sí importa.
+
+    No hace commit: quien llama decide cada cuántos mensajes cierra el lote.
+    """
+    if not versiones:
+        return
+
+    filas = [
+        {
+            "id_m": id_m,
+            "id_pp": id_pp,
+            "clean_message_mv": clean_message_mv,
+            "date_mv": func.now(),
+        }
+        for id_m, clean_message_mv in versiones
+    ]
+    stmt = mysql_insert(MessageVersion).values(filas)
+    stmt = stmt.on_duplicate_key_update(
+        clean_message_mv=stmt.inserted.clean_message_mv,
+        date_mv=stmt.inserted.date_mv,
+    )
+    session.execute(stmt)
+
+
+# ============================================================
+# CONFIG — ventana de scraping
+# ============================================================
 
 # Uruguay no tiene horario de verano desde 2015, así que el offset fijo es
 # exacto. Mismo criterio que `docker-compose.yml`, que tampoco usa el nombre de
 # la zona porque la imagen no trae las tablas de husos.
+
+
 _OFFSET_UY = timedelta(hours=3)
 
+# --- Lectura ---
 
 def _valor_config(session: Session, clave: str) -> str:
     valor = session.query(Config.value_cfg).filter(Config.key_cfg == clave).scalar()
@@ -571,6 +1135,7 @@ def config_de_scraping(session: Session) -> dict:
         "cambiada_en": ventana_cambiada_en(session),
     }
 
+# --- Modificación ---
 
 def avanzar_ventana(session: Session, anio: int) -> dict:
     """Mueve la ventana e **invalida las marcas en la misma transacción**.
@@ -604,288 +1169,304 @@ def avanzar_ventana(session: Session, anio: int) -> dict:
     return {"anio": anio, "cambio": True, "desde": actual, "cambiada_en": momento}
 
 
-def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
-    """Cuántos foros completaron una pasada limpia sobre el año en curso.
+# ============================================================
+# SNAPSHOT
+# ============================================================
 
-    En cero pendientes, el año está cubierto: es el momento de congelar un
-    snapshot y avanzar al siguiente.
+# --- Lectura ---
 
-    **Los foros sin identificador quedan fuera de la cuenta.** El scraper los
-    saltea, así que nunca pueden quedar cubiertos: incluirlos dejaría
-    `pendientes` clavado por encima de cero para siempre, y la señal de "el año
-    cerró" no se encendería nunca. Se siguen viendo en `foros_con_estado`, que
-    es donde hay que ir a arreglarlos.
+def listar_snapshots(session: Session):
+    """Todos los snapshots, del más reciente al más viejo."""
+    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
+
+# --- Creación ---
+
+def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
+    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
+
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
+    un cache que no se recalcula: si se borran mensajes por debajo del corte,
+    miente. El COUNT tarda unos segundos. No hace commit.
     """
-    corte = ventana_cambiada_en(session)
-    q = session.query(Forum).filter(Forum.external_id_f.isnot(None))
-    if id_sm is not None:
-        q = q.filter(Forum.id_sm == id_sm)
+    max_id_m = session.query(func.max(Message.id_m)).scalar()
+    if max_id_m is None:
+        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
 
-    total = q.count()
-    al_dia = q.filter(Forum.last_update_f.isnot(None),
-                      Forum.last_update_f >= corte).count()
-    return {"total": total, "cubiertos": al_dia, "pendientes": total - al_dia}
-
-
-def foros_a_recorrer(session: Session, id_sm: int) -> list[Forum]:
-    """Los foros de una red, en el orden en que conviene recorrerlos.
-
-    Primero los que nunca completaron una pasada limpia, **del más chico al más
-    grande**; después los ya cubiertos, del que hace más que no se revisa.
-
-    El desempate por volumen es lo que evita que un canal enorme acapare todas
-    las corridas. Un canal con millones de comentarios no entra en una franja de
-    dos horas, así que nunca completa, así que su marca sigue en NULL y vuelve a
-    ir primero al día siguiente: los demás no reciben nada durante semanas. Yendo
-    de menor a mayor, los chicos cierran en una o dos noches y el grande avanza
-    con lo que sobra.
-
-    El volumen es el que ya está bajado, no el real de la fuente. Sirve igual
-    porque se autoajusta: un foro poco recolectado va primero, y a medida que se
-    llena baja en la lista.
-    """
-    foros = session.query(Forum).filter(Forum.id_sm == id_sm).all()
-
-    volumen = dict(
-        session.query(Forum.id_f, func.count(Message.id_m))
-        .outerjoin(Thread, Thread.id_f == Forum.id_f)
-        .outerjoin(Message, Message.id_t == Thread.id_t)
-        .filter(Forum.id_sm == id_sm)
-        .group_by(Forum.id_f)
-        .all()
+    cantidad = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= max_id_m)
+        .scalar()
     )
 
-    return sorted(foros, key=lambda f: (
-        f.last_update_f is not None,                              # pendientes primero
-        volumen.get(f.id_f, 0) if f.last_update_f is None else 0,  # entre ellos, el más chico
-        f.last_update_f or datetime.min,                           # entre los cubiertos, el más viejo
-    ))
-
-
-def hilos_del_foro(session: Session, id_f: int) -> dict[str, tuple]:
-    """`{external_id_t: (id_t, last_update_t, external_rev_t)}` de un foro.
-
-    Una consulta por foro y no una por hilo: el scraper decide en memoria
-    cuáles saltear, y son miles.
-    """
-    filas = (
-        session.query(Thread.external_id_t, Thread.id_t,
-                      Thread.last_update_t, Thread.external_rev_t)
-        .filter(Thread.id_f == id_f, Thread.external_id_t.isnot(None))
-        .all()
+    nuevo = Snapshot(
+        name_ss=name_ss,
+        desc_ss=desc_ss,
+        max_id_m_ss=max_id_m,
+        msg_qtty_ss=cantidad,
+        date_ss=func.now(),  # el reloj de la base, no el del contenedor
     )
-    return {f.external_id_t: (f.id_t, f.last_update_t, f.external_rev_t) for f in filas}
-
-
-def crear_hilo(session: Session, id_f: int, external_id_t: str,
-               name_t: str, date_t: datetime | None = None) -> int:
-    """Crea un hilo sin marcar, o sea pendiente de recorrer. Devuelve su `id_t`."""
-    nuevo = Thread(id_f=id_f, external_id_t=external_id_t, name_t=name_t,
-                   date_t=date_t, last_update_t=None, external_rev_t=None)
     session.add(nuevo)
-    session.flush()
-    return nuevo.id_t
-
-
-def renombrar_foro(session: Session, id_f: int, nombre: str) -> None:
-    """El nombre visible lo controla la fuente y puede cambiar; lo que identifica
-    la fila es `external_id_f`."""
-    (
-        session.query(Forum)
-        .filter(Forum.id_f == id_f)
-        .update({Forum.name_f: nombre}, synchronize_session=False)
-    )
-
-
-def marcar_hilo_completo(session: Session, id_t: int, momento: datetime,
-                         revision: str | None) -> None:
-    """El hilo se recorrió hasta el final. Guarda la señal con la que se saltea
-    la próxima vez. Va en el mismo commit que sus mensajes.
-    """
-    (
-        session.query(Thread)
-        .filter(Thread.id_t == id_t)
-        .update({Thread.last_update_t: momento, Thread.external_rev_t: revision},
-                synchronize_session=False)
-    )
-
-
-def marcar_hilo_incompleto(session: Session, id_t: int) -> None:
-    """El recorrido se cortó a mitad de este hilo.
-
-    Borra la marca aunque el hilo estuviera completo de antes: si quedara
-    puesta, se saltearía mientras su señal no se mueva y lo que falta no se
-    bajaría nunca. La señal vieja se deja adrede, así deja de coincidir con la
-    de la fuente y el hilo vuelve a entrar aunque nadie publique nada.
-    """
-    (
-        session.query(Thread)
-        .filter(Thread.id_t == id_t)
-        .update({Thread.last_update_t: None}, synchronize_session=False)
-    )
-
-
-def marcar_foro_completo(session: Session, id_f: int, momento: datetime) -> None:
-    """Sólo si se recorrió entero y ningún hilo quedó a medias."""
-    (
-        session.query(Forum)
-        .filter(Forum.id_f == id_f)
-        .update({Forum.last_update_f: momento}, synchronize_session=False)
-    )
-
-
-def mensajes_existentes(session: Session, id_t: int,
-                        ventana: tuple[datetime, datetime]) -> Counter:
-    """Cuántas veces está guardado cada `(texto, fecha)` de un hilo, dentro de
-    la ventana.
-
-    Un **conteo** y no un conjunto: seis personas distintas pueden escribir lo
-    mismo en el mismo segundo —el ritual del primer comentario— y son seis
-    mensajes reales. Un conjunto los colapsaría a uno. Hay 11.908 casos así en
-    el corpus.
-
-    Acotado a la ventana porque sólo se insertan mensajes de la ventana. Va
-    por `ix_messages_thread_fecha`.
-    """
-    inicio, fin = ventana
-    filas = (
-        session.query(Message.message_m, Message.date_m)
-        .filter(Message.id_t == id_t,
-                Message.date_m >= inicio, Message.date_m < fin)
-        .all()
-    )
-    return Counter((f.message_m, f.date_m) for f in filas)
-
-
-def insertar_mensajes(session: Session, id_t: int,
-                      mensajes: list[tuple[str, datetime]],
-                      existentes: Counter,
-                      ventana: tuple[datetime, datetime]) -> int:
-    """Inserta lo que falte para que la base tenga lo mismo que la fuente.
-
-    Compara cantidades, no presencia: si la fuente trae siete copias de un texto
-    y hay seis guardadas, entra una. Así se conservan los mensajes distintos que
-    coinciden en texto y segundo, y a la vez releer el hilo entero no duplica
-    nada.
-
-    Se insertan filas nuevas en vez de reemplazar las viejas a propósito. Borrar
-    y reinsertar daría `id_m` nuevos, y de eso cuelgan tres cosas: la FK de
-    `message_versions` lo impediría, las asignaciones de tópicos quedarían
-    huérfanas, y los snapshots —que cortan por orden de inserción— perderían
-    retroactivamente mensajes que ya contenían.
-
-    El filtro de la ventana se aplica acá y no en cada scraper: es *la* regla
-    que define el corpus.
-    """
-    inicio, fin = ventana
-    entrantes = Counter(
-        (texto, fecha) for texto, fecha in mensajes
-        if inicio <= fecha < fin and texto.strip()
-    )
-    faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
-
-    a_insertar = [
-        {"id_t": id_t, "message_m": texto, "date_m": fecha}
-        for (texto, fecha), veces in faltantes.items()
-        for _ in range(veces)
-    ]
-    if a_insertar:
-        session.execute(insert(Message), a_insertar)
-    return len(a_insertar)
-
-
-def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
-    """Los foros con su estado frente al año en curso.
-
-    Cuenta hilos y no mensajes a propósito: contar mensajes obliga a agregar
-    sobre toda la tabla agrupando por foro, y eso son veinte segundos contra un
-    frontend que corta a los diez.
-    """
-    corte = ventana_cambiada_en(session)
-    q = (
-        session.query(
-            Forum.id_f, Forum.id_sm, Forum.name_f, Forum.external_id_f,
-            Forum.last_update_f, SocialMedia.name_sm,
-            func.count(Thread.id_t).label("hilos"),
-        )
-        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
-        .outerjoin(Thread, Thread.id_f == Forum.id_f)
-        .group_by(Forum.id_f)
-        .order_by(SocialMedia.name_sm, Forum.name_f)
-    )
-    if id_sm is not None:
-        q = q.filter(Forum.id_sm == id_sm)
-
-    return [{
-        "id_f": f.id_f,
-        "id_sm": f.id_sm,
-        "red": f.name_sm,
-        "nombre": f.name_f,
-        "external_id_f": f.external_id_f,
-        "hilos": f.hilos,
-        "last_update_f": f.last_update_f,
-        # Tres estados que conviene no confundir: sin identificador el scraper
-        # lo saltea, y con marca vieja la pasada fue sobre otro año.
-        "estado": (
-            "sin_identificador" if not f.external_id_f
-            else "cubierto" if f.last_update_f and f.last_update_f >= corte
-            else "pendiente"
-        ),
-    } for f in q.all()]
-
-
-def crear_foro(session: Session, id_sm: int, external_id_f: str,
-               name_f: str | None = None) -> Forum:
-    """Alta de un canal, subreddit o foro. El scraper lo toma en su próxima corrida.
-
-    `name_f` es provisorio: el scraper lo reemplaza por el que devuelva la fuente
-    la primera vez que lo resuelva.
-    """
-    nuevo = Forum(id_sm=id_sm, external_id_f=external_id_f,
-                  name_f=name_f or external_id_f, last_update_f=None)
-    session.add(nuevo)
-    session.flush()
+    session.flush()  # id_ss queda disponible sin commit
     return nuevo
 
 
-def actualizar_identificador(session: Session, id_f: int, external_id_f: str) -> None:
-    """Cambia con qué se le pregunta a la fuente por este foro."""
-    if session.get(Forum, id_f) is None:
-        raise LookupError(f"No existe el foro {id_f}")
-    (
-        session.query(Forum)
-        .filter(Forum.id_f == id_f)
-        .update({Forum.external_id_f: external_id_f}, synchronize_session=False)
+# ============================================================
+# PREPROCESSING — módulo de preprocesamiento
+# ============================================================
+
+# --- Lectura ---
+
+def listar_modulos_preprocesamiento(session: Session):
+    """Módulos + cantidad de pipelines donde aparecen, para la columna 'usado en N pipelines'."""
+    return (
+        session.query(
+            Preprocessing.id_p, Preprocessing.name_p, Preprocessing.version_p,
+            Preprocessing.desc_p, Preprocessing.date_p,
+            func.count(PipelineSequence.id_pp).label("pipelines_count"),
+        )
+        .outerjoin(PipelineSequence, PipelineSequence.id_p == Preprocessing.id_p)
+        .group_by(Preprocessing.id_p)
+        .order_by(Preprocessing.name_p)
+        .all()
     )
 
 
-def borrar_foro(session: Session, id_f: int) -> None:
-    """Baja de un foro. **Sólo si no tiene nada bajado.**
+def obtener_modulo_preprocesamiento(session: Session, id_p: int):
+    return session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
 
-    Con hilos adentro no se borra: arrastraría mensajes que son corpus. Sacar un
-    foro conservando lo que aportó es otra cosa y todavía no está resuelta.
+# --- Creación ---
+
+def crear_modulo_preprocesamiento(
+    session: Session,
+    name_p: str,
+    version_p: str,
+    desc_p: str | None = None,
+    params_p: dict | None = None,
+    date_p=None,
+):
+    """Da de alta un módulo nuevo en el catálogo de preprocesamiento.
+    No hace commit: el llamador controla la transacción."""
+    nuevo = Preprocessing(
+        name_p=name_p,
+        version_p=version_p,
+        desc_p=desc_p,
+        params_p=params_p,
+        date_p=date_p,
+    )
+    session.add(nuevo)
+    session.flush()  # para que nuevo.id_p quede disponible sin necesidad de commit
+    return nuevo
+
+# --- Modificación ---
+
+def actualizar_modulo_preprocesamiento(session: Session, id_p: int, **campos):
     """
-    fila = session.get(Forum, id_f)
-    if fila is None:
-        raise LookupError(f"No existe el foro {id_f}")
+    Actualiza los campos indicados de un módulo existente.
+    Campos modificables: name_p, desc_p, version_p, params_p.
+    `date_p` no se toca acá a propósito: es fijo, registra cuándo se definió
+    el paso y no debería cambiar al editarlo.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    modulo = session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
+    if modulo is None:
+        return None
+    campos_permitidos = {"name_p", "desc_p", "version_p", "params_p"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(modulo, campo, valor)
+    session.flush()
+    return modulo
 
-    hilos = session.query(func.count(Thread.id_t)).filter(Thread.id_f == id_f).scalar()
-    if hilos:
+# --- Borrado ---
+
+def eliminar_modulo_preprocesamiento(session: Session, id_p: int):
+    """
+    Borra un módulo del catálogo. Lanza ValueError si el módulo está en uso
+    en algún pipeline (hay que sacarlo de la secuencia antes de borrarlo, para
+    no dejar pipelines con pasos huérfanos).
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    modulo = session.query(Preprocessing).filter(Preprocessing.id_p == id_p).one_or_none()
+    if modulo is None:
+        return None
+    en_uso = session.query(PipelineSequence).filter(PipelineSequence.id_p == id_p).count()
+    if en_uso:
         raise ValueError(
-            f"El foro tiene {hilos} hilo(s) con datos. Borrarlo se llevaría "
-            f"mensajes del corpus."
+            f"El módulo {id_p} está en uso en {en_uso} pipeline(s); sacalo de ahí antes de borrarlo."
         )
-    session.delete(fila)
+    session.delete(modulo)
+    session.flush()
+    return modulo
 
 
-def total_mensajes(session: Session) -> int:
-    """Para el resumen de fin de corrida."""
-    return session.query(func.count(Message.id_m)).scalar() or 0
+# ============================================================
+# PREPROCESSING PIPELINE
+# ============================================================
+
+# --- Lectura ---
+
+def listar_pipelines(session: Session):
+    return (
+        session.query(
+            PreprocessingPipeline.id_pp, PreprocessingPipeline.name_pp,
+            PreprocessingPipeline.desc_pp,
+            func.count(PipelineSequence.id_p).label("steps_count"),
+        )
+        .outerjoin(PipelineSequence, PipelineSequence.id_pp == PreprocessingPipeline.id_pp)
+        .group_by(PreprocessingPipeline.id_pp)
+        .order_by(PreprocessingPipeline.name_pp)
+        .all()
+    )
+
+
+def listar_pipelines_combo(session: Session):
+    """Pipelines de preprocesamiento, sin agregaciones — para un <select>.
+
+    No es `listar_pipelines`: esa devuelve filas con `steps_count` para la
+    tabla de administración, join que acá no hace falta ni conviene pagar.
+    """
+    return (
+        session.query(PreprocessingPipeline)
+        .order_by(PreprocessingPipeline.id_pp)
+        .all()
+    )
+
+
+def obtener_pipeline_con_pasos(session: Session, id_pp: int):
+    """Pipeline + sus pasos ordenados por order_ps, con el detalle del módulo (join a Preprocessing)."""
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    pasos = (
+        session.query(
+            PipelineSequence.order_ps, Preprocessing.id_p, Preprocessing.name_p,
+            Preprocessing.version_p, Preprocessing.params_p,
+        )
+        .join(Preprocessing, Preprocessing.id_p == PipelineSequence.id_p)
+        .filter(PipelineSequence.id_pp == id_pp)
+        .order_by(PipelineSequence.order_ps)
+        .all()
+    )
+    return pipeline, pasos
+
+# --- Creación ---
+
+def crear_pipeline(session: Session, name_pp: str, desc_pp: str | None = None):
+    """
+    Crea un pipeline nuevo, sin pasos. Los pasos se agregan después con
+    `reemplazar_secuencia_pipeline`.
+    No hace commit: el llamador controla la transacción.
+    """
+    nuevo = PreprocessingPipeline(name_pp=name_pp, desc_pp=desc_pp)
+    session.add(nuevo)
+    session.flush()  # para que nuevo.id_pp quede disponible sin necesidad de commit
+    return nuevo
+
+# --- Modificación ---
+
+def actualizar_pipeline(session: Session, id_pp: int, **campos):
+    """
+    Actualiza name_pp / desc_pp de un pipeline existente.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    campos_permitidos = {"name_pp", "desc_pp"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(pipeline, campo, valor)
+    session.flush()
+    return pipeline
+
+
+def reemplazar_secuencia_pipeline(session: Session, id_pp: int, secuencia: list[int]):
+    """
+    Reemplaza por completo la secuencia de pasos de un pipeline.
+
+    `secuencia` es una lista ordenada de `id_p`; la posición en la lista
+    define `order_ps` (empezando en 1). Cubre en una sola operación los casos
+    de agregar, quitar y reordenar pasos: siempre se manda la lista final
+    deseada.
+
+    No permite módulos repetidos, porque la PK de `pipeline_sequence` es
+    (id_p, id_pp): un mismo módulo no puede aparecer dos veces en el mismo
+    pipeline. Tampoco permite `id_p` que no existan en el catálogo.
+
+    Borra la secuencia anterior y crea la nueva dentro de la misma
+    transacción (no hace commit acá), para no dejar el pipeline en un estado
+    intermedio si algo falla a mitad de camino.
+
+    Devuelve el pipeline, o None si no existe.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+
+    if len(secuencia) != len(set(secuencia)):
+        raise ValueError("Un mismo módulo no puede aparecer más de una vez en el pipeline.")
+
+    if secuencia:
+        existentes = {
+            id_p
+            for (id_p,) in session.query(Preprocessing.id_p)
+            .filter(Preprocessing.id_p.in_(secuencia))
+            .all()
+        }
+        faltantes = set(secuencia) - existentes
+        if faltantes:
+            raise ValueError(f"Módulo(s) inexistente(s): {sorted(faltantes)}")
+
+    session.query(PipelineSequence).filter(PipelineSequence.id_pp == id_pp).delete()
+    session.flush()
+    for orden, id_p in enumerate(secuencia, start=1):
+        session.add(PipelineSequence(id_p=id_p, id_pp=id_pp, order_ps=orden))
+    session.flush()
+    return pipeline
+
+# --- Borrado ---
+
+def eliminar_pipeline(session: Session, id_pp: int):
+    """
+    Borra un pipeline junto con su secuencia de pasos. Lanza ValueError si el
+    pipeline ya tiene mensajes procesados (`message_versions`) o runs
+    asociados, para no perder trazabilidad de resultados ya generados.
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    pipeline = (
+        session.query(PreprocessingPipeline)
+        .filter(PreprocessingPipeline.id_pp == id_pp)
+        .one_or_none()
+    )
+    if pipeline is None:
+        return None
+    if pipeline.messages_clean_n or pipeline.run_n:
+        raise ValueError(
+            f"El pipeline {id_pp} ya tiene mensajes procesados o runs asociados; no se puede borrar."
+        )
+    session.query(PipelineSequence).filter(PipelineSequence.id_pp == id_pp).delete()
+    session.delete(pipeline)
+    session.flush()
+    return pipeline
 
 
 # ============================================================
 # SCHEDULE
 # ============================================================
+
+# --- Lectura ---
 
 def listar_schedules(session: Session):
     """
@@ -931,6 +1512,50 @@ def obtener_schedule(session: Session, id_schedule: int):
     )
 
 
+def schedules_colgados(session: Session) -> list[str]:
+    """Los que quedaron en RUNNING. Sólo tiene sentido al arrancar: con un
+    worker único, todavía no hay nadie ejecutando nada.
+    """
+    filas = (
+        session.query(Schedule.id_schedule, Schedule.service_s)
+        .filter(Schedule.status_s == "RUNNING")
+        .order_by(Schedule.id_schedule)
+        .all()
+    )
+    return [f"schedule:{f.id_schedule} — {f.service_s}" for f in filas]
+
+
+def hay_schedules_en_error(session: Session) -> bool:
+    """Si queda alguno en ERROR, la parada sigue vigente."""
+    return (
+        session.query(Schedule.id_schedule)
+        .filter(Schedule.status_s == "ERROR")
+        .first()
+    ) is not None
+
+
+def proximo_schedule(session: Session, max_execution: timedelta):
+    """El próximo a ejecutar, o None.
+
+    La franja va de `window_start_time_s` hasta esa hora más `max_execution`;
+    pasada, ya no arranca. Sin guarda diaria: con un reset por día, el estado
+    alcanza.
+    """
+    limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
+    return (
+        session.query(Schedule)
+        .filter(
+            Schedule.enabled_s.is_(True),
+            Schedule.status_s == "READY",
+            func.curtime() >= Schedule.window_start_time_s,
+            func.curtime() < limite,
+        )
+        .order_by(Schedule.window_start_time_s)
+        .first()
+    )
+
+# --- Creación ---
+
 def crear_schedule(
     session: Session,
     id_sm: int,
@@ -958,6 +1583,7 @@ def crear_schedule(
     session.flush()  # id_schedule queda disponible sin commit
     return nuevo
 
+# --- Modificación ---
 
 def actualizar_schedule(
     session: Session,
@@ -981,120 +1607,6 @@ def actualizar_schedule(
     return schedule
 
 
-# ============================================================
-# SNAPSHOT
-# ============================================================
-
-def listar_snapshots(session: Session):
-    """Todos los snapshots, del más reciente al más viejo."""
-    return session.query(Snapshot).order_by(Snapshot.id_ss.desc()).all()
-
-
-def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
-    """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
-
-    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
-    un cache que no se recalcula: si se borran mensajes por debajo del corte,
-    miente. El COUNT tarda unos segundos. No hace commit.
-    """
-    max_id_m = session.query(func.max(Message.id_m)).scalar()
-    if max_id_m is None:
-        raise ValueError("No se puede crear un snapshot sobre un corpus vacío")
-
-    cantidad = (
-        session.query(func.count(Message.id_m))
-        .filter(Message.id_m <= max_id_m)
-        .scalar()
-    )
-
-    nuevo = Snapshot(
-        name_ss=name_ss,
-        desc_ss=desc_ss,
-        max_id_m_ss=max_id_m,
-        msg_qtty_ss=cantidad,
-        date_ss=func.now(),  # el reloj de la base, no el del contenedor
-    )
-    session.add(nuevo)
-    session.flush()  # id_ss queda disponible sin commit
-    return nuevo
-
-
-# El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) se escribe cuando exista
-# `lib/nlp_processor` y haya un ejecutor que lo llame.
-
-
-# ============================================================
-# RUN
-# ============================================================
-
-def _run_con_nombres(session: Session):
-    """Runs con sus relaciones cargadas: la vista muestra nombres, y sin
-    `joinedload` cada fila dispararía cuatro consultas más."""
-    return session.query(Run).options(
-        joinedload(Run.preprocessing_pipeline_1),
-        joinedload(Run.model_1),
-        joinedload(Run.snapshot_1),
-        joinedload(Run.user_1),
-    )
-
-
-def listar_runs(session: Session):
-    """Todas las corridas, de la más nueva a la más vieja."""
-    return _run_con_nombres(session).order_by(Run.id_r.desc()).all()
-
-
-def obtener_run(session: Session, id_r: int):
-    """Una corrida por su PK. Devuelve None si no existe."""
-    return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
-
-
-def crear_run(
-    session: Session,
-    id_pp: int,
-    id_mdl: int | None = None,
-    id_ss: int | None = None,
-    id_u: int | None = None,
-    desc_r: str | None = None,
-    params_r: dict | None = None,
-):
-    """Encola una corrida. No hace commit.
-
-    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
-    orquestador la levante, y `date_r` la sella él al empezar.
-    """
-    nuevo = Run(
-        id_pp=id_pp,
-        id_mdl=id_mdl,
-        id_ss=id_ss,
-        id_u=id_u,
-        desc_r=desc_r,
-        params_r=params_r,
-    )
-    session.add(nuevo)
-    session.flush()  # id_r queda disponible sin commit
-    return nuevo
-
-
-# ============================================================
-# ORQUESTACIÓN
-# ============================================================
-# Viven acá y no en `orchestrators/` porque nadie toca MariaDB salvo db_manager.
-# La hora de reset y el máximo de ejecución llegan como parámetro: sus constantes
-# viven en el orquestador.
-
-def schedules_colgados(session: Session) -> list[str]:
-    """Los que quedaron en RUNNING. Sólo tiene sentido al arrancar: con un
-    worker único, todavía no hay nadie ejecutando nada.
-    """
-    filas = (
-        session.query(Schedule.id_schedule, Schedule.service_s)
-        .filter(Schedule.status_s == "RUNNING")
-        .order_by(Schedule.id_schedule)
-        .all()
-    )
-    return [f"schedule:{f.id_schedule} — {f.service_s}" for f in filas]
-
-
 def detener_todo(session: Session) -> int:
     """Todos los schedules a ERROR: un scrape cortado pudo dejar marcas de
     actualización adelantadas, y eso no se detecta después.
@@ -1105,56 +1617,6 @@ def detener_todo(session: Session) -> int:
         session.query(Schedule)
         .update({Schedule.status_s: "ERROR"}, synchronize_session=False)
     )
-
-
-def diagnostico(session: Session) -> dict:
-    """Foto del estado de la base, para mirar después de una parada.
-
-    Foto y no veredicto: de cuatro chequeos que probamos contra datos reales,
-    tres daban falsas alarmas. Queda uno solo, y el resto son números para
-    comparar contra el reporte anterior. Tarda cerca de un minuto.
-    """
-    foros_sin_threads = (
-        session.query(func.count(Forum.id_f))
-        .filter(~Forum.thread_n.any())
-        .scalar()
-    )
-
-    ultimo_por_foro = (
-        session.query(Forum.name_f, func.max(Message.date_m))
-        .join(Thread, Thread.id_f == Forum.id_f)
-        .join(Message, Message.id_t == Thread.id_t)
-        .group_by(Forum.id_f, Forum.name_f)
-        .all()
-    )
-
-    return {
-        "conteos": {
-            "mensajes": session.query(func.count(Message.id_m)).scalar(),
-            "threads": session.query(func.count(Thread.id_t)).scalar(),
-            "foros": session.query(func.count(Forum.id_f)).scalar(),
-            "message_versions": session.query(func.count(MessageVersion.id_m)).scalar(),
-        },
-        "ultimo_mensaje_por_foro": {
-            nombre: fecha.isoformat() if fecha else None
-            for nombre, fecha in ultimo_por_foro
-        },
-        "chequeos": {
-            "foros_sin_threads": {
-                "estado": "OK" if foros_sin_threads == 0 else "FALLA",
-                "valor": foros_sin_threads,
-            },
-        },
-    }
-
-
-def hay_schedules_en_error(session: Session) -> bool:
-    """Si queda alguno en ERROR, la parada sigue vigente."""
-    return (
-        session.query(Schedule.id_schedule)
-        .filter(Schedule.status_s == "ERROR")
-        .first()
-    ) is not None
 
 
 def reactivar_todos(session: Session) -> int:
@@ -1198,27 +1660,6 @@ def resetear_schedules(session: Session, hora_reset: time) -> int:
     )
 
 
-def proximo_schedule(session: Session, max_execution: timedelta):
-    """El próximo a ejecutar, o None.
-
-    La franja va de `window_start_time_s` hasta esa hora más `max_execution`;
-    pasada, ya no arranca. Sin guarda diaria: con un reset por día, el estado
-    alcanza.
-    """
-    limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
-    return (
-        session.query(Schedule)
-        .filter(
-            Schedule.enabled_s.is_(True),
-            Schedule.status_s == "READY",
-            func.curtime() >= Schedule.window_start_time_s,
-            func.curtime() < limite,
-        )
-        .order_by(Schedule.window_start_time_s)
-        .first()
-    )
-
-
 def iniciar_schedule(session: Session, id_schedule: int) -> None:
     """RUNNING es además el lock: sin él un scrape largo se redispararía."""
     (
@@ -1239,13 +1680,42 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
     )
 
 
-def recuperar_runs_colgados(session: Session) -> int:
-    """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
-    return (
-        session.query(Run)
-        .filter(Run.status_r == "RUNNING")
-        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+# ============================================================
+# MODEL
+# ============================================================
+
+# --- Lectura ---
+
+def listar_modelos(session: Session):
+    """Modelos de tópicos disponibles."""
+    return session.query(Model).order_by(Model.id_mdl).all()
+
+
+# ============================================================
+# RUN
+# ============================================================
+
+# --- Lectura ---
+
+def _run_con_nombres(session: Session):
+    """Runs con sus relaciones cargadas: la vista muestra nombres, y sin
+    `joinedload` cada fila dispararía cuatro consultas más."""
+    return session.query(Run).options(
+        joinedload(Run.preprocessing_pipeline_1),
+        joinedload(Run.model_1),
+        joinedload(Run.snapshot_1),
+        joinedload(Run.user_1),
     )
+
+
+def listar_runs(session: Session):
+    """Todas las corridas, de la más nueva a la más vieja."""
+    return _run_con_nombres(session).order_by(Run.id_r.desc()).all()
+
+
+def obtener_run(session: Session, id_r: int):
+    """Una corrida por su PK. Devuelve None si no existe."""
+    return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
 
 
 def proximo_run(session: Session):
@@ -1256,6 +1726,44 @@ def proximo_run(session: Session):
         .filter(Run.status_r == "READY")
         .order_by(Run.id_r)
         .first()
+    )
+
+# --- Creación ---
+
+def crear_run(
+    session: Session,
+    id_pp: int,
+    id_mdl: int | None = None,
+    id_ss: int | None = None,
+    id_u: int | None = None,
+    desc_r: str | None = None,
+    params_r: dict | None = None,
+):
+    """Encola una corrida. No hace commit.
+
+    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
+    orquestador la levante, y `date_r` la sella él al empezar.
+    """
+    nuevo = Run(
+        id_pp=id_pp,
+        id_mdl=id_mdl,
+        id_ss=id_ss,
+        id_u=id_u,
+        desc_r=desc_r,
+        params_r=params_r,
+    )
+    session.add(nuevo)
+    session.flush()  # id_r queda disponible sin commit
+    return nuevo
+
+# --- Modificación ---
+
+def recuperar_runs_colgados(session: Session) -> int:
+    """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
+    return (
+        session.query(Run)
+        .filter(Run.status_r == "RUNNING")
+        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
     )
 
 
@@ -1269,6 +1777,27 @@ def iniciar_run(session: Session, id_r: int) -> None:
     )
 
 
+def reintentar_run(session: Session, id_r: int) -> Run | None:
+    """Reencola un run que terminó en ERROR: lo manda de vuelta a READY para
+    que el orquestador lo levante en su próximo ciclo.
+
+    Sólo se puede reintentar un run en ERROR. Si está en otro estado (por
+    ejemplo RUNNING o READY) se rechaza: no tiene sentido resucitar algo que
+    ya está corriendo o que ya está en cola.
+    """
+    run = session.query(Run).filter(Run.id_r == id_r).one_or_none()
+    if run is None:
+        return None
+    if run.status_r not in ("ERROR", "INTERRUPTED"):
+        raise ValueError(
+            f"El run {id_r} está en estado '{run.status_r}'; sólo se puede "
+            "reintentar uno en ERROR o INTERRUPTED"
+        )
+    run.status_r = "READY"
+    session.flush()
+    return run
+
+
 def cerrar_run(session: Session, id_r: int, estado: str) -> None:
     """Cierra el run con su resultado."""
     (
@@ -1276,3 +1805,58 @@ def cerrar_run(session: Session, id_r: int, estado: str) -> None:
         .filter(Run.id_r == id_r)
         .update({Run.status_r: estado}, synchronize_session=False)
     )
+
+
+# ============================================================
+# GENERAL — resúmenes que cruzan varias tablas
+# ============================================================
+
+def contar_registros(session: Session):
+    """Resumen general: total de filas por tabla clave. Para op_resumen()."""
+    return {
+        "forum": session.query(func.count(Forum.id_f)).scalar(),
+        "thread": session.query(func.count(Thread.id_t)).scalar(),
+        "messages": session.query(func.count(Message.id_m)).scalar(),
+        "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
+    }
+
+
+def diagnostico(session: Session) -> dict:
+    """Foto del estado de la base, para mirar después de una parada.
+
+    Foto y no veredicto: de cuatro chequeos que probamos contra datos reales,
+    tres daban falsas alarmas. Queda uno solo, y el resto son números para
+    comparar contra el reporte anterior. Tarda cerca de un minuto.
+    """
+    foros_sin_threads = (
+        session.query(func.count(Forum.id_f))
+        .filter(~Forum.thread_n.any())
+        .scalar()
+    )
+
+    ultimo_por_foro = (
+        session.query(Forum.name_f, func.max(Message.date_m))
+        .join(Thread, Thread.id_f == Forum.id_f)
+        .join(Message, Message.id_t == Thread.id_t)
+        .group_by(Forum.id_f, Forum.name_f)
+        .all()
+    )
+
+    return {
+        "conteos": {
+            "mensajes": session.query(func.count(Message.id_m)).scalar(),
+            "threads": session.query(func.count(Thread.id_t)).scalar(),
+            "foros": session.query(func.count(Forum.id_f)).scalar(),
+            "message_versions": session.query(func.count(MessageVersion.id_m)).scalar(),
+        },
+        "ultimo_mensaje_por_foro": {
+            nombre: fecha.isoformat() if fecha else None
+            for nombre, fecha in ultimo_por_foro
+        },
+        "chequeos": {
+            "foros_sin_threads": {
+                "estado": "OK" if foros_sin_threads == 0 else "FALLA",
+                "valor": foros_sin_threads,
+            },
+        },
+    }
