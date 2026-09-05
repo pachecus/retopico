@@ -331,6 +331,40 @@ Las dos páginas espejan los dos orquestadores: **Scraping** ↔
 Desde la consola, `docker logs scraping_orchestrator` muestra lo mismo: los
 orquestadores escriben cada línea al archivo y a stdout.
 
+## Rebuildear con el sistema andando
+
+Primero: **casi nunca hace falta**. El código va montado como volumen
+(`./backend/lib:/app/lib` y equivalentes), así que un `git pull` o una edición ya
+están adentro del contenedor. `--build` sólo se necesita cuando cambia un
+`requirements.txt` o un `Dockerfile`. Para tomar código nuevo alcanza con
+reiniciar el servicio.
+
+Cuando sí haga falta, **fijate antes que no haya una corrida en curso**:
+
+```bash
+echo "SELECT service_s, status_s FROM schedule WHERE status_s = 'RUNNING';" | docker compose exec -T db sh -lc 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" social_media_db'
+```
+
+En una sola línea y con el SQL por stdin a propósito: así corre igual en bash y
+en PowerShell. Con `-e "..."` PowerShell se come las comillas anidadas y a
+`mariadb` le llega la consulta cortada.
+
+Sin filas, adelante:
+
+```bash
+docker compose up -d --build
+```
+
+Con filas, **esperá**. Rebuildear mata el proceso a mitad de la corrida y el
+schedule queda en `RUNNING`. Al arrancar de nuevo eso se lee como corrida
+colgada y dispara la parada total: todos los jobs pasan a `ERROR` y el
+orquestador queda bloqueado hasta que una persona lo reactive desde el frontend.
+El detalle está en [`orchestrators/scraping/README.md`](backend/orchestrators/scraping/README.md),
+sección «La parada».
+
+La regla es el estado, no el reloj: la consulta vale aunque cambien las franjas.
+Como atajo, hoy las corridas caen entre la **01:00 y las 03:00**.
+
 ## Cuando cambia el esquema
 
 Si alguien commitea una migración, después del `git pull` **aplicala vos**:
