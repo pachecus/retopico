@@ -1718,29 +1718,6 @@ def obtener_run(session: Session, id_r: int):
     return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
 
 
-def runs_colgados(session: Session) -> list[str]:
-    """Los que quedaron en RUNNING. Sólo tiene sentido al arrancar: con un
-    worker único, todavía no hay nadie ejecutando nada.
-    """
-    filas = (
-        session.query(
-            Run.id_r, Run.desc_r,
-            Model.name_mdl, PreprocessingPipeline.name_pp,
-        )
-        .join(PreprocessingPipeline, PreprocessingPipeline.id_pp == Run.id_pp)
-        .outerjoin(Model, Model.id_mdl == Run.id_mdl)
-        .filter(Run.status_r == "RUNNING")
-        .order_by(Run.id_r)
-        .all()
-    )
-    resultado = []
-    for f in filas:
-        etiqueta = f.name_mdl or f.name_pp
-        detalle = f" — {f.desc_r}" if f.desc_r else ""
-        resultado.append(f"run:{f.id_r} — {etiqueta}{detalle}")
-    return resultado
-
-
 def proximo_run(session: Session):
     """El primero de la cola, o None. Sin reloj ni franja: un run es de un
     solo uso y se atiende por orden de llegada."""
@@ -1750,50 +1727,6 @@ def proximo_run(session: Session):
         .order_by(Run.id_r)
         .first()
     )
-
-
-def diagnostico_runs(session: Session) -> dict:
-    """Foto del estado de runs y evaluaciones, para mirar después de un run
-    colgado. Igual que `diagnostico()`: es una foto y no un veredicto — los
-    conteos sirven para comparar contra el reporte anterior.
-    """
-    runs_por_estado = dict(
-        session.query(Run.status_r, func.count(Run.id_r))
-        .group_by(Run.status_r)
-        .all()
-    )
-    evaluaciones_por_estado = dict(
-        session.query(Evaluation.status_ev, func.count())
-        .group_by(Evaluation.status_ev)
-        .all()
-    )
-    # Un run de modelado que terminó FINISHED debería haber dejado tópicos.
-    # Si no los dejó, algo se cortó a mitad de la escritura de resultados.
-    runs_sin_topics = (
-        session.query(func.count(Run.id_r))
-        .filter(
-            Run.status_r == "FINISHED",
-            Run.id_mdl.isnot(None),
-            ~Run.dynamic_topics_n.any(),
-        )
-        .scalar()
-    )
-
-    return {
-        "conteos": {
-            "runs_por_estado": runs_por_estado,
-            "evaluaciones_por_estado": evaluaciones_por_estado,
-            "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
-            "models": session.query(func.count(Model.id_mdl)).scalar(),
-            "snapshots": session.query(func.count(Snapshot.id_ss)).scalar(),
-        },
-        "chequeos": {
-            "runs_finalizados_sin_topics": {
-                "estado": "OK" if runs_sin_topics == 0 else "FALLA",
-                "valor": runs_sin_topics,
-            },
-        },
-    }
 
 # --- Creación ---
 
@@ -1824,22 +1757,6 @@ def crear_run(
     return nuevo
 
 # --- Modificación ---
-
-def detener_runs_colgados(session: Session) -> int:
-    """Los RUNNING encontrados al arrancar pasan a ERROR.
-
-    A diferencia de `detener_todo` (schedules), acá no se frena la cola:
-    cada run trabaja sobre su propio snapshot/pipeline y no deja marcas
-    compartidas con los demás, así que basta con sacar de circulación al que
-    quedó colgado. Los que siguen en READY se levantan en el próximo ciclo
-    como si nada.
-    """
-    return (
-        session.query(Run)
-        .filter(Run.status_r == "RUNNING")
-        .update({Run.status_r: "ERROR"}, synchronize_session=False)
-    )
-
 
 def recuperar_runs_colgados(session: Session) -> int:
     """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
