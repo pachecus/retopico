@@ -10,7 +10,7 @@ uniforme e interoperable.
 Modelos disponibles:
 --------------------
 - `BaseTopicModel`: Interfaz abstracta común.
-- `BTMModel`: Biterm Topic Model (optimizado para textos cortos como posts y comentarios).
+- `BTMModel`: Biterm Topic Model.
 """
 
 from .base import BaseTopicModel
