@@ -1,7 +1,8 @@
 """
 Orquestador de scraping: dispara por reloj leyendo la tabla `schedule`.
 
-El ejecutor es un stub. Ver README.md.
+El trabajo real lo hacen los scrapers de `lib/scrapers`; acá vive el ciclo.
+Ver README.md.
 """
 
 import sys
@@ -9,6 +10,7 @@ import time
 from datetime import datetime, timedelta
 from datetime import time as hora
 
+from lib import scrapers
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
 from lib.joblog import JobLog, escribir_diagnostico, nombre_corrida_schedule
@@ -32,10 +34,29 @@ HORA_RESET = hora(0, 30)
 MAX_EXECUTION_TIME = timedelta(hours=2)
 
 
-def ejecutar(job, log: JobLog) -> None:
-    """Stub. Acá va el despacho a `lib/scrapers/` según `job.service_s`."""
-    log.warning("stub", detalle="todavía no hay scrapers portados; ver lib/scrapers/")
-    time.sleep(5)
+def plazo_de(job) -> datetime:
+    """Hasta cuándo puede correr este job: su ventana de hoy más la franja.
+
+    El scraper lo chequea entre hilos y corta limpio. No es un kill: un corte a
+    mitad de un commit dejaría la marca de agua sin sus mensajes.
+    """
+    ventana = datetime.combine(datetime.now().date(), job.window_start_time_s)
+    return ventana + MAX_EXECUTION_TIME
+
+
+def ejecutar(session, job, log: JobLog) -> None:
+    """Despacha al scraper de la red del job.
+
+    Por la red y no por `service_s`: ese se escribe a mano y es sólo una
+    etiqueta, así que un schedule puede llamarse como quiera. Además evita que
+    el nombre del job y la red discrepen y termine corriendo el scraper
+    equivocado sobre los foros de otra.
+
+    `obtener` lanza si no hay ninguno registrado, y eso es lo que se quiere: el
+    job cierra en ERROR y se ve, en vez de darse por terminado sin haber corrido.
+    """
+    scraper = scrapers.obtener(job.red_social_1.name_sm)
+    scraper(session, job.id_sm, log, plazo_de(job))
 
 
 def ciclo() -> None:
@@ -63,18 +84,36 @@ def ciclo() -> None:
         log.info("start")
 
         try:
-            ejecutar(job, log)
+            ejecutar(session, job, log)
+        except scrapers.ScraperInterrumpido as e:
+            # No falló: lo cortó un límite propio, la cuota de la fuente o la
+            # franja. INTERRUPTED vuelve solo a READY en el reset de las 00:30,
+            # así que no hay que reactivarlo a mano todos los días.
+            log.warning("interrupted", motivo=f"{type(e).__name__}: {e}",
+                        secs=log.segundos)
+            _cerrar(session, job.id_schedule, "INTERRUPTED", log)
+            return
         except Exception as e:
             # ERROR es terminal: no se rearma solo. El motivo queda en el log.
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
-            crud.cerrar_schedule(session, job.id_schedule, "ERROR")
-            session.commit()
-            log.info("end", status="ERROR", secs=log.segundos)
+            _cerrar(session, job.id_schedule, "ERROR", log)
             return
 
-        crud.cerrar_schedule(session, job.id_schedule, "FINISHED")
-        session.commit()
-        log.info("end", status="FINISHED", secs=log.segundos)
+        _cerrar(session, job.id_schedule, "FINISHED", log)
+
+
+def _cerrar(session, id_schedule: int, estado: str, log: JobLog) -> None:
+    """Cierra el job en el estado dado.
+
+    El rollback previo no es decorativo: si el scraper murió con la transacción
+    rota, el UPDATE del cierre fallaría también y el schedule quedaría en
+    RUNNING. Al arrancar de nuevo eso se lee como corrida colgada y dispara la
+    parada total del sistema, por una causa que no es.
+    """
+    session.rollback()
+    crud.cerrar_schedule(session, id_schedule, estado)
+    session.commit()
+    log.info("end", status=estado, secs=log.segundos)
 
 
 def esperar_reactivacion(colgados: list[str]) -> None:

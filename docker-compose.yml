@@ -74,7 +74,7 @@ services:
       start_period: 15s
 
   # ── Orquestador de scraping: dispara por reloj ─────────────────
-  # Lee la tabla `schedule`. Esqueleto: se conecta y se queda vivo.
+  # Lee la tabla `schedule` y despacha al scraper de `lib/scrapers`.
   scraping_orchestrator:
     build:
       context: ./backend
@@ -91,6 +91,15 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: las redes que todavía no se portaron no necesitan estas keys, y
+      # exigirlas cortaría el `up` de todo el sistema. El scraper de YouTube
+      # falla solo, y sólo él, si le faltan.
+      YT_API_KEY_1: ${YT_API_KEY_1:-}
+      # Opcionales. Cada una tiene que ser de un proyecto de Google Cloud
+      # distinto: la cuota diaria es por proyecto, así que dos keys del mismo
+      # proyecto comparten cupo y no suman nada.
+      YT_API_KEY_2: ${YT_API_KEY_2:-}
+      YT_API_KEY_3: ${YT_API_KEY_3:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
       # medianoche hora uruguaya.
       TZ: America/Montevideo
