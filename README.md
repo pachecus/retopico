@@ -138,8 +138,8 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
-del job y tiene portado el de **YouTube**; faltan Reddit, Forobolso, GameOver Uruguay, X y
-UruguayMilitaria. `processing` sigue siendo un stub, a la espera de
+del job y tiene portados los de **YouTube** y **GameOver Uruguay**; faltan Reddit,
+Forobolso, X y UruguayMilitaria. `processing` sigue siendo un stub, a la espera de
 `lib/nlp_processor/`.
 
 ### Estados de un job
