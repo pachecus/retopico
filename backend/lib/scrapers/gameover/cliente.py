@@ -21,6 +21,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Iterator, NamedTuple
+from urllib.parse import quote
 
 import requests
 from bs4 import BeautifulSoup
@@ -164,6 +165,26 @@ def _texto(nodo) -> str:
     return re.sub(r"\s+", " ", recomponer(crudo))
 
 
+def _sanear_location(r, *args, **kwargs):
+    """Percent-encodea el `Location` antes de que `requests` lo siga.
+
+    `forumdisplay.php?19` redirige a la URL canónica con el nombre del foro
+    adentro, y vBulletin lo manda **crudo en latin-1**: `Emulaci\\xf3n`. Requests
+    hace `to_native_string(location, "utf8")` y revienta con `UnicodeDecodeError`
+    antes de llegar a la página — con `allow_redirects=False` también, porque
+    calcula el salto igual.
+
+    Son 4 de los 32 subforos: Emulación, Ayuda técnica, Música y Fotografía.
+    Ninguna forma de la URL evita el redirect, así que se arregla la cabecera.
+    Va como hook de respuesta porque ésos corren antes de resolver el salto.
+    """
+    loc = r.headers.get("Location")
+    if loc and not loc.isascii():
+        r.headers["Location"] = "".join(
+            c if c.isascii() else quote(c.encode("latin-1")) for c in loc)
+    return r
+
+
 class ClienteGameOver:
     """Una sesión contra el foro, con pausa de cortesía y reintentos."""
 
@@ -180,6 +201,7 @@ class ClienteGameOver:
                 "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
             "Accept-Language": "es-UY,es;q=0.9",
         })
+        self._ses.hooks["response"].append(_sanear_location)
         # El catálogo de un foro se pide en `foro()` para resolver el nombre y se
         # vuelve a necesitar entero en `paginas_del_catalogo()`. Una sola ranura
         # alcanza: el esqueleto resuelve y recorre un foro por vez.
