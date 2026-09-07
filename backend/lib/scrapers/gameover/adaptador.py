@@ -129,13 +129,21 @@ class AdaptadorGameOver:
                     self._corrida.log.warning(
                         "fechas_ilegibles", hilo=hilo.external_id,
                         pagina=pagina, cantidad=fallos)
-                if not posts:
-                    if not fallos:
+                if posts:
+                    if posts[0][1] >= fin:
                         break
-                elif posts[0][1] >= fin:
-                    break
-                else:
                     mensajes.extend((t, f) for t, f in posts if inicio <= f < fin)
+                elif not fallos:
+                    # Un hilo siempre tiene su post de apertura, así que una
+                    # página 1 sin ninguno no es el final: es que `div.post`
+                    # dejó de matchear. Darla por completa haría que el sitio
+                    # entero deje de bajarse informando éxito —foros cubiertos,
+                    # cero errores, cero mensajes— y eso no se nota.
+                    if pagina == 1:
+                        self._corrida.log.warning("hilo_sin_posts",
+                                                  hilo=hilo.external_id)
+                        return mensajes, False
+                    break
 
                 pagina += 1
                 # Devolver lo que se lleva en vez de perderlo. El esqueleto lo
