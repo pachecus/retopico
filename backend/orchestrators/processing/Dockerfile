@@ -6,9 +6,13 @@ WORKDIR /app
 
 # Las dependencias de db_manager salen de su propio requirements.txt, para no
 # repetirlas acá y que no se desincronicen.
-COPY lib/db_manager/requirements.txt lib-requirements.txt
+COPY lib/db_manager/requirements.txt lib-db-requirements.txt
+COPY lib/preprocessing/requirements.txt lib-prep-requirements.txt
 COPY orchestrators/processing/requirements.txt .
-RUN pip install --no-cache-dir -r lib-requirements.txt -r requirements.txt
+RUN pip install --no-cache-dir \
+    -r lib-db-requirements.txt \
+    -r lib-prep-requirements.txt \
+    -r requirements.txt
 
 COPY lib/ ./lib/
 COPY orchestrators/processing/ ./
