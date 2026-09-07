@@ -1,17 +1,13 @@
 """
 Cliente de GameOver Uruguay: HTTP, parseo y fechas.
 
-Se usan las dos vistas del foro, cada una para lo que sirve.
-
-El **catálogo** sale de la vista normal (`forumdisplay.php`), que informa
-creación, respuestas y último mensaje de 200 hilos por request. El catálogo del
-`archive` da sólo id y título: sin metadatos no hay con qué armar
-`external_rev_t`, ningún hilo se puede saltear y cada corrida reabre los ~12.300
-hilos del sitio. Con ellos se abren los ~8% que pueden tener algo en la ventana.
-
-Los **mensajes** salen del `archive`, que es más limpio para el corpus: 250 posts
-por página, fechas absolutas incluso las de hoy, y sin las citas —que la vista
-normal repite dentro de cada respuesta y meterían texto duplicado.
+Se usan las dos vistas del foro. El **catálogo** sale de la vista normal, que
+informa creación, respuestas y último mensaje de 200 hilos por request; la del
+`archive` da sólo id y título, y sin metadatos no hay `external_rev_t` ni forma
+de saltear: cada corrida reabriría los ~12.300 hilos en vez del ~8% que puede
+tener algo en la ventana. Los **mensajes** salen del `archive`, más limpio para
+el corpus: 250 posts por página, fechas absolutas y sin las citas, que la vista
+normal repite dentro de cada respuesta.
 
 Todo lo que sabe de HTTP y de HTML vive acá; `adaptador.py` no importa `requests`
 ni `bs4`.
@@ -29,28 +25,26 @@ from bs4 import BeautifulSoup
 BASE = "https://www.gameover.uy"
 ARCHIVE = f"{BASE}/archive/index.php"
 
-# El foro es chico y está detrás de Cloudflare. Es la pausa que usaba el scraper
-# de `experimentation` y entra holgada en la franja: la primera pasada sobre un
-# año son ~1.250 requests.
+# Un foro chico detrás de Cloudflare. Es la pausa que usaba `experimentation`.
 PAUSA_SEGUNDOS = 2.0
 TIMEOUT_SEGUNDOS = 20
 REINTENTOS_DE_RED = 3
 TRANSITORIOS = {429, 500, 502, 503, 504}
 
-# `daysprune=-1` trae los hilos viejos, que si no quedan podados; `pp` sube la
-# página de 25 a 200; y el orden por fecha de creación es el único estable
-# —`lastpost`, el default, se mueve mientras se camina y saltea hilos en silencio.
+# `daysprune=-1` trae los hilos viejos, que si no quedan podados. El orden por
+# creación es el único estable: `lastpost`, el default, se mueve mientras se
+# camina y saltea hilos en silencio.
 HILOS_POR_PAGINA = 200
 CATALOGO = "{base}/forumdisplay.php?{n}&daysprune=-1&pp={pp}&sort=dateline&order=asc&page={p}"
 
-# El foro muestra las fechas en GMT-3 y Uruguay no tiene horario de verano desde
-# 2015, así que el offset fijo es exacto. Mismo criterio que `crud._OFFSET_UY`.
+# Uruguay no tiene horario de verano desde 2015, así que el offset fijo es
+# exacto. Mismo criterio que `crud._OFFSET_UY`.
 OFFSET_FORO = timedelta(hours=3)
 
 _ABSOLUTA = re.compile(
-    r"(\d{1,2})-(\d{1,2})-(\d{4})[,\s ]+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?")
+    r"(\d{1,2})-(\d{1,2})-(\d{4})[,\s\u00a0]+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?")
 _RELATIVA = re.compile(
-    r"\b(Hoy|Ayer)\b[,\s ]+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?")
+    r"\b(Hoy|Ayer)\b[,\s\u00a0]+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?")
 _ENTERO = re.compile(r"(\d[\d.,]*)")
 _ID_FORO = re.compile(r"f?-?(\d+)")
 
@@ -58,18 +52,15 @@ _ID_FORO = re.compile(r"f?-?(\d+)")
 class ErrorDeFuente(Exception):
     """La fuente falló de una forma que no es «esto no existe».
 
-    Separada del cuerpo vacío a propósito: el `archive` contesta 200 con 0 bytes
-    tanto para un id inexistente como para una página fuera de rango, y eso es
-    un final legítimo, no una falla.
+    El cuerpo vacío va aparte: es como el `archive` contesta un id inexistente o
+    una página fuera de rango, y eso es un final legítimo.
     """
 
 
 class HiloListado(NamedTuple):
     """Un hilo tal como lo describe el catálogo, sin abrirlo.
 
-    `creado` y `ultimo` son lo que después evita abrirlo: un hilo cuyo último
-    mensaje es anterior a la ventana no puede tener nada adentro, y uno creado
-    después tampoco.
+    `creado` y `ultimo` son lo que después evita abrirlo.
     """
     id: str
     titulo: str
@@ -79,21 +70,17 @@ class HiloListado(NamedTuple):
 
 
 def numero_de_foro(external_id: str) -> str | None:
-    """El número del foro a partir de lo que haya en `external_id_f`.
-
-    Acepta `76` y `f-76` porque lo escribe una persona en «Corpus y foros».
-    """
+    """Acepta `76` y `f-76`: lo escribe una persona en «Corpus y foros»."""
     m = _ID_FORO.fullmatch((external_id or "").strip().lower())
     return m.group(1) if m else None
 
 
 def _a_utc(anio: int, mes: int, dia: int, hora12: int, minuto: int,
            meridiano: str) -> datetime:
-    """Una fecha del foro, en UTC y sin huso, que es la convención de `date_m`.
+    """Una fecha del foro en UTC y sin huso, que es la convención de `date_m`.
 
-    El 12 horario se convierte a mano en vez de con `%p`: ese formato depende de
-    `LC_TIME`, y un contenedor con otra locale haría que todos los PM entren
-    doce horas corridos sin que nada falle.
+    El 12 horario se convierte a mano y no con `%p`, que depende de `LC_TIME`:
+    otra locale metería todos los PM doce horas corridos sin que nada falle.
     """
     hora = hora12 % 12 + (12 if meridiano.upper() == "P" else 0)
     return datetime(anio, mes, dia, hora, minuto) + OFFSET_FORO
@@ -102,10 +89,9 @@ def _a_utc(anio: int, mes: int, dia: int, hora12: int, minuto: int,
 def fecha(texto: str, ahora_foro: datetime | None = None) -> datetime | None:
     """La fecha de un `div.date`, de un «Iniciado por» o de un último mensaje.
 
-    El `archive` siempre da fechas absolutas —verificado contra posts del mismo
-    día—, pero la vista normal escribe `Hoy` y `Ayer`, y de ahí sale la mitad de
-    `external_rev_t`. Sin resolverlas, la misma revisión cambiaría sola de un día
-    para el otro y el hilo se reabriría sin que nadie haya publicado nada.
+    El `archive` siempre las da absolutas, pero la vista normal escribe `Hoy` y
+    `Ayer`, y de ahí sale la mitad de `external_rev_t`. Sin resolverlas la
+    revisión cambiaría sola de un día para el otro y el hilo se reabriría.
     """
     if m := _ABSOLUTA.search(texto):
         dia, mes, anio, hora, minuto, meridiano = m.groups()
@@ -126,13 +112,12 @@ def fecha(texto: str, ahora_foro: datetime | None = None) -> datetime | None:
 
 
 def _ahora_foro() -> datetime:
-    """La hora del foro. Se calcula desde UTC y no con `datetime.now()` para no
-    depender del `TZ` del contenedor."""
+    """Se calcula desde UTC y no con `datetime.now()` para no depender del `TZ`
+    del contenedor."""
     return datetime.now(timezone.utc).replace(tzinfo=None) - OFFSET_FORO
 
 
 def _entero(texto: str) -> int | None:
-    """El primer número de un texto, tolerando el separador de miles."""
     m = _ENTERO.search(texto or "")
     return int(re.sub(r"[.,]", "", m.group(1))) if m else None
 
@@ -140,28 +125,23 @@ def _entero(texto: str) -> int | None:
 def recomponer(texto: str) -> str:
     """Rearma los pares sustitutos que deja el parseo de entidades numéricas.
 
-    El foro es ISO-8859-1, así que un emoji no viaja como carácter sino como dos
-    entidades separadas —`&#55357;&#56842;`—, las dos mitades de un par UTF-16.
-    El parser convierte cada una por su lado y quedan sustitutos sueltos, que
-    **no se pueden codificar a UTF-8**: al insertar, pymysql corta con
-    `UnicodeEncodeError`, y como eso pasa dentro de `guardar` se lleva puesta la
-    corrida entera. Ya cerró un job en ERROR.
-
-    Recombinarlos recupera el carácter real, y `message_m` es utf8mb4, así que
-    entra sin pérdida.
+    El foro es ISO-8859-1, así que un emoji viaja como dos entidades separadas
+    —`&#55357;&#56842;`—, las mitades de un par UTF-16. El parser convierte cada
+    una por su lado y quedan sustitutos sueltos, que no se pueden codificar a
+    UTF-8: pymysql corta dentro de `guardar` y se lleva la corrida entera. Ya
+    cerró un job en ERROR. `message_m` es utf8mb4, así que el recompuesto entra.
     """
     if not any("\ud800" <= c <= "\udfff" for c in texto):
         return texto
     try:
         return texto.encode("utf-16", "surrogatepass").decode("utf-16")
     except UnicodeDecodeError:
-        # Un sustituto sin su otra mitad no representa ningún carácter: se cae.
+        # Un sustituto sin su otra mitad no representa ningún carácter.
         return "".join(c for c in texto if not ("\ud800" <= c <= "\udfff"))
 
 
 def _texto(nodo) -> str:
-    """El texto de un nodo con los espacios duros y los saltos normalizados."""
-    crudo = nodo.get_text(" ", strip=True).replace(" ", " ")
+    crudo = nodo.get_text(" ", strip=True).replace("\u00a0", " ")
     return re.sub(r"\s+", " ", recomponer(crudo))
 
 
@@ -169,14 +149,10 @@ def _sanear_location(r, *args, **kwargs):
     """Percent-encodea el `Location` antes de que `requests` lo siga.
 
     `forumdisplay.php?19` redirige a la URL canónica con el nombre del foro
-    adentro, y vBulletin lo manda **crudo en latin-1**: `Emulaci\\xf3n`. Requests
-    hace `to_native_string(location, "utf8")` y revienta con `UnicodeDecodeError`
-    antes de llegar a la página — con `allow_redirects=False` también, porque
-    calcula el salto igual.
-
-    Son 4 de los 32 subforos: Emulación, Ayuda técnica, Música y Fotografía.
-    Ninguna forma de la URL evita el redirect, así que se arregla la cabecera.
-    Va como hook de respuesta porque ésos corren antes de resolver el salto.
+    adentro, y vBulletin lo manda crudo en latin-1 (`0xf3` por la `ó`). Requests
+    lo decodifica como UTF-8 y revienta antes de llegar a la página, también con
+    `allow_redirects=False`. Afecta a 4 de los 32 subforos y ninguna forma de la
+    URL evita el redirect. Va como hook porque ésos corren antes del salto.
     """
     loc = r.headers.get("Location")
     if loc and not loc.isascii():
@@ -202,9 +178,8 @@ class ClienteGameOver:
             "Accept-Language": "es-UY,es;q=0.9",
         })
         self._ses.hooks["response"].append(_sanear_location)
-        # El catálogo de un foro se pide en `foro()` para resolver el nombre y se
-        # vuelve a necesitar entero en `paginas_del_catalogo()`. Una sola ranura
-        # alcanza: el esqueleto resuelve y recorre un foro por vez.
+        # Una sola ranura alcanza: el esqueleto resuelve y recorre un foro por
+        # vez, y `foro()` ya pidió la página 1 que `paginas_del_catalogo()` usa.
         self._cache: tuple[str, BeautifulSoup] | None = None
 
     @property
@@ -224,9 +199,6 @@ class ClienteGameOver:
 
     def _pedir(self, url: str) -> BeautifulSoup | None:
         """El HTML de una página, o `None` si la fuente devolvió cuerpo vacío.
-
-        El cuerpo vacío no es un error: es como el `archive` dice que un id no
-        existe o que una página quedó fuera de rango.
 
         La decodificación la resuelve `requests` con el `charset=ISO-8859-1` que
         el foro declara en el header.
@@ -277,9 +249,9 @@ class ClienteGameOver:
     def foro(self, n: str) -> str | None:
         """El nombre actual del foro, o `None` si no existe.
 
-        Un id inválido devuelve la portada del foro con 200, así que no alcanza
-        con el código: lo que distingue una página de foro real es el
-        `span.forumtitle` del encabezado, que de paso trae el nombre limpio.
+        Un id inválido devuelve la portada con 200, así que no alcanza con el
+        código: lo que distingue un foro real es el `span.forumtitle`, que de
+        paso trae el nombre limpio.
         """
         soup = self._catalogo(n, 1)
         if soup is None:
@@ -291,9 +263,9 @@ class ClienteGameOver:
         """El catálogo de un foro, de a 200 hilos.
 
         Corta cuando una página no aporta ningún hilo nuevo, sin leer el total
-        declarado. Sirve para las dos formas en que la vista normal termina una
-        paginación —devolver vacío o repetir la última página— y para los hilos
-        adheridos, que se repiten en todas.
+        declarado: sirve para las dos formas en que la vista normal termina una
+        paginación —vacío o repetir la última— y para los adheridos, que se
+        repiten en todas.
         """
         vistos: set[str] = set()
         pagina = 1
@@ -321,9 +293,8 @@ class ClienteGameOver:
     def _listado(self, bit, ahora: datetime) -> HiloListado | None:
         """Un `threadbit` a `HiloListado`, o `None` si le falta algo.
 
-        Se descarta el hilo entero si no están las dos fechas o el conteo: sin
-        ellos no hay revisión con la que saltearlo después ni forma de saber si
-        puede tener mensajes en la ventana, y abrirlo a ciegas todas las noches
+        Sin las dos fechas y el conteo no hay revisión con la que saltearlo ni
+        forma de saber si cae en la ventana, y abrirlo a ciegas todas las noches
         es peor que dejarlo afuera y que se vea en el log.
         """
         titulo = bit.select_one("a.title")
@@ -356,9 +327,8 @@ class ClienteGameOver:
     def ultima_pagina(soup: BeautifulSoup, t: str) -> int:
         """Cuántas páginas tiene el hilo, según su bloque de paginación.
 
-        Se lee de la página 1 en vez de caminar hasta encontrar una vacía: los
-        hilos de una sola página son la mayoría, y esa request de más serían
-        ~12.000 por pasada.
+        Se lee de la página 1 en vez de caminar hasta una vacía: la mayoría de
+        los hilos tiene una sola, y esa request de más serían ~12.000 por pasada.
         """
         paginas = [
             int(m.group(1))
@@ -371,11 +341,11 @@ class ClienteGameOver:
     def posts(soup: BeautifulSoup) -> tuple[list[tuple[str, datetime]], int]:
         """`(posts de la página, cuántas fechas no se pudieron leer)`.
 
-        Los ilegibles se cuentan y no se descartan en silencio: quien llama marca
-        el hilo incompleto. Un hilo que se reintenta cuesta una request; un
-        mensaje que se pierde no se nota nunca.
+        Los ilegibles se cuentan en vez de descartarse en silencio: quien llama
+        marca el hilo incompleto. Reintentarlo cuesta una request; un mensaje
+        perdido no se nota nunca.
 
-        El texto se saca con `get_text("\\n")` y no con `.text`, que pega los
+        El texto sale con `get_text("\\n")` y no con `.text`, que pega los
         renglones y produce `"Hola.La idea es compartir"`.
         """
         salida, fallos = [], 0
