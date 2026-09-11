@@ -1,6 +1,6 @@
 """Qué scraper corresponde a cada red social."""
 
-from . import gameover, reddit, youtube
+from . import gameover, reddit, uruguaymilitaria, youtube
 
 class ScraperNoRegistrado(Exception):
     """No hay scraper para esa red."""
@@ -11,6 +11,7 @@ class ScraperNoRegistrado(Exception):
 SCRAPERS: dict = {
     reddit.RED: reddit.ejecutar,
     gameover.RED: gameover.ejecutar,
+    uruguaymilitaria.RED: uruguaymilitaria.ejecutar,
     youtube.RED: youtube.ejecutar,
 }
 
