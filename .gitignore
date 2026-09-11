@@ -3,6 +3,8 @@
 x_session.json
 __pycache__/
 backups/
+# Dumps de Reddit: cientos de MB, estáticos y reproducibles. Se bajan aparte.
+dumps/
 
 *.pyc
 *.sql

@@ -297,7 +297,8 @@ def _recorrer_foro(corrida: Corrida, adaptador: Adaptador, foro: Foro) -> None:
         raise corrida.corte
 
 
-def correr(session, id_sm: int, log, plazo: datetime | None, armar_adaptador) -> None:
+def correr(session, id_sm: int, log, plazo: datetime | None, armar_adaptador,
+           caminar=recorrer) -> None:
     """Abre la corrida, la recorre entera y la cierra en el estado que toque.
 
     **Las tres salidas son el contrato con el orquestador** —volver cierra en
@@ -309,8 +310,9 @@ def correr(session, id_sm: int, log, plazo: datetime | None, armar_adaptador) ->
     `armar_adaptador(corrida)` lo construye cada red: es lo que absorbe que unas
     tengan cliente con estado y cuota, y otras nada más que `requests`.
 
-    Las fuentes que no se paginan —Reddit sobre BigQuery— no usan esto: llaman a
-    `abrir()` y a `Corrida.guardar()` directo.
+    `caminar` es el recorrido, y por defecto es `recorrer()`. Va como parámetro
+    porque no toda fuente entra en ese molde —Reddit llega como un stream por
+    fecha y agrupa en memoria—, y así el contrato de arriba no se duplica.
     """
     corrida = abrir(session, log, plazo)
     adaptador = armar_adaptador(corrida)
@@ -320,7 +322,7 @@ def correr(session, id_sm: int, log, plazo: datetime | None, armar_adaptador) ->
         corrida.resumen(cerrado=estado, **extra)
 
     try:
-        recorrer(corrida, id_sm, adaptador)
+        caminar(corrida, id_sm, adaptador)
     except ScraperInterrumpido:
         cerrar("interrumpido")
         raise

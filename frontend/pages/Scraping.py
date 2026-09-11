@@ -11,6 +11,7 @@ todas las redes— y qué foros se recorren.
 import os
 import sys
 from datetime import datetime, time
+from html import escape
 
 import streamlit as st
 
@@ -591,7 +592,8 @@ with tab_corpus:
             col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1])
 
             col_a.markdown(
-                f"{ICONO[f['estado']]} **{f['nombre']}**  \n<small>{f['red']}</small>",
+                f"{ICONO[f['estado']]} **{escape(str(f['nombre']))}**  \n"
+                f"<small>{escape(str(f['red']))}</small>",
                 unsafe_allow_html=True)
 
             with col_b:
