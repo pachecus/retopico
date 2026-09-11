@@ -1,0 +1,365 @@
+"""
+Página: Modelado — Algoritmos e Instancias.
+
+Estructura de la página (2 tabs de primer nivel, con sub-tabs adentro):
+
+- ⚙️ Instancias
+    - 📋 Ver:            Listado (tarjetas o tabla) de las instancias ya configuradas 
+                         (tabla `model_instance`). Muestra el nombre dado por el usuario, 
+                         el algoritmo del que deriva, y permite ver los hiperparámetros 
+                         elegidos (`params_mi`). Se muestran los no entrenados primero, 
+                         con un botón para generar un Run de entrenamiento.
+
+    - ➕ Crear:          Alta de una nueva instancia. El usuario elige un Modelo
+                         de un selectbox, y dinámicamente se le presenta un formulario 
+                         generado a partir de los `params_mdl` de dicho algoritmo para 
+                         llenar los valores de los hiperparámetros.
+
+    - ✏️ Editar:         Modificar el nombre (`name_mi`) de una instancia existente, 
+                         ver/editar sus parámetros o eliminarla (siempre y cuando no esté 
+                         asociada ya a un Run en curso/finalizado).
+
+- 🧠 Modelos
+    - 📋 Ver:            Catálogo (tarjetas) de los algoritmos soportados 
+                         por el sistema (leídos de la tabla `model`). Muestra nombre, 
+                         descripción, si es entrenable y un modal/expander con 
+                         el esquema de los hiperparámetros que soporta (`params_mdl`).
+
+    - ➕ Crear:          Alta de un nuevo modelo. El usuario crea un Modelo
+                          con un nombre, descripción y un esquema de hiperparámetros 
+                          (JSON Schema) que luego se usará para generar los formularios 
+                          de las instancias.
+                          Debe incluir un cartel que indique que es para debug.
+
+    - ✏️ Editar:         Modificar o eliminar un modelo existente, 
+                         (siempre y cuando no esté asociado ya a una instancia).
+                         Debe incluir un cartel que indique que es para debug.
+
+Nota de Diseño:
+La ejecución de estas instancias (entrenamiento o inferencia, tabla `run`) 
+se realiza desde la sección de 'Tareas', por lo que esta página se 
+limita estrictamente a la definición paramétrica (el catálogo de opciones).
+"""
+
+import os
+import sys
+import streamlit as st
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from components.sidebar import render_sidebar
+
+st.set_page_config(
+    page_title="Modelado — uy-social",
+    page_icon="🧠",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ── Estilos (Mismo theme oscuro que en Pipelines) ─────────────────────────────
+st.markdown(
+    """
+    <style>
+    .stApp { background-color: #0f172a; }
+    h1, h2, h3 { color: #f1f5f9 !important; }
+    p, label, span { color: #cbd5e1; }
+
+    div[data-testid="stButton"] > button {
+        background: linear-gradient(135deg,#3b82f6,#2563eb);
+        color:white;
+        border:none;
+        border-radius:8px;
+        font-weight:600;
+    }
+    div[data-testid="stButton"] > button:hover {
+        background: linear-gradient(135deg,#2563eb,#1d4ed8);
+    }
+    
+    /* ── Tarjetas Genéricas ── */
+    .generic-card {
+        background:#1e293b;
+        border:1px solid #334155;
+        border-radius:10px;
+        padding:.9rem 1.1rem;
+        margin-bottom:.6rem;
+    }
+    .generic-card .nombre { color:#f1f5f9; font-size:1.05rem; font-weight:700; }
+    .generic-card .desc { color:#94a3b8; font-size:.85rem; margin:.35rem 0; }
+    .generic-card .badge {
+        display:inline-block;
+        background:#334155;
+        color:#86efac;
+        border-radius:999px;
+        padding:.05rem .6rem;
+        font-size:.72rem;
+        font-weight:600;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+render_sidebar()
+
+# ── Contenido ─────────────────────────────────────────────────────────────────
+st.title("🧠 Modelado — Algoritmos e Instancias")
+st.markdown(
+    "Definición y configuración de algoritmos de Topic Modeling. Desde aquí puedes "
+    "crear nuevas parametrizaciones (Instancias) a partir de los Modelos base soportados."
+)
+st.divider()
+
+# ── Pestañas Principales ──────────────────────────────────────────────────────
+tab_instancias, tab_modelos = st.tabs(["⚙️ Instancias", "🧠 Modelos"])
+
+# ══════════════════════════════════════════════════════════════════════════
+# TAB PRINCIPAL: Instancias
+# ══════════════════════════════════════════════════════════════════════════
+with tab_instancias:
+    sub_inst_ver, sub_inst_crear, sub_inst_editar = st.tabs(
+        ["📋 Ver", "➕ Crear", "✏️ Editar"]
+    )
+    
+    with sub_inst_ver:
+        st.subheader("📋 Instancias Configuradas")
+        st.info("(TODO) Mostrar tarjetas/tabla con las instancias. Botón para generar Run de entrenamiento.", icon="🚧")
+        
+    with sub_inst_crear:
+        st.subheader("➕ Crear Instancia")
+        st.info("(TODO) Formulario dinámico a partir de un modelo seleccionado.", icon="🚧")
+        
+    with sub_inst_editar:
+        st.subheader("✏️ Editar / Borrar Instancia")
+        st.info("(TODO) Selector de instancia para editar nombre/parámetros o eliminar.", icon="🚧")
+
+# ══════════════════════════════════════════════════════════════════════════
+# TAB PRINCIPAL: Modelos
+# ══════════════════════════════════════════════════════════════════════════
+with tab_modelos:
+    sub_mod_ver, sub_mod_crear, sub_mod_editar = st.tabs(
+        ["📋 Ver", "➕ Crear", "✏️ Editar"]
+    )
+    
+    with sub_mod_ver:
+        st.subheader("📋 Modelos Soportados")
+        st.info("(TODO) Catálogo de algoritmos (leídos de la BD).", icon="🚧")
+        
+    with sub_mod_crear:
+        st.subheader("➕ Crear Modelo Base")
+        st.warning("⚠️ **Zona Debug:** Crear un modelo aquí requiere implementación backend para funcionar.", icon="🛠️")
+        
+        # 1. Estado inicial del Form Builder
+        if "mb_params" not in st.session_state:
+            st.session_state["mb_params"] = []
+        if "mb_counter" not in st.session_state:
+            st.session_state["mb_counter"] = 0
+            
+        # 2. Metadatos del Modelo
+        with st.container(border=True):
+            st.markdown("**Metadatos del Modelo**")
+            name_mdl = st.text_input("Nombre del Modelo", placeholder="ej. BTM", key="mb_name")
+            desc_mdl = st.text_area("Descripción", placeholder="Explica para qué sirve...", key="mb_desc", height=100)
+            trainable_mdl = st.checkbox("Entrenable", value=True, key="mb_trainable")
+        
+            # Callbacks para evitar pérdida de estado (garbage collection de Streamlit)
+            def add_param_callback():
+                pid = st.session_state["mb_counter"]
+                st.session_state["mb_counter"] += 1
+                st.session_state[f"mb_p_key_{pid}"] = ""
+                st.session_state[f"mb_p_title_{pid}"] = ""
+                st.session_state[f"mb_p_type_{pid}"] = "Int"
+                st.session_state[f"mb_p_desc_{pid}"] = ""
+                st.session_state[f"mb_p_hdef_{pid}"] = False
+                st.session_state[f"mb_p_hmin_{pid}"] = False
+                st.session_state[f"mb_p_hmax_{pid}"] = False
+                st.session_state[f"mb_p_null_{pid}"] = False
+                st.session_state["mb_params"].append({"id": pid})
+
+            def del_param_callback(index, pid):
+                for k in list(st.session_state.keys()):
+                    if k.startswith(f"mb_p_") and k.endswith(f"_{pid}"):
+                        del st.session_state[k]
+                st.session_state["mb_params"].pop(index)
+
+            # 3. Form Builder (Parámetros)
+            st.markdown("**Configuración de Hiperparámetros**")
+            
+            # Botón para agregar un nuevo parámetro
+            st.button("➕ Agregar Parámetro", on_click=add_param_callback)
+
+            # Renderizar cada parámetro agregado
+            for i, param in enumerate(st.session_state["mb_params"]):
+                pid = param["id"]
+                
+                # Leemos el estado ACTUAL para el título del expander para que no tenga lag
+                current_title = st.session_state.get(f"mb_p_title_{pid}", "")
+                current_type_ui = st.session_state.get(f"mb_p_type_{pid}", "Int")
+                expander_title = f"Parámetro: {current_title if current_title else 'Nuevo'} ({current_type_ui})"
+                
+                with st.expander(expander_title, expanded=True):
+                    c1, c2, c3 = st.columns([2, 2, 1])
+                    
+                    # Al no usar `value=`, Streamlit maneja el estado 100% de forma interna
+                    c1.text_input("Identificador (Clave del JSON) *", key=f"mb_p_key_{pid}", placeholder="ej. alpha")
+                    c2.text_input("Título Amigable", key=f"mb_p_title_{pid}", placeholder="ej. Alpha (Prior)")
+                    
+                    opciones_ui = {"Int": "integer", "Float": "number", "String": "string", "Bool": "boolean"}
+                    
+                    c3.selectbox("Tipo de dato", options=list(opciones_ui.keys()), key=f"mb_p_type_{pid}")
+                    st.text_input("Descripción / Ayuda", key=f"mb_p_desc_{pid}")
+                    
+                    # Opciones específicas según el tipo
+                    st.markdown("*Opciones específicas:*")
+                    tipo_actual = opciones_ui[st.session_state[f"mb_p_type_{pid}"]]
+                    
+                    # Fila 1: Nulo (para todos los tipos)
+                    row_null = st.columns([1, 1])
+                    with row_null[0]:
+                        st.checkbox("Puede ser nulo (Opcional)", key=f"mb_p_null_{pid}")
+                    
+                    # Fila 2: Valor por defecto (para todos los tipos)
+                    row_def = st.columns([1, 1])
+                    with row_def[0]:
+                        has_def = st.checkbox("Tiene valor por defecto", key=f"mb_p_hdef_{pid}")
+                    with row_def[1]:
+                        if has_def:
+                            if tipo_actual in ["integer", "number"]:
+                                step_val = 1 if tipo_actual == "integer" else 0.01
+                                st.number_input("Valor", step=step_val, key=f"mb_p_def_{pid}", label_visibility="collapsed")
+                            elif tipo_actual == "boolean":
+                                estado_actual = st.session_state.get(f"mb_p_def_bool_{pid}", False)
+                                st.toggle("True" if estado_actual else "False", value=estado_actual, key=f"mb_p_def_bool_{pid}")
+                            elif tipo_actual == "string":
+                                st.text_input("Valor", key=f"mb_p_def_str_{pid}", label_visibility="collapsed")
+                                
+                    # Fila 3: Mínimo (solo numéricos)
+                    if tipo_actual in ["integer", "number"]:
+                        row_min = st.columns([1, 1])
+                        with row_min[0]:
+                            has_min = st.checkbox("Tiene mínimo", key=f"mb_p_hmin_{pid}")
+                        with row_min[1]:
+                            if has_min:
+                                step_val = 1 if tipo_actual == "integer" else 0.01
+                                st.number_input("Mínimo", step=step_val, key=f"mb_p_min_{pid}", label_visibility="collapsed")
+                                
+                    # Fila 4: Máximo (solo numéricos)
+                    if tipo_actual in ["integer", "number"]:
+                        row_max = st.columns([1, 1])
+                        with row_max[0]:
+                            has_max = st.checkbox("Tiene máximo", key=f"mb_p_hmax_{pid}")
+                        with row_max[1]:
+                            if has_max:
+                                step_val = 1 if tipo_actual == "integer" else 0.01
+                                st.number_input("Máximo", step=step_val, key=f"mb_p_max_{pid}", label_visibility="collapsed")
+                    
+                    # Eliminar parámetro
+                    st.button("🗑️ Eliminar Parámetro", key=f"mb_p_del_{pid}", on_click=del_param_callback, args=(i, pid))
+
+        # Calcular firma del estado actual del formulario para invalidar el guardado si hay cambios
+        current_state_dict = {
+            "name": name_mdl,
+            "desc": desc_mdl,
+            "trainable": trainable_mdl,
+        }
+        for p in st.session_state["mb_params"]:
+            pid = p["id"]
+            for field in ["key", "title", "type", "desc", "hdef", "hmin", "hmax", "null", "def", "min", "max", "def_bool", "def_str"]:
+                val = st.session_state.get(f"mb_p_{field}_{pid}")
+                if val is not None:
+                    current_state_dict[f"{pid}_{field}"] = val
+                    
+        import json
+        current_signature = json.dumps(current_state_dict, sort_keys=True, default=str)
+        
+        if st.session_state.get("mb_last_signature") != current_signature:
+            st.session_state["mb_json_ready"] = False
+
+        st.divider()
+        
+        # 4. Compilación y Guardado
+        col_btn1, col_btn2 = st.columns([1, 4])
+        with col_btn1:
+            gen_clicked = st.button("💾 Generar JSON", type="primary")
+            
+        btn_guardar_ph = col_btn2.empty()
+        
+        if gen_clicked:
+            if not name_mdl.strip():
+                st.error("El nombre del modelo es obligatorio.")
+                st.session_state["mb_json_ready"] = False
+            else:
+                schema = {"type": "object", "properties": {}, "required": []}
+                is_valid = True
+                
+                for p in st.session_state["mb_params"]:
+                    pid = p["id"]
+
+                    p_key = st.session_state.get(f"mb_p_key_{pid}", "").strip()
+                    if not p_key:
+                        st.error("Existe un parametro sin identificador. Será ignorado.")
+                        is_valid = False
+                        break
+
+                    p_title = st.session_state.get(f"mb_p_title_{pid}", "").strip()
+                    if not p_title:
+                        st.error(f"El parámetro '{p_key}' no tiene título. Será ignorado.")
+                        is_valid = False
+                        break
+                        
+                    p_type = opciones_ui[st.session_state[f"mb_p_type_{pid}"]]
+                    prop = {"type": p_type}
+                    
+                    prop["title"] = p_title
+                    
+                    p_desc = st.session_state.get(f"mb_p_desc_{pid}", "").strip()
+                    prop["description"] = p_desc
+                    
+                    if st.session_state.get(f"mb_p_hdef_{pid}"):
+                        if p_type in ["integer", "number"]:
+                            val = st.session_state.get(f"mb_p_def_{pid}", 0)
+                            prop["default"] = int(val) if p_type == "integer" else float(val)
+                        elif p_type == "boolean":
+                            prop["default"] = bool(st.session_state.get(f"mb_p_def_bool_{pid}", False))
+                        elif p_type == "string":
+                            prop["default"] = str(st.session_state.get(f"mb_p_def_str_{pid}", ""))
+                            
+                    if p_type in ["integer", "number"] and st.session_state.get(f"mb_p_hmin_{pid}"):
+                        val_min = st.session_state.get(f"mb_p_min_{pid}", 0)
+                        prop["minimum"] = int(val_min) if p_type == "integer" else float(val_min)
+                        
+                    if p_type in ["integer", "number"] and st.session_state.get(f"mb_p_hmax_{pid}"):
+                        val_max = st.session_state.get(f"mb_p_max_{pid}", 0)
+                        prop["maximum"] = int(val_max) if p_type == "integer" else float(val_max)
+                        
+                    is_nullable = st.session_state.get(f"mb_p_null_{pid}", False)
+                    prop["nullable"] = is_nullable
+                    
+                    schema["properties"][p_key] = prop
+                    
+                    if not is_nullable:
+                        schema["required"].append(p_key)
+                        
+                if is_valid:
+                    st.session_state["mb_json_ready"] = True
+                    st.session_state["mb_last_signature"] = current_signature
+                    st.session_state["mb_payload"] = {
+                        "name_mdl": name_mdl,
+                        "desc_mdl": desc_mdl,
+                        "trainable_mdl": trainable_mdl,
+                        "params_mdl": schema
+                    }
+                else:
+                    st.session_state["mb_json_ready"] = False
+                    
+        # El placeholder se llena DESPUÉS de evaluar gen_clicked para que su estado (disabled) esté actualizado
+        if btn_guardar_ph.button("🚀 Guardar Modelo", disabled=not st.session_state.get("mb_json_ready", False)):
+            st.success("¡Guardando en la API... (Funcionalidad pendiente)!")
+            st.json(st.session_state.get("mb_payload", {}))
+            
+        if st.session_state.get("mb_json_ready", False) and gen_clicked:
+            st.success(f"¡Modelo '{name_mdl}' generado exitosamente! Revisa el JSON y presiona 'Guardar Modelo'.")
+            st.json(st.session_state["mb_payload"])
+        
+    with sub_mod_editar:
+        st.subheader("✏️ Editar / Borrar Modelo Base")
+        st.warning("⚠️ **Zona Debug:** Editar modelos puede romper instancias existentes si se altera el schema.", icon="🛠️")
+        st.info("(TODO) Selector para modificar o borrar modelos no utilizados.", icon="🚧")
