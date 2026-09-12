@@ -79,8 +79,14 @@ class Cliente(Protocol):
         """Lo que escribieron esas cuentas en ese día uruguayo, sin retweets.
 
         Recibe la lista entera y no una cuenta por vez porque la fuente acepta
-        varias en la misma consulta; cuántas entran entes de que se corte es
+        varias en la misma consulta; cuántas entran antes de que se corte es
         problema de quien implementa, no del adaptador.
+
+        **Devuelve sólo tweets de ese día uruguayo.** No alcanza con pedirle el
+        rango a la fuente: `since:`/`until:` trabajan sobre el día UTC y el
+        nuestro empieza tres horas después, así que los bordes no coinciden.
+        Quien implemente pide con margen y recorta con `dia_uy`; si no, tweets
+        de un día caerían en el hilo del otro.
 
         **Incluye las respuestas que escribieron**, que son tweets como
         cualquier otro. No incluye las que recibieron: las de gente de afuera
@@ -218,6 +224,70 @@ def departamento_de(ubicacion: str) -> str:
         if loc in texto:
             return _LOCALIDADES[loc]
     return SIN_ESPECIFICAR
+
+
+# ── Las consultas ────────────────────────────────────────────────────────────
+
+# Tope conservador para el largo de una consulta. **No está verificado contra
+# X**: si el real fuera más chico, la consulta se cortaría y devolvería de
+# menos sin avisar, que es la peor forma de fallar. Quedarse corto sólo cuesta
+# hacer más consultas, así que se elige errar para ese lado.
+MAX_CONSULTA = 480
+
+# Un día de margen a cada lado, porque `since:`/`until:` van por día UTC y el
+# nuestro arranca tres horas después. Lo que sobra lo recorta el cliente con
+# `dia_uy`; sin el margen se perderían las primeras tres horas del día.
+MARGEN = timedelta(days=1)
+
+
+def _rango(dia: str) -> tuple[str, str]:
+    """`(since, until)` con margen, a partir de un día uruguayo."""
+    d = datetime.fromisoformat(dia)
+    return ((d - MARGEN).date().isoformat(), (d + MARGEN).date().isoformat())
+
+
+def consultas_del_dia(handles: list[str], dia: str) -> Iterable[str]:
+    """Las consultas que cubren a esas cuentas en ese día.
+
+    Se agrupan de a varias con `OR` porque una consulta por cuenta multiplicaría
+    los pedidos por el tamaño de la población. Se parten cuando la consulta se
+    pasa del tope.
+
+    Los retweets se excluyen acá y no filtrando después: pedirlos para tirarlos
+    gastaría páginas enteras en texto que igual se descarta.
+    """
+    if not handles:
+        return
+    since, until = _rango(dia)
+    cola = f") since:{since} until:{until} -filter:retweets"
+
+    grupo: list[str] = []
+    largo = 0
+    for handle in handles:
+        pieza = f"from:{handle}"
+        # +4 por el " OR " que lo une al anterior.
+        extra = len(pieza) + (4 if grupo else 1)
+        if grupo and largo + extra + len(cola) > MAX_CONSULTA:
+            yield "(" + " OR ".join(grupo) + cola
+            grupo, largo = [], 0
+            extra = len(pieza) + 1
+        grupo.append(pieza)
+        largo += extra
+    if grupo:
+        yield "(" + " OR ".join(grupo) + cola
+
+
+def consulta_de_semilla(semilla: str, ventana: Ventana) -> str:
+    """Quién le habló a una semilla dentro de la ventana.
+
+    De acá salen los candidatos a entrar en la población. Se piden las
+    respuestas y no las menciones sueltas porque una mención puede ser una
+    cadena de retweets ajena; una respuesta es alguien hablándole.
+    """
+    inicio, fin = ventana
+    desde = (inicio - MARGEN).date().isoformat()
+    hasta = (fin + MARGEN).date().isoformat()
+    return f"to:{semilla} since:{desde} until:{hasta} -filter:retweets"
 
 
 def recomponer(texto: str) -> str:
