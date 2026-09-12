@@ -253,8 +253,12 @@ def consultas_del_dia(handles: list[str], dia: str) -> Iterable[str]:
     los pedidos por el tamaño de la población. Se parten cuando la consulta se
     pasa del tope.
 
-    Los retweets se excluyen acá y no filtrando después: pedirlos para tirarlos
-    gastaría páginas enteras en texto que igual se descarta.
+    El `-filter:retweets` es **una optimización, no la garantía**. Está probado
+    que X lo reconoce —si no, devolvería vacío, como pasa con los operadores que
+    no existen— pero que devuelva resultados no demuestra que esté excluyendo
+    algo. La garantía la da el cliente descartando al parsear: así, si el
+    operador alguna vez deja de aplicarse, se pierde ancho de banda y no la
+    limpieza del corpus.
     """
     if not handles:
         return
