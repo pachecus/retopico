@@ -8,7 +8,7 @@ se puede testear con una lista armada a mano, sin levantar una conexión.
 base (el resultado de `crud.obtener_pipeline_con_pasos`).
 """
 
-from .steps import get
+from .steps import available, get
 
 
 def apply(text: str, steps: list[tuple[str, dict]]) -> str:
@@ -41,4 +41,74 @@ def from_db_steps(db_steps) -> list[tuple[str, dict]]:
                 f"en params_p; no se puede resolver a una implementación de código."
             )
         resolved.append((params["modulo"], params))
+    return resolved
+
+
+def from_file_steps(config: dict) -> list[tuple[str, dict]]:
+    """Convierte un archivo de configuración standalone (ya parseado a dict,
+    típicamente desde YAML) en la lista de (clave_modulo, params) que espera
+    `apply`. Es el equivalente de `from_db_steps` para corridas sin base de
+    datos — mismo contrato de entrada/salida (`params_p` con "modulo" adentro
+    se traduce 1:1 a un `dict` de configuración con "modulo" adentro), pensado
+    para el ejecutor de cluster que no tiene catálogo (ver
+    `orchestrators/processing_standalone`).
+
+    A propósito NO lee ni parsea el archivo: recibe el dict ya cargado, igual
+    que `from_db_steps` recibe filas ya traídas y no abre la conexión. Separar
+    "leer el archivo" (YAML/JSON, responsabilidad del llamador) de "resolver
+    steps" mantiene esta función testeable con un dict armado a mano, sin
+    depender de un archivo en disco.
+
+    Se espera la forma:
+
+        {"pipeline": {"name": "...", "steps": [{"modulo": "clean_noise", ...}, ...]}}
+
+    A diferencia de `from_db_steps` (que confía en que el catálogo ya fue
+    validado en algún punto de la aplicación real), acá no hay ese resguardo:
+    esta es la primera vez que estos datos se ven, así que valida además cada
+    "modulo" contra `available()` y falla ANTES de devolver nada — un error de
+    config tiene que aparecer al arrancar el ejecutor standalone, no a mitad
+    de un backfill de millones de mensajes.
+    """
+    if not isinstance(config, dict):
+        raise ValueError(
+            "El archivo de configuración tiene que parsear a un objeto/mapa "
+            f"en la raíz; se recibió {type(config).__name__}."
+        )
+
+    pipeline_cfg = config.get("pipeline")
+    if not isinstance(pipeline_cfg, dict):
+        raise ValueError(
+            "El archivo de configuración necesita una clave 'pipeline' (objeto) "
+            "en la raíz, con 'steps' adentro."
+        )
+
+    raw_steps = pipeline_cfg.get("steps")
+    if not isinstance(raw_steps, list) or not raw_steps:
+        raise ValueError(
+            "'pipeline.steps' tiene que ser una lista no vacía de pasos, cada "
+            "uno con su 'modulo' (ver README de orchestrators/processing_standalone)."
+        )
+
+    known_modules = set(available())
+    resolved = []
+    for index, raw in enumerate(raw_steps):
+        if not isinstance(raw, dict) or "modulo" not in raw:
+            raise ValueError(
+                f"El paso #{index} de 'pipeline.steps' no tiene 'modulo'; no se "
+                f"puede resolver a una implementación de código. Cada paso tiene "
+                f"que tener la forma {{'modulo': '<clave>', ...parámetros}}."
+            )
+
+        module_key = raw["modulo"]
+        if module_key not in known_modules:
+            raise ValueError(
+                f"El paso #{index} referencia el módulo '{module_key}', que no "
+                f"está registrado en código. Módulos disponibles: "
+                f"{sorted(known_modules)}. Revisá 'pipeline.steps[{index}].modulo' "
+                f"en el archivo de configuración."
+            )
+
+        resolved.append((module_key, raw))
+
     return resolved
