@@ -4,12 +4,11 @@ Cliente de X sobre la sesión guardada: HTTP, cuota y parseo de la respuesta.
 Habla con la misma API interna que usa el sitio, con las cookies de una sesión
 iniciada a mano. No abre un navegador: `adaptador.py` no sabe nada de esto.
 
-**Dos de las tres operaciones que hacen falta andan por acá.** Leer un perfil y
-recorrer la timeline de una cuenta funcionan con HTTP común, verificado contra
-la cuenta del proyecto. La **búsqueda** no: X la protege con un token que calcula
-su propio JavaScript y con cookies de Cloudflare, así que esa parte —que es la
-que arma la población, y se corre una vez por ventana— necesita un navegador de
-verdad. Está pendiente; ver `poblacion()`.
+**Dos de las tres cosas que hacen falta andan por acá.** Resolver una cuenta y
+traer las respuestas a un tweet funcionan con HTTP común, verificado contra la
+cuenta del proyecto. Enumerar lo que una cuenta publicó en una ventana lejana
+**no**: eso pide búsqueda, y X la protege con un token que calcula su propio
+JavaScript y con cookies de Cloudflare. Ver `publicaciones()`.
 """
 
 import json
@@ -19,28 +18,27 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterator
 
 from .. import base
-from .cliente import (ErrorDeFuente, Tweet, Usuario, Ventana, departamento_de,
-                      es_uruguayo, recomponer)
+from .cliente import ErrorDeFuente, Publicacion, Respuesta, Ventana
 
 RUTA_SESION = Path(__file__).resolve().parent / "x_session.json"
 
 GRAPHQL = "https://x.com/i/api/graphql"
 
 # El bearer público del cliente web. No es un secreto: viaja en el bundle que
-# sirve `abs.twimg.com`, igual para todo el mundo. Si algún día deja de andar,
-# se saca de ahí buscando la cadena que empieza con `AAAAAAAA`.
+# sirve `abs.twimg.com`, igual para todo el mundo. Si deja de andar, se saca de
+# ahí buscando la cadena que empieza con `AAAAAAAA`.
 BEARER = ("AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D"
           "1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA")
 
 # Los identificadores de cada operación viven en el mismo bundle y **X los
-# cambia cada tanto**. Cuando eso pase, todo esto empieza a dar 404: se
-# reemplazan buscando `operationName:"UserTweets"` en ese archivo.
+# cambia cada tanto**. Cuando eso pase, todo esto empieza a dar 404 vacío: se
+# reemplazan buscando `operationName:"TweetDetail"` en ese archivo.
 OPS = {
     "UserByScreenName": "KybxDj9RrADIITXlGG8kpw",
-    "UserTweets": "OeFjWKHutsuyWXZGmLr02A",
+    "TweetDetail": "FyR-GrebyjdkRoW1z6uCgQ",
 }
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -51,8 +49,8 @@ TIMEOUT_SEGUNDOS = 45
 REINTENTOS = 3
 TRANSITORIOS = (500, 502, 503, 504)
 
-# Cuántos pedidos dejar sin usar antes de cortar. Apurar el último margen es
-# lo que hace que la cuenta cobre cara la corrida siguiente.
+# Cuántos pedidos dejar sin usar antes de cortar. Apurar el último margen es lo
+# que hace que la cuenta arranque la corrida siguiente sin nada.
 RESERVA = 5
 
 
@@ -61,8 +59,8 @@ class SesionVencida(base.ScraperInterrumpido):
     tiene que volver a iniciar sesión a mano y guardar el archivo.
 
     Sale como INTERRUPTED y no como ERROR a propósito, pero el log tiene que
-    gritarlo: si falla callado, el job de las 11:00 sigue cerrando «bien» todas
-    las mañanas sin traer un solo mensaje.
+    gritarlo: si fallara callado, el job seguiría cerrando «bien» todas las
+    mañanas sin traer un solo mensaje.
     """
 
 
@@ -111,7 +109,7 @@ class ClienteSesion:
         return {
             "requests": self._pedidos,
             "retweets_descartados": self._retweets,
-            "tweets_largos": self._largos,
+            "respuestas_largas": self._largos,
             "cuota_restante": self._restantes,
         }
 
@@ -203,108 +201,139 @@ class ClienteSesion:
             raise base.CuotaAgotada(
                 f"quedan {self._restantes} pedidos de la ventana de X")
 
-    # ── Perfiles ─────────────────────────────────────────────────────────────
+    # ── La interfaz ──────────────────────────────────────────────────────────
 
-    def perfil(self, handle: str) -> Usuario | None:
-        """El perfil de una cuenta, o `None` si no existe o no es uruguaya.
+    def cuenta(self, handle: str) -> str | None:
+        """El nombre visible de la cuenta, o `None` si no existe.
 
-        Es lo que decide quién entra a la población: la ubicación es texto libre
-        que escribió su dueño, y de ahí sale también el departamento.
+        Se resuelve contra la fuente y no se confía en lo que haya en `forum`:
+        el nombre lo controla su dueño y cambia, el handle mucho menos.
         """
         data = self._pedir("UserByScreenName",
                            {"screen_name": handle, "withSafetyModeUserFields": True})
         res = ((data.get("user") or {}).get("result")) or {}
-        if res.get("__typename") not in ("User", None) or not res.get("rest_id"):
+        if not res.get("rest_id"):
             return None
-
         legacy = res.get("legacy") or {}
-        # X mudó algunos campos de `legacy` a bloques propios y todavía convive
+        # X está mudando campos de `legacy` a bloques propios y todavía convive
         # con lo viejo; se mira en los dos lados en vez de apostar a uno.
-        ubicacion = ((res.get("location") or {}).get("location")
-                     or legacy.get("location") or "")
-        nombre = ((res.get("core") or {}).get("screen_name")
-                  or legacy.get("screen_name") or handle)
+        nombre = ((res.get("core") or {}).get("name") or legacy.get("name")
+                  or handle)
+        return str(nombre)[:200] or handle
 
-        if not es_uruguayo(ubicacion):
-            return None
-        return Usuario(handle=nombre,
-                       departamento=departamento_de(ubicacion),
-                       ubicacion=ubicacion.strip()[:200])
+    def publicaciones(self, handle: str, ventana: Ventana) -> Iterator[Publicacion]:
+        """Pendiente: enumerar lo que publicó una cuenta en una ventana lejana
+        necesita búsqueda, y la búsqueda necesita un navegador.
 
-    def id_de(self, handle: str) -> str | None:
-        """El identificador numérico, que es lo que pide la timeline."""
-        data = self._pedir("UserByScreenName",
-                           {"screen_name": handle, "withSafetyModeUserFields": True})
-        return ((data.get("user") or {}).get("result") or {}).get("rest_id")
+        Verificado el 2026-09-12: `SearchTimeline` contesta 404 con cuerpo vacío
+        desde un cliente HTTP. Repitiendo la petición del navegador **tal cual**
+        —con `x-client-transaction-id` y las cookies de Cloudflare— contesta 200,
+        así que lo único que falta son esos tres controles anti-automatización.
+        Generarlos es reimplementar el JavaScript ofuscado de X, y no se hace.
 
-    # ── Timelines ────────────────────────────────────────────────────────────
-
-    def pagina(self, user_id: str, cursor: str | None = None
-               ) -> tuple[list[Tweet], str | None]:
-        """Una página de la timeline y el cursor para seguir hacia atrás.
-
-        `None` de cursor significa que no hay más. X pagina de lo nuevo a lo
-        viejo, así que quien llame decide cuándo dejar de pedir.
+        La timeline sí anda sobre HTTP, pero pagina de lo nuevo a lo viejo y no
+        acepta un rango: llegar a 2019 costó 210 pedidos por cuenta cuando se
+        midió, con la cuota en 50 cada quince minutos.
         """
-        variables = {"userId": user_id, "count": 100,
-                     "includePromotedContent": False, "withVoice": False}
-        if cursor:
-            variables["cursor"] = cursor
-        data = self._pedir("UserTweets", variables)
-        return self._leer(data)
+        raise NotImplementedError(
+            "enumerar el catálogo de una cuenta necesita búsqueda, y la "
+            "búsqueda necesita un navegador real; ver el README del módulo")
 
-    def _leer(self, data: dict) -> tuple[list[Tweet], str | None]:
-        raiz = (((data.get("user") or {}).get("result") or {})
-                .get("timeline") or {}).get("timeline") or {}
-        tweets: list[Tweet] = []
+    def respuestas(self, tweet_id: str) -> Iterator[Respuesta]:
+        """Las respuestas a un tweet, paginando la conversación.
+
+        Es la operación que más se llama de todas, y por suerte es la de cuota
+        más holgada: 150 cada quince minutos contra las 50 de las timelines.
+        """
+        cursor = None
+        while True:
+            variables = {
+                "focalTweetId": tweet_id,
+                "with_rux_injections": False,
+                "includePromotedContent": False,
+                "withCommunity": True,
+                "withQuickPromoteEligibilityTweetFields": True,
+                "withBirdwatchNotes": True,
+                "withVoice": True,
+                "withV2Timeline": True,
+            }
+            if cursor:
+                variables["cursor"] = cursor
+            lote, cursor = self._leer(self._pedir("TweetDetail", variables), tweet_id)
+            yield from lote
+            # Sin cursor no hay más. Sin nada nuevo tampoco: es la guarda contra
+            # un cursor que se devuelve a sí mismo y deja el bucle girando.
+            if not cursor or not lote:
+                return
+
+    # ── Parseo ───────────────────────────────────────────────────────────────
+
+    def _leer(self, data: dict, raiz_id: str) -> tuple[list[Respuesta], str | None]:
+        """Las respuestas de una página y el cursor para seguir.
+
+        El tweet raíz se descarta: es publicación de la cuenta, va como nombre
+        del hilo y no como mensaje.
+        """
+        timeline = (data.get("threaded_conversation_with_injections_v2")
+                    or data.get("threaded_conversation_with_injections") or {})
+        respuestas: list[Respuesta] = []
         siguiente = None
 
-        for instruccion in raiz.get("instructions") or []:
+        for instruccion in timeline.get("instructions") or []:
             for entrada in instruccion.get("entries") or []:
                 contenido = entrada.get("content") or {}
                 tipo = contenido.get("entryType") or contenido.get("__typename")
+                ident = entrada.get("entryId") or ""
 
                 if tipo == "TimelineTimelineCursor":
-                    # El de abajo es el que sigue hacia el pasado.
                     if contenido.get("cursorType") == "Bottom":
                         siguiente = contenido.get("value")
                 elif tipo == "TimelineTimelineItem":
-                    t = self._tweet(contenido.get("itemContent") or {})
-                    if t:
-                        tweets.append(t)
+                    if not ident.startswith("tweet-"):
+                        continue
+                    r = self._respuesta(contenido.get("itemContent") or {}, raiz_id)
+                    if r:
+                        respuestas.append(r)
                 elif tipo == "TimelineTimelineModule":
-                    # Un hilo que la cuenta se escribió a sí misma viene
-                    # agrupado. Sus mensajes son mensajes igual.
+                    # **Sólo los módulos de conversación.** X mete además un
+                    # `tweetdetailrelatedtweets` con tweets que recomienda, que
+                    # no son respuestas a nada: tragarlos metería contenido
+                    # ajeno en el hilo sin que nadie lo note.
+                    if not ident.startswith("conversationthread-"):
+                        continue
                     for item in contenido.get("items") or []:
-                        t = self._tweet(((item.get("item") or {})
-                                         .get("itemContent")) or {})
-                        if t:
-                            tweets.append(t)
+                        dentro = (item.get("item") or {}).get("itemContent") or {}
+                        if dentro.get("cursorType") == "Bottom":
+                            siguiente = siguiente or dentro.get("value")
+                            continue
+                        r = self._respuesta(dentro, raiz_id)
+                        if r:
+                            respuestas.append(r)
 
-        return tweets, siguiente
+        return respuestas, siguiente
 
-    def _tweet(self, item: dict) -> Tweet | None:
-        """Un tweet, o `None` si es un retweet o no se lo puede fechar."""
+    def _respuesta(self, item: dict, raiz_id: str) -> Respuesta | None:
         res = (item.get("tweet_results") or {}).get("result") or {}
-        # Los tweets con restricciones de visibilidad vienen envueltos.
         if res.get("__typename") == "TweetWithVisibilityResults":
             res = res.get("tweet") or {}
-
         legacy = res.get("legacy") or {}
         if not legacy:
             return None
 
-        # Los retweets se descartan acá y no se confía en `-filter:retweets`:
-        # si el operador dejara de aplicarse, el corpus se llenaría de texto
-        # ajeno duplicado sin que nadie lo note.
+        ident = res.get("rest_id") or legacy.get("id_str")
+        if not ident or str(ident) == str(raiz_id):
+            return None
+
+        # Los retweets se descartan acá y no se confía en ningún operador: si
+        # dejara de aplicarse, el corpus se llenaría de texto ajeno duplicado
+        # sin que nadie lo note.
         if legacy.get("retweeted_status_result") or \
                 (legacy.get("full_text") or "").startswith("RT @"):
             self._retweets += 1
             return None
 
         fecha = _utc(legacy.get("created_at"))
-        ident = res.get("rest_id") or legacy.get("id_str")
-        if fecha is None or not ident:
+        if fecha is None:
             return None
 
         # Arriba de 280 caracteres el texto completo viaja aparte y `full_text`
@@ -313,30 +342,8 @@ class ClienteSesion:
                 .get("result") or {}).get("text")
         if nota:
             self._largos += 1
-        texto = recomponer(nota or legacy.get("full_text") or "").strip()
-        if not texto:
+        texto = nota or legacy.get("full_text") or ""
+        if not texto.strip():
             return None
 
-        return Tweet(id=str(ident), texto=texto, fecha=fecha)
-
-    # ── Lo que todavía no ────────────────────────────────────────────────────
-
-    def poblacion(self, ventana: Ventana) -> dict[str, list[Usuario]]:
-        """Pendiente: necesita búsqueda, y la búsqueda necesita un navegador.
-
-        Verificado el 2026-09-12: `SearchTimeline` contesta 404 con cuerpo vacío
-        desde un cliente HTTP. Repitiendo la petición del navegador **tal cual**
-        —con `x-client-transaction-id` y las cookies de Cloudflare— contesta 200,
-        así que lo único que falta son esos tres controles anti-automatización.
-        Generarlos es reimplementar el JavaScript ofuscado de X y no se va a
-        hacer: la vía es un navegador real que los produzca por su cuenta.
-        """
-        raise NotImplementedError(
-            "armar la población necesita búsqueda, y la búsqueda necesita "
-            "un navegador real; ver el README del módulo")
-
-    def tweets(self, handles: list[str], dia: str) -> Iterable[Tweet]:
-        """Pendiente de decidir cómo se recorre: la timeline pagina de lo nuevo
-        a lo viejo, así que llegar a una ventana lejana cuesta atravesar todo lo
-        posterior. Se resuelve con el primer usuario medido de verdad."""
-        raise NotImplementedError("falta decidir el recorrido de las timelines")
+        return Respuesta(id=str(ident), texto=texto, fecha=fecha)

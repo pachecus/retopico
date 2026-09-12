@@ -1,100 +1,115 @@
 # lib/scrapers/x
 
-El foro es un **departamento**, el hilo un **día** y los mensajes son los tweets
-que esa gente escribió ese día. Los departamentos se leen de `forum`:
-`external_id_f` es el nombre —`Montevideo`, `Sin especificar`— y se compara sin
-distinguir mayúsculas.
+El foro es una **cuenta**, el hilo un **tweet** de esa cuenta y los mensajes las
+**respuestas** a ese tweet. Las cuentas se leen de `forum`: `external_id_f` es
+el handle —acepta `elpaisuy`, `@elpaisuy` y `x.com/elpaisuy`— y `name_f` el
+nombre que devuelve la fuente.
 
-**Usa `recorrer()`**, a diferencia de Reddit. La unidad que se le pide a X es
-exactamente el par que se guarda —la gente de un departamento en un día—, así
-que el hilo se cierra apenas termina su consulta.
+Es la misma forma que las otras redes —canal/video/comentarios en YouTube,
+subreddit/post/comentarios en Reddit— así que X no es la rara del conjunto y las
+comparaciones entre redes no necesitan asteriscos.
 
-## Por qué el hilo es un día
+**Usa `recorrer()`.**
 
-En las otras cuatro redes el hilo es una conversación. Acá no se puede: nosotros
-bajamos los tweets **de nuestra población**, y cuando alguien le responde a un
-medio o a un extranjero la raíz de esa conversación no es nuestra. Tendríamos un
-solo lado del diálogo, cientos de miles de hilos de un mensaje y sin título.
+## El tweet raíz no es un mensaje
 
-Agrupar por día es ser literal sobre lo que se puede observar. El costo es que
-nada que cuente «por hilo» es comparable con las otras redes, y que `thread_dt`
-pasaría a significar «tópicos por departamento y día».
+Es publicación de la cuenta, no conversación, y va como `name_t` del hilo —igual
+que el título de un video no es un comentario. Las cuentas semilla son medios,
+intendencias y organismos: si su texto entrara al corpus, el modelo encontraría
+tópicos que son lenguaje de redacción y no habla de nadie.
 
-**Está pendiente de medir** qué fracción de los tweets recolectados comparte
-`conversation_id` con otro tweet también recolectado. Si da alto, la decisión se
-reabre.
+## El catálogo existe, y está en el conteo de respuestas
 
-## Cómo se saltea sin catálogo
+`external_rev_t` es el `reply_count` que la fuente declara para cada tweet. Si
+no se movió, el hilo está al día y se saltea sin abrirlo.
 
-X no dice cuántos tweets tiene un día antes de pedirlo, así que no hay catálogo
-del que sacar `external_rev_t`. En vez de eso, `hilos()` **enumera** los días del
-año y declara cerrado todo el que ya pasó: un día terminado no puede recibir
-tweets nuevos, que es lo mismo que ya afirma `ventana_del_corpus` cuando dice que
-un año cerrado cierra de verdad.
+No hace falta sumarle la fecha del último, como sí en GameOver: allá el conteo
+no se mueve si borran uno y entra otro, pero X **recalcula** el conteo en vez de
+acumularlo, así que ese caso también lo mueve.
 
-Así saltear un día ya bajado cuesta **cero pedidos**. Lo que no se detecta son
-los borrados posteriores; se asume a propósito.
+Un hilo con `reply_count` en cero se cierra **sin gastar un solo pedido**. Como
+la mayoría de los tweets no tienen respuestas, ahí se va la mayor parte del
+catálogo gratis.
 
-## La población
+El conteo declarado y lo que se baja **no coinciden exactamente**: el de X
+incluye respuestas borradas, ocultas o de cuentas protegidas. No importa, porque
+la revisión se compara contra la guardada y no contra lo recolectado.
 
-No sale de `forum` ni de ningún archivo: se arma contra X en cada ventana.
+## Qué entra al corpus
 
-> Cuentas que respondieron o mencionaron a un conjunto semilla de cuentas
-> uruguayas **durante esa ventana**, y cuyo perfil declara Uruguay.
+Las respuestas de **cualquiera**, sea de donde sea. El corpus es la conversación
+alrededor de cuentas uruguayas, no el habla de uruguayos: filtrar por
+nacionalidad exigiría leer el perfil de cada uno y llevar registro de quién es
+quién, que es justo lo que el esquema evita.
 
-Se rearma por ventana para que el corpus no envejezca: quien se hizo cuenta en
-2023 entra en la ventana 2023. Lo que **no** se toca entre ventanas es el
-conjunto semilla — agregarle cuentas después obligaría a recolectar de nuevo los
-años ya hechos, porque si no los nuevos quedarían pescados con una red más
-grande y eso aparece como crecimiento falso de los tópicos.
+A las respuestas se les saca la ristra de menciones del arranque —`@cuenta @otra`
+con la que X abre toda respuesta— porque son ruteo y no contenido. Sin eso el
+modelo encontraría «tópicos» que son gente contestándole al mismo.
 
-Las semillas quedan **afuera** del corpus: son el instrumento para encontrar
-gente, no parte de él. Una cuenta institucional publica comunicados, no conversa.
+Los retweets se descartan al parsear, no confiando en ningún operador de
+búsqueda: si dejara de aplicarse, el corpus se llenaría de texto ajeno duplicado
+sin que nadie lo note.
 
-Como armarla cuesta miles de pedidos, el cliente la cachea por ventana y tiene
-que ser reanudable.
+## Cómo se habla con X
 
-## Qué se recolecta y qué no
+`cliente_sesion.py` usa la API interna del sitio con las cookies de una sesión
+iniciada a mano, que se guardan en `x_session.json` (gitignoreado).
 
-Se obtienen las respuestas que **escribe** la población, porque una respuesta es
-un tweet como cualquier otro. No se obtienen las que **recibe** de gente de
-afuera: no son habla uruguaya. Las de adentro llegan por su propia cuenta.
+| operación | anda por HTTP | cuota |
+|---|---|---|
+| resolver una cuenta | **sí** | 150 / 15 min |
+| respuestas a un tweet | **sí** | 150 / 15 min |
+| enumerar los tweets de una cuenta en una ventana | **no** | 50 / 15 min |
 
-Los retweets se descartan en el cliente: son texto ajeno copiado tal cual, y si
-entraran el `Counter` de `insertar_mensajes` conservaría fielmente cada copia.
+La tercera necesita búsqueda, y X la protege con un token que calcula su propio
+JavaScript más cookies de Cloudflare. Reimplementar eso es evasión de detección
+y no se hace: la vía es un navegador real que los genere por su cuenta.
 
-## Lo que hay que verificar contra datos reales
+**Probado el 2026-09-12:** Playwright headless, con las cookies inyectadas en el
+contexto y escuchando las respuestas de red, pasa sin que Cloudflare desafíe y
+devuelve el mismo JSON. Así que el contenedor no necesita display virtual.
 
-`cliente.py` decide quién es uruguayo y de qué departamento con una tabla
-heurística sobre el texto libre del perfil. Se hace en dos pasos —primero la
-nacionalidad con señales inequívocas, después el departamento— porque «Florida»
-a secas es Estados Unidos mucho más seguido que Uruguay.
+## La cuota manda
 
-`Usuario` conserva el texto crudo justamente para poder auditar la clasificación
-después. Dos cosas a medir con el primer año bajado:
+50 pedidos cada 15 minutos son **uno cada 18 segundos**: la restricción nunca fue
+la pausa de cortesía. Una franja de dos horas da unos 400 pedidos.
 
-- Qué porcentaje cae en `Sin especificar`. Es probable que sea el grupo más
-  grande, y ahí parte de la ventaja de partir por departamento se pierde.
-- Qué cuentas aportan más volumen, para detectar institucionales chicas que se
-  hayan colado en la población.
+Medido: recorrer la timeline de una cuenta hacia atrás hasta 2019 cuesta ~210
+pedidos, porque no acepta un rango de fechas. Por eso el catálogo sale de la
+búsqueda, que va directo al día pedido.
+
+## Las cuentas semilla
+
+Van en `forum`, cargadas a mano desde «Corpus y foros», igual que los subreddits
+y los canales. **El reparto por categoría importa más que cuáles sean**: si los
+medios generalistas pesan de más, el corpus termina siendo de gente que sigue
+noticias.
+
+El conjunto se reparte entre medios, radios, servicios cotidianos —INUMET, UTE,
+OSE, transporte: ahí responde gente común por el corte de luz o el ómnibus que no
+vino, que es la mejor corrección al sesgo—, deportes, las intendencias, organismos
+del Estado, partidos, cultura y cuentas populares no noticiosas.
+
+Agregar cuentas **después** de haber recolectado una ventana obliga a rehacerla:
+si no, los años nuevos quedarían pescados con una red más grande que los viejos y
+eso aparece como crecimiento falso de los tópicos.
 
 ## Sobre la procedencia
 
-X no tiene ninguna vía sancionada para esto. La API oficial pasó a pago por uso
-en febrero de 2026, la búsqueda de archivo completo pide un contrato Enterprise,
-y el tier académico no existe desde 2023. El archivo público de Archive Team, que
-era la alternativa, dejó de estar disponible.
+X no tiene ninguna vía sancionada para esto. La API oficial pasó a pago por uso en
+febrero de 2026, la búsqueda de archivo completo pide un contrato Enterprise, y el
+tier académico no existe desde 2023. El archivo público de Archive Team, que era
+la alternativa, dejó de estar disponible para todo el mundo.
 
 Recolectar con una sesión va contra los términos de servicio de X, y a diferencia
-de Reddit —donde el proyecto consume un archivo publicado por terceros— acá el
-que recolecta es el proyecto. **Es una decisión metodológica tomada a conciencia
-y tiene que quedar escrita en la tesis**, junto con el hecho que la respalda: el
-corpus no guarda autor, porque la tabla `messages` no tiene dónde.
+de Reddit —donde el proyecto consume un archivo publicado por terceros— acá el que
+recolecta es el proyecto. **Es una decisión metodológica tomada a conciencia y
+tiene que quedar escrita en la tesis**, junto con el hecho que la respalda: el
+corpus no guarda autor, porque `messages` no tiene dónde.
 
 La cuenta que se usa es dedicada al proyecto, no personal.
 
 ## Pendiente
 
-- `cliente_sesion.py`, que es lo que habla con X. Sin él `ejecutar` levanta
-  `ImportError`, a propósito: es preferible a registrar un scraper que no corre.
-- La fila en `social_media`, el alta en `registro.py` y el schedule de las 11:00.
+- `publicaciones()` en `cliente_sesion.py`: el catálogo por navegador.
+- La fila en `social_media`, el alta en `registro.py` y el schedule.
