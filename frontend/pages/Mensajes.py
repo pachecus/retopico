@@ -102,6 +102,44 @@ def cargar_redes_sociales():
     return data
 
 
+def cargar_snapshots():
+    """Catálogo de snapshots para el combobox de filtro opcional."""
+    data, err = fetch("/snapshots")
+    if err or not data:
+        return []
+    return data
+
+
+def descargar_csv_completo(params: dict, timeout: int = 300):
+    """
+    Pide a `/mensajes/exportar` el universo COMPLETO de mensajes que cumplen
+    los filtros dados (sin el límite de la muestra) y devuelve los bytes del
+    CSV listos para `st.download_button`.
+
+    A diferencia de `fetch()`, acá no se espera JSON: la API devuelve
+    `text/csv` en streaming, así que se lee el contenido crudo de la
+    respuesta. El timeout es más generoso que el resto de la página porque el
+    universo completo (sin tope de cantidad) puede ser mucho más grande que
+    cualquier muestra.
+    """
+    try:
+        r = requests.get(f"{API_BASE}/mensajes/exportar", params=params, timeout=timeout, stream=True)
+        r.raise_for_status()
+        return r.content, None
+    except requests.exceptions.ConnectionError:
+        return None, f"No se puede conectar a la API en `{API_BASE}`."
+    except requests.exceptions.Timeout:
+        return None, f"La API tardó más de {timeout}s en responder (timeout)."
+    except requests.exceptions.HTTPError as e:
+        try:
+            detalle = e.response.json().get("detail", e.response.text)
+        except Exception:
+            detalle = e.response.text
+        return None, f"Error {e.response.status_code}: {detalle}"
+    except requests.exceptions.RequestException as e:
+        return None, f"Error de red al consultar la API: {e}"
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def contar_mensajes_cacheado(params_tuple: tuple):
     """
@@ -130,6 +168,7 @@ st.markdown(
 st.divider()
 
 redes_sociales = cargar_redes_sociales()
+snapshots = cargar_snapshots()
 
 tab_muestreo, tab_stats = st.tabs(["🎲 Muestreo", "📊 Estadísticas"])
 
@@ -146,7 +185,7 @@ with tab_muestreo:
     # Fecha y red social viven FUERA del form a propósito: así Streamlit
     # re-ejecuta la página en cuanto el usuario los toca y podemos consultar
     # /mensajes/conteo en vivo, sin esperar a que aprete "Muestrear".
-    col_f1, col_f2 = st.columns([1, 1])
+    col_f1, col_f2, col_f3 = st.columns([1, 1, 1])
 
     with col_f1:
         hoy = date.today()
@@ -164,6 +203,18 @@ with tab_muestreo:
             st.caption("ℹ️ No se pudo cargar el catálogo de redes sociales.")
             red_social_sel = "Todas"
 
+    with col_f3:
+        if snapshots:
+            opciones_ss = ["Ninguno"] + [snap["name_ss"] for snap in snapshots]
+            snapshot_sel = st.selectbox(
+                "Snapshot (opcional)",
+                opciones_ss,
+                help="Acota el universo a los mensajes que existían al momento de ese snapshot.",
+            )
+        else:
+            st.caption("ℹ️ No hay snapshots fijados todavía.")
+            snapshot_sel = "Ninguno"
+
     # date_input puede devolver una sola fecha si el usuario todavía no
     # terminó de elegir el rango; en ese caso no filtramos por fecha.
     fecha_inicio = fecha_fin = None
@@ -179,6 +230,13 @@ with tab_muestreo:
             None,
         )
 
+    id_ss = None
+    if snapshot_sel != "Ninguno" and snapshots:
+        id_ss = next(
+            (snap["id_ss"] for snap in snapshots if snap["name_ss"] == snapshot_sel),
+            None,
+        )
+
     if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
         st.error("La fecha de inicio no puede ser posterior a la fecha de fin.")
         cantidad_disponible = 0
@@ -190,6 +248,8 @@ with tab_muestreo:
             params_conteo["fecha_fin"] = fecha_fin.isoformat()
         if id_sm is not None:
             params_conteo["id_sm"] = id_sm
+        if id_ss is not None:
+            params_conteo["id_ss"] = id_ss
 
         with st.spinner("Calculando mensajes disponibles..."):
             conteo, err_conteo = contar_mensajes_cacheado(tuple(sorted(params_conteo.items())))
@@ -250,6 +310,8 @@ with tab_muestreo:
             params["fecha_fin"] = fecha_fin.isoformat()
         if id_sm is not None:
             params["id_sm"] = id_sm
+        if id_ss is not None:
+            params["id_ss"] = id_ss
 
         with st.spinner("Muestreando mensajes..."):
             # Timeout más generoso que el default: aunque la query ya está
@@ -308,13 +370,60 @@ with tab_muestreo:
                     unsafe_allow_html=True,
                 )
 
-        csv = df.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            "⬇️ Descargar muestra (CSV)",
-            data=csv,
-            file_name="muestreo_mensajes.csv",
-            mime="text/csv",
-        )
+        csv_muestra = df.to_csv(index=False).encode("utf-8")
+        col_desc1, col_desc2 = st.columns([1, 1])
+
+        with col_desc1:
+            st.download_button(
+                "⬇️ Descargar muestra (CSV)",
+                data=csv_muestra,
+                file_name="muestreo_mensajes.csv",
+                mime="text/csv",
+                use_container_width=True,
+                help="Solo los mensajes que se ven arriba (la muestra al azar de la última corrida).",
+            )
+
+        with col_desc2:
+            # A diferencia de la muestra, esto trae TODO el universo que
+            # cumple los filtros actuales (fecha, red social y snapshot),
+            # sin el tope de la cantidad muestreada. Se resuelve en dos
+            # pasos: un botón dispara la descarga completa desde la API y
+            # guarda los bytes en sesión, recién ahí se puede mostrar el
+            # `download_button` real (necesita los datos ya listos al
+            # momento de renderizarse).
+            if st.button(
+                "📦 Preparar descarga completa (CSV)",
+                use_container_width=True,
+                help="Trae TODOS los mensajes que cumplen el filtro actual, no solo la muestra.",
+            ):
+                params_exportacion = {}
+                if fecha_inicio:
+                    params_exportacion["fecha_inicio"] = fecha_inicio.isoformat()
+                if fecha_fin:
+                    params_exportacion["fecha_fin"] = fecha_fin.isoformat()
+                if id_sm is not None:
+                    params_exportacion["id_sm"] = id_sm
+                if id_ss is not None:
+                    params_exportacion["id_ss"] = id_ss
+
+                with st.spinner("Exportando el universo completo de mensajes..."):
+                    csv_completo, err_exportacion = descargar_csv_completo(params_exportacion)
+
+                if err_exportacion:
+                    st.error(err_exportacion)
+                    st.session_state.pop("exportacion_csv", None)
+                else:
+                    st.session_state["exportacion_csv"] = csv_completo
+
+            csv_completo = st.session_state.get("exportacion_csv")
+            if csv_completo:
+                st.download_button(
+                    "⬇️ Descargar CSV completo",
+                    data=csv_completo,
+                    file_name="mensajes_exportados.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — ESTADÍSTICAS
