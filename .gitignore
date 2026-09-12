@@ -5,6 +5,10 @@ __pycache__/
 backups/
 # Dumps de Reddit: cientos de MB, estáticos y reproducibles. Se bajan aparte.
 dumps/
+# Padrones de X: son listas de personas reales con su handle y su ubicación.
+# El corpus a propósito no guarda autor —`messages` no tiene dónde— así que
+# versionar esto metería por la ventana lo que el esquema deja afuera.
+padrones/
 
 *.pyc
 *.sql
