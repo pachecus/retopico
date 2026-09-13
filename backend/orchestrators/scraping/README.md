@@ -2,7 +2,8 @@
 
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
 logs. El ejecutor despacha a `lib/scrapers` según la red social del job.
-**Portados hasta ahora: YouTube y GameOver Uruguay**; las otras cuatro redes no.
+**Portados hasta ahora: YouTube, GameOver Uruguay, Reddit y UruguayMilitaria**;
+faltan Forobolso y X.
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
