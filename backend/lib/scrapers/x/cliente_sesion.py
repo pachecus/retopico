@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -49,9 +49,21 @@ TIMEOUT_SEGUNDOS = 45
 REINTENTOS = 3
 TRANSITORIOS = (500, 502, 503, 504)
 
-# Cuántos pedidos dejar sin usar antes de cortar. Apurar el último margen es lo
+# Cuántos pedidos dejar sin usar antes de parar. Apurar el último margen es lo
 # que hace que la cuenta arranque la corrida siguiente sin nada.
 RESERVA = 5
+
+# La cuota de X se repone sola cada quince minutos, y la respuesta dice en qué
+# segundo exacto. Cuando se agota **no hay que abandonar la corrida**: si el
+# reset cae dentro de la franja, conviene esperarlo y seguir.
+#
+# Medido: la primera corrida real gastó los 150 pedidos en seis minutos y cerró,
+# dejando sin usar el 88% de la franja. Con la espera, una franja de dos horas
+# entra en ocho ventanas de cuota en vez de una.
+ESPERA_MAX_SEGUNDOS = 16 * 60
+
+# Unos segundos de más, porque el reloj de X y el nuestro no son el mismo.
+MARGEN_RESET = 5
 
 
 class SesionVencida(base.ScraperInterrumpido):
@@ -90,6 +102,37 @@ def _utc(cuando: str) -> datetime | None:
     return d.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def aguardar_cuota(log, corrida, op: str, reset: float, restantes: int) -> None:
+    """Duerme hasta que X reponga la cuota, o corta si no da el tiempo.
+
+    Esperar y no abandonar es lo que hace que una franja rinda: la cuota se
+    repone cada quince minutos, así que una franja de dos horas entra en ocho
+    ventanas. Se corta sólo cuando el reset cae **después** del plazo, porque
+    ahí esperar sería dormir hasta que el orquestador nos mate igual.
+
+    La usan las dos vías —la HTTP y la del navegador— porque las dos tienen su
+    propia cuota y las dos chocan.
+    """
+    espera = reset - time.time() + MARGEN_RESET
+    if espera <= 0:
+        # Ya se repuso y el contador de la respuesta venía viejo.
+        return
+    if espera > ESPERA_MAX_SEGUNDOS:
+        raise base.CuotaAgotada(
+            f"{op} pide esperar {espera / 60:.0f} min, más de lo que dura una "
+            f"ventana: algo no cierra")
+
+    plazo = corrida.plazo if corrida is not None else None
+    if plazo is not None and datetime.now() + timedelta(seconds=espera) >= plazo:
+        raise base.CuotaAgotada(
+            f"se agotó {op} y el reset cae después de la franja "
+            f"({espera / 60:.1f} min)")
+
+    log.info("esperando_cuota", operacion=op, segundos=round(espera),
+             restantes=restantes)
+    time.sleep(espera)
+
+
 class ClienteSesion:
     """Una sesión contra la API interna, con pausa de cortesía y cuota."""
 
@@ -103,14 +146,20 @@ class ClienteSesion:
         self._pedidos = 0
         self._retweets = 0
         self._largos = 0
-        self._restantes: int | None = None
+        self._esperas = 0
+        self._segundos_esperando = 0.0
+        # Por operacion: X lleva un contador separado para cada una, y esperar
+        # el reset de una porque se agoto la otra seria tirar minutos.
+        self._cuota: dict[str, tuple[int, float]] = {}
 
     def metricas(self) -> dict:
         return {
             "requests": self._pedidos,
             "retweets_descartados": self._retweets,
             "respuestas_largas": self._largos,
-            "cuota_restante": self._restantes,
+            "esperas_de_cuota": self._esperas,
+            "segundos_esperando_cuota": round(self._segundos_esperando),
+            "cuota_restante": {k: v[0] for k, v in self._cuota.items()},
         }
 
     # ── Transporte ───────────────────────────────────────────────────────────
@@ -166,7 +215,7 @@ class ClienteSesion:
                 self._ultimo = time.monotonic()
                 self._pedidos += 1
 
-            self._anotar_cuota(cabeceras)
+            self._anotar_cuota(op, cabeceras)
 
             if estado in (401, 403):
                 raise SesionVencida(f"X contestó {estado} en {op}: la sesión ya no sirve")
@@ -190,16 +239,28 @@ class ClienteSesion:
 
         raise ErrorDeFuente(f"{op} agotó los reintentos")
 
-    def _anotar_cuota(self, cabeceras) -> None:
-        """X dice en cada respuesta cuánto queda. Cortar antes de agotarlo deja
-        la cuenta en mejores condiciones para la corrida siguiente."""
+    def _anotar_cuota(self, op: str, cabeceras) -> None:
+        """Anota lo que queda y, si se acabó, espera el reset o corta.
+
+        Esperar y no abandonar es lo que hace que una franja rinda: la cuota se
+        repone cada quince minutos, así que una franja de dos horas entra en
+        ocho ventanas. Se corta sólo cuando el reset cae **después** del plazo,
+        porque ahí esperar sería dormir hasta que el orquestador nos mate igual.
+        """
         try:
-            self._restantes = int(cabeceras.get("x-rate-limit-remaining"))
+            restantes = int(cabeceras.get("x-rate-limit-remaining"))
+            reset = float(cabeceras.get("x-rate-limit-reset"))
         except (TypeError, ValueError):
             return
-        if self._restantes <= RESERVA:
-            raise base.CuotaAgotada(
-                f"quedan {self._restantes} pedidos de la ventana de X")
+        self._cuota[op] = (restantes, reset)
+        if restantes > RESERVA:
+            return
+
+        antes = time.time()
+        aguardar_cuota(self._log, self._corrida, op, reset, restantes)
+        if time.time() > antes:
+            self._esperas += 1
+            self._segundos_esperando += time.time() - antes
 
     # ── La interfaz ──────────────────────────────────────────────────────────
 

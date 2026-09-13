@@ -22,7 +22,8 @@ from typing import Iterator
 
 from .. import base
 from .cliente import ErrorDeFuente, Publicacion, Ventana
-from .cliente_sesion import RUTA_SESION, ClienteSesion, SesionVencida, _sesion
+from .cliente_sesion import (RUTA_SESION, ClienteSesion, SesionVencida,
+                             _sesion, aguardar_cuota)
 
 BUSQUEDA = "https://x.com/search"
 
@@ -71,6 +72,7 @@ class ClienteNavegador:
         self._scrolls = 0
         self._respuestas = 0
         self._incompletos = 0
+        self._esperas = 0
 
     def metricas(self) -> dict:
         return {
@@ -78,6 +80,7 @@ class ClienteNavegador:
             "scrolls": self._scrolls,
             "respuestas_de_busqueda": self._respuestas,
             "tramos_incompletos": self._incompletos,
+            "esperas_de_cuota": self._esperas,
         }
 
     # ── Ciclo de vida ────────────────────────────────────────────────────────
@@ -186,6 +189,7 @@ class ClienteNavegador:
         pagina = ctx.new_page()
         recogidos: dict[str, Publicacion] = {}
         estados: list[int] = []
+        resets: list[float] = []
         self._consultas += 1
 
         def al_responder(resp):
@@ -193,6 +197,10 @@ class ClienteNavegador:
                 return
             self._respuestas += 1
             estados.append(resp.status)
+            try:
+                resets.append(float(resp.headers.get("x-rate-limit-reset")))
+            except (TypeError, ValueError):
+                pass
             try:
                 cuerpo = resp.json()
             except Exception:
@@ -243,6 +251,14 @@ class ClienteNavegador:
         # el tramo quedaría dado por cubierto para siempre.
         if not recogidos:
             if 429 in estados:
+                # La cuota de la búsqueda es aparte y más chica: 50 cada quince
+                # minutos. Se espera el reset igual que en la vía HTTP, y quien
+                # llama reintenta el mismo tramo.
+                if resets:
+                    self._esperas += 1
+                    aguardar_cuota(self._log, self._corrida, "SearchTimeline",
+                                   max(resets), 0)
+                    return self._buscar(consulta)
                 raise base.CuotaAgotada("X cortó la búsqueda por límite de uso")
             malos = [e for e in estados if e != 200]
             if malos:
