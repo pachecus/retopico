@@ -161,12 +161,22 @@ def ejecutar(session, id_sm: int, log, plazo: datetime | None = None,
     INTERRUPTED es que no alcanzó la franja o que X cortó por límite de uso; el
     reset de las 00:30 lo devuelve a READY para seguir donde quedó.
     """
+    creado = {}
+
     def armar(corrida: base.Corrida) -> AdaptadorX:
         if armar_cliente is not None:
             cliente = armar_cliente(corrida)
         else:
-            from .cliente_sesion import ClienteSesion
-            cliente = ClienteSesion(log, corrida)
+            from .cliente_navegador import ClienteX
+            cliente = ClienteX(log, corrida)
+        creado["cliente"] = cliente
         return AdaptadorX(cliente, corrida)
 
-    base.correr(session, id_sm, log, plazo, armar)
+    try:
+        base.correr(session, id_sm, log, plazo, armar)
+    finally:
+        # Pase lo que pase: un Chromium que queda vivo se come la memoria del
+        # contenedor hasta que alguien lo note.
+        cliente = creado.get("cliente")
+        if hasattr(cliente, "cerrar"):
+            cliente.cerrar()
