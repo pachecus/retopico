@@ -4,6 +4,7 @@ Se usan igual en Scraping y en Tareas, así que se definen una sola vez.
 """
 
 from datetime import datetime
+from html import escape
 
 import streamlit as st
 
@@ -115,12 +116,14 @@ def render_log(lineas: list[dict], vacio: str = "Todavía no hay líneas.") -> N
             for k, v in linea.items()
             if k not in ("ts", "level", "event")
         )
+        # `extras` arrastra texto del corpus: el scraper loguea el título del
+        # hilo y el nombre del foro.
         filas.append(
             f"<div class='log-linea'>"
-            f"<span class='log-ts'>{ts}</span> "
-            f"<span style='color:{color};font-weight:600'>{nivel:<7}</span> "
-            f"<span class='log-event'>{evento}</span> "
-            f"<span class='log-campo'>{extras}</span>"
+            f"<span class='log-ts'>{escape(ts)}</span> "
+            f"<span style='color:{color};font-weight:600'>{escape(nivel):<7}</span> "
+            f"<span class='log-event'>{escape(evento)}</span> "
+            f"<span class='log-campo'>{escape(extras)}</span>"
             f"</div>"
         )
 

@@ -12,6 +12,7 @@ Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`).
 import os
 import sys
 from datetime import date, timedelta
+from html import escape
 
 import pandas as pd
 import plotly.express as px
@@ -361,10 +362,10 @@ with tab_muestreo:
                     f"""
                     <div class='mensaje-card'>
                         <div class='meta'>
-                            #{m['id_m']} &nbsp;|&nbsp; {m['red_social']} &nbsp;›&nbsp;
-                            {m['foro']} &nbsp;›&nbsp; {m['thread']} &nbsp;|&nbsp; {m['fecha']}
+                            #{m['id_m']} &nbsp;|&nbsp; {escape(str(m['red_social']))} &nbsp;›&nbsp;
+                            {escape(str(m['foro']))} &nbsp;›&nbsp; {escape(str(m['thread']))} &nbsp;|&nbsp; {escape(str(m['fecha']))}
                         </div>
-                        <div class='texto'>{m['mensaje']}</div>
+                        <div class='texto'>{escape(str(m['mensaje']))}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,

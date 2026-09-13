@@ -1,7 +1,6 @@
 """Qué scraper corresponde a cada red social."""
 
-from . import youtube
-
+from . import gameover, reddit, youtube
 
 class ScraperNoRegistrado(Exception):
     """No hay scraper para esa red."""
@@ -10,6 +9,8 @@ class ScraperNoRegistrado(Exception):
 # La clave es el `name_sm` de la red, normalizado. No el `service_s`: ese se
 # escribe a mano en el frontend y es sólo una etiqueta.
 SCRAPERS: dict = {
+    reddit.RED: reddit.ejecutar,
+    gameover.RED: gameover.ejecutar,
     youtube.RED: youtube.ejecutar,
 }
 

@@ -9,3 +9,7 @@
 # sin eso una request colgada deja el proceso esperando para siempre.
 google-api-python-client==2.199.0
 httplib2==0.32.0
+
+# GameOver Uruguay. Scraping de HTML plano: sin API ni keys.
+requests==2.32.5
+beautifulsoup4==4.14.2
