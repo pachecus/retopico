@@ -23,6 +23,10 @@
 # ejemplo binds adicionales ("--bind /otro/disco:/otro/disco"). Se expande
 # sin comillas, así que no uses espacios dentro de un mismo bind.
 #
+# LOGS_DIR (opcional): dónde `lib.joblog.JobLog` escribe los `.jsonl` de la
+# corrida. Default: "<esta carpeta>/logs". El default de la librería
+# ("/app/logs") es de Docker y no sirve acá — ver más abajo.
+#
 # Este script NO crea ni instala el virtualenv por su cuenta como parte de
 # una corrida normal. Según las reglas del cluster, un entorno virtual se
 # arma pidiendo un trabajo interactivo (interactive -gn), nunca a mano en el
@@ -60,6 +64,14 @@ BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
 VENV_DIR="${SCRIPT_DIR}/.venv"
 SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
 SINGULARITY_ARGS="${SINGULARITY_ARGS:-}"
+
+# lib.joblog.JobLog escribe en $LOGS_DIR/<area>/<nombre>.jsonl, con default
+# "/app/logs" (ver lib/joblog/jsonl.py) — un default pensado para el
+# orquestador real, que corre en Docker con WORKDIR /app. Acá esa ruta no
+# existe (y, corriendo vía Singularity, tampoco sería escribible: el
+# filesystem de la imagen se monta de solo lectura). Si no viene seteada por
+# variable de entorno, la mandamos a una carpeta propia del proyecto.
+LOGS_DIR="${LOGS_DIR:-${SCRIPT_DIR}/logs}"
 
 log() {
     # Mismo estilo que main.py del orquestador real: "[YYYY-MM-DD HH:MM:SS] ...".
@@ -236,12 +248,15 @@ fi
 # heredan dentro del contenedor por default, así que esto funciona igual con
 # o sin SINGULARITY_IMAGE.
 log "arrancando ejecutor de preprocesamiento"
+log "logs en ${LOGS_DIR}"
+mkdir -p "${LOGS_DIR}"
 export PYTHONPATH="${BACKEND_DIR}"
+export LOGS_DIR
 set +e
 run_python "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
 EXIT_CODE=$?
 set -e
-unset PYTHONPATH
+unset PYTHONPATH LOGS_DIR
 
 if [[ ${EXIT_CODE} -eq 0 ]]; then
     log "corrida terminada OK"
