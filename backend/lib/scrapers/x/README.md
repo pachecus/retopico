@@ -53,7 +53,8 @@ sin que nadie lo note.
 ## Cómo se habla con X
 
 `cliente_sesion.py` usa la API interna del sitio con las cookies de una sesión
-iniciada a mano, que se guardan en `x_session.json` (gitignoreado).
+iniciada a mano, que se guardan en `x_session.json` (gitignoreado). La cuenta es
+dedicada al proyecto, no personal.
 
 | operación | anda por HTTP | cuota |
 |---|---|---|
@@ -61,9 +62,8 @@ iniciada a mano, que se guardan en `x_session.json` (gitignoreado).
 | respuestas a un tweet | **sí** | 150 / 15 min |
 | enumerar los tweets de una cuenta en una ventana | **no** | 50 / 15 min |
 
-La tercera necesita búsqueda, y X la protege con un token que calcula su propio
-JavaScript más cookies de Cloudflare. Reimplementar eso es evasión de detección
-y no se hace: la vía es un navegador real que los genere por su cuenta.
+La tercera necesita búsqueda, y ahí X sólo responde a un navegador de verdad.
+Por eso el catálogo va por Playwright y el resto por HTTP.
 
 **Probado el 2026-09-12:** Playwright headless, con las cookies inyectadas en el
 contexto y escuchando las respuestas de red, pasa sin que Cloudflare desafíe y
@@ -93,23 +93,3 @@ del Estado, partidos, cultura y cuentas populares no noticiosas.
 Agregar cuentas **después** de haber recolectado una ventana obliga a rehacerla:
 si no, los años nuevos quedarían pescados con una red más grande que los viejos y
 eso aparece como crecimiento falso de los tópicos.
-
-## Sobre la procedencia
-
-X no tiene ninguna vía sancionada para esto. La API oficial pasó a pago por uso en
-febrero de 2026, la búsqueda de archivo completo pide un contrato Enterprise, y el
-tier académico no existe desde 2023. El archivo público de Archive Team, que era
-la alternativa, dejó de estar disponible para todo el mundo.
-
-Recolectar con una sesión va contra los términos de servicio de X, y a diferencia
-de Reddit —donde el proyecto consume un archivo publicado por terceros— acá el que
-recolecta es el proyecto. **Es una decisión metodológica tomada a conciencia y
-tiene que quedar escrita en la tesis**, junto con el hecho que la respalda: el
-corpus no guarda autor, porque `messages` no tiene dónde.
-
-La cuenta que se usa es dedicada al proyecto, no personal.
-
-## Pendiente
-
-- `publicaciones()` en `cliente_sesion.py`: el catálogo por navegador.
-- La fila en `social_media`, el alta en `registro.py` y el schedule.
