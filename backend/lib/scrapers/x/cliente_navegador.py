@@ -35,8 +35,13 @@ UN_DIA = timedelta(days=1)
 ESPERA_INICIAL_MS = 6_000
 PAUSA_SCROLL_MS = 2_500
 
-# Cuántos scrolls sin tweets nuevos antes de dar el día por agotado. Dos y no
-# uno porque X a veces devuelve una tanda vacía y sigue teniendo.
+# Cuántos scrolls sin tweets nuevos antes de dejar de scrollear. Dos y no uno
+# porque X a veces devuelve una tanda vacía y sigue teniendo.
+#
+# **Que deje de traer NO significa que el tramo esté cubierto.** X corta la
+# búsqueda a cierta profundidad y devuelve sólo lo más reciente del rango: se
+# midió pedir octubre entero de una cuenta grande y recibir sólo los últimos
+# cuatro días. Quién decide si el tramo está cubierto es `_cubierto`.
 SECOS = 2
 
 # Tope de scrolls por día. Es una guarda contra un día que no termina nunca, no
@@ -48,6 +53,40 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 # Lo que pone Cloudflare cuando decide que no somos un navegador.
 MUROS = ("Just a moment", "Verifying you are human", "cf-browser-verification")
+
+
+def _cubierto(publicaciones: list[Publicacion], desde) -> bool:
+    """Si lo que vino cubre el tramo desde su principio.
+
+    La señal es el **más viejo** que devolvió la búsqueda. Si se pidió desde el
+    1 y lo más viejo es del 27, X cortó por profundidad y falta todo el medio:
+    ese tramo hay que partirlo.
+
+    Un tramo sin nada se da por cubierto: no hay nada que partir, y así los
+    períodos en que la cuenta no publicó terminan enseguida en vez de bisectarse
+    hasta el día.
+
+    Se equivoca hacia partir de más: una cuenta que de verdad no publicó en la
+    primera mitad del tramo va a hacer una consulta extra para confirmarlo.
+    Gastar pedidos es barato; perder mensajes en silencio no.
+    """
+    if not publicaciones:
+        return True
+    return publicaciones[0].fecha - desde <= UN_DIA
+
+
+def _meses(inicio, fin) -> list[tuple]:
+    """La ventana partida en tramos de a un mes, que es por donde se empieza.
+
+    Un mes y no el año entero porque un tramo demasiado grande se parte igual,
+    y cada partición cuesta una búsqueda tirada.
+    """
+    tramos, desde = [], inicio
+    while desde < fin:
+        siguiente = desde + timedelta(days=30)
+        tramos.append((desde, min(siguiente, fin)))
+        desde = siguiente
+    return tramos
 
 
 class ClienteNavegador:
@@ -62,13 +101,17 @@ class ClienteNavegador:
         self._pw = None
         self._navegador = None
         self._ctx = None
-        self._dias = 0
+        self._tramos = 0
+        self._partidos = 0
+        self._desbordados = 0
         self._scrolls = 0
         self._respuestas = 0
 
     def metricas(self) -> dict:
         return {
-            "dias_buscados": self._dias,
+            "tramos_buscados": self._tramos,
+            "tramos_partidos": self._partidos,
+            "tramos_desbordados": self._desbordados,
             "scrolls": self._scrolls,
             "respuestas_de_busqueda": self._respuestas,
         }
@@ -115,50 +158,81 @@ class ClienteNavegador:
     # ── La interfaz ──────────────────────────────────────────────────────────
 
     def publicaciones(self, handle: str, ventana: Ventana) -> Iterator[Publicacion]:
-        """Los tweets de la cuenta dentro de la ventana, día por día.
+        """Los tweets de la cuenta dentro de la ventana.
 
-        Se va por día y no por el año entero porque cada día es un punto natural
-        donde cortar: si vence la franja a mitad de un año, lo recorrido hasta
-        ahí ya fue emitido y guardado.
+        **El tramo se adapta al volumen de la cuenta.** Se arranca pidiendo un
+        mes entero; si la búsqueda se agota sola, ese mes costó un puñado de
+        pedidos y se terminó. Si en cambio llegó al tope de scrolls —o sea que
+        había más de lo que X muestra de una vez— el tramo se parte al medio y
+        se reintenta cada mitad.
 
-        El rango que se le pide a X lleva **un día de margen a cada lado**,
-        porque `since:`/`until:` trabajan sobre el día UTC y el nuestro arranca
-        tres horas después. Lo que sobra lo descarta el filtro de la ventana.
+        Sin esto el costo lo fijaría la cuenta más pesada del conjunto: una
+        intendencia que publica tres cosas por día gastaría 365 pedidos al año
+        para traer lo que entra en diez. Con esto, cada cuenta paga lo suyo.
+
+        A cada consulta se le da **un día de margen a cada lado**, porque
+        `since:`/`until:` van por día UTC y el nuestro arranca tres horas
+        después. Los tramos vecinos se pisan, y por eso la deduplicación por id
+        no es opcional: sin ella el mismo tweet entraría dos veces al catálogo y
+        el segundo chocaría contra el índice único de `thread`.
         """
         inicio, fin = ventana
         vistos: set[str] = set()
-        dia = inicio
+        # Pila, para emitir en orden cronológico: se apila al revés y se saca
+        # del final.
+        pendientes = list(reversed(_meses(inicio, fin)))
 
-        while dia < fin:
-            desde = (dia - UN_DIA).date().isoformat()
-            hasta = (dia + UN_DIA * 2).date().isoformat()
-            consulta = f"from:{handle} since:{desde} until:{hasta} -filter:retweets"
+        while pendientes:
+            desde, hasta = pendientes.pop()
+            publicaciones, completo = self._buscar(handle, desde, hasta)
+            self._tramos += 1
 
-            for pub in self._un_dia(consulta):
+            for pub in publicaciones:
                 if pub.id in vistos:
-                    # El margen hace que días vecinos se pisen: sin esto el
-                    # mismo tweet entraría dos veces al catálogo y el segundo
-                    # chocaría contra el índice único de `thread`.
                     continue
                 vistos.add(pub.id)
                 if inicio <= pub.fecha < fin:
                     yield pub
 
-            self._dias += 1
-            dia += UN_DIA
+            if not completo:
+                if hasta - desde > UN_DIA:
+                    medio = desde + (hasta - desde) / 2
+                    self._partidos += 1
+                    pendientes.append((medio, hasta))
+                    pendientes.append((desde, medio))
+                else:
+                    # Un solo día que desborda: X no muestra más que esto, así
+                    # que partir de nuevo no traería nada. Se anota, porque es
+                    # la única forma de saber que ese día quedó corto.
+                    self._desbordados += 1
+                    self._log.warning("dia_desbordado", cuenta=handle,
+                                      dia=desde.date().isoformat())
+
             if self._corrida is not None and self._corrida.vencido():
                 return
 
-    def _un_dia(self, consulta: str) -> list[Publicacion]:
-        """Navega una búsqueda y scrollea hasta que deje de traer cosas."""
+    def _buscar(self, handle: str, desde, hasta) -> tuple[list[Publicacion], bool]:
+        """`(publicaciones, completo)` de un tramo.
+
+        `completo=False` significa que el tramo **no quedó cubierto** y hay que
+        partirlo. No alcanza con mirar si la búsqueda dejó de traer: X corta a
+        cierta profundidad y deja de dar sin avisar que hay más.
+        """
+        consulta = (f"from:{handle} "
+                    f"since:{(desde - UN_DIA).date().isoformat()} "
+                    f"until:{(hasta + UN_DIA).date().isoformat()} "
+                    f"-filter:retweets")
+
         ctx = self._abrir()
         pagina = ctx.new_page()
         recogidos: dict[str, Publicacion] = {}
+        estados: list[int] = []
 
         def al_responder(resp):
             if "SearchTimeline" not in resp.url:
                 return
             self._respuestas += 1
+            estados.append(resp.status)
             try:
                 cuerpo = resp.json()
             except Exception:
@@ -176,8 +250,8 @@ class ClienteNavegador:
             for muro in MUROS:
                 if muro in contenido:
                     raise SesionVencida(
-                        f"Cloudflare interpuso un desafío ({muro!r}): el navegador "
-                        f"headless dejó de alcanzar")
+                        f"Cloudflare interpuso un desafío ({muro!r}): el "
+                        f"navegador headless dejó de alcanzar")
             if "/login" in pagina.url or "/i/flow" in pagina.url:
                 raise SesionVencida("X mandó al login: las cookies ya no sirven")
 
@@ -195,14 +269,31 @@ class ClienteNavegador:
         except SesionVencida:
             raise
         except Exception as e:
-            raise ErrorDeFuente(f"{type(e).__name__} buscando {consulta!r}") from None
+            raise ErrorDeFuente(
+                f"{type(e).__name__} buscando {consulta!r}") from None
         finally:
             try:
                 pagina.close()
             except Exception:
                 pass
 
-        return sorted(recogidos.values(), key=lambda p: p.fecha)
+        # **Un tramo vacío no siempre está vacío.** Si X cortó por límite de
+        # uso, la página se ve igual de normal y la búsqueda devuelve cero: sin
+        # mirar el código de la respuesta, eso pasaría por «esta cuenta no
+        # publicó nada» y el hilo quedaría marcado como cubierto para siempre.
+        if not recogidos:
+            if 429 in estados:
+                raise base.CuotaAgotada("X cortó la búsqueda por límite de uso")
+            malos = [e for e in estados if e != 200]
+            if malos:
+                raise ErrorDeFuente(
+                    f"la búsqueda contestó {malos} y no trajo nada: {consulta!r}")
+            if not estados:
+                raise ErrorDeFuente(
+                    f"la página no llegó a pedir la búsqueda: {consulta!r}")
+
+        publicaciones = sorted(recogidos.values(), key=lambda p: p.fecha)
+        return publicaciones, _cubierto(publicaciones, desde)
 
     # ── Parseo ───────────────────────────────────────────────────────────────
 
