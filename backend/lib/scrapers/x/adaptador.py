@@ -2,16 +2,11 @@
 Scraper de X. El foro es una cuenta, el hilo un tweet de esa cuenta y los
 mensajes las respuestas a ese tweet.
 
-Las cuentas se leen de `forum`: `external_id_f` es el handle —`elpaisuy`,
-`@elpaisuy`, `x.com/elpaisuy`— y `name_f` el nombre que devuelve la fuente.
+Las cuentas se leen de `forum`: `external_id_f` es el handle y `name_f` el
+nombre que devuelve la fuente.
 
-**Usa `recorrer()`.** La forma es la misma que la de YouTube: un catálogo de
-ítems publicados y las reacciones a cada uno. Y como en YouTube, el catálogo
-dice cuántas reacciones tiene cada ítem sin abrirlo, así que saltear lo ya
-bajado no cuesta un solo pedido extra.
-
-El tweet raíz **no es un mensaje**: es publicación de la cuenta, y va como
-nombre del hilo, igual que el título de un video no es un comentario.
+El tweet raíz **no es un mensaje**: es publicación de la cuenta y va como nombre
+del hilo, igual que el título de un video no es un comentario.
 """
 
 import re
@@ -20,8 +15,7 @@ from datetime import datetime
 from .. import base
 from .cliente import Cliente, ErrorDeFuente, limpiar
 
-# El `name_sm` que atiende, normalizado. Tiene que coincidir con la fila de
-# `social_media`, que se crea al dar de alta la red.
+# El `name_sm` que atiende, normalizado.
 RED = "x"
 
 # `thread.name_t` es VARCHAR(200) y un tweet largo llega a 25.000 caracteres.
@@ -78,11 +72,9 @@ class AdaptadorX:
     def hilos(self, foro: base.Foro):
         """Los tweets de la cuenta dentro de la ventana.
 
-        `external_rev_t` es el conteo de respuestas que declara la fuente. Con
-        eso alcanza: si nadie contestó nada nuevo, el hilo está al día. No hace
-        falta sumarle la fecha del último como en GameOver, porque acá una
-        respuesta borrada y otra nueva **sí** mueven el conteo — X lo recalcula,
-        no lo acumula.
+        `external_rev_t` es el conteo de respuestas que declara la fuente. No
+        hace falta sumarle la fecha de la última como en GameOver: allá el
+        conteo no se mueve si borran una y entra otra, y acá X lo recalcula.
 
         No se saltea nada acá: `mensajes()` cierra en el acto lo que no tiene
         respuestas, y así el hilo entra a la base con su revisión.
@@ -114,14 +106,12 @@ class AdaptadorX:
         """Las respuestas al tweet.
 
         Un hilo que la fuente declara sin respuestas se cierra **sin pedir
-        nada**: es el equivalente del video sin comentarios, y es lo que hace
-        que la mayor parte del catálogo salga gratis.
+        nada**, y ahí se va gratis la mayor parte del catálogo.
 
-        La deduplicación por id es dentro de la corrida y el id nunca se guarda:
-        la fuente pagina, y si la conversación se mueve entre páginas una
-        respuesta puede venir dos veces. Sin esto `insertar_mensajes` las
-        tomaría por dos personas escribiendo lo mismo, que es el caso que su
-        `Counter` respeta a propósito.
+        La deduplicación por id es dentro de la corrida: la fuente pagina, y si
+        la conversación se mueve entre páginas una respuesta viene dos veces.
+        Sin esto `insertar_mensajes` las tomaría por dos personas escribiendo lo
+        mismo, que es el caso que su `Counter` respeta a propósito.
         """
         if hilo.revision == "0":
             self._sin_respuestas += 1
@@ -155,12 +145,7 @@ class AdaptadorX:
 
 def ejecutar(session, id_sm: int, log, plazo: datetime | None = None,
              armar_cliente=None) -> None:
-    """Punto de entrada del orquestador.
-
-    `armar_cliente` es para las pruebas. Sin cuota propia que se agote, un
-    INTERRUPTED es que no alcanzó la franja o que X cortó por límite de uso; el
-    reset de las 00:30 lo devuelve a READY para seguir donde quedó.
-    """
+    """Punto de entrada del orquestador. `armar_cliente` es para las pruebas."""
     creado = {}
 
     def armar(corrida: base.Corrida) -> AdaptadorX:
@@ -175,8 +160,8 @@ def ejecutar(session, id_sm: int, log, plazo: datetime | None = None,
     try:
         base.correr(session, id_sm, log, plazo, armar)
     finally:
-        # Pase lo que pase: un Chromium que queda vivo se come la memoria del
-        # contenedor hasta que alguien lo note.
+        # Un Chromium que queda vivo se come la memoria del contenedor hasta
+        # que alguien lo note.
         cliente = creado.get("cliente")
         if hasattr(cliente, "cerrar"):
             cliente.cerrar()

@@ -2,13 +2,11 @@
 Cliente de X sobre la sesión guardada: HTTP, cuota y parseo de la respuesta.
 
 Habla con la misma API interna que usa el sitio, con las cookies de una sesión
-iniciada a mano. No abre un navegador: `adaptador.py` no sabe nada de esto.
+iniciada a mano. No abre un navegador.
 
-**Dos de las tres cosas que hacen falta andan por acá.** Resolver una cuenta y
-traer las respuestas a un tweet funcionan con HTTP común, verificado contra la
-cuenta del proyecto. Enumerar lo que una cuenta publicó en una ventana lejana
-**no**: eso pide búsqueda, y X la protege con un token que calcula su propio
-JavaScript y con cookies de Cloudflare. Ver `publicaciones()`.
+Resolver una cuenta y traer respuestas andan por acá. Enumerar el catálogo de
+una cuenta no: eso pide búsqueda, que X protege contra clientes que no son un
+navegador. Ver `publicaciones()`.
 """
 
 import json
@@ -53,13 +51,8 @@ TRANSITORIOS = (500, 502, 503, 504)
 # que hace que la cuenta arranque la corrida siguiente sin nada.
 RESERVA = 5
 
-# La cuota de X se repone sola cada quince minutos, y la respuesta dice en qué
-# segundo exacto. Cuando se agota **no hay que abandonar la corrida**: si el
-# reset cae dentro de la franja, conviene esperarlo y seguir.
-#
-# Medido: la primera corrida real gastó los 150 pedidos en seis minutos y cerró,
-# dejando sin usar el 88% de la franja. Con la espera, una franja de dos horas
-# entra en ocho ventanas de cuota en vez de una.
+# Tope de lo que se acepta esperar. Una ventana de cuota dura quince minutos;
+# más que eso significa que algo no cierra.
 ESPERA_MAX_SEGUNDOS = 16 * 60
 
 # Unos segundos de más, porque el reloj de X y el nuestro no son el mismo.
@@ -106,12 +99,11 @@ def aguardar_cuota(log, corrida, op: str, reset: float, restantes: int) -> None:
     """Duerme hasta que X reponga la cuota, o corta si no da el tiempo.
 
     Esperar y no abandonar es lo que hace que una franja rinda: la cuota se
-    repone cada quince minutos, así que una franja de dos horas entra en ocho
-    ventanas. Se corta sólo cuando el reset cae **después** del plazo, porque
-    ahí esperar sería dormir hasta que el orquestador nos mate igual.
+    repone cada quince minutos, así que dos horas entran en ocho ventanas. Se
+    corta sólo cuando el reset cae **después** del plazo, porque ahí esperar
+    sería dormir hasta que el orquestador nos mate igual.
 
-    La usan las dos vías —la HTTP y la del navegador— porque las dos tienen su
-    propia cuota y las dos chocan.
+    La usan las dos vías: cada una tiene su propia cuota.
     """
     espera = reset - time.time() + MARGEN_RESET
     if espera <= 0:
@@ -185,12 +177,10 @@ class ClienteSesion:
         }
 
     def _pedir(self, op: str, variables: dict, features: dict | None = None) -> dict:
-        """Una llamada a GraphQL. Devuelve el `data` ya parseado.
+        """Una llamada a GraphQL, con el `data` ya parseado.
 
-        El 404 con cuerpo vacío es la forma en que X rechaza sin explicar: pasa
-        cuando el identificador de la operación quedó viejo, o cuando la
-        operación exige el token que sólo genera un navegador. Se traduce a un
-        mensaje que diga eso, porque el código HTTP solo despista.
+        El 404 con cuerpo vacío es como X rechaza sin explicar; se traduce a un
+        mensaje que diga las dos causas posibles, porque el código solo despista.
         """
         url = (f"{GRAPHQL}/{OPS[op]}/{op}?"
                + urllib.parse.urlencode({
@@ -240,13 +230,7 @@ class ClienteSesion:
         raise ErrorDeFuente(f"{op} agotó los reintentos")
 
     def _anotar_cuota(self, op: str, cabeceras) -> None:
-        """Anota lo que queda y, si se acabó, espera el reset o corta.
-
-        Esperar y no abandonar es lo que hace que una franja rinda: la cuota se
-        repone cada quince minutos, así que una franja de dos horas entra en
-        ocho ventanas. Se corta sólo cuando el reset cae **después** del plazo,
-        porque ahí esperar sería dormir hasta que el orquestador nos mate igual.
-        """
+        """Anota lo que queda y, si se acabó, espera el reset o corta."""
         try:
             restantes = int(cabeceras.get("x-rate-limit-remaining"))
             reset = float(cabeceras.get("x-rate-limit-reset"))
@@ -265,11 +249,8 @@ class ClienteSesion:
     # ── La interfaz ──────────────────────────────────────────────────────────
 
     def cuenta(self, handle: str) -> str | None:
-        """El nombre visible de la cuenta, o `None` si no existe.
-
-        Se resuelve contra la fuente y no se confía en lo que haya en `forum`:
-        el nombre lo controla su dueño y cambia, el handle mucho menos.
-        """
+        """Se resuelve contra la fuente y no se confía en `forum`: el nombre lo
+        controla su dueño y cambia, el handle mucho menos."""
         data = self._pedir("UserByScreenName",
                            {"screen_name": handle, "withSafetyModeUserFields": True})
         res = ((data.get("user") or {}).get("result")) or {}
@@ -283,29 +264,15 @@ class ClienteSesion:
         return str(nombre)[:200] or handle
 
     def publicaciones(self, handle: str, ventana: Ventana) -> Iterator[Publicacion]:
-        """Pendiente: enumerar lo que publicó una cuenta en una ventana lejana
-        necesita búsqueda, y la búsqueda necesita un navegador.
-
-        Verificado el 2026-09-12: `SearchTimeline` contesta 404 con cuerpo vacío
-        desde un cliente HTTP. Repitiendo la petición del navegador **tal cual**
-        —con `x-client-transaction-id` y las cookies de Cloudflare— contesta 200,
-        así que lo único que falta son esos tres controles anti-automatización.
-        Generarlos es reimplementar el JavaScript ofuscado de X, y no se hace.
-
-        La timeline sí anda sobre HTTP, pero pagina de lo nuevo a lo viejo y no
-        acepta un rango: llegar a 2019 costó 210 pedidos por cuenta cuando se
-        midió, con la cuota en 50 cada quince minutos.
-        """
+        """No se implementa acá: el catálogo sale de la búsqueda, y la búsqueda
+        pide controles anti-automatización que sólo genera un navegador. El
+        porqué y lo que se probó están en el README."""
         raise NotImplementedError(
             "enumerar el catálogo de una cuenta necesita búsqueda, y la "
             "búsqueda necesita un navegador real; ver el README del módulo")
 
     def respuestas(self, tweet_id: str) -> Iterator[Respuesta]:
-        """Las respuestas a un tweet, paginando la conversación.
-
-        Es la operación que más se llama de todas, y por suerte es la de cuota
-        más holgada: 150 cada quince minutos contra las 50 de las timelines.
-        """
+        """Las respuestas a un tweet, paginando la conversación."""
         cursor = None
         while True:
             variables = {
@@ -330,11 +297,8 @@ class ClienteSesion:
     # ── Parseo ───────────────────────────────────────────────────────────────
 
     def _leer(self, data: dict, raiz_id: str) -> tuple[list[Respuesta], str | None]:
-        """Las respuestas de una página y el cursor para seguir.
-
-        El tweet raíz se descarta: es publicación de la cuenta, va como nombre
-        del hilo y no como mensaje.
-        """
+        """Las respuestas de una página y el cursor para seguir. El tweet raíz
+        se descarta: va como nombre del hilo, no como mensaje."""
         timeline = (data.get("threaded_conversation_with_injections_v2")
                     or data.get("threaded_conversation_with_injections") or {})
         respuestas: list[Respuesta] = []
@@ -356,10 +320,9 @@ class ClienteSesion:
                     if r:
                         respuestas.append(r)
                 elif tipo == "TimelineTimelineModule":
-                    # **Sólo los módulos de conversación.** X mete además un
-                    # `tweetdetailrelatedtweets` con tweets que recomienda, que
-                    # no son respuestas a nada: tragarlos metería contenido
-                    # ajeno en el hilo sin que nadie lo note.
+                    # Sólo los de conversación: X mete además un
+                    # `tweetdetailrelatedtweets` con tweets que recomienda, y
+                    # tragarlos metería contenido ajeno sin que nadie lo note.
                     if not ident.startswith("conversationthread-"):
                         continue
                     for item in contenido.get("items") or []:

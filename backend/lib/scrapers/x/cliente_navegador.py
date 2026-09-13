@@ -1,18 +1,16 @@
 """
 El catálogo de una cuenta, con un navegador de verdad.
 
-Es la única parte que no se puede hacer con HTTP: X protege la búsqueda con un
-token que calcula su propio JavaScript y con cookies de Cloudflare. En vez de
-reimplementar eso —que sería evadir un control puesto a propósito— se abre un
-Chromium, se le ponen las cookies de la sesión, **se navega la búsqueda como
-una persona** y se escuchan las respuestas de red que la propia página pide.
+Es la única parte que no anda por HTTP: X protege la búsqueda con controles
+anti-automatización. En vez de reimplementarlos —que sería evadir un control
+puesto a propósito— se navega la búsqueda con un Chromium que tiene las cookies
+de la sesión, y se escuchan las respuestas de red que la propia página pide.
 
-No se raspa el DOM: lo que se lee es el mismo JSON que devuelve la API, con el
-texto sin truncar y la fecha exacta. Los selectores de X cambian seguido; la
-forma de su respuesta, mucho menos.
+**No se raspa el DOM**: se lee el mismo JSON que devuelve la API. Los selectores
+de X cambian seguido; la forma de su respuesta, mucho menos.
 
-Playwright se importa adentro de la clase a propósito: el módulo tiene que poder
-importarse en un contenedor que todavía no lo tenga instalado.
+Playwright se importa dentro de la clase para que el módulo siga siendo
+importable en un contenedor que no lo tenga.
 """
 
 import urllib.parse
@@ -36,17 +34,15 @@ UN_DIA = timedelta(days=1)
 ESPERA_INICIAL_MS = 6_000
 PAUSA_SCROLL_MS = 2_500
 
-# Cuántos scrolls sin nada nuevo antes de dejar de scrollear.  Dos y no uno
-# porque X a veces devuelve una tanda vacía y sigue teniendo.
+# Scrolls sin nada nuevo antes de parar. Dos y no uno porque X a veces devuelve
+# una tanda vacía y sigue teniendo.
 SECOS = 2
 
-# Tope de scrolls por consulta. X corta la búsqueda a cierta profundidad y deja
-# de dar sin avisar; llegar acá no significa que no haya más, y por eso existe
-# el caminado por `max_id`.
+# Llegar a este tope no significa que no haya más: X corta la búsqueda a cierta
+# profundidad sin avisar, y por eso existe el caminado por `max_id`.
 MAX_SCROLLS = 25
 
-# Tope de consultas encadenadas para un mismo tramo. Es una guarda contra un
-# caminado que no avanza, no un límite de recolección.
+# Guarda contra un caminado que no avanza, no un límite de recolección.
 MAX_PASOS = 60
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -86,11 +82,8 @@ class ClienteNavegador:
     # ── Ciclo de vida ────────────────────────────────────────────────────────
 
     def _abrir(self):
-        """Arranca el navegador la primera vez que se lo necesita.
-
-        Se reusa para toda la corrida: levantar Chromium cuesta segundos, y
-        hacerlo por cuenta sería tirar minutos por foro.
-        """
+        """Arranca el navegador y lo reusa para toda la corrida: levantarlo
+        cuesta segundos, y hacerlo por cuenta sería tirar minutos por foro."""
         if self._ctx is not None:
             return self._ctx
         try:
@@ -111,8 +104,8 @@ class ClienteNavegador:
         return self._ctx
 
     def cerrar(self) -> None:
-        """Se llama pase lo que pase: un Chromium que queda vivo se come la
-        memoria del contenedor hasta que alguien lo note."""
+        """Se llama pase lo que pase: un Chromium vivo se come la memoria del
+        contenedor hasta que alguien lo note."""
         try:
             if self._navegador is not None:
                 self._navegador.close()
@@ -128,21 +121,16 @@ class ClienteNavegador:
     # ── La interfaz ──────────────────────────────────────────────────────────
 
     def publicaciones(self, handle: str, ventana: Ventana) -> Iterator[Publicacion]:
-        """Los tweets de la cuenta dentro de la ventana, del más nuevo al más viejo.
+        """Los tweets de la cuenta dentro de la ventana.
 
         **Se camina hacia atrás por identificador.** X corta cada búsqueda a
-        cierta profundidad y deja de dar sin avisar: pidiendo cuatro días de una
-        cuenta grande devolvió sólo los últimos tres, y ni partiendo el rango en
-        días sueltos daba más. Lo que sí funciona es volver a preguntar lo mismo
-        con `max_id` apuntando al más viejo que vino, que trae los anteriores.
+        cierta profundidad sin avisar, y partir el rango en días no alcanza:
+        preguntar lo mismo con `max_id` apuntando al más viejo que vino sí trae
+        los anteriores.
 
-        Medido: la primera consulta dio 320 publicaciones desde el 27 a las
-        20:56; la segunda, con `max_id`, trajo 140 más y llegó hasta el 26 a las
-        10:13.
-
-        A la consulta se le da **un día de margen a cada lado**, porque
-        `since:`/`until:` van por día UTC y el nuestro arranca tres horas
-        después. Lo que sobra lo descarta el filtro de la ventana.
+        El margen de un día a cada lado es porque `since:`/`until:` van por día
+        UTC y el nuestro arranca tres horas después; lo que sobra lo descarta el
+        filtro de la ventana.
         """
         inicio, fin = ventana
         consulta = (f"from:{handle} "
@@ -306,11 +294,10 @@ class ClienteNavegador:
 
 
 class ClienteX:
-    """Compone los dos: navegador para el catálogo, HTTP para el resto.
+    """Navegador para el catálogo, HTTP para el resto.
 
-    El navegador es lo caro y lo frágil, así que se lo usa sólo donde no hay
-    alternativa. Resolver una cuenta y traer respuestas andan por HTTP, con el
-    triple de cuota y sin levantar un Chromium.
+    El navegador es lo caro y lo frágil, así que va sólo donde no hay
+    alternativa: lo demás anda por HTTP, con el triple de cuota.
     """
 
     def __init__(self, log, corrida: base.Corrida | None = None,

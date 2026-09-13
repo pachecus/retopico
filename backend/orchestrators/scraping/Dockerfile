@@ -10,12 +10,8 @@ COPY lib/db_manager/requirements.txt lib-requirements.txt
 COPY orchestrators/scraping/requirements.txt .
 RUN pip install --no-cache-dir -r lib-requirements.txt -r requirements.txt
 
-# El navegador que usa el scraper de X, con las librerias de sistema que pide.
-# Va en su propia capa y despues de pip: cambiar un scraper no tiene por que
-# volver a bajar 400 MB de Chromium.
-#
-# Sin esto el modulo importa igual pero falla al abrir el navegador, con un
-# mensaje que lo dice: preferimos eso a que el contenedor no arranque.
+# El navegador del scraper de X. En su propia capa y despues de pip: cambiar un
+# scraper no tiene por que volver a bajar 400 MB de Chromium.
 RUN playwright install --with-deps chromium
 
 COPY lib/ ./lib/
