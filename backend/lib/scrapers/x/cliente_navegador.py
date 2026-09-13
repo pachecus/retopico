@@ -62,17 +62,25 @@ def _cubierto(publicaciones: list[Publicacion], desde) -> bool:
     1 y lo más viejo es del 27, X cortó por profundidad y falta todo el medio:
     ese tramo hay que partirlo.
 
+    La prueba es **estricta**: el más viejo tiene que caer en el margen, o sea
+    antes del inicio del tramo. Recién ahí se sabe que la búsqueda llegó más
+    atrás de lo que se le pedía y que nada quedó cortado por delante. Con una
+    tolerancia de un día se colaba medio día de tweets faltantes sin que nada
+    lo notara —medido: El País el día de la elección, con las primeras 18 horas
+    ausentes y el tramo dándose por cubierto—.
+
     Un tramo sin nada se da por cubierto: no hay nada que partir, y así los
     períodos en que la cuenta no publicó terminan enseguida en vez de bisectarse
-    hasta el día.
+    hasta el día. Que «vacío» sea de verdad vacío y no un error lo garantiza
+    quien llama, mirando el código de las respuestas.
 
-    Se equivoca hacia partir de más: una cuenta que de verdad no publicó en la
-    primera mitad del tramo va a hacer una consulta extra para confirmarlo.
-    Gastar pedidos es barato; perder mensajes en silencio no.
+    Se equivoca hacia partir de más: una cuenta que de verdad no publicó en el
+    margen va a gastar consultas para confirmarlo, y la bisección corta en el
+    día. Gastar pedidos es barato; perder mensajes en silencio no.
     """
     if not publicaciones:
         return True
-    return publicaciones[0].fecha - desde <= UN_DIA
+    return publicaciones[0].fecha <= desde
 
 
 def _meses(inicio, fin) -> list[tuple]:
