@@ -199,7 +199,19 @@ fi
 [[ -f "${INPUT_CSV}" ]] || fail "no se encontró el CSV de entrada: ${INPUT_CSV}"
 [[ -f "${CONFIG_FILE}" ]] || fail "no se encontró el archivo de configuración: ${CONFIG_FILE}"
 
-[[ -d "${VENV_DIR}" && -f "${VENV_DIR}/bin/python3" ]] \
+# Chequea que el venv esté armado, sin romperse con el caso Singularity: si
+# el venv se creó con el Python de DENTRO de un contenedor, .venv/bin/python3
+# es un symlink a una ruta que solo existe dentro de esa imagen (por ejemplo
+# /usr/local/bin/python3.11) — no existe como archivo en el host. "-f" sigue
+# el symlink y fallaría igual con el venv perfectamente sano, así que acá
+# alcanza con confirmar que la entrada existe como symlink O como archivo
+# regular, sin exigir que el symlink resuelva en el host.
+venv_parece_armado() {
+    [[ -d "${VENV_DIR}" ]] || return 1
+    [[ -L "${VENV_DIR}/bin/python3" || -e "${VENV_DIR}/bin/python3" ]]
+}
+
+venv_parece_armado \
     || fail "no existe (o está incompleto) el virtualenv en ${VENV_DIR}. Corré primero, dentro de un trabajo interactivo: 'interactive -gn' y después './run.sh --setup' (con la misma SINGULARITY_IMAGE si corresponde)."
 
 log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
