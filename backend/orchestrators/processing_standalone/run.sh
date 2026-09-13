@@ -6,15 +6,34 @@
 # Dockerfile en orchestrators/processing, pero sin Docker y sin loop de
 # polling: esto es un job de una sola pasada, no un daemon.
 #
-# Este script YA NO crea ni instala el virtualenv por su cuenta como parte de
+# Dos backends posibles para el virtualenv, elegidos con la variable de
+# entorno SINGULARITY_IMAGE:
+#
+#   - Sin SINGULARITY_IMAGE: usa el Python del sistema del cluster vía
+#     `virtualenv-3` (regla del cluster para paquetes con pip). Sirve
+#     únicamente si ese Python del sistema es lo bastante nuevo para el
+#     proyecto (hoy, en este cluster, es 3.4.9 y NO alcanza: el código usa
+#     sintaxis de 3.9/3.10+).
+#   - Con SINGULARITY_IMAGE=/ruta/a/python311.sif: arma el venv y corre todo
+#     adentro de esa imagen (alternativa que sugieren las reglas del cluster
+#     cuando compilar una versión propia es muy difícil). Ver
+#     setup-cluster.md para cómo bajar la imagen con `singularity pull`.
+#
+# SINGULARITY_ARGS (opcional): argumentos extra para `singularity exec`, por
+# ejemplo binds adicionales ("--bind /otro/disco:/otro/disco"). Se expande
+# sin comillas, así que no uses espacios dentro de un mismo bind.
+#
+# Este script NO crea ni instala el virtualenv por su cuenta como parte de
 # una corrida normal. Según las reglas del cluster, un entorno virtual se
-# arma pidiendo un trabajo interactivo (interactive -gn) y usando
-# virtualenv-3, nunca a mano en el nodo de login ni dentro de un job
-# batch/array. Por eso hay dos modos de uso:
+# arma pidiendo un trabajo interactivo (interactive -gn), nunca a mano en el
+# nodo de login ni dentro de un job batch/array. Por eso hay dos modos de
+# uso:
 #
 #   1) Setup (una sola vez, DENTRO de un trabajo interactivo):
 #        interactive -gn
 #        ./run.sh --setup
+#        # o, con Singularity:
+#        SINGULARITY_IMAGE="${HOME}/proyect/python311.sif" ./run.sh --setup
 #
 #   2) Corrida real (normalmente vía sbatch, pero también sirve interactivo):
 #        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
@@ -25,6 +44,9 @@
 #   INPUT_CSV=mensajes.csv CONFIG_FILE=pipeline.yaml OUTPUT_CSV=procesado.csv ./run.sh
 #
 # Un flag explícito siempre pisa a la variable de entorno equivalente.
+# SINGULARITY_IMAGE (si se usa) tiene que ser la MISMA en --setup y en la
+# corrida real: el venv se arma con el Python de esa imagen, así que correrlo
+# después con otra imagen (o sin ninguna) rompe.
 
 set -euo pipefail
 
@@ -36,6 +58,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
 
 VENV_DIR="${SCRIPT_DIR}/.venv"
+SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
+SINGULARITY_ARGS="${SINGULARITY_ARGS:-}"
 
 log() {
     # Mismo estilo que main.py del orquestador real: "[YYYY-MM-DD HH:MM:SS] ...".
@@ -47,6 +71,25 @@ fail() {
     exit 1
 }
 
+if [[ -n "${SINGULARITY_IMAGE}" ]]; then
+    [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
+    command -v singularity >/dev/null 2>&1 || fail "SINGULARITY_IMAGE está seteada pero no se encontró el comando 'singularity' en el PATH."
+fi
+
+# ── Invocación de Python, con o sin contenedor ──────────────────────────────
+# Un único punto de decisión: todo lo demás en el script llama a
+# run_python(...) sin preocuparse de si hay Singularity de por medio o no.
+# Nunca se activa el venv con "source .../activate" (ese script lee $PS1, que
+# bajo "set -u" puede no estar definida en un contexto no interactivo) — en
+# cambio se invoca directo el binario del venv.
+run_python() {
+    if [[ -n "${SINGULARITY_IMAGE}" ]]; then
+        singularity exec ${SINGULARITY_ARGS} "${SINGULARITY_IMAGE}" "${VENV_DIR}/bin/python3" "$@"
+    else
+        "${VENV_DIR}/bin/python3" "$@"
+    fi
+}
+
 # ── Chequeo de "trabajo interactivo" ────────────────────────────────────────
 # No hay forma 100% infalible de saber si estamos en un trabajo interactivo,
 # pero sí podemos descartar los dos casos que las reglas del cluster prohíben
@@ -56,7 +99,8 @@ fail() {
 #      salida va a un archivo, no a una terminal).
 # Un trabajo interactivo (salloc/srun, o el alias del cluster "interactive
 # -gn") sí corre dentro de una asignación de SLURM y con una terminal
-# adjunta.
+# adjunta. Aplica igual con o sin Singularity: instalar paquetes (adentro o
+# afuera de un contenedor) es trabajo de setup, no de un job batch.
 require_interactive_job() {
     if [[ -z "${SLURM_JOB_ID:-}" ]]; then
         fail "esto no parece correr dentro de una asignación de SLURM (no hay \$SLURM_JOB_ID). Las reglas del cluster piden armar el virtualenv desde un trabajo interactivo: corré 'interactive -gn' y después './run.sh --setup'."
@@ -71,33 +115,32 @@ run_setup() {
     require_interactive_job
 
     if [[ -d "${VENV_DIR}" ]]; then
-        log "el virtualenv ya existe en ${VENV_DIR}, no se recrea (borralo a mano primero si querés uno limpio)"
+        log "el virtualenv ya existe en ${VENV_DIR}, no se recrea (borralo a mano primero si querés uno limpio, por ejemplo si cambiaste de SINGULARITY_IMAGE)"
+    elif [[ -n "${SINGULARITY_IMAGE}" ]]; then
+        log "creando virtualenv en ${VENV_DIR} con el Python de ${SINGULARITY_IMAGE}"
+        singularity exec ${SINGULARITY_ARGS} "${SINGULARITY_IMAGE}" python3 -m venv "${VENV_DIR}"
     else
         command -v virtualenv-3 >/dev/null 2>&1 \
-            || fail "no se encontró 'virtualenv-3' en el PATH. Puede hacer falta un 'module load' del Python del cluster antes de --setup (revisá 'module avail python')."
+            || fail "no se encontró 'virtualenv-3' en el PATH, y no seteaste SINGULARITY_IMAGE como alternativa. Revisá 'module avail python' o usá Singularity (ver setup-cluster.md)."
         log "creando virtualenv en ${VENV_DIR} con virtualenv-3"
         virtualenv-3 "${VENV_DIR}"
     fi
 
-    # El script "activate" de virtualenv lee $PS1, que puede estar sin definir
-    # bajo "set -u" (nounset) en un script no interactivo. Bajamos nounset
-    # solo para el source, para no tocar el resto de las protecciones de
-    # set -euo pipefail.
-    # shellcheck disable=SC1091
-    set +u
-    source "${VENV_DIR}/bin/activate"
-    set -u
+    log "confirmando versión de Python del venv"
+    run_python --version
 
     # Solo lo que necesita lib/preprocessing (pyspellchecker, autocorrect) más
     # lo propio de este ejecutor (PyYAML). Nada de lib/db_manager ni de
     # scraping: el cluster no levanta esa infraestructura.
     log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
-    pip install --quiet --upgrade pip
-    pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
-    pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
+    run_python -m pip install --quiet --upgrade pip
+    run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
+    run_python -m pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
 
-    deactivate
     log "setup terminado OK. Ya podés lanzar corridas (por sbatch o interactivas) con --input/--config/--output."
+    if [[ -n "${SINGULARITY_IMAGE}" ]]; then
+        log "recordá exportar la misma SINGULARITY_IMAGE (${SINGULARITY_IMAGE}) al correr el job real."
+    fi
 }
 
 # ── Argumentos ───────────────────────────────────────────────────────────────
@@ -156,17 +199,13 @@ fi
 [[ -f "${INPUT_CSV}" ]] || fail "no se encontró el CSV de entrada: ${INPUT_CSV}"
 [[ -f "${CONFIG_FILE}" ]] || fail "no se encontró el archivo de configuración: ${CONFIG_FILE}"
 
-[[ -d "${VENV_DIR}" && -f "${VENV_DIR}/bin/activate" ]] \
-    || fail "no existe (o está incompleto) el virtualenv en ${VENV_DIR}. Corré primero, dentro de un trabajo interactivo: 'interactive -gn' y después './run.sh --setup'."
+[[ -d "${VENV_DIR}" && -f "${VENV_DIR}/bin/python3" ]] \
+    || fail "no existe (o está incompleto) el virtualenv en ${VENV_DIR}. Corré primero, dentro de un trabajo interactivo: 'interactive -gn' y después './run.sh --setup' (con la misma SINGULARITY_IMAGE si corresponde)."
 
 log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
-
-# Mismo motivo que en --setup: "activate" lee $PS1, que puede no estar
-# definida bajo "set -u" en un script no interactivo.
-# shellcheck disable=SC1091
-set +u
-source "${VENV_DIR}/bin/activate"
-set -u
+if [[ -n "${SINGULARITY_IMAGE}" ]]; then
+    log "usando Singularity: ${SINGULARITY_IMAGE}"
+fi
 
 # ── Invocación del ejecutor Python ──────────────────────────────────────────
 PYTHON_ARGS=(
@@ -181,13 +220,16 @@ fi
 # PYTHONPATH=backend/ es lo que permite que main.py importe "lib.preprocessing"
 # y "lib.joblog" como paquetes, igual que hace orchestrators/processing/main.py
 # corriendo con /app (== backend/ copiado) como cwd dentro del contenedor real.
+# Con Singularity, las variables de entorno del host (PYTHONPATH incluido) se
+# heredan dentro del contenedor por default, así que esto funciona igual con
+# o sin SINGULARITY_IMAGE.
 log "arrancando ejecutor de preprocesamiento"
+export PYTHONPATH="${BACKEND_DIR}"
 set +e
-PYTHONPATH="${BACKEND_DIR}" python3 "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
+run_python "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
 EXIT_CODE=$?
 set -e
-
-deactivate
+unset PYTHONPATH
 
 if [[ ${EXIT_CODE} -eq 0 ]]; then
     log "corrida terminada OK"
