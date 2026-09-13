@@ -6,9 +6,19 @@
 # Dockerfile en orchestrators/processing, pero sin Docker y sin loop de
 # polling: esto es un job de una sola pasada, no un daemon.
 #
-# Uso:
-#   ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
-#   ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv --batch-size 5000
+# Este script YA NO crea ni instala el virtualenv por su cuenta como parte de
+# una corrida normal. Según las reglas del cluster, un entorno virtual se
+# arma pidiendo un trabajo interactivo (interactive -gn) y usando
+# virtualenv-3, nunca a mano en el nodo de login ni dentro de un job
+# batch/array. Por eso hay dos modos de uso:
+#
+#   1) Setup (una sola vez, DENTRO de un trabajo interactivo):
+#        interactive -gn
+#        ./run.sh --setup
+#
+#   2) Corrida real (normalmente vía sbatch, pero también sirve interactivo):
+#        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
+#        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv --batch-size 5000
 #
 # También acepta los tres primeros por variable de entorno (útil para un job
 # de cluster que no arma una línea de comandos):
@@ -26,7 +36,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
 
 VENV_DIR="${SCRIPT_DIR}/.venv"
-PYTHON_BIN="python3"
 
 log() {
     # Mismo estilo que main.py del orquestador real: "[YYYY-MM-DD HH:MM:SS] ...".
@@ -38,15 +47,67 @@ fail() {
     exit 1
 }
 
+# ── Chequeo de "trabajo interactivo" ────────────────────────────────────────
+# No hay forma 100% infalible de saber si estamos en un trabajo interactivo,
+# pero sí podemos descartar los dos casos que las reglas del cluster prohíben
+# para instalar cosas:
+#   a) correr esto directo en el nodo de login (no hay asignación de SLURM), y
+#   b) correr esto dentro de un job batch/array de sbatch (no hay TTY: la
+#      salida va a un archivo, no a una terminal).
+# Un trabajo interactivo (salloc/srun, o el alias del cluster "interactive
+# -gn") sí corre dentro de una asignación de SLURM y con una terminal
+# adjunta.
+require_interactive_job() {
+    if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+        fail "esto no parece correr dentro de una asignación de SLURM (no hay \$SLURM_JOB_ID). Las reglas del cluster piden armar el virtualenv desde un trabajo interactivo: corré 'interactive -gn' y después './run.sh --setup'."
+    fi
+    if [[ ! -t 0 ]]; then
+        fail "esto no parece correr en una sesión interactiva (no hay TTY en stdin). No armes el virtualenv desde un job batch/array de sbatch: pedí 'interactive -gn' y corré './run.sh --setup' ahí adentro."
+    fi
+}
+
+# ── Setup: crear el virtualenv e instalar dependencias (solo interactivo) ──
+run_setup() {
+    require_interactive_job
+
+    if [[ -d "${VENV_DIR}" ]]; then
+        log "el virtualenv ya existe en ${VENV_DIR}, no se recrea (borralo a mano primero si querés uno limpio)"
+    else
+        command -v virtualenv-3 >/dev/null 2>&1 \
+            || fail "no se encontró 'virtualenv-3' en el PATH. Puede hacer falta un 'module load' del Python del cluster antes de --setup (revisá 'module avail python')."
+        log "creando virtualenv en ${VENV_DIR} con virtualenv-3"
+        virtualenv-3 "${VENV_DIR}"
+    fi
+
+    # shellcheck disable=SC1091
+    source "${VENV_DIR}/bin/activate"
+
+    # Solo lo que necesita lib/preprocessing (pyspellchecker, autocorrect) más
+    # lo propio de este ejecutor (PyYAML). Nada de lib/db_manager ni de
+    # scraping: el cluster no levanta esa infraestructura.
+    log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
+    pip install --quiet --upgrade pip
+    pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
+    pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
+
+    deactivate
+    log "setup terminado OK. Ya podés lanzar corridas (por sbatch o interactivas) con --input/--config/--output."
+}
+
 # ── Argumentos ───────────────────────────────────────────────────────────────
 # Variables de entorno como default; los flags, si se pasan, tienen prioridad.
 INPUT_CSV="${INPUT_CSV:-}"
 CONFIG_FILE="${CONFIG_FILE:-}"
 OUTPUT_CSV="${OUTPUT_CSV:-}"
 BATCH_SIZE="${BATCH_SIZE:-}"
+DO_SETUP=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --setup)
+            DO_SETUP=1
+            shift
+            ;;
         --input)
             INPUT_CSV="$2"
             shift 2
@@ -73,35 +134,29 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ ${DO_SETUP} -eq 1 ]]; then
+    run_setup
+    exit 0
+fi
+
 [[ -n "${INPUT_CSV}" ]] || fail "falta --input (o la variable de entorno INPUT_CSV): CSV de entrada."
 [[ -n "${CONFIG_FILE}" ]] || fail "falta --config (o la variable de entorno CONFIG_FILE): archivo de configuración YAML."
 [[ -n "${OUTPUT_CSV}" ]] || fail "falta --output (o la variable de entorno OUTPUT_CSV): ruta del CSV de salida."
 
 # ── Validación temprana de archivos de entrada ───────────────────────────────
-# Falla acá, antes de gastar tiempo preparando el venv, si el CSV o la config
-# no existen — mismo espíritu que la validación de columnas/módulo dentro del
-# Python: un error accionable antes de arrancar, no a mitad de la corrida.
+# Falla acá, antes de gastar tiempo, si el CSV, la config o el venv no están
+# — mismo espíritu que la validación de columnas/módulo dentro del Python: un
+# error accionable antes de arrancar, no a mitad de la corrida.
 [[ -f "${INPUT_CSV}" ]] || fail "no se encontró el CSV de entrada: ${INPUT_CSV}"
 [[ -f "${CONFIG_FILE}" ]] || fail "no se encontró el archivo de configuración: ${CONFIG_FILE}"
 
-log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
+[[ -d "${VENV_DIR}" && -f "${VENV_DIR}/bin/activate" ]] \
+    || fail "no existe (o está incompleto) el virtualenv en ${VENV_DIR}. Corré primero, dentro de un trabajo interactivo: 'interactive -gn' y después './run.sh --setup'."
 
-# ── Entorno virtual ──────────────────────────────────────────────────────────
-if [[ ! -d "${VENV_DIR}" ]]; then
-    log "creando virtualenv en ${VENV_DIR}"
-    "${PYTHON_BIN}" -m venv "${VENV_DIR}"
-fi
+log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
 
 # shellcheck disable=SC1091
 source "${VENV_DIR}/bin/activate"
-
-# Solo lo que necesita lib/preprocessing (pyspellchecker, autocorrect) más lo
-# propio de este ejecutor (PyYAML). Nada de lib/db_manager ni de scraping: el
-# cluster no levanta esa infraestructura, y no tiene sentido instalarla.
-log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
-pip install --quiet --upgrade pip
-pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
-pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
 
 # ── Invocación del ejecutor Python ──────────────────────────────────────────
 PYTHON_ARGS=(
@@ -118,7 +173,7 @@ fi
 # corriendo con /app (== backend/ copiado) como cwd dentro del contenedor real.
 log "arrancando ejecutor de preprocesamiento"
 set +e
-PYTHONPATH="${BACKEND_DIR}" "${PYTHON_BIN}" "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
+PYTHONPATH="${BACKEND_DIR}" python3 "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
 EXIT_CODE=$?
 set -e
 
