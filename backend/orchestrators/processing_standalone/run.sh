@@ -79,8 +79,14 @@ run_setup() {
         virtualenv-3 "${VENV_DIR}"
     fi
 
+    # El script "activate" de virtualenv lee $PS1, que puede estar sin definir
+    # bajo "set -u" (nounset) en un script no interactivo. Bajamos nounset
+    # solo para el source, para no tocar el resto de las protecciones de
+    # set -euo pipefail.
     # shellcheck disable=SC1091
+    set +u
     source "${VENV_DIR}/bin/activate"
+    set -u
 
     # Solo lo que necesita lib/preprocessing (pyspellchecker, autocorrect) más
     # lo propio de este ejecutor (PyYAML). Nada de lib/db_manager ni de
@@ -155,8 +161,12 @@ fi
 
 log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
 
+# Mismo motivo que en --setup: "activate" lee $PS1, que puede no estar
+# definida bajo "set -u" en un script no interactivo.
 # shellcheck disable=SC1091
+set +u
 source "${VENV_DIR}/bin/activate"
+set -u
 
 # ── Invocación del ejecutor Python ──────────────────────────────────────────
 PYTHON_ARGS=(
