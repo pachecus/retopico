@@ -76,7 +76,7 @@ class ClienteNavegador:
             "scrolls": self._scrolls,
             "respuestas_de_busqueda": self._respuestas,
             "tramos_incompletos": self._incompletos,
-            "esperas_de_cuota": self._esperas,
+            "esperas_de_busqueda": self._esperas,
         }
 
     # ── Ciclo de vida ────────────────────────────────────────────────────────
