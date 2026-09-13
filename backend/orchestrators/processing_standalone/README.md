@@ -11,43 +11,203 @@ contra la base — este ejecutor es paralelo, no lo reemplaza. Comparte con él
 cual); lo único que cambia es de dónde sale el pipeline (archivo en vez de
 catálogo) y los mensajes (CSV en vez de la tabla `message`).
 
-## Por qué esta ubicación y no `lib/preprocessing/cli.py`
+## Flujo de trabajo en el cluster
 
-Se eligió `orchestrators/processing_standalone/`, hermano de
-`orchestrators/processing/`, en vez de meter un `cli.py` dentro de
-`lib/preprocessing/`. La razón: `lib/preprocessing` es una librería pura,
-sin I/O de archivos ni de logs — eso es justamente lo que permite testearla
-con una lista de pasos armada a mano (ver su README). Un punto de entrada
-(CLI, argumentos, lectura de CSV, `JobLog`) es responsabilidad de un
-*orquestador*, no de la librería; ponerlo ahí mezclaría dos capas que hoy
-están separadas a propósito. `orchestrators/processing_standalone/` refleja
-eso: mismo nivel del árbol que el orquestador real, misma forma (un
-`main.py`, un `README.md`, su propio `requirements.txt`), pero sin Dockerfile
-porque no corre en su propio contenedor — corre como job dentro del entorno
-que ya prepara el cluster.
+Asumiendo que el setup inicial (más abajo) ya se hizo una vez y `.venv/` ya
+existe, el ciclo normal de una corrida es: subir el CSV de entrada, mandar
+el batch, esperar, bajar el CSV de salida.
 
-Lo único que se tocó fuera de esta carpeta es `lib/preprocessing/pipeline.py`
-y su `__init__.py`, para sumar `from_file_steps` al lado de `from_db_steps`
-(ver más abajo). `apply()`, `from_db_steps()` y los pasos de `steps/*.py` no
-cambiaron ni de firma ni de comportamiento.
+Todos los pasos de transferencia de archivos (subir input, bajar output,
+traer el repo) se hacen por el puerto `10022`.
 
-## Uso
+### 1) Mandar un batch a ejecutar
+
+Desde el nodo de **login** (no hace falta pedir sesión interactiva para
+esto — el `.sbatch` ya se encarga de correr todo, incluido `singularity
+exec`, dentro del job):
 
 ```bash
-./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
-./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv --batch-size 5000
+sbatch preprocesamiento1.sbatch
 ```
 
-También por variable de entorno (útil si el scheduler del cluster no arma
-una línea de comandos):
+El `.sbatch` exporta `SINGULARITY_IMAGE` apuntando a la imagen ya
+descargada (`proyect/python311.sif`) — revisá esa línea si movés el archivo
+`.sif` de lugar. `run.sh` va a encontrar el venv ya armado en `.venv/` y
+correr `main.py` a través de `singularity exec`, sin instalar nada de
+nuevo.
+
+Un ejemplo de `sbatch` con lo que vamos a mandar las tareas es:
 
 ```bash
-INPUT_CSV=mensajes.csv CONFIG_FILE=pipeline.yaml OUTPUT_CSV=procesado.csv ./run.sh
+#!/bin/bash
+#SBATCH --job-name=preproc
+#SBATCH --array=28-30
+#SBATCH --ntasks=1
+#SBATCH --mem=2048
+#SBATCH --time=21:30:00
+#SBATCH --tmp=4G
+#SBATCH --partition=normal
+#SBATCH --qos=normal
+#SBATCH --mail-type=ALL
+#SBATCH --mail-user=cristhian.rossi@fing.edu.uy
+#SBATCH --output=slurm-%A_%a.out
+
+# Ejecuta run_28_config.yaml, run_29_config.yaml y run_30_config.yaml, cada
+# uno en una tarea del array, contra el mismo CSV de entrada. SLURM reemplaza
+# %a por 28, 29 y 30 en tres ejecuciones independientes.
+
+set -euo pipefail
+source /etc/profile.d/modules.sh
+
+# Ajustá esta ruta a donde está tu clon del repo dentro del cluster.
+PROYECTO_DIR="${HOME}/proyect"
+RUN_SH="${PROYECTO_DIR}/uy-social-topic-modeling/backend/orchestrators/processing_standalone/run.sh"
+
+ID_R="${SLURM_ARRAY_TASK_ID}"
+
+INPUT_CSV="${PROYECTO_DIR}/input/input_mensajes.csv"
+CONFIG_FILE="${PROYECTO_DIR}/input/run_${ID_R}_config.yaml"
+OUTPUT_CSV="${PROYECTO_DIR}/output/procesado_run_${ID_R}.csv"
+
+# Misma imagen que usaste en "run.sh --setup"
+SINGULARITY_IMAGE="${PROYECTO_DIR}/python311.sif"
+
+LOGS_DIR="${PROYECTO_DIR}/logs"
+
+export INPUT_CSV CONFIG_FILE OUTPUT_CSV SINGULARITY_IMAGE LOGS_DIR
+
+"${RUN_SH}"
 ```
 
-Un flag explícito siempre pisa a la variable de entorno equivalente.
+### 2) Sacar los outputs del cluster
 
-`run.sh`:
+Una vez que el job terminó (revisá el log en `proyect/logs/` o el estado
+del job con las herramientas de slurm del cluster), el CSV de salida queda
+en la ruta que le pasaste como `--output` / `OUTPUT_CSV` (típicamente
+`proyect/output/`). Para bajarlo a tu máquina, es el mismo `scp` que se usa
+para subir archivos, pero con origen y destino invertidos:
+
+```bash
+scp -P 10022 usuario@cluster.uy:[ruta del CSV de salida en el cluster] [carpeta destino local]
+```
+
+Del mismo modo, para subir el CSV de entrada o un pipeline nuevo antes de
+correr el batch:
+
+```bash
+scp -P 10022 [archivo origen local] usuario@cluster.uy:[carpeta destino en el cluster]
+```
+
+---
+
+## Setup inicial del cluster
+
+Esto se hace **una sola vez** (o cada vez que cambien las dependencias en
+`requirements.txt`, o quieras otra versión de Python). Después de esto,
+podés mandar el `sbatch` las veces que quieras sin volver a tocar el venv.
+
+### Por qué Singularity y no `virtualenv-3` a secas
+
+El proyecto necesita **Python 3.10+** (usa f-strings, `list[...]`/`dict`
+como genéricos, `str | None` en anotaciones). Este cluster no tiene ningún
+módulo de Python más nuevo que el del sistema (`module avail` no muestra
+nada de Python), y el que arma `virtualenv-3` es **3.4.9** — no alcanza, ni
+para instalar dependencias (`pyspellchecker` no tiene versión compatible con
+3.4) ni para correr `main.py` (falla con `SyntaxError` apenas arranca).
+
+La alternativa que dan las reglas del cluster cuando no hay una versión
+instalable directamente es Singularity: correr todo — venv, pip, `main.py`
+— adentro de un contenedor con un Python moderno.
+
+### Estructura de carpetas esperada
+
+El lugar de desarrollo en el cluster debería tener estas carpetas:
+
+```
+slurm-*
+sbatch*
+proyect/
+ -input/
+ -logs/
+ -output/
+ -uy-social-topic-modeling/
+ -python311.sif
+```
+
+### Pasos
+
+**1) Pedir el trabajo interactivo**
+
+```bash
+interactivo -gn
+```
+
+Esto da una sesión interactiva por 30 minutos en la partición `normal`.
+Hay que esperar a que asigne el nodo (el prompt cambia al hostname del nodo
+de cómputo, no el del login).
+
+**2) Bajar la imagen de Python (una sola vez)**
+
+```bash
+singularity pull "${HOME}/proyect/python311.sif" docker://python:3.11-slim
+```
+
+Es la imagen oficial de Python (Docker Hub), liviana. Esto solo descarga —
+si el nodo de cómputo no tiene salida a internet, probar este paso desde el
+login en cambio (el resto de los pasos sí tienen que ser en el interactivo).
+Si da un error de red, avisar para revisar si hace falta un proxy.
+
+**3) Ir a la carpeta del ejecutor**
+
+> [!WARNING]  
+> Si no tenes el proyecto descargado aca te enseño como hacerlo
+> ```
+> git clone https://github.com/pachecus/uy-social-topic-modeling.git
+> # Cuando pida password, pegar el PAT (no la contrasena de GitHub)
+> ```
+
+```bash
+cd "${HOME}/proyect/uy-social-topic-modeling/backend/orchestrators/processing_standalone"
+```
+
+(Ajustar la ruta si el clon del repo está en otro lado — es la misma
+`PROYECTO_DIR` que usa el `.sbatch`. El repo en sí se trae/actualiza también
+por `scp`/git sobre el puerto `10022`.)
+
+**4) Correr el setup, apuntando a la imagen**
+
+```bash
+SINGULARITY_IMAGE="${HOME}/proyect/python311.sif" ./run.sh --setup
+```
+
+Esto crea el virtualenv en `.venv/` usando el Python **de adentro de la
+imagen** (3.11), y ahí instala las dependencias de
+`lib/preprocessing/requirements.txt` más las propias del ejecutor. Al final
+loguea la versión de Python del venv — confirmar que diga 3.11.x, no 3.4.x.
+
+Si en algún momento se prefiere no usar Singularity (por ejemplo si el
+cluster suma un módulo de Python 3.10+ más adelante), correr
+`./run.sh --setup` sin la variable `SINGULARITY_IMAGE`: ahí vuelve a usar
+`virtualenv-3` con el Python del sistema.
+
+**5) Salir del interactivo (opcional)**
+
+```bash
+exit
+```
+
+**6) Mandar el job real**
+
+Ver la sección "Mandar un batch a ejecutar" más arriba — desde acá en
+adelante ya no hace falta repetir el setup.
+
+Si en algún momento se borra `.venv/`, se cambia de imagen, o cambian las
+dependencias, se repiten los pasos 1, 3 y 4 (el 2 solo si se cambia de
+imagen).
+
+---
+
+## Qué hace `run.sh`
 
 1. Valida que el CSV de entrada y el archivo de configuración existan.
 2. Crea (si no existe) un virtualenv en `.venv/` dentro de esta carpeta e
@@ -60,13 +220,6 @@ Un flag explícito siempre pisa a la variable de entorno equivalente.
    copiado como cwd).
 4. Propaga el exit code de `main.py`. Si falla, `run.sh` falla visible con
    ese mismo código — no se traga el error.
-
-Probar end-to-end sin depender de la base ni del cluster real, con los
-archivos de ejemplo:
-
-```bash
-./run.sh --input examples/input.csv --config examples/pipeline.yaml --output /tmp/procesado.csv
-```
 
 ## Módulos
 
