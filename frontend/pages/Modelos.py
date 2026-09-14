@@ -47,6 +47,7 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
+from components.api import fetch
 
 st.set_page_config(
     page_title="Modelado — uy-social",
@@ -223,8 +224,9 @@ with tab_modelos:
                     with row_def[1]:
                         if has_def:
                             if tipo_actual in ["integer", "number"]:
-                                step_val = 1 if tipo_actual == "integer" else 0.01
-                                st.number_input("Valor", step=step_val, key=f"mb_p_def_{pid}", label_visibility="collapsed")
+                                step_val = 1 if tipo_actual == "integer" else 0.1
+                                format_val = None if tipo_actual == "integer" else "%g"
+                                st.number_input("Valor", step=step_val, format=format_val, key=f"mb_p_def_{pid}", label_visibility="collapsed")
                             elif tipo_actual == "boolean":
                                 estado_actual = st.session_state.get(f"mb_p_def_bool_{pid}", False)
                                 st.toggle("True" if estado_actual else "False", value=estado_actual, key=f"mb_p_def_bool_{pid}")
@@ -238,8 +240,9 @@ with tab_modelos:
                             has_min = st.checkbox("Tiene mínimo", key=f"mb_p_hmin_{pid}")
                         with row_min[1]:
                             if has_min:
-                                step_val = 1 if tipo_actual == "integer" else 0.01
-                                st.number_input("Mínimo", step=step_val, key=f"mb_p_min_{pid}", label_visibility="collapsed")
+                                step_val = 1 if tipo_actual == "integer" else 0.1
+                                format_val = None if tipo_actual == "integer" else "%g"
+                                st.number_input("Mínimo", step=step_val, format=format_val, key=f"mb_p_min_{pid}", label_visibility="collapsed")
                                 
                     # Fila 4: Máximo (solo numéricos)
                     if tipo_actual in ["integer", "number"]:
@@ -248,8 +251,9 @@ with tab_modelos:
                             has_max = st.checkbox("Tiene máximo", key=f"mb_p_hmax_{pid}")
                         with row_max[1]:
                             if has_max:
-                                step_val = 1 if tipo_actual == "integer" else 0.01
-                                st.number_input("Máximo", step=step_val, key=f"mb_p_max_{pid}", label_visibility="collapsed")
+                                step_val = 1 if tipo_actual == "integer" else 0.1
+                                format_val = None if tipo_actual == "integer" else "%g"
+                                st.number_input("Máximo", step=step_val, format=format_val, key=f"mb_p_max_{pid}", label_visibility="collapsed")
                     
                     # Eliminar parámetro
                     st.button("🗑️ Eliminar Parámetro", key=f"mb_p_del_{pid}", on_click=del_param_callback, args=(i, pid))
@@ -352,8 +356,14 @@ with tab_modelos:
                     
         # El placeholder se llena DESPUÉS de evaluar gen_clicked para que su estado (disabled) esté actualizado
         if btn_guardar_ph.button("🚀 Guardar Modelo", disabled=not st.session_state.get("mb_json_ready", False)):
-            st.success("¡Guardando en la API... (Funcionalidad pendiente)!")
             st.json(st.session_state.get("mb_payload", {}))
+            payload = st.session_state.get("mb_payload", {})
+            with st.spinner("Guardando en la base de datos..."):
+                datos, error = fetch("/models", method="POST", payload=payload)
+            if error:
+                st.error(f"Error al guardar: {error}")
+            else:
+                st.success(f"✅ {datos.get('mensaje', 'Modelo creado correctamente')} (ID: {datos.get('id_mdl')})")
             
         if st.session_state.get("mb_json_ready", False) and gen_clicked:
             st.success(f"¡Modelo '{name_mdl}' generado exitosamente! Revisa el JSON y presiona 'Guardar Modelo'.")

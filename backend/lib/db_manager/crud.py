@@ -1690,6 +1690,26 @@ def listar_modelos(session: Session):
     """Modelos de tópicos disponibles."""
     return session.query(Model).order_by(Model.id_mdl).all()
 
+# --- Creación ---
+
+def crear_modelo(
+    session: Session,
+    name_mdl: str,
+    desc_mdl: str | None,
+    params_mdl: dict,
+    trainable_mdl: bool = True
+):
+    """Alta de un nuevo modelo base (algoritmo)."""
+    nuevo = Model(
+        name_mdl=name_mdl,
+        desc_mdl=desc_mdl,
+        params_mdl=params_mdl,
+        trainable_mdl=trainable_mdl
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
 
 # ============================================================
 # RUN

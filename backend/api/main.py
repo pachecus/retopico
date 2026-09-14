@@ -94,6 +94,14 @@ class SnapshotCreate(BaseModel):
     desc_ss: Optional[str] = None
 
 
+class ModeloCreate(BaseModel):
+    """Payload para dar de alta un nuevo modelo base."""
+    name_mdl: str
+    desc_mdl: Optional[str] = None
+    params_mdl: dict
+    trainable_mdl: bool = True
+
+
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
     id_pp: int
@@ -197,6 +205,9 @@ def listar_social_media(db: Session = Depends(get_db)):
     return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
 
 
+
+# ── Endpoints de Modelos ──────────────────────────────────────────────────────
+
 @app.get("/models")
 def listar_modelos(db: Session = Depends(get_db)):
     """Catálogo de modelos, para el combo de encolar."""
@@ -204,6 +215,24 @@ def listar_modelos(db: Session = Depends(get_db)):
         {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
         for m in crud.listar_modelos(db)
     ]
+
+
+@app.post("/models", status_code=201)
+def crear_modelo(payload: ModeloCreate, db: Session = Depends(get_db)):
+    """Da de alta un modelo base en el catálogo."""
+    try:
+        nuevo = crud.crear_modelo(
+            db,
+            name_mdl=payload.name_mdl,
+            desc_mdl=payload.desc_mdl,
+            params_mdl=payload.params_mdl,
+            trainable_mdl=payload.trainable_mdl,
+        )
+        db.commit()
+        return {"id_mdl": nuevo.id_mdl, "mensaje": "Modelo creado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
