@@ -295,6 +295,39 @@ def estadisticas_mensajes_por_foro(
     return [row._asdict() for row in filas]
 
 
+@app.get("/mensajes/estadisticas/por-idioma")
+def estadisticas_mensajes_por_idioma(
+    id_sm: Optional[int] = None,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    """Cantidad de mensajes por idioma detectado, opcionalmente filtrado
+    por red social y/o franja de fechas.
+
+    Los mensajes sin idioma detectado todavía (`language_m IS NULL`) no
+    aparecen: no son un idioma, son trabajo pendiente de `detectLanguage.py`.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    filas = crud.estadisticas_mensajes_por_idioma(db, id_sm, fecha_inicio, fecha_fin)
+    # `count` y `avg` de MariaDB vuelven como Decimal: se convierten acá para
+    # que el JSON tenga números y no strings, y el frontend no tenga que
+    # adivinar el tipo.
+    return [
+        {
+            "idioma": row.idioma,
+            "cantidad": int(row.cantidad),
+            "probabilidad_promedio": (
+                float(row.probabilidad_promedio)
+                if row.probabilidad_promedio is not None
+                else None
+            ),
+        }
+        for row in filas
+    ]
+
+
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
 
 @app.get("/scheduler/jobs")

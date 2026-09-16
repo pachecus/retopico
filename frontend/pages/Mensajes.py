@@ -5,6 +5,7 @@ Permite navegar el corpus de mensajes almacenados en la base de datos:
 - Muestreo aleatorio filtrado por fecha y red social, para tener una
   visión general rápida del contenido.
 - Estadísticas del corpus (mensajes por año, mensajes por red social).
+- Distribución por idioma detectado sobre esos mismos mensajes.
 
 Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`).
 """
@@ -132,7 +133,9 @@ st.divider()
 
 redes_sociales = cargar_redes_sociales()
 
-tab_muestreo, tab_stats = st.tabs(["🎲 Muestreo", "📊 Estadísticas"])
+tab_muestreo, tab_stats, tab_idioma = st.tabs(
+    ["🎲 Muestreo", "📊 Estadísticas", "🌐 Idioma"]
+)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — MUESTREO FILTRADO
@@ -471,3 +474,93 @@ with tab_stats:
                 yaxis_title="Mensajes",
             )
             st.plotly_chart(fig_bar, use_container_width=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 3 — IDIOMA
+# ══════════════════════════════════════════════════════════════════════════════
+# Reusa los filtros de `tab_stats` (`id_sm_stats`, `fecha_inicio_stats`,
+# `fecha_fin_stats`) en vez de duplicar los widgets: Streamlit re-ejecuta el
+# script entero en cada rerun, así que esas variables ya están calculadas para
+# cuando se llega acá. Dos selectores de fecha en la misma página, además de
+# ocupar lugar, invitan a dejarlos desincronizados sin querer.
+with tab_idioma:
+    st.subheader("🌐 Idioma detectado")
+    st.caption(
+        "Distribución de `language_m` sobre los mensajes que ya pasaron por "
+        "detección de idioma. Usa los mismos filtros de red social y fechas "
+        "de la pestaña de Estadísticas."
+    )
+
+    params_idioma = {}
+    if id_sm_stats is not None:
+        params_idioma["id_sm"] = id_sm_stats
+    if fecha_inicio_stats:
+        params_idioma["fecha_inicio"] = fecha_inicio_stats.isoformat()
+    if fecha_fin_stats:
+        params_idioma["fecha_fin"] = fecha_fin_stats.isoformat()
+
+    stats_idioma, err_idioma = fetch(
+        "/mensajes/estadisticas/por-idioma",
+        params=params_idioma or None,
+        timeout=30,
+    )
+
+    if err_idioma:
+        st.error(err_idioma)
+    elif not stats_idioma:
+        st.info(
+            "No hay mensajes con idioma detectado para este filtro. Si la "
+            "base tiene mensajes, puede que todavía no haya corrido "
+            "`detectLanguage.py` sobre ellos."
+        )
+    else:
+        df_idioma = pd.DataFrame(stats_idioma)
+        total_idioma = int(df_idioma["cantidad"].sum())
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("💬 Mensajes con idioma", f"{total_idioma:,}".replace(",", "."))
+        c2.metric("🗣️ Idiomas distintos", df_idioma["idioma"].nunique())
+        c3.metric("🥇 Más frecuente", str(df_idioma.iloc[0]["idioma"]))
+
+        fig_idioma = px.bar(
+            df_idioma.sort_values("cantidad", ascending=False),
+            x="idioma",
+            y="cantidad",
+            text="cantidad",
+            template=PLOTLY_TEMPLATE,
+            color_discrete_sequence=COLOR_SEQUENCE,
+        )
+        fig_idioma.update_traces(textposition="outside")
+        fig_idioma.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            margin=dict(t=10, b=10, l=10, r=10),
+            xaxis_title="Idioma",
+            yaxis_title="Mensajes",
+        )
+        st.plotly_chart(fig_idioma, use_container_width=True)
+
+        # `probabilidad_promedio` puede venir en None si esas filas todavía no
+        # tienen probabilidad guardada (detección vieja): se muestra vacío en
+        # vez de un 0, que se leería como "detección malísima".
+        df_tabla = df_idioma.copy()
+        df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
+        st.dataframe(
+            df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "idioma": st.column_config.TextColumn("Idioma"),
+                "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
+                "probabilidad_promedio": st.column_config.NumberColumn(
+                    "Confianza promedio", format="%.2f"
+                ),
+            },
+        )
+        st.caption(
+            "La confianza promedio es el promedio de `language_probability_m` "
+            "de ese idioma. Para ver la distribución completa (cortes por "
+            "umbral, mensajes dudosos) está el dashboard `language_stats_app.py`."
+        )

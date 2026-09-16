@@ -28,7 +28,7 @@ import random
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import case, func, insert, or_, select, text
+from sqlalchemy import case, func, insert, or_, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
 
@@ -771,6 +771,115 @@ def estadisticas_mensajes_por_foro(
         .filter(Forum.id_sm == id_sm)
         .group_by(Forum.name_f)
         .order_by(func.sum(conteo_sq.c.cnt).desc())
+        .all()
+    )
+
+
+def _conteo_mensajes_por_thread_e_idioma(fecha_inicio=None, fecha_fin=None):
+    """
+    Igual que `_conteo_mensajes_por_thread`, pero agrupando también por idioma
+    detectado, y arrastrando lo necesario para promediar la probabilidad más
+    arriba sin volver a tocar `messages`.
+
+    `suma_prob` y `cnt_prob` van separados a propósito: el promedio final es el
+    de todos los mensajes juntos, no el promedio de los promedios por thread.
+    Con la suma y la cantidad se puede reagregar bien; con un AVG por thread ya
+    no —un thread de 3 mensajes pesaría lo mismo que uno de 30.000.
+
+    `cnt_prob` cuenta sólo las probabilidades no nulas: puede haber filas con
+    `language_m` puesto y `language_probability_m` en NULL si quedaron de una
+    corrida vieja, y dividir por `cnt` las subestimaría.
+    """
+    query = (
+        select(
+            Message.id_t,
+            Message.language_m.label("idioma"),
+            func.count(Message.id_m).label("cnt"),
+            func.sum(Message.language_probability_m).label("suma_prob"),
+            func.count(Message.language_probability_m).label("cnt_prob"),
+        )
+        .filter(Message.language_m.isnot(None))
+        .group_by(Message.id_t, Message.language_m)
+    )
+    if fecha_inicio is not None:
+        # Fuerza la hora a 00:00:00
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+
+    if fecha_fin is not None:
+        # Fuerza la hora a 23:59:59.999999
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    return query.subquery()
+
+
+def estadisticas_mensajes_por_idioma(
+    session: Session,
+    id_sm: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+):
+    """
+    Cantidad de mensajes por idioma detectado (`language_m`), con la
+    probabilidad promedio de esa detección, opcionalmente acotado a una
+    red social y/o franja de fechas. Los mensajes con language_m IS NULL
+    (todavía no procesados por detectLanguage.py) se excluyen: no son un
+    idioma, son "sin detectar todavía".
+
+    Devuelve filas `(idioma, cantidad, probabilidad_promedio)`, de mayor a
+    menor cantidad. `probabilidad_promedio` puede venir en NULL si ninguna
+    de las filas de ese idioma tiene probabilidad guardada.
+    """
+    if id_sm is None:
+        # Sin filtro de red social no hace falta tocar threads/forums: una
+        # sola pasada agrupando por `language_m`, que después del índice
+        # `ix_messages_language_m` —compuesto con la probabilidad— se resuelve
+        # recorriendo el índice y no la tabla.
+        query = session.query(
+            Message.language_m.label("idioma"),
+            func.count(Message.id_m).label("cantidad"),
+            func.avg(Message.language_probability_m).label("probabilidad_promedio"),
+        ).filter(Message.language_m.isnot(None))
+
+        if fecha_inicio is not None:
+            # Fuerza la hora a 00:00:00
+            inicio_dia = datetime.combine(fecha_inicio, time.min)
+            query = query.filter(Message.date_m >= inicio_dia)
+        if fecha_fin is not None:
+            # Fuerza la hora a 23:59:59.999999
+            fin_dia = datetime.combine(fecha_fin, time.max)
+            query = query.filter(Message.date_m <= fin_dia)
+
+        return (
+            query.group_by(Message.language_m)
+            .order_by(func.count(Message.id_m).desc())
+            .all()
+        )
+
+    # Con filtro de red social, misma optimización que las otras dos
+    # estadísticas: se pre-agrega por (thread, idioma) y el join contra
+    # threads/forums ocurre sobre ese resultado ya reducido.
+    conteo_sq = _conteo_mensajes_por_thread_e_idioma(fecha_inicio, fecha_fin)
+    cantidad = func.sum(conteo_sq.c.cnt)
+    # NULLIF evita la división por cero cuando un idioma no tiene ninguna
+    # probabilidad guardada: ahí el promedio es NULL, que es la respuesta
+    # honesta ("no sabemos"), no un 0.
+    promedio = func.sum(conteo_sq.c.suma_prob) / func.nullif(
+        func.sum(conteo_sq.c.cnt_prob), 0
+    )
+    return (
+        session.query(
+            conteo_sq.c.idioma.label("idioma"),
+            cantidad.label("cantidad"),
+            promedio.label("probabilidad_promedio"),
+        )
+        .select_from(conteo_sq)
+        .join(Thread, Thread.id_t == conteo_sq.c.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(conteo_sq.c.idioma)
+        .order_by(cantidad.desc())
         .all()
     )
 
