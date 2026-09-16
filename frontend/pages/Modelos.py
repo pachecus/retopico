@@ -299,8 +299,12 @@ with tab_modelos:
                                 format_val = None if tipo_actual == "integer" else "%g"
                                 st.number_input("Valor", step=step_val, format=format_val, key=f"mb_p_def_{pid}", label_visibility="collapsed")
                             elif tipo_actual == "boolean":
-                                estado_actual = st.session_state.get(f"mb_p_def_bool_{pid}", False)
-                                st.toggle("True" if estado_actual else "False", value=estado_actual, key=f"mb_p_def_bool_{pid}")
+                                t_col1, t_col2 = st.columns([1, 8], vertical_alignment="center")
+                                with t_col1:
+                                    st.toggle("Valor", key=f"mb_p_def_bool_{pid}", label_visibility="collapsed")
+                                with t_col2:
+                                    estado_actual = st.session_state.get(f"mb_p_def_bool_{pid}", False)
+                                    st.markdown(f"*{'True' if estado_actual else 'False'}*")
                             elif tipo_actual == "string":
                                 st.text_input("Valor", key=f"mb_p_def_str_{pid}", label_visibility="collapsed")
                                 
@@ -446,5 +450,335 @@ with tab_modelos:
         
     with sub_mod_editar:
         st.subheader("✏️ Editar / Borrar Modelo Base")
+        
+        # 1. Limpieza diferida (flag) tras guardar o borrar exitosamente
+        if st.session_state.get("me_clear_form", False):
+            if "me_selector_ui" in st.session_state:
+                st.session_state["me_selector_ui"] = 0
+            st.session_state["me_active"] = False
+            
+            keys_to_delete = ["me_name", "me_desc", "me_trainable", "me_loaded_id", "me_original_json", "me_payload", "me_json_ready", "me_params", "me_counter", "me_last_signature"]
+            for k in list(st.session_state.keys()):
+                if k.startswith("me_p_") or k in keys_to_delete:
+                    del st.session_state[k]
+                    
+            st.session_state["me_clear_form"] = False
+            
         st.warning("⚠️ **Zona Debug:** Editar modelos puede romper instancias existentes si se altera el schema.", icon="🛠️")
-        st.info("(TODO) Selector para modificar o borrar modelos no utilizados.", icon="🚧")
+        with st.spinner("Cargando catálogo..."):
+            modelos_edit, error_edit = fetch("/models")
+            
+        if error_edit:
+            st.error(error_edit)
+        elif not modelos_edit:
+            st.info("No hay modelos registrados para editar.", icon="ℹ️")
+        else:
+            modelos_dict = {m["id_mdl"]: m for m in modelos_edit}
+            
+            def on_model_select():
+                sid = st.session_state.get("me_selector_ui")
+                if sid == 0:
+                    st.session_state["me_active"] = False
+                    return
+                
+                m = modelos_dict[sid]
+                st.session_state["me_active"] = True
+                st.session_state["me_loaded_id"] = sid
+                
+                # Metadata
+                st.session_state["me_name"] = m.get("name_mdl", "")
+                st.session_state["me_desc"] = m.get("desc_mdl", "")
+                st.session_state["me_trainable"] = bool(m.get("trainable_mdl", True))
+                
+                # Guardamos el estado original completo para el diff posterior
+                st.session_state["me_original_json"] = {
+                    "name_mdl": m.get("name_mdl", ""),
+                    "desc_mdl": m.get("desc_mdl", ""),
+                    "trainable_mdl": bool(m.get("trainable_mdl", True)),
+                    "params_mdl": m.get("params_mdl", {})
+                }
+                
+                # Limpiar parametros viejos si existían
+                for k in list(st.session_state.keys()):
+                    if k.startswith("me_p_"):
+                        del st.session_state[k]
+                        
+                # Reconstruir parametros (Ingeniería Inversa)
+                params = m.get("params_mdl", {})
+                props = params.get("properties", {})
+                reqs = params.get("required", [])
+                
+                me_params = []
+                counter = 0
+                for p_key, p_val in props.items():
+                    pid = counter
+                    counter += 1
+                    
+                    me_params.append({"id": pid})
+                    st.session_state[f"me_p_key_{pid}"] = p_key
+                    st.session_state[f"me_p_title_{pid}"] = p_val.get("title", p_key)
+                    st.session_state[f"me_p_desc_{pid}"] = p_val.get("description", "")
+                    
+                    p_type = p_val.get("type", "string")
+                    # Mapeo inverso de JSON Schema al Form Builder
+                    if p_type == "integer": type_ui = "Int"
+                    elif p_type == "number": type_ui = "Float"
+                    elif p_type == "boolean": type_ui = "Bool"
+                    else: type_ui = "String"
+                    
+                    st.session_state[f"me_p_type_{pid}"] = type_ui
+                    
+                    has_def = "default" in p_val
+                    st.session_state[f"me_p_hdef_{pid}"] = has_def
+                    if has_def:
+                        if type_ui in ["Int", "Float"]:
+                            st.session_state[f"me_p_def_{pid}"] = p_val["default"]
+                        elif type_ui == "Bool":
+                            st.session_state[f"me_p_def_bool_{pid}"] = p_val["default"]
+                        else:
+                            st.session_state[f"me_p_def_str_{pid}"] = p_val["default"]
+                            
+                    if "minimum" in p_val:
+                        st.session_state[f"me_p_hmin_{pid}"] = True
+                        st.session_state[f"me_p_min_{pid}"] = p_val["minimum"]
+                    else:
+                        st.session_state[f"me_p_hmin_{pid}"] = False
+                        
+                    if "maximum" in p_val:
+                        st.session_state[f"me_p_hmax_{pid}"] = True
+                        st.session_state[f"me_p_max_{pid}"] = p_val["maximum"]
+                    else:
+                        st.session_state[f"me_p_hmax_{pid}"] = False
+                        
+                    st.session_state[f"me_p_null_{pid}"] = (p_key not in reqs)
+                    
+                st.session_state["me_params"] = me_params
+                st.session_state["me_counter"] = counter
+
+            st.selectbox(
+                "Seleccionar modelo para editar",
+                options=[0] + [m["id_mdl"] for m in modelos_edit],
+                format_func=lambda x: "--- Selecciona un modelo ---" if x == 0 else f"[{x}] {modelos_dict[x]['name_mdl']}",
+                key="me_selector_ui",
+                on_change=on_model_select
+            )
+            
+            if st.session_state.get("me_active"):
+                st.divider()
+                
+                # METADATOS
+                with st.container(border=True):
+                    st.markdown("**Metadatos del Modelo**")
+                    name_mdl = st.text_input("Nombre del Modelo", placeholder="ej. BTM", key="me_name")
+                    desc_mdl = st.text_area("Descripción", placeholder="Explica para qué sirve...", key="me_desc", height=100)
+                    trainable_mdl = st.checkbox("Entrenable", key="me_trainable")
+                
+                    # FORM BUILDER CALLBACKS
+                    def edit_add_param_callback():
+                        pid = st.session_state["me_counter"]
+                        st.session_state["me_counter"] += 1
+                        st.session_state[f"me_p_key_{pid}"] = ""
+                        st.session_state[f"me_p_title_{pid}"] = ""
+                        st.session_state[f"me_p_type_{pid}"] = "Int"
+                        st.session_state[f"me_p_desc_{pid}"] = ""
+                        st.session_state[f"me_p_hdef_{pid}"] = False
+                        st.session_state[f"me_p_hmin_{pid}"] = False
+                        st.session_state[f"me_p_hmax_{pid}"] = False
+                        st.session_state[f"me_p_null_{pid}"] = False
+                        st.session_state["me_params"].append({"id": pid})
+
+                    def edit_del_param_callback(index, pid):
+                        for k in list(st.session_state.keys()):
+                            if k.startswith(f"me_p_") and k.endswith(f"_{pid}"):
+                                del st.session_state[k]
+                        st.session_state["me_params"].pop(index)
+                        
+                    # FORM BUILDER
+                    st.markdown("**Configuración de Hiperparámetros**")
+                    st.button("➕ Agregar Parámetro", on_click=edit_add_param_callback, key="btn_me_add_param")
+                    
+                    for i, param in enumerate(st.session_state.get("me_params", [])):
+                        pid = param["id"]
+                        
+                        current_title = st.session_state.get(f"me_p_title_{pid}", "")
+                        current_type_ui = st.session_state.get(f"me_p_type_{pid}", "Int")
+                        expander_title = f"Parámetro: {current_title if current_title else 'Nuevo'} ({current_type_ui})"
+                        
+                        with st.expander(expander_title, expanded=False):
+                            c1, c2, c3 = st.columns([2, 2, 1])
+                            
+                            c1.text_input("Identificador (Clave del JSON) *", key=f"me_p_key_{pid}", placeholder="ej. alpha")
+                            c2.text_input("Título Amigable", key=f"me_p_title_{pid}", placeholder="ej. Alpha (Prior)")
+                            
+                            opciones_ui = {"Int": "integer", "Float": "number", "String": "string", "Bool": "boolean"}
+                            c3.selectbox("Tipo de dato", options=list(opciones_ui.keys()), key=f"me_p_type_{pid}")
+                            st.text_input("Descripción / Ayuda", key=f"me_p_desc_{pid}")
+                            
+                            st.markdown("*Opciones específicas:*")
+                            tipo_actual = opciones_ui[st.session_state[f"me_p_type_{pid}"]]
+                            
+                            row_null = st.columns([1, 1])
+                            with row_null[0]:
+                                st.checkbox("Puede ser nulo (Opcional)", key=f"me_p_null_{pid}")
+                            
+                            row_def = st.columns([1, 1])
+                            with row_def[0]:
+                                has_def = st.checkbox("Tiene valor por defecto", key=f"me_p_hdef_{pid}")
+                            with row_def[1]:
+                                if has_def:
+                                    if tipo_actual in ["integer", "number"]:
+                                        step_val = 1 if tipo_actual == "integer" else 0.1
+                                        format_val = None if tipo_actual == "integer" else "%g"
+                                        st.number_input("Valor", step=step_val, format=format_val, key=f"me_p_def_{pid}", label_visibility="collapsed")
+                                    elif tipo_actual == "boolean":
+                                        t_col1, t_col2 = st.columns([1, 8], vertical_alignment="center")
+                                        with t_col1:
+                                            st.toggle("Valor", key=f"me_p_def_bool_{pid}", label_visibility="collapsed")
+                                        with t_col2:
+                                            estado_actual = st.session_state.get(f"me_p_def_bool_{pid}", False)
+                                            st.markdown(f"*{'True' if estado_actual else 'False'}*")
+                                    else:
+                                        st.text_input("Valor", key=f"me_p_def_str_{pid}", label_visibility="collapsed")
+                                        
+                            # Fila 3: Mínimo (solo numéricos)
+                            if tipo_actual in ["integer", "number"]:
+                                row_min = st.columns([1, 1])
+                                with row_min[0]:
+                                    has_min = st.checkbox("Tiene mínimo", key=f"me_p_hmin_{pid}")
+                                with row_min[1]:
+                                    if has_min:
+                                        step_val = 1 if tipo_actual == "integer" else 0.1
+                                        format_val = None if tipo_actual == "integer" else "%g"
+                                        st.number_input("Mínimo", step=step_val, format=format_val, key=f"me_p_min_{pid}", label_visibility="collapsed")
+                                        
+                            # Fila 4: Máximo (solo numéricos)
+                            if tipo_actual in ["integer", "number"]:
+                                row_max = st.columns([1, 1])
+                                with row_max[0]:
+                                    has_max = st.checkbox("Tiene máximo", key=f"me_p_hmax_{pid}")
+                                with row_max[1]:
+                                    if has_max:
+                                        step_val = 1 if tipo_actual == "integer" else 0.1
+                                        format_val = None if tipo_actual == "integer" else "%g"
+                                        st.number_input("Máximo", step=step_val, format=format_val, key=f"me_p_max_{pid}", label_visibility="collapsed")
+
+                            st.button("🗑️ Eliminar Parámetro", on_click=edit_del_param_callback, args=(i, pid), key=f"me_btn_del_{pid}")
+
+                # RECONSTRUCT JSON
+                import json
+                import difflib
+                
+                me_current_state_dict = {
+                    k: v for k, v in st.session_state.items()
+                    if k.startswith("me_p_") or k in ["me_name", "me_desc", "me_trainable"]
+                }
+                me_current_signature = json.dumps(me_current_state_dict, sort_keys=True)
+                
+                if st.session_state.get("me_last_signature") != me_current_signature:
+                    st.session_state["me_json_ready"] = False
+                    
+                st.divider()
+                
+                col_gen, col_del = st.columns([1, 1])
+                
+                with col_gen:
+                    gen_clicked = st.button("🔨 Generar nuevo JSON", key="btn_me_gen_json", use_container_width=True)
+                    
+                with col_del:
+                    with st.popover("🗑️ Eliminar Modelo", help="Haz clic para confirmar", use_container_width=True):
+                        st.error("¿Estás seguro de que deseas eliminar este modelo? Si está siendo usado por alguna instancia, la base de datos rechazará la operación.", icon="⚠️")
+                        if st.button("Sí, Eliminar Definitivamente", type="primary"):
+                            mdl_id = st.session_state.get("me_loaded_id")
+                            with st.spinner("Eliminando..."):
+                                datos, error = fetch(f"/models/{mdl_id}", method="DELETE")
+                            if error:
+                                st.error(f"No se pudo eliminar: {error}")
+                            else:
+                                st.toast("✅ Modelo eliminado correctamente.")
+                                st.session_state["me_clear_form"] = True
+                                st.rerun()
+                
+                if gen_clicked:
+                    schema = {"type": "object", "properties": {}, "required": []}
+                    is_valid = True
+                    
+                    for p in st.session_state["me_params"]:
+                        pid = p["id"]
+                        p_key = st.session_state.get(f"me_p_key_{pid}", "").strip()
+                        if not p_key:
+                            st.error("Existe un parametro sin identificador.")
+                            is_valid = False
+                            break
+                        p_title = st.session_state.get(f"me_p_title_{pid}", "").strip()
+                        if not p_title:
+                            st.error(f"El parámetro '{p_key}' no tiene título.")
+                            is_valid = False
+                            break
+                            
+                        p_type = opciones_ui[st.session_state[f"me_p_type_{pid}"]]
+                        prop = {"type": p_type, "title": p_title}
+                        prop["description"] = st.session_state.get(f"me_p_desc_{pid}", "").strip()
+                        
+                        if st.session_state.get(f"me_p_hdef_{pid}"):
+                            if p_type in ["integer", "number"]:
+                                val = st.session_state.get(f"me_p_def_{pid}", 0)
+                                prop["default"] = int(val) if p_type == "integer" else float(val)
+                            elif p_type == "boolean":
+                                prop["default"] = bool(st.session_state.get(f"me_p_def_bool_{pid}", False))
+                            elif p_type == "string":
+                                prop["default"] = str(st.session_state.get(f"me_p_def_str_{pid}", ""))
+                                
+                        if p_type in ["integer", "number"] and st.session_state.get(f"me_p_hmin_{pid}"):
+                            val_min = st.session_state.get(f"me_p_min_{pid}", 0)
+                            prop["minimum"] = int(val_min) if p_type == "integer" else float(val_min)
+                            
+                        if p_type in ["integer", "number"] and st.session_state.get(f"me_p_hmax_{pid}"):
+                            val_max = st.session_state.get(f"me_p_max_{pid}", 0)
+                            prop["maximum"] = int(val_max) if p_type == "integer" else float(val_max)
+                            
+                        is_nullable = st.session_state.get(f"me_p_null_{pid}", False)
+                        prop["nullable"] = is_nullable
+                        schema["properties"][p_key] = prop
+                        if not is_nullable:
+                            schema["required"].append(p_key)
+                            
+                    if is_valid:
+                        st.session_state["me_json_ready"] = True
+                        st.session_state["me_last_signature"] = me_current_signature
+                        st.session_state["me_payload"] = {
+                            "name_mdl": name_mdl,
+                            "desc_mdl": desc_mdl,
+                            "trainable_mdl": trainable_mdl,
+                            "params_mdl": schema
+                        }
+                    else:
+                        st.session_state["me_json_ready"] = False
+
+                # DIFF MODULE
+                if st.session_state.get("me_json_ready", False):
+                    st.success("JSON generado exitosamente.")
+                    
+                    original_schema = st.session_state.get("me_original_json", {})
+                    new_schema = st.session_state.get("me_payload", {})
+                    
+                    orig_str = json.dumps(original_schema, indent=2).splitlines()
+                    new_str = json.dumps(new_schema, indent=2).splitlines()
+                    
+                    diff = list(difflib.unified_diff(orig_str, new_str, fromfile="Original", tofile="Modificado", lineterm=""))
+                    
+                    with st.expander("🔍 Ver diferencias (Diff)", expanded=True):
+                        if not diff:
+                            st.info("No hay modificaciones en el modelo.")
+                        else:
+                            st.code("\n".join(diff), language="diff")
+                    if st.button("💾 Guardar Cambios", use_container_width=True):
+                        payload = st.session_state.get("me_payload", {})
+                        mdl_id = st.session_state.get("me_loaded_id")
+                        with st.spinner("Actualizando modelo..."):
+                            datos, error = fetch(f"/models/{mdl_id}", method="PATCH", payload=payload)
+                        if error:
+                            st.error(f"Error al actualizar: {error}")
+                        else:
+                            st.toast("✅ Modelo actualizado con éxito.")
+                            st.session_state["me_clear_form"] = True
+                            st.rerun()

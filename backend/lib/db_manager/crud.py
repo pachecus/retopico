@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session, joinedload
 from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
     MessageVersion, Schedule, Preprocessing, PipelineSequence,
-    PreprocessingPipeline, Snapshot, Run, Model, Evaluation,
+    PreprocessingPipeline, Snapshot, Run, Model, ModelInstance, Evaluation,
 )
 
 
@@ -1709,6 +1709,46 @@ def crear_modelo(
     session.add(nuevo)
     session.flush()
     return nuevo
+
+# --- Modificación ---
+
+def actualizar_modelo(session: Session, id_mdl: int, **campos):
+    """
+    Actualiza los campos indicados de un modelo base.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+    campos_permitidos = {"name_mdl", "desc_mdl", "params_mdl", "trainable_mdl"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(modelo, campo, valor)
+    session.flush()
+    return modelo
+
+# --- Borrado ---
+
+def eliminar_modelo(session: Session, id_mdl: int):
+    """
+    Borra un modelo base del catálogo. Lanza ValueError si el modelo está en uso
+    por alguna instancia.
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+        
+    en_uso = session.query(ModelInstance).filter(ModelInstance.id_mdl == id_mdl).count()
+    if en_uso:
+        raise ValueError(
+            f"El modelo {id_mdl} está en uso por {en_uso} instancia(s); "
+            "elimina las instancias primero."
+        )
+        
+    session.delete(modelo)
+    session.flush()
+    return modelo
 
 
 # ============================================================
