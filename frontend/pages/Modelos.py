@@ -154,11 +154,9 @@ with tab_modelos:
         elif not modelos:
             st.info("No hay modelos base registrados. Ve a la pestaña 'Crear' para agregar uno.", icon="ℹ️")
         else:
-            for modelo in modelos:
+            # Mostramos los modelos en orden inverso (más reciente primero)
+            for modelo in reversed(modelos):
                 with st.container(border=True):
-                    # Título y Etiqueta de Estado
-                    estado = "Entrenable" if modelo.get("trainable_mdl") else "Pre-entrenado"
-                    st.markdown(f"### {modelo['name_mdl']} `{estado}`")
                     # Título y Badge
                     trainable_badge = "Entrenable" if modelo.get("trainable_mdl") else "Pre-entrenado"
                     st.markdown(
@@ -205,13 +203,29 @@ with tab_modelos:
         st.subheader("➕ Crear Modelo Base")
         st.warning("⚠️ **Zona Debug:** Crear un modelo aquí requiere implementación backend para funcionar.", icon="🛠️")
         
-        # 1. Estado inicial del Form Builder
+        # 1. Limpieza diferida del formulario (flag)
+        if st.session_state.get("mb_clear_form", False):
+            st.session_state["mb_name"] = ""
+            st.session_state["mb_desc"] = ""
+            
+            keys_to_clear = ["mb_params", "mb_counter", "mb_json_ready", "mb_last_signature", "mb_payload"]
+            for k in list(st.session_state.keys()):
+                if k in keys_to_clear or k.startswith("mb_p_"):
+                    del st.session_state[k]
+                    
+            st.session_state["mb_params"] = []
+            st.session_state["mb_counter"] = 0
+            st.session_state["mb_clear_form"] = False
+
+            st.success(f"✅ Modelo guardado con éxito. Ve a la pestaña 'Ver' para revisar el catálogo.")
+            
+        # 2. Estado inicial del Form Builder
         if "mb_params" not in st.session_state:
             st.session_state["mb_params"] = []
         if "mb_counter" not in st.session_state:
             st.session_state["mb_counter"] = 0
             
-        # 2. Metadatos del Modelo
+        # 3. Metadatos del Modelo
         with st.container(border=True):
             st.markdown("**Metadatos del Modelo**")
             name_mdl = st.text_input("Nombre del Modelo", placeholder="ej. BTM", key="mb_name")
@@ -420,7 +434,11 @@ with tab_modelos:
             if error:
                 st.error(f"Error al guardar: {error}")
             else:
-                st.success(f"✅ {datos.get('mensaje', 'Modelo creado correctamente')} (ID: {datos.get('id_mdl')})")
+                # Encendemos la flag para que en la próxima recarga (al inicio) se vacíen los componentes
+                st.session_state["mb_clear_form"] = True
+                
+                # Forzar recarga de la página para aplicar la limpieza
+                st.rerun()
             
         if st.session_state.get("mb_json_ready", False) and gen_clicked:
             st.success(f"¡Modelo '{name_mdl}' generado exitosamente! Revisa el JSON y presiona 'Guardar Modelo'.")
