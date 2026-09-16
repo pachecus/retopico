@@ -210,9 +210,15 @@ def listar_social_media(db: Session = Depends(get_db)):
 
 @app.get("/models")
 def listar_modelos(db: Session = Depends(get_db)):
-    """Catálogo de modelos, para el combo de encolar."""
+    """Catálogo de modelos, con su schema y metadatos."""
     return [
-        {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
+        {
+            "id_mdl": m.id_mdl,
+            "name_mdl": m.name_mdl,
+            "desc_mdl": m.desc_mdl,
+            "params_mdl": m.params_mdl,
+            "trainable_mdl": m.trainable_mdl
+        }
         for m in crud.listar_modelos(db)
     ]
 

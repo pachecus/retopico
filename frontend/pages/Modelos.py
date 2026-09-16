@@ -141,8 +141,65 @@ with tab_modelos:
     )
     
     with sub_mod_ver:
-        st.subheader("📋 Modelos Soportados")
-        st.info("(TODO) Catálogo de algoritmos (leídos de la BD).", icon="🚧")
+        c1, c2 = st.columns([8, 1])
+        c1.subheader("📋 Modelos Soportados")
+        # El simple hecho de clickear el botón hace que Streamlit recargue el script y vuelva a hacer el fetch
+        c2.button("🔄 Recargar", key="btn_reload_models")
+        
+        with st.spinner("Cargando catálogo de modelos..."):
+            modelos, error = fetch("/models")
+            
+        if error:
+            st.error(f"Error al cargar modelos: {error}")
+        elif not modelos:
+            st.info("No hay modelos base registrados. Ve a la pestaña 'Crear' para agregar uno.", icon="ℹ️")
+        else:
+            for modelo in modelos:
+                with st.container(border=True):
+                    # Título y Etiqueta de Estado
+                    estado = "Entrenable" if modelo.get("trainable_mdl") else "Pre-entrenado"
+                    st.markdown(f"### {modelo['name_mdl']} `{estado}`")
+                    # Título y Badge
+                    trainable_badge = "Entrenable" if modelo.get("trainable_mdl") else "Pre-entrenado"
+                    st.markdown(
+                        f"<div style='display:flex; justify-content:space-between; align-items:center'>"
+                        f"<h3 style='margin:0'>{modelo['name_mdl']}</h3>"
+                        f"<span class='badge'>{trainable_badge}</span>"
+                        f"</div>", 
+                        unsafe_allow_html=True
+                    )
+                    
+                    # Descripción
+                    st.markdown(f"<p class='desc'>{modelo.get('desc_mdl', 'Sin descripción')}</p>", unsafe_allow_html=True)
+                    
+                    # Expander de hiperparámetros
+                    params = modelo.get("params_mdl", {})
+                    props = params.get("properties", {})
+                    
+                    if not props:
+                        st.info("Este modelo no requiere hiperparámetros configurables.")
+                    else:
+                        with st.expander(f"⚙️ Hiperparámetros Configurables ({len(props)})"):
+                            for p_key, p_val in props.items():
+                                req_tag = "*" if p_key in params.get("required", []) else ""
+                                p_type = p_val.get("type", "unknown")
+                                p_title = p_val.get("title", p_key)
+                                p_desc = p_val.get("description", "")
+                                
+                                # Extraer info extra (default, min, max)
+                                extra_info = []
+                                if "default" in p_val:
+                                    extra_info.append(f"Default: {p_val['default']}")
+                                if "minimum" in p_val:
+                                    extra_info.append(f"Min: {p_val['minimum']}")
+                                if "maximum" in p_val:
+                                    extra_info.append(f"Max: {p_val['maximum']}")
+                                
+                                extra_str = f" `[{' | '.join(extra_info)}]`" if extra_info else ""
+                                
+                                st.markdown(f"- **`{p_key}`{req_tag}** *({p_type})*: {p_title} - {p_desc}{extra_str}")
+                                
+                    st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}", help="Ir a la pestaña de 'Crear Instancia'")
         
     with sub_mod_crear:
         st.subheader("➕ Crear Modelo Base")
