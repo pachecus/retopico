@@ -160,16 +160,33 @@ De la bisección hoy sólo dependen las **puntas** del año, y ahí lo peor que 
 es que un artículo del borde entre en una corrida y no en la siguiente. Eso no
 duplica nada.
 
-### No hay margen hacia atrás, y eso pierde algo
+### El año se camina con 25 ids de margen para cada lado
 
-El año de la ventana se cubre exacto. Un artículo de diciembre de 2018 con
-comentarios de enero de 2019 **no se recolecta**.
+Porque en los bordes las fechas se entreveran. En la frontera de 2023, por
+ejemplo:
 
-Lo que se pierde es poco. La cola de comentarios de este portal es casi nula
-—el span entre el primero y el último es de **0,77 días en la mediana y 2,94 en
-el percentil 90**—, y de 405 artículos muestreados en cuatro bandas de años
-distintos, **uno solo** tenía su comentario más nuevo en un año posterior al de
-publicación.
+```
+841955  2023-01-01   <- artículo de 2023...
+841957  2022-12-31
+841958  <- ...pero el corte del año queda acá
+```
+
+Sin margen ese artículo se camina durante la ventana 2022 —donde sus comentarios
+de enero quedan afuera del filtro— y nunca durante la 2023, porque está por
+debajo del rango. Sus comentarios no se recolectan jamás. Son unos pocos
+artículos por frontera, del orden de 50 mensajes contra 550.000, pero es pérdida
+silenciosa.
+
+Con el margen los años consecutivos se pisan 50 ids y el artículo se visita en
+los dos. No se duplica porque `preparar()` busca el hilo en toda la red y lo
+encuentra; lo que sobra del margen lo descarta el filtro de la ventana.
+
+Lo que **sí** queda afuera es el artículo de diciembre de 2018 con comentarios de
+enero de 2019, porque 2018 está fuera del alcance del corpus. Es poco: la cola de
+comentarios de este portal es casi nula —el span entre el primero y el último es
+de **0,77 días en la mediana y 2,94 en el percentil 90**—, y de 405 artículos
+muestreados en cuatro bandas de años distintos, **uno solo** tenía su comentario
+más nuevo en un año posterior al de publicación.
 
 ## Qué entra al corpus
 

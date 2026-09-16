@@ -42,6 +42,12 @@ LOTE = 120
 SALTO_MAXIMO = 25
 TANDA_BISECCION = 5
 
+# Cuánto se ensancha el año para cada lado. En los bordes las fechas se
+# entreveran unos diez ids, así que un artículo del 1 de enero puede quedar por
+# debajo del corte y no caminarse nunca. Los años consecutivos se pisan y el
+# artículo se visita en los dos; `preparar()` lo reconoce y no lo duplica.
+MARGEN_FRONTERA = 25
+
 
 class AdaptadorMvdPortal:
     """Traduce el portal a la interfaz del esqueleto."""
@@ -119,13 +125,19 @@ class AdaptadorMvdPortal:
         return None
 
     def _rango(self) -> tuple[int, int]:
-        """`[primer id, último id + 1)` del año, bisecado una vez por corrida."""
+        """Los ids a caminar: el año más `MARGEN_FRONTERA` para cada lado.
+
+        Se bisecta una vez por corrida. Lo que sobra del margen lo descarta el
+        filtro de la ventana, que es donde vive esa regla.
+        """
         if self._rango_anio is None:
             anio = self._corrida.ventana[0].year
             # Los ids entre ~400.000 y ~665.000 son todos 404.
             piso, techo = 665_000, 1_200_000
-            desde = self._bisecar(f"{anio}-01-01", piso, techo)
-            hasta = self._bisecar(f"{anio + 1}-01-01", desde, techo)
+            desde = max(piso, self._bisecar(f"{anio}-01-01", piso, techo)
+                        - MARGEN_FRONTERA)
+            hasta = self._bisecar(f"{anio + 1}-01-01", desde, techo) \
+                + MARGEN_FRONTERA
             self._rango_anio = (desde, hasta)
             self._corrida.log.info("rango", anio=anio, desde=desde, hasta=hasta,
                                    ids=hasta - desde)
