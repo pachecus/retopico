@@ -110,6 +110,13 @@ class ModeloUpdate(BaseModel):
     trainable_mdl: Optional[bool] = None
 
 
+class ModelInstanceCreate(BaseModel):
+    """Payload para crear una instancia de modelo."""
+    id_mdl: int
+    name_mi: str
+    params_mi: Optional[dict] = None
+
+
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
     id_pp: int
@@ -281,6 +288,25 @@ def eliminar_modelo(id_mdl: int, db: Session = Depends(get_db)):
     except HTTPException:
         db.rollback()
         raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ── Endpoints de Instancias de Modelos ────────────────────────────────────────
+
+@app.post("/model-instances", status_code=201)
+def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
+    """Crea una instancia de un modelo con sus parámetros."""
+    try:
+        nuevo = crud.crear_model_instance(
+            db,
+            id_mdl=payload.id_mdl,
+            name_mi=payload.name_mi,
+            params_mi=payload.params_mi,
+        )
+        db.commit()
+        return {"id_mi": nuevo.id_mi, "mensaje": "Instancia creada correctamente"}
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))

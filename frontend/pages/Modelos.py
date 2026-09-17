@@ -126,7 +126,123 @@ with tab_instancias:
         
     with sub_inst_crear:
         st.subheader("➕ Crear Instancia")
-        st.info("(TODO) Formulario dinámico a partir de un modelo seleccionado.", icon="🚧")
+        
+        with st.spinner("Cargando catálogo de modelos..."):
+            modelos_inst, error_inst = fetch("/models")
+            
+        if error_inst:
+            st.error(f"Error al cargar modelos: {error_inst}")
+        elif not modelos_inst:
+            st.info("No hay modelos base registrados para instanciar.", icon="ℹ️")
+        else:
+            modelos_inst_dict = {m["id_mdl"]: m for m in modelos_inst}
+            
+            def on_base_model_select():
+                sid = st.session_state.get("inst_modelo_selector")
+                if sid == 0:
+                    st.session_state["inst_active"] = False
+                    return
+                st.session_state["inst_active"] = True
+                st.session_state["inst_loaded_model"] = modelos_inst_dict[sid]
+
+            st.selectbox(
+                "Seleccionar Modelo Base",
+                options=[0] + [m["id_mdl"] for m in modelos_inst],
+                format_func=lambda x: "--- Selecciona un modelo ---" if x == 0 else f"[{x}] {modelos_inst_dict[x]['name_mdl']}",
+                key="inst_modelo_selector",
+                on_change=on_base_model_select
+            )
+
+            if st.session_state.get("inst_active"):
+                st.divider()
+                st.markdown("**Metadatos de la Instancia**")
+                name_mi = st.text_input("Nombre de la Instancia", placeholder="ej. BTM Alpha Alto", key="inst_name")
+                
+                st.markdown("**Hiperparámetros**")
+                
+                modelo_seleccionado = st.session_state["inst_loaded_model"]
+                params_schema = modelo_seleccionado.get("params_mdl", {})
+                props = params_schema.get("properties", {})
+                reqs = params_schema.get("required", [])
+                
+                inst_params_payload = {}
+                
+                if st.session_state.get("inst_clear_form", False):
+                    # Limpiamos todo el estado asociado al formulario
+                    st.session_state["inst_name"] = ""
+                    for p_key in props.keys():
+                        if f"inst_p_{p_key}" in st.session_state:
+                            del st.session_state[f"inst_p_{p_key}"]
+                    st.session_state["inst_clear_form"] = False
+                    st.session_state["inst_active"] = False
+                    st.session_state["inst_modelo_selector"] = 0
+                    st.rerun()
+
+                if not props:
+                    st.info("Este modelo no requiere hiperparámetros.")
+                else:
+                    for p_key, p_val in props.items():
+                        p_type = p_val.get("type", "string")
+                        p_title = p_val.get("title", p_key)
+                        p_desc = p_val.get("description", "")
+                        is_required = p_key in reqs
+                        
+                        label = f"{p_title} {'*' if is_required else ''}"
+                        
+                        st_key = f"inst_p_{p_key}"
+                        
+                        if p_type in ["integer", "number"]:
+                            step_val = 1 if p_type == "integer" else 0.1
+                            format_val = None if p_type == "integer" else "%g"
+                            
+                            kwargs = {"step": step_val, "format": format_val, "help": p_desc, "key": st_key}
+                            if "minimum" in p_val:
+                                kwargs["min_value"] = (int(p_val["minimum"]) if p_type == "integer" else float(p_val["minimum"]))
+                            if "maximum" in p_val:
+                                kwargs["max_value"] = (int(p_val["maximum"]) if p_type == "integer" else float(p_val["maximum"]))
+                                
+                            if "default" in p_val and st_key not in st.session_state:
+                                kwargs["value"] = (int(p_val["default"]) if p_type == "integer" else float(p_val["default"]))
+                            elif st_key not in st.session_state:
+                                kwargs["value"] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
+                                
+                            val = st.number_input(label, **kwargs)
+                            inst_params_payload[p_key] = val
+                            
+                        elif p_type == "boolean":
+                            if "default" in p_val and st_key not in st.session_state:
+                                st.session_state[st_key] = bool(p_val["default"])
+                            val = st.toggle(label, help=p_desc, key=st_key)
+                            inst_params_payload[p_key] = val
+                            
+                        else: # string
+                            if "default" in p_val and st_key not in st.session_state:
+                                st.session_state[st_key] = str(p_val["default"])
+                            val = st.text_input(label, help=p_desc, key=st_key)
+                            inst_params_payload[p_key] = val
+
+                st.divider()
+                
+                if st.button("🚀 Crear Instancia", type="primary"):
+                    if not name_mi.strip():
+                        st.error("El nombre de la instancia es obligatorio.")
+                    else:
+                        payload = {
+                            "id_mdl": modelo_seleccionado["id_mdl"],
+                            "name_mi": name_mi,
+                            "params_mi": inst_params_payload
+                        }
+                        with st.spinner("Guardando instancia..."):
+                            datos, error = fetch("/model-instances", method="POST", payload=payload)
+                        
+                        if error:
+                            st.error(f"Error al crear la instancia: {error}")
+                        else:
+                            st.success("✅ Instancia creada exitosamente.")
+                            if modelo_seleccionado.get("trainable_mdl"):
+                                st.info("💡 Este modelo es entrenable. Puedes generar un Run para entrenarlo desde la sección de Tareas.")
+                            # Activamos la limpieza para la próxima interacción
+                            st.session_state["inst_clear_form"] = True
         
     with sub_inst_editar:
         st.subheader("✏️ Editar / Borrar Instancia")

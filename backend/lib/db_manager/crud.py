@@ -1752,6 +1752,29 @@ def eliminar_modelo(session: Session, id_mdl: int):
 
 
 # ============================================================
+# MODEL INSTANCE
+# ============================================================
+
+# --- Creación ---
+
+def crear_model_instance(
+    session: Session,
+    id_mdl: int,
+    name_mi: str,
+    params_mi: dict | None = None
+):
+    """Alta de una nueva instancia de modelo con sus hiperparámetros."""
+    nuevo = ModelInstance(
+        id_mdl=id_mdl,
+        name_mi=name_mi,
+        params_mi=params_mi,
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+
+# ============================================================
 # RUN
 # ============================================================
 
