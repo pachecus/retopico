@@ -29,7 +29,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 
 | Página | Para qué |
 | --- | --- |
-| 💬 Mensajes | Estadísticas y muestreo aleatorio de mensajes. |
+| 💬 Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
 | 🌐 Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
 | 📸 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
 

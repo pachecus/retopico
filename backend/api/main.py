@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import time, date
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -208,12 +208,50 @@ def listar_modelos(db: Session = Depends(get_db)):
 
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
 
+def _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max):
+    """Chequeos compartidos por todo lo que filtra mensajes.
+
+    Un rango invertido no es "cero resultados", es un filtro mal armado: se
+    contesta 400 para que el frontend muestre el error en vez de una tabla
+    vacía que parece un corpus vacío.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+
+    for nombre, valor in (("prob_min", prob_min), ("prob_max", prob_max)):
+        if valor is not None and not 0.0 <= valor <= 1.0:
+            raise HTTPException(status_code=400, detail=f"{nombre} debe estar entre 0.0 y 1.0")
+
+    if prob_min is not None and prob_max is not None and prob_min > prob_max:
+        raise HTTPException(status_code=400, detail="prob_min no puede ser mayor que prob_max")
+
+
+@app.get("/mensajes/idiomas")
+def listar_idiomas(db: Session = Depends(get_db)):
+    """Códigos de idioma detectados en el corpus, para armar el filtro.
+
+    Sólo los códigos: la cantidad por idioma la da
+    `/mensajes/estadisticas/por-idioma`, y contar acá sería recorrer el índice
+    entero cada vez que se abre un desplegable.
+    """
+    return {
+        "idiomas": crud.listar_idiomas_detectados(db),
+        # El valor con el que se pide "los que todavía no pasaron por la
+        # detección". Viaja en la respuesta y no hardcodeado en el frontend
+        # para que haya un solo lugar donde cambiarlo.
+        "sin_detectar": crud.IDIOMA_SIN_DETECTAR,
+    }
+
+
 @app.get("/mensajes/conteo")
 def contar_mensajes(
     fecha_inicio: Optional[date] = None,
     fecha_fin: Optional[date] = None,
     id_sm: Optional[int] = None,
     id_ss: Optional[int] = None,
+    idiomas: Optional[list[str]] = Query(default=None),
+    prob_min: Optional[float] = None,
+    prob_max: Optional[float] = None,
     db: Session = Depends(get_db),
 ):
     """
@@ -221,10 +259,16 @@ def contar_mensajes(
     Pensado para que el frontend muestre "hay N mensajes disponibles" antes
     de que el usuario dispare el muestreo, así puede ajustar el rango o la
     cantidad con esa información a la vista.
+
+    Acepta exactamente los mismos filtros que `/mensajes/muestreo` —snapshot,
+    idiomas, rango de probabilidad— porque su razón de ser es anticipar cuántos
+    mensajes va a devolver ese muestreo. Si aceptara menos, el número mostrado
+    sería el de otro universo.
     """
-    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
-        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
-    total = crud.contar_mensajes_filtrados(db, fecha_inicio, fecha_fin, id_sm, id_ss)
+    _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
+    total = crud.contar_mensajes_filtrados(
+        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+    )
     return {"cantidad": total}
 
 
@@ -234,17 +278,36 @@ def muestreo_mensajes(
     fecha_fin: Optional[date] = None,
     id_sm: Optional[int] = None,
     cantidad: int = 50,
+    id_ss: Optional[int] = None,
+    idiomas: Optional[list[str]] = Query(default=None),
+    prob_min: Optional[float] = None,
+    prob_max: Optional[float] = None,
     db: Session = Depends(get_db),
 ):
     """
-    Muestra aleatoria de mensajes filtrada por rango de fechas y/o red social.
+    Muestra aleatoria de mensajes filtrada por rango de fechas, red social,
+    snapshot, idioma(s) detectado(s) y confianza de esa detección.
     `cantidad` acotada a [1, 500] para no castigar la base con muestreos gigantes.
+
+    `idiomas` se repite para pedir varios (`?idiomas=es&idiomas=pt`). El valor
+    especial que devuelve `/mensajes/idiomas` en `sin_detectar` trae los que
+    todavía no pasaron por la detección.
+
+    Ojo con combinar ese valor especial con `prob_min`/`prob_max`: un mensaje
+    sin idioma tampoco tiene probabilidad, y una probabilidad NULL no entra en
+    ningún rango, así que la combinación devuelve cero filas. Es correcto, pero
+    conviene avisarlo en la UI.
+
+    Cada fila incluye `idioma` y `probabilidad` aunque no se haya filtrado por
+    ellos: es lo que permite leer la muestra y juzgar la detección sin ir a
+    consultar mensaje por mensaje.
     """
     if cantidad < 1 or cantidad > 500:
         raise HTTPException(status_code=400, detail="cantidad debe estar entre 1 y 500")
-    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
-        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
-    filas = crud.muestrear_mensajes(db, fecha_inicio, fecha_fin, id_sm, cantidad)
+    _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
+    filas = crud.muestrear_mensajes(
+        db, fecha_inicio, fecha_fin, id_sm, cantidad, id_ss, idiomas, prob_min, prob_max
+    )
     return [row._asdict() for row in filas]
 
 
@@ -295,22 +358,110 @@ def estadisticas_mensajes_por_foro(
     return [row._asdict() for row in filas]
 
 
+@app.get("/mensajes/estadisticas/distribucion-probabilidad")
+def distribucion_probabilidad_idioma(
+    id_sm: Optional[int] = None,
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    idiomas: Optional[list[str]] = Query(default=None),
+    prob_min: Optional[float] = None,
+    prob_max: Optional[float] = None,
+    db: Session = Depends(get_db),
+):
+    """Cuántos mensajes hay en cada tramo de confianza de la detección.
+
+    El promedio por idioma esconde la forma del reparto: 0,85 puede ser todo
+    junto en 0,85 o mitad en 0,99 y mitad en 0,6, y esas dos situaciones piden
+    umbrales distintos. Este endpoint devuelve el histograma para poder verlo.
+
+    Cada fila trae:
+    - `tramo`: el índice del bin que devuelve la base (0 = [0,0-0,1) … 9 =
+      [0,9-1,0]; -1 = con idioma pero sin confianza guardada).
+    - `desde` / `hasta`: los bordes ya calculados, en None para el tramo -1.
+    - `etiqueta`: el texto listo para mostrar, para que cada cliente no arme
+      el suyo y terminen distintos.
+    - `cantidad` y `porcentaje` sobre el total del filtro.
+    - `acumulado_desde`: cuántos mensajes hay en este tramo y en todos los de
+      más confianza. Es la columna que responde la pregunta que motiva la
+      tabla: "si corto en 0,7, ¿con cuántos mensajes me quedo?". Los que no
+      tienen confianza guardada quedan afuera de este acumulado: no se puede
+      afirmar que estén por encima de ningún corte.
+    """
+    _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
+    filas = crud.distribucion_probabilidad_idioma(
+        db, id_sm, fecha_inicio, fecha_fin, idiomas, prob_min, prob_max
+    )
+
+    bins = crud.BINS_PROBABILIDAD
+    ancho = 1 / bins
+    # `count` vuelve como Decimal cuando hay SUM de por medio (el camino con
+    # filtro de red social): se normaliza a int acá, igual que en el resto de
+    # las estadísticas.
+    conteos = {int(row.tramo): int(row.cantidad) for row in filas}
+    total = sum(conteos.values())
+
+    salida = []
+    # De mayor a menor confianza: así el acumulado se calcula de una pasada, y
+    # además es el orden en el que se lee ("de 0,9 para arriba tengo X").
+    acumulado = 0
+    for tramo in range(bins - 1, -1, -1):
+        cantidad = conteos.get(tramo, 0)
+        acumulado += cantidad
+        desde = round(tramo * ancho, 2)
+        hasta = round((tramo + 1) * ancho, 2)
+        salida.append({
+            "tramo": tramo,
+            "desde": desde,
+            "hasta": hasta,
+            # El último tramo cierra en 1,00 inclusive; los demás son abiertos
+            # a la derecha. Se nota en la etiqueta para que no parezca que el
+            # 1,00 se perdió en el camino.
+            "etiqueta": f"{desde:.2f} – {hasta:.2f}" + ("" if tramo < bins - 1 else " (incl.)"),
+            "cantidad": cantidad,
+            "porcentaje": (100 * cantidad / total) if total else 0.0,
+            "acumulado_desde": acumulado,
+        })
+
+    sin_probabilidad = conteos.get(crud.TRAMO_SIN_PROBABILIDAD, 0)
+    if sin_probabilidad:
+        salida.append({
+            "tramo": crud.TRAMO_SIN_PROBABILIDAD,
+            "desde": None,
+            "hasta": None,
+            "etiqueta": "sin confianza guardada",
+            "cantidad": sin_probabilidad,
+            "porcentaje": (100 * sin_probabilidad / total) if total else 0.0,
+            "acumulado_desde": None,
+        })
+
+    return {"total": total, "tramos": salida}
+
+
 @app.get("/mensajes/estadisticas/por-idioma")
 def estadisticas_mensajes_por_idioma(
     id_sm: Optional[int] = None,
     fecha_inicio: Optional[date] = None,
     fecha_fin: Optional[date] = None,
+    idiomas: Optional[list[str]] = Query(default=None),
+    prob_min: Optional[float] = None,
+    prob_max: Optional[float] = None,
     db: Session = Depends(get_db),
 ):
     """Cantidad de mensajes por idioma detectado, opcionalmente filtrado
-    por red social y/o franja de fechas.
+    por red social, franja de fechas, idioma(s) y rango de confianza.
 
     Los mensajes sin idioma detectado todavía (`language_m IS NULL`) no
     aparecen: no son un idioma, son trabajo pendiente de `detectLanguage.py`.
+    Por lo mismo, el valor especial `sin_detectar` no tiene sentido acá: si es
+    lo único que se pide, la respuesta es una lista vacía.
+
+    Con `prob_min`/`prob_max` puestos, la `cantidad` de cada idioma es la de ese
+    rango de confianza, y el promedio que la acompaña también.
     """
-    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
-        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
-    filas = crud.estadisticas_mensajes_por_idioma(db, id_sm, fecha_inicio, fecha_fin)
+    _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
+    filas = crud.estadisticas_mensajes_por_idioma(
+        db, id_sm, fecha_inicio, fecha_fin, idiomas, prob_min, prob_max
+    )
     # `count` y `avg` de MariaDB vuelven como Decimal: se convierten acá para
     # que el JSON tenga números y no strings, y el frontend no tenga que
     # adivinar el tipo.
