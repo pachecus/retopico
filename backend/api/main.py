@@ -8,11 +8,15 @@ Por ahora solo lo mínimo para que la cadena funcione de punta a punta. Los
 endpoints con estadísticas se suman cuando el frontend los necesite.
 """
 
+import csv
+import io
 from contextlib import asynccontextmanager
-from datetime import time, date
+from datetime import time, date, datetime
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, Depends, HTTPException
+import yaml
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -233,19 +237,101 @@ def muestreo_mensajes(
     fecha_inicio: Optional[date] = None,
     fecha_fin: Optional[date] = None,
     id_sm: Optional[int] = None,
+    id_ss: Optional[int] = None,
     cantidad: int = 50,
     db: Session = Depends(get_db),
 ):
     """
-    Muestra aleatoria de mensajes filtrada por rango de fechas y/o red social.
-    `cantidad` acotada a [1, 500] para no castigar la base con muestreos gigantes.
+    Muestra aleatoria de mensajes filtrada por rango de fechas, red social
+    y/o snapshot. `cantidad` acotada a [1, 500] para no castigar la base con
+    muestreos gigantes.
     """
     if cantidad < 1 or cantidad > 500:
         raise HTTPException(status_code=400, detail="cantidad debe estar entre 1 y 500")
     if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
         raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
-    filas = crud.muestrear_mensajes(db, fecha_inicio, fecha_fin, id_sm, cantidad)
+    filas = crud.muestrear_mensajes(db, fecha_inicio, fecha_fin, id_sm, cantidad, id_ss)
     return [row._asdict() for row in filas]
+
+
+def _generar_csv_mensajes(fecha_inicio=None, fecha_fin=None, id_sm=None, id_ss=None):
+    """
+    Generador compartido por `/mensajes/exportar` y
+    `/runs/{id_r}/exportar/csv`: arma el CSV del universo COMPLETO de
+    mensajes que cumplen el filtro dado, en streaming.
+
+    La Query se arma en `crud` sin materializar y se recorre con
+    `.yield_per()`, escribiendo cada fila al vuelo. Así el proceso no
+    necesita cargar en memoria un corpus que puede tener millones de filas
+    antes de poder empezar a responder.
+
+    Abre su propia sesión de DB (no usa `Depends(get_db)`, que la cerraría
+    apenas termina la función que llama a este generador, antes de que
+    Starlette empiece a consumirlo) y la cierra explícitamente al final.
+    """
+    session = next(get_session())
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    try:
+        # Se resuelve una sola vez, no por mensaje: mucho más chico que
+        # `messages`, así que evita el JOIN fila por fila (ver docstring
+        # de `exportar_mensajes_filtrados`).
+        contexto = crud.mapa_contexto_threads(session)
+
+        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje"])
+        yield buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate(0)
+
+        query = crud.exportar_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss)
+        # `stream_results=True` le pide al driver (pymysql) un cursor
+        # server-side: sin esto, `.yield_per()` no sirve de mucho porque
+        # el driver ya bajó el resultset completo a memoria antes de que
+        # este loop arranque a iterar.
+        query = query.execution_options(stream_results=True)
+
+        filas_en_buffer = 0
+        for fila in query.yield_per(2000):
+            thread, foro, red_social = contexto.get(fila.id_t, ("", "", ""))
+            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m])
+            filas_en_buffer += 1
+            # Se junta un lote de filas antes de flushear la respuesta:
+            # emitir un chunk HTTP por fila desperdicia I/O de red.
+            if filas_en_buffer >= 500:
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate(0)
+                filas_en_buffer = 0
+
+        if filas_en_buffer:
+            yield buffer.getvalue()
+    finally:
+        session.close()
+
+
+@app.get("/mensajes/exportar")
+def exportar_mensajes(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_sm: Optional[int] = None,
+    id_ss: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Exporta a CSV el universo COMPLETO de mensajes que cumplen el filtro de
+    fecha, red social y/o snapshot — sin el límite de cantidad que tiene
+    `/mensajes/muestreo`. Ver `_generar_csv_mensajes` para el detalle del
+    streaming.
+    """
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+
+    nombre_archivo = "mensajes_exportados.csv"
+    return StreamingResponse(
+        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm, id_ss),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
 
 
 @app.get("/mensajes/estadisticas/por-anio")
@@ -692,7 +778,206 @@ def reintentar_run(id_r: int, db: Session = Depends(get_db)):
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
-    
+
+
+def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
+    """Rango de fechas de un run, leído de `params_r` con las mismas claves
+    que ya entiende `crud.mensajes_para_run` ('fecha_inicio' / 'fecha_fin',
+    string ISO 'YYYY-MM-DD'). Ninguna de las dos es obligatoria."""
+    params = run.params_r or {}
+    fecha_inicio = date.fromisoformat(params["fecha_inicio"]) if params.get("fecha_inicio") else None
+    fecha_fin = date.fromisoformat(params["fecha_fin"]) if params.get("fecha_fin") else None
+    return fecha_inicio, fecha_fin
+
+
+@app.get("/runs/{id_r}/exportar/csv")
+def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
+    """
+    CSV con el universo de mensajes que le corresponden a esta corrida —
+    scope de `run.id_ss` + el rango de fechas de `run.params_r`, sin filtro
+    de red social — para llevar al cluster junto con
+    `GET /runs/{id_r}/exportar/yaml`.
+
+    Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
+    `foro`, `thread`, `fecha`, `mensaje`): es justamente el contrato de CSV
+    de entrada que espera `orchestrators/processing_standalone`
+    (`COLUMNAS_ENTRADA_REQUERIDAS`).
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+
+    nombre_archivo = f"run_{id_r}_mensajes.csv"
+    return StreamingResponse(
+        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
+@app.get("/runs/{id_r}/exportar/yaml")
+def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
+    """
+    YAML de configuración para correr esta `run` en el cluster: un bloque
+    `run:` con los IDs que necesita `POST /runs/{id_r}/importar` para volver
+    a encontrar esta fila, y (salvo que ya esté todo procesado) un bloque
+    `pipeline:` en el mismo formato que ya entiende
+    `orchestrators/processing_standalone` (`from_file_steps`).
+
+    `preprocesamiento_ya_aplicado` sale de `crud.cobertura_preprocesamiento`
+    sobre el mismo scope que usa el CSV: si TODOS los mensajes del scope ya
+    tienen `MessageVersion` para `run.id_pp`, no tiene sentido mandar un
+    `pipeline:` para que el cluster reprocese — se omite esa clave entera y
+    el flag queda en `true`. Con un scope vacío (`total == 0`) el flag queda
+    en `false`: no hay nada "ya aplicado" sobre cero mensajes, y omitir
+    `pipeline:` ahí dejaría un YAML sin ninguna instrucción útil.
+
+    Nota: la lectura real de este flag del lado de un ejecutor de MODELO
+    (`lib/nlp_processor`, todavía no existe) queda pendiente de confirmar
+    con quien lo esté armando — ver el informe, sección de preguntas
+    abiertas. `orchestrators/processing_standalone` no lo lee (ver su
+    README, "El bloque run: (opcional)").
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    cobertura = crud.cobertura_preprocesamiento(db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin)
+    ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
+
+    doc: dict[str, Any] = {
+        "run": {
+            "id_r": run.id_r,
+            "desc_r": run.desc_r,
+            "id_pp": run.id_pp,
+            "id_ss": run.id_ss,
+            "preprocesamiento_ya_aplicado": ya_aplicado,
+            "exportado_el": datetime.now().isoformat(timespec="seconds"),
+        }
+    }
+
+    if not ya_aplicado:
+        resultado = crud.obtener_pipeline_con_pasos(db, run.id_pp)
+        if resultado is None:
+            raise HTTPException(
+                status_code=404, detail=f"El pipeline {run.id_pp} de esta corrida no existe"
+            )
+        pipeline, pasos = resultado
+
+        steps = []
+        for paso in pasos:
+            params = dict(paso.params_p or {})
+            if "modulo" not in params:
+                # Mismo chequeo que hace from_db_steps/from_file_steps más
+                # tarde: mejor fallar acá, al exportar, que mandar al
+                # cluster un YAML que from_file_steps va a rechazar recién
+                # al arrancar la corrida real.
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"El paso '{paso.name_p}' (id_p={paso.id_p}) del pipeline "
+                        f"'{pipeline.name_pp}' no tiene 'modulo' en params_p; no se "
+                        "puede exportar un YAML ejecutable para este pipeline."
+                    ),
+                )
+            steps.append(params)
+
+        doc["pipeline"] = {"name": pipeline.name_pp, "steps": steps}
+
+    yaml_texto = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, default_flow_style=False)
+    nombre_archivo = f"run_{id_r}_config.yaml"
+    return Response(
+        content=yaml_texto,
+        media_type="application/x-yaml",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
+@app.post("/runs/{id_r}/importar")
+async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """
+    Recibe el CSV que devuelve `orchestrators/processing_standalone` (mismas
+    columnas del CSV de entrada + `mensaje_procesado`), hace upsert en
+    `message_versions` contra `run.id_pp` vía
+    `crud.guardar_versiones_mensajes`, y cierra la corrida en FINISHED.
+
+    Sólo cubre preprocesamiento: importar resultados de MODELO
+    (`dynamic_topics`/`thread_dt`/`message_dt`/`evaluation`) queda fuera
+    hasta que exista el ejecutor de modelo (ver el informe, Track B).
+
+    Se decidió cerrar la `run` automáticamente porque, para una corrida de
+    sólo preprocesamiento, "importado" y "terminado" son lo mismo — no hay
+    una evaluación de por medio que dejar pendiente de revisión.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    contenido = await archivo.read()
+    try:
+        texto = contenido.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"El archivo no es UTF-8 válido: {e}")
+
+    lector = csv.DictReader(io.StringIO(texto))
+    columnas_requeridas = {"id_m", "mensaje_procesado"}
+    if lector.fieldnames is None or not columnas_requeridas.issubset(lector.fieldnames):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "El CSV tiene que traer las columnas 'id_m' y 'mensaje_procesado' "
+                "(la salida de orchestrators/processing_standalone). "
+                f"Encontradas: {lector.fieldnames}."
+            ),
+        )
+
+    TAMANO_LOTE = 2000
+    lote: list[tuple[int, str]] = []
+    importados = 0
+    fila_num = 1  # 1 = primera fila de datos (después del encabezado)
+
+    try:
+        for fila in lector:
+            fila_num += 1
+            id_m_crudo = fila.get("id_m")
+            if not id_m_crudo:
+                continue
+            try:
+                id_m = int(id_m_crudo)
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"id_m inválido en la fila {fila_num}: {id_m_crudo!r}",
+                )
+            lote.append((id_m, fila.get("mensaje_procesado") or ""))
+            if len(lote) >= TAMANO_LOTE:
+                crud.guardar_versiones_mensajes(db, run.id_pp, lote)
+                importados += len(lote)
+                lote = []
+
+        if lote:
+            crud.guardar_versiones_mensajes(db, run.id_pp, lote)
+            importados += len(lote)
+
+        crud.cerrar_run(db, id_r, "FINISHED")
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
+
+    return {
+        "id_r": id_r,
+        "importados": importados,
+        "status_r": "FINISHED",
+        "mensaje": f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED.",
+    }
+
 
 @app.patch("/preprocessing/modules/{id_p}")
 def actualizar_modulo(id_p: int, payload: ModuloPreprocesamientoUpdate, db: Session = Depends(get_db)):
