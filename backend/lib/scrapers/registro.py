@@ -1,7 +1,8 @@
 """Qué scraper corresponde a cada red social."""
 
 from . import (
-    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, youtube,
+    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, x,
+    youtube,
 )
 
 class ScraperNoRegistrado(Exception):
@@ -16,6 +17,7 @@ SCRAPERS: dict = {
     reddit.RED: reddit.ejecutar,
     gameover.RED: gameover.ejecutar,
     uruguaymilitaria.RED: uruguaymilitaria.ejecutar,
+    x.RED: x.ejecutar,
     youtube.RED: youtube.ejecutar,
 }
 

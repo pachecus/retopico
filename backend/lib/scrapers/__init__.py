@@ -22,7 +22,7 @@ Las que no entran en ese molde le pasan su propio recorrido a `correr()` por el
 parámetro `caminar`, y heredan igual el contrato de las tres salidas.
 
 Portados: YouTube, GameOver Uruguay, Reddit, UruguayMilitaria, Montevideo
-Portal y Forobolso. Falta X.
+Portal, Forobolso y X.
 """
 
 from .base import (
@@ -39,12 +39,13 @@ from .base import (
 )
 from .registro import SCRAPERS, ScraperNoRegistrado, obtener
 from . import (
-    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, youtube,
+    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, x,
+    youtube,
 )
 
 __all__ = [
     "Adaptador", "Corrida", "CuotaAgotada", "Foro", "Hilo", "PlazoVencido",
     "SCRAPERS", "ScraperNoRegistrado", "ScraperInterrumpido",
     "abrir", "correr", "forobolso", "gameover", "montevideoportal", "obtener",
-    "recorrer", "reddit", "uruguaymilitaria", "youtube",
+    "recorrer", "reddit", "uruguaymilitaria", "x", "youtube",
 ]
