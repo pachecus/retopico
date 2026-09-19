@@ -59,3 +59,57 @@ def fetch_silencioso(endpoint: str):
     if error and error.startswith("Error 404"):
         return None, None
     return datos, error
+
+
+def fetch_binario(endpoint: str, timeout: int = TIMEOUT_LARGO):
+    """Como `fetch`, pero para endpoints que devuelven un archivo
+    (`text/csv`, `application/x-yaml`) en vez de JSON — ver
+    `Mensajes.descargar_csv_completo`, con el mismo patrón acá para que
+    `Tareas.py` lo pueda reusar. Devuelve `(bytes, error)`.
+    """
+    url = f"{API_BASE}{endpoint}"
+    try:
+        r = requests.get(url, timeout=timeout, stream=True)
+        r.raise_for_status()
+        return r.content, None
+    except requests.exceptions.ConnectionError:
+        return None, f"No se puede conectar a la API en `{API_BASE}`."
+    except requests.exceptions.Timeout:
+        return None, f"La API tardó más de {timeout}s en responder (timeout)."
+    except requests.exceptions.HTTPError as e:
+        try:
+            detalle = e.response.json().get("detail", e.response.text)
+        except Exception:
+            detalle = e.response.text
+        return None, f"Error {e.response.status_code}: {detalle}"
+    except requests.exceptions.RequestException as e:
+        return None, f"Error de red al consultar la API: {e}"
+
+
+def subir_archivo(endpoint: str, nombre_campo: str, nombre_archivo: str,
+                   contenido: bytes, timeout: int = TIMEOUT_LARGO):
+    """Como `fetch(..., method='POST')`, pero para un endpoint que espera un
+    archivo (`multipart/form-data`, `UploadFile` del lado de FastAPI) en vez
+    de un payload JSON — ver `POST /runs/{id_r}/importar`.
+    """
+    url = f"{API_BASE}{endpoint}"
+    try:
+        r = requests.post(
+            url,
+            files={nombre_campo: (nombre_archivo, contenido)},
+            timeout=timeout,
+        )
+        r.raise_for_status()
+        return r.json(), None
+    except requests.exceptions.ConnectionError:
+        return None, f"No se puede conectar a la API en `{API_BASE}`."
+    except requests.exceptions.Timeout:
+        return None, f"La API tardó más de {timeout}s en responder (timeout)."
+    except requests.exceptions.HTTPError as e:
+        try:
+            detalle = e.response.json().get("detail", e.response.text)
+        except Exception:
+            detalle = e.response.text
+        return None, f"Error {e.response.status_code}: {detalle}"
+    except requests.exceptions.RequestException as e:
+        return None, f"Error de red al consultar la API: {e}"

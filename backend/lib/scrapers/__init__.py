@@ -21,8 +21,8 @@ recorre» vive en cada red, aunque a primera vista se parezcan.
 Las que no entran en ese molde le pasan su propio recorrido a `correr()` por el
 parámetro `caminar`, y heredan igual el contrato de las tres salidas.
 
-Portados: YouTube, GameOver Uruguay, Reddit y UruguayMilitaria.
-Faltan Forobolso y X.
+Portados: YouTube, GameOver Uruguay, Reddit, UruguayMilitaria, Montevideo
+Portal, Forobolso y X.
 """
 
 from . import lang_detect
@@ -39,11 +39,14 @@ from .base import (
     recorrer,
 )
 from .registro import SCRAPERS, ScraperNoRegistrado, obtener
-from . import gameover, reddit, uruguaymilitaria, youtube
+from . import (
+    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, x,
+    youtube,
+)
 
 __all__ = [
     "Adaptador", "Corrida", "CuotaAgotada", "Foro", "Hilo", "PlazoVencido",
     "SCRAPERS", "ScraperNoRegistrado", "ScraperInterrumpido",
-    "abrir", "correr", "gameover", "lang_detect", "obtener", "recorrer",
-    "reddit", "uruguaymilitaria", "youtube",
+    "abrir", "correr", "forobolso", "gameover", "lang_detect", "montevideoportal", "obtener", 
+    "recorrer","reddit", "uruguaymilitaria", "youtube",
 ]

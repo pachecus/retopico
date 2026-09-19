@@ -756,6 +756,71 @@ def muestrear_mensajes(
     )
 
 
+def mapa_contexto_threads(session: Session) -> dict[int, tuple[str, str, str]]:
+    """
+    Precarga en memoria, en una sola consulta, el contexto de cada thread:
+    `{id_t: (thread, foro, red_social)}`.
+
+    `threads` (y sus padres `forums`/`social_media`) son órdenes de magnitud
+    más chicas que `messages`. Resolver esto una única vez acá y después
+    consultarlo en memoria por cada mensaje es muchísimo más barato que
+    hacerle un JOIN a la tabla de mensajes completa fila por fila — que es
+    justamente lo que hacía la versión anterior de la exportación.
+    """
+    filas = (
+        session.query(Thread.id_t, Thread.name_t, Forum.name_f, SocialMedia.name_sm)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .all()
+    )
+    return {id_t: (name_t, name_f, name_sm) for id_t, name_t, name_f, name_sm in filas}
+
+
+def exportar_mensajes_filtrados(
+    session: Session,
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm: int | None = None,
+    id_ss: int | None = None,
+):
+    """
+    Universo COMPLETO de mensajes que cumplen los filtros dados (fecha, red
+    social y/o snapshot), para exportación a CSV.
+
+    A diferencia de `muestrear_mensajes`, acá no interesa una muestra sino
+    "todos los que matchean" — así que no hay sorteo de IDs ni `ORDER BY
+    RAND()`. Se ordena por `id_m`, que ya es el orden físico de la PK y no
+    cuesta nada extra.
+
+    Ojo: esta query **no trae** `red_social`/`foro`/`thread` — a propósito.
+    Con un corpus grande, resolver esos nombres con un JOIN implicaría tocar
+    `threads`/`forums`/`social_media` una vez por CADA mensaje exportado. En
+    cambio se devuelven solo columnas de `messages` (`id_m`, `id_t`,
+    `date_m`, `message_m`); el caller debe resolver el nombre de thread/foro/
+    red social por `id_t` usando `mapa_contexto_threads()`, que se calcula
+    una sola vez para toda la exportación.
+
+    El filtro por `id_sm` (red social) sigue funcionando igual que antes: se
+    resuelve adentro de `_query_mensajes_filtrados`, contra el conjunto ya
+    angosto de `id_m` candidatos, no contra el resultado final.
+
+    Devuelve la Query sin materializar (no `.all()`): con un corpus grande el
+    caller (el endpoint HTTP) debe iterarla con `.yield_per()`, e idealmente
+    con `.execution_options(stream_results=True)` para que el driver de
+    MySQL use un cursor server-side en lugar de bajar todo el resultset a
+    memoria antes de empezar a iterar.
+    """
+    ids_filtrados = _query_mensajes_filtrados(
+        session, fecha_inicio, fecha_fin, id_sm, id_ss
+    ).subquery()
+
+    return (
+        session.query(Message.id_m, Message.id_t, Message.date_m, Message.message_m)
+        .join(ids_filtrados, ids_filtrados.c.id_m == Message.id_m)
+        .order_by(Message.id_m)
+    )
+
+
 def _conteo_mensajes_por_thread(fecha_inicio=None, fecha_fin=None):
     """
     Subquery: cantidad de mensajes por thread, agrupando ANTES de tocar
@@ -1332,6 +1397,36 @@ def mensajes_para_run(session: Session, run: Run):
     # índice de la PK en vez de un orden arbitrario que puede cambiar entre
     # llamadas y saltear o repetir filas de una vuelta a la otra.
     return query.order_by(Message.id_m)
+
+
+def cobertura_preprocesamiento(
+    session: Session,
+    id_pp: int,
+    id_ss: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+) -> dict:
+    """Sobre el mismo scope que usaría un run (snapshot + rango de fechas,
+    sin filtro de red social), cuenta cuántos mensajes ya tienen
+    `MessageVersion` para `id_pp` contra el total del scope.
+
+    Pensada para reporte (¿ya está todo procesado?), no para fila-por-fila
+    como `mensajes_para_run` — de ahí que comparta la misma base
+    (`_query_mensajes_filtrados`) en vez de reusar esa función: acá interesan
+    dos conteos, no la lista de mensajes pendientes.
+
+    Devuelve `{'total': N, 'ya_procesados': M}`. El caller (el endpoint de
+    export) decide con esto si `preprocesamiento_ya_aplicado` va en `true`
+    (M == N, y N > 0) o `false`.
+    """
+    base = _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss)
+    total = base.count()
+    ya_procesados = (
+        base
+        .join(MessageVersion, (MessageVersion.id_m == Message.id_m) & (MessageVersion.id_pp == id_pp))
+        .count()
+    )
+    return {"total": total, "ya_procesados": ya_procesados}
 
 
 def _query_mensajes_procesados(

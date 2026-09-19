@@ -254,8 +254,32 @@ class Model(Base):
     name_mdl = Column(String(100), nullable=False)
     params_mdl = Column(JSON(), nullable=True)
     desc_mdl = Column(String(500))
+    trainable_mdl = Column(mysql.BOOLEAN(), nullable=False, default=True)
 
-    run_n = relationship("Run", back_populates="model_1")
+    instances_n = relationship("ModelInstance", back_populates="model_1")
+
+class ModelInstance(Base):
+    """Instancia de un modelo. Si el modelo es entrenable, el run que la entrenó
+    es aquel en `runs_n` con `is_training_r=True`. Los hiperparámetros específicos van en params_mi."""
+    __tablename__ = "model_instance"
+
+    id_mi = Column(Integer, primary_key=True, autoincrement=True)
+    id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=False)
+    name_mi = Column(String(100), nullable=False)
+    params_mi = Column(JSON(), nullable=True)
+
+    model_1 = relationship("Model", back_populates="instances_n")
+    runs_n = relationship("Run", back_populates="model_instance_1")
+
+    @property
+    def training_run_1(self):
+        """Retorna el Run que entrenó esta instancia (si existe)."""
+        return next((r for r in self.runs_n if r.is_training_r), None)
+
+    @property
+    def execution_runs_n(self):
+        """Retorna la lista de runs de inferencia/ejecución que usaron esta instancia."""
+        return [r for r in self.runs_n if not r.is_training_r]
 
 class Snapshot(Base):
     """Corte reproducible del corpus: los mensajes hasta `max_id_m_ss`.
@@ -287,7 +311,8 @@ class Run(Base):
     id_u = Column(mysql.TINYINT(), ForeignKey("user.id_u"))
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), nullable=False)
     # Sin modelo = corrida de sólo preprocesamiento. No hay columna de tipo.
-    id_mdl = Column(Integer, ForeignKey("model.id_mdl"), nullable=True)
+    id_mi = Column(Integer, ForeignKey("model_instance.id_mi"), nullable=True)
+    is_training_r = Column(mysql.BOOLEAN(), nullable=False, default=False)
     # En NULL, el run corre contra todo lo que haya en la base.
     id_ss = Column(Integer, ForeignKey("snapshot.id_ss"), nullable=True)
     date_r = Column(TIMESTAMP)
@@ -298,7 +323,7 @@ class Run(Base):
     status_r = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
 
     preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="run_n")
-    model_1 = relationship("Model", back_populates="run_n")
+    model_instance_1 = relationship("ModelInstance", back_populates="runs_n")
     user_1 = relationship("User", back_populates="runs_n")
     snapshot_1 = relationship("Snapshot", back_populates="run_n")
     dynamic_topics_n = relationship("DynamicTopic", back_populates="run_1")
