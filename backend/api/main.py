@@ -283,7 +283,6 @@ def muestreo_mensajes(
     id_sm: Optional[int] = None,
     id_ss: Optional[int] = None,
     cantidad: int = 50,
-    id_ss: Optional[int] = None,
     idiomas: Optional[list[str]] = Query(default=None),
     prob_min: Optional[float] = None,
     prob_max: Optional[float] = None,
