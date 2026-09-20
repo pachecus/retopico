@@ -333,6 +333,7 @@ with tab_jobs:
                                 "Inicio de ventana",
                                 value=parse_hora(job.get("window_start_time_s")),
                                 key=f"edit_window_{job['id_schedule']}",
+                                help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
                             )
 
                         guardar = st.form_submit_button("💾 Guardar cambios", use_container_width=True)
@@ -428,6 +429,7 @@ with tab_nuevo:
             window_start = st.time_input(
                 "Hora de inicio de ventana (Default: 00:00:00)",
                 value=time(0, 0, 0),
+                help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
             )
         with col_d:
             # Nace armado: no se ofrece elegir otro estado, sería crear algo que
