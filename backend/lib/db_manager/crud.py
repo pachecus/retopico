@@ -2005,6 +2005,11 @@ def listar_schedules(session: Session):
     """
     Todos los schedules registrados, junto con el nombre de la red social
     a la que pertenecen.
+
+    Ordenados por hora de ventana y no por id: es el orden real en que corren,
+    porque `proximo_schedule` elige por esa misma columna. El desempate por
+    `id_schedule` no es de adorno — dos jobs a la misma hora quedarían en orden
+    indefinido entre consultas, y el frontend usa el id como key de sus botones.
     """
     return (
         session.query(
@@ -2018,7 +2023,7 @@ def listar_schedules(session: Session):
             Schedule.status_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
-        .order_by(Schedule.id_schedule)
+        .order_by(Schedule.window_start_time_s, Schedule.id_schedule)
         .all()
     )
 
