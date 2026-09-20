@@ -95,14 +95,25 @@ Cada job va desde su ventana hasta esa hora más `MAX_EXECUTION_TIME`. Pasada la
 franja no arranca, así que reactivar después de una parada retoma sólo lo que
 todavía tiene sentido correr en vez de relanzar el día entero.
 
-Dos límites que conviene tener presentes:
+Dos límites, que **ya no dependen de que alguien se acuerde**: los valida
+`crud.validar_ventana` y la API rechaza el alta o la edición que los rompa.
 
+- **Las ventanas no cruzan medianoche.** `ADDTIME` no da la vuelta al día: una
+  ventana a las 23:30 con franja de dos horas da el límite `25:30:00`, que
+  MariaDB acepta —`TIME` llega a 838:59:59— y que `CURTIME()` no alcanza nunca.
+  El job queda elegible sólo hasta las 23:59:59, así que arranca con los minutos
+  que le queden al día en vez de su franja entera. Sin error y sin log. La hora
+  más tardía posible es *(medianoche − `MAX_EXECUTION_TIME`)*: hoy, las 22:00.
 - **`MAX_EXECUTION_TIME` tiene un piso.** Un job con ventana anterior a
   `HORA_RESET` recién queda `READY` a esa hora. Si la franja ya venció para
   entonces, ese job no corre nunca y nada lo avisa. Tiene que ser mayor que
-  *(hora de reset − ventana más temprana)*.
-- **Las ventanas no cruzan medianoche.** `TIME` no da la vuelta al día, así que
-  una ventana a las 23:00 sólo es elegible hasta las 23:59.
+  *(hora de reset − ventana más temprana)*. Con los valores de hoy —00:30 y dos
+  horas— no se puede dar; la validación lo cubre igual, para que mover el reset
+  no reabra el agujero en silencio.
+
+Las dos constantes viven en `lib/db_manager/crud.py`, al lado de
+`proximo_schedule`, y no acá: la API las necesita para validar y no puede
+importar un orquestador. Se siguen pasando explícitas en cada llamada.
 
 ## La parada
 

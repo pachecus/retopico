@@ -20,8 +20,11 @@ los usa.
 Nota de arquitectura: las funciones de orquestación (reset de
 schedules, cola de runs, diagnóstico) viven acá y no en `orchestrators/`
 porque nadie toca MariaDB salvo `db_manager`. Constantes como la hora
-de reset o el máximo de ejecución llegan como parámetro; sus valores
-por defecto viven en el orquestador.
+de reset o el máximo de ejecución siguen llegando como parámetro, pero
+sus valores por defecto viven acá y no en el orquestador: la API los
+necesita para validar una ventana antes de guardarla, y no puede
+importar un orquestador. Una copia de cada lado se desincroniza sin que
+nada avise, que es justo la clase de falla que definen.
 """
 
 import random
@@ -1998,6 +2001,82 @@ def eliminar_pipeline(session: Session, id_pp: int):
 # ============================================================
 # SCHEDULE
 # ============================================================
+
+# A esta hora arranca el día: todo lo que quedó cerrado vuelve a READY. ERROR no,
+# que es lo que persiste una parada hasta que alguien la levante.
+HORA_RESET = time(0, 30)
+
+# Hasta cuándo tiene sentido que un job arranque, contado desde su ventana. Pasada
+# esa franja no arranca: reactivar tras una parada no relanza el día entero.
+#
+# Tiene que ser mayor que (HORA_RESET - la ventana más temprana), o ese job vence
+# antes de que el reset lo habilite y no corre nunca.
+MAX_EXECUTION_TIME = timedelta(hours=2)
+
+_UN_DIA = timedelta(days=1)
+
+
+def _desde_medianoche(hora: time) -> timedelta:
+    """La hora del día como lo que va desde medianoche hasta ella."""
+    return timedelta(hours=hora.hour, minutes=hora.minute, seconds=hora.second)
+
+
+def ultima_ventana_valida(max_execution: timedelta = MAX_EXECUTION_TIME) -> time:
+    """La hora más tardía que todavía deja entrar la franja entera en el día."""
+    total = int((_UN_DIA - max_execution).total_seconds())
+    return time(total // 3600, (total % 3600) // 60, total % 60)
+
+
+def validar_ventana(hora_inicio: time | None,
+                    max_execution: timedelta = MAX_EXECUTION_TIME,
+                    hora_reset: time = HORA_RESET) -> str | None:
+    """Por qué esta hora no sirve como ventana, o None si sirve.
+
+    Son los dos límites que el README del orquestador ya documentaba como algo
+    que tenía que saber quien configura. Acá dejan de depender de que se acuerde.
+
+    - **La franja no cruza medianoche.** `proximo_schedule` arma el límite con
+      `ADDTIME`, que no da la vuelta al día: una ventana a las 23:30 con franja
+      de dos horas da `25:30:00`. MariaDB lo acepta sin chistar —TIME llega a
+      838:59:59— y `CURTIME()` no lo alcanza nunca, así que el job queda
+      elegible sólo hasta las 23:59:59 y arranca con los minutos que le queden
+      al día en vez de su franja entera. Sin error y sin log.
+
+    - **La franja tiene que sobrevivir al reset.** Un job con ventana anterior a
+      `hora_reset` recién vuelve a READY a esa hora; si para entonces ya venció,
+      no corre nunca y nada lo avisa. Con los valores de hoy no puede pasar
+      —00:30 más dos horas cae bien lejos del borde—, pero se enciende solo si
+      alguien mueve el reset, que es el punto de validar contra las dos.
+
+    Devuelve texto y no lanza: quien llama decide si es un 400, una advertencia
+    en pantalla o una línea de log.
+    """
+    if hora_inicio is None:
+        return None
+
+    inicio = _desde_medianoche(hora_inicio)
+
+    if inicio + max_execution > _UN_DIA:
+        quedan = int((_UN_DIA - inicio).total_seconds()) // 60
+        franja = int(max_execution.total_seconds()) // 60
+        return (
+            f"Una ventana a las {hora_inicio.strftime('%H:%M')} no entra en el día: "
+            f"la franja termina después de medianoche y CURTIME() nunca pasa de "
+            f"23:59:59, así que el job podría arrancar sólo durante {quedan} min "
+            f"en vez de {franja}. La hora más tardía posible es "
+            f"{ultima_ventana_valida(max_execution).strftime('%H:%M')}."
+        )
+
+    reset = _desde_medianoche(hora_reset)
+    if inicio < reset and inicio + max_execution <= reset:
+        return (
+            f"Una ventana a las {hora_inicio.strftime('%H:%M')} vence antes del "
+            f"reset de las {hora_reset.strftime('%H:%M')}, que es cuando el job "
+            f"vuelve a READY: no llegaría a arrancar nunca."
+        )
+
+    return None
+
 
 # --- Lectura ---
 
