@@ -548,7 +548,12 @@ with tab_muestreo:
                 use_container_width=True,
                 help="Trae TODOS los mensajes que cumplen el filtro actual, no solo la muestra.",
             ):
-                params_exportacion = {}
+                # Mismo criterio que `filtros_extra` más arriba: la descarga
+                # completa tiene que respetar TODOS los filtros vigentes
+                # (fecha, red social, snapshot, idioma y confianza), no solo
+                # los tres primeros — si no, el CSV completo describe un
+                # universo más amplio que el que el usuario ve en pantalla.
+                params_exportacion = dict(filtros_extra)
                 if fecha_inicio:
                     params_exportacion["fecha_inicio"] = fecha_inicio.isoformat()
                 if fecha_fin:
@@ -809,7 +814,7 @@ with tab_idioma:
         st.info(
             "No hay mensajes con idioma detectado para este filtro. Si la "
             "base tiene mensajes, puede que todavía no haya corrido "
-            "`detectLanguage.py` sobre ellos."
+            "`detectLanguage.py` de la rama exp/lang-detect sobre ellos."
         )
     else:
         df_idioma = pd.DataFrame(stats_idioma)

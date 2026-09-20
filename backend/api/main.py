@@ -315,7 +315,15 @@ def muestreo_mensajes(
     return [row._asdict() for row in filas]
 
 
-def _generar_csv_mensajes(fecha_inicio=None, fecha_fin=None, id_sm=None, id_ss=None):
+def _generar_csv_mensajes(
+    fecha_inicio=None,
+    fecha_fin=None,
+    id_sm=None,
+    id_ss=None,
+    idiomas=None,
+    prob_min=None,
+    prob_max=None,
+):
     """
     Generador compartido por `/mensajes/exportar` y
     `/runs/{id_r}/exportar/csv`: arma el CSV del universo COMPLETO de
@@ -344,7 +352,9 @@ def _generar_csv_mensajes(fecha_inicio=None, fecha_fin=None, id_sm=None, id_ss=N
         buffer.seek(0)
         buffer.truncate(0)
 
-        query = crud.exportar_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss)
+        query = crud.exportar_mensajes_filtrados(
+            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        )
         # `stream_results=True` le pide al driver (pymysql) un cursor
         # server-side: sin esto, `.yield_per()` no sirve de mucho porque
         # el driver ya bajó el resultset completo a memoria antes de que
@@ -376,20 +386,27 @@ def exportar_mensajes(
     fecha_fin: Optional[date] = None,
     id_sm: Optional[int] = None,
     id_ss: Optional[int] = None,
+    idiomas: Optional[list[str]] = Query(default=None),
+    prob_min: Optional[float] = None,
+    prob_max: Optional[float] = None,
     db: Session = Depends(get_db),
 ):
     """
     Exporta a CSV el universo COMPLETO de mensajes que cumplen el filtro de
-    fecha, red social y/o snapshot — sin el límite de cantidad que tiene
-    `/mensajes/muestreo`. Ver `_generar_csv_mensajes` para el detalle del
-    streaming.
+    fecha, red social, snapshot, idioma(s) y/o rango de confianza — sin el
+    límite de cantidad que tiene `/mensajes/muestreo`. Ver
+    `_generar_csv_mensajes` para el detalle del streaming.
+
+    `idiomas` se repite para pedir varios (`?idiomas=es&idiomas=pt`), igual
+    que en `/mensajes/muestreo` y `/mensajes/conteo`.
     """
     if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
         raise HTTPException(status_code=400, detail="fecha_inicio no puede ser posterior a fecha_fin")
+    _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
 
     nombre_archivo = "mensajes_exportados.csv"
     return StreamingResponse(
-        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm, id_ss),
+        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )

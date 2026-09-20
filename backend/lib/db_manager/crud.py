@@ -782,10 +782,14 @@ def exportar_mensajes_filtrados(
     fecha_fin=None,
     id_sm: int | None = None,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ):
     """
     Universo COMPLETO de mensajes que cumplen los filtros dados (fecha, red
-    social y/o snapshot), para exportación a CSV.
+    social, snapshot, idioma(s) y/o rango de confianza), para exportación a
+    CSV.
 
     A diferencia de `muestrear_mensajes`, acá no interesa una muestra sino
     "todos los que matchean" — así que no hay sorteo de IDs ni `ORDER BY
@@ -800,9 +804,10 @@ def exportar_mensajes_filtrados(
     red social por `id_t` usando `mapa_contexto_threads()`, que se calcula
     una sola vez para toda la exportación.
 
-    El filtro por `id_sm` (red social) sigue funcionando igual que antes: se
-    resuelve adentro de `_query_mensajes_filtrados`, contra el conjunto ya
-    angosto de `id_m` candidatos, no contra el resultado final.
+    El filtro por `id_sm` (red social), `idiomas` y `prob_min`/`prob_max`
+    sigue funcionando igual que en el resto de los endpoints: se resuelve
+    adentro de `_query_mensajes_filtrados`, contra el conjunto ya angosto de
+    `id_m` candidatos, no contra el resultado final.
 
     Devuelve la Query sin materializar (no `.all()`): con un corpus grande el
     caller (el endpoint HTTP) debe iterarla con `.yield_per()`, e idealmente
@@ -811,7 +816,7 @@ def exportar_mensajes_filtrados(
     memoria antes de empezar a iterar.
     """
     ids_filtrados = _query_mensajes_filtrados(
-        session, fecha_inicio, fecha_fin, id_sm, id_ss
+        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
     ).subquery()
 
     return (
