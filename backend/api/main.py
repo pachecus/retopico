@@ -689,6 +689,28 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.delete("/scheduler/jobs/{id_schedule}")
+def borrar_job(id_schedule: int, db: Session = Depends(get_db)):
+    """Saca un schedule. Sus corridas quedan en el volumen de logs.
+
+    409 y no 400 en los estados que lo impiden: no es un payload mal armado,
+    es el estado actual del sistema el que no lo permite. Mismo criterio que
+    `DELETE /scraping/foros/{id_f}`.
+    """
+    try:
+        crud.borrar_schedule(db, id_schedule)
+        db.commit()
+        return {"mensaje": "Schedule eliminado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 # ── Endpoints de Preprocesamiento ─────────────────────────────────────────────
 
 @app.get("/preprocessing/modules")
@@ -816,6 +838,31 @@ def reactivar_schedules(db: Session = Depends(get_db)):
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/scheduler/logs/huerfanos")
+def listar_logs_huerfanos(db: Session = Depends(get_db)):
+    """Corridas cuyo schedule ya no existe, agrupadas por el id que tenían.
+
+    Borrar un schedule no borra su historial: los logs son archivos y la API
+    monta el volumen en sólo lectura. Sin esto quedarían sin camino desde la
+    pantalla —el expander de logs vive dentro de la tarjeta del job—, aunque
+    `/scheduler/jobs/{id}/logs` los siga sirviendo si uno se acuerda del id.
+
+    Va antes de `/scheduler/jobs/...` en el archivo sólo por orden de lectura:
+    no hay conflicto de rutas, el prefijo es distinto.
+    """
+    vivos = {fila.id_schedule for fila in crud.listar_schedules(db)}
+
+    huerfanas: dict[int, list[str]] = {}
+    for nombre in joblog.listar_logs("scraping"):
+        id_schedule = joblog.id_de_schedule(nombre)
+        if id_schedule is None or id_schedule in vivos:
+            continue
+        huerfanas.setdefault(id_schedule, []).append(nombre)
+
+    return [{"id_schedule": id_s, "corridas": corridas}
+            for id_s, corridas in sorted(huerfanas.items())]
 
 
 @app.get("/scheduler/jobs/{id_schedule}/logs")

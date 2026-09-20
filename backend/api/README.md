@@ -57,6 +57,17 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   `READY`, que es rearmar un job. Los otros cuatro estados son resultados de una
   ejecución y los escribe el orquestador; un cliente poniéndolos no informa nada,
   miente sobre algo que no pasó.
+- **Un borrado puede rebotar por el estado, no por el payload.** `DELETE
+  /scheduler/jobs/{id}` devuelve 409 si el job está en `RUNNING` —es el lock de
+  la corrida en curso, y sin la fila el cierre sería un UPDATE de cero filas que
+  no lanza— o en `ERROR`, que es lo que mantiene detenido al orquestador hasta
+  que alguien revise: borrarlo levantaría la parada salteando justamente la
+  revisión que la motiva.
+- **Los logs sobreviven al schedule.** Son archivos en el volumen, que la API
+  monta en sólo lectura, así que un borrado no los toca.
+  `/scheduler/logs/huerfanos` es el camino a los de un job que ya no está — los
+  otros dos endpoints de logs cuelgan de `/scheduler/jobs/{id}/`, que deja de
+  existir en la pantalla.
 
 ## Nada de esto es sincrónico
 
