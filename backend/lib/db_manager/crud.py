@@ -28,7 +28,7 @@ import random
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import case, func, insert, or_, select, text
+from sqlalchemy import case, func, insert, or_, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
 
@@ -444,12 +444,69 @@ def mensajes_existentes(session: Session, id_t: int,
     return Counter((f.message_m, f.date_m) for f in filas)
 
 
+# Valor con el que el frontend pide "los que todavía no tienen idioma
+# detectado". No es un código de idioma —no puede serlo: eso en la base es
+# `language_m IS NULL`, y NULL no viaja en un query string—, así que se acuerda
+# una etiqueta y se traduce acá. Está en crud y no en la API porque es la capa
+# que sabe qué significa NULL en esta columna.
+IDIOMA_SIN_DETECTAR = "sin_detectar"
+
+
+def _filtrar_por_idioma(query, idiomas: list[str] | None):
+    """Agrega el filtro de idioma(s) a una query sobre `messages`.
+
+    `idiomas` en None o vacío = sin filtro (todos, detectados o no). Con lista,
+    entra `language_m IN (...)`; si adentro viene `IDIOMA_SIN_DETECTAR`, se suma
+    `language_m IS NULL` por OR, para poder pedir "español o todavía sin
+    detectar" en una sola consulta.
+
+    El `IN` va con la lista completa y no como varios OR: así el optimizador lo
+    resuelve como un conjunto de rangos sobre `ix_messages_language_m` en vez de
+    evaluar condición por condición.
+    """
+    if not idiomas:
+        return query
+
+    codigos = [i for i in idiomas if i != IDIOMA_SIN_DETECTAR]
+    quiere_nulos = IDIOMA_SIN_DETECTAR in idiomas
+
+    if codigos and quiere_nulos:
+        return query.filter(
+            or_(Message.language_m.in_(codigos), Message.language_m.is_(None))
+        )
+    if codigos:
+        return query.filter(Message.language_m.in_(codigos))
+    return query.filter(Message.language_m.is_(None))
+
+
+def _filtrar_por_probabilidad(query, prob_min: float | None, prob_max: float | None):
+    """Acota por la confianza de la detección de idioma.
+
+    Ojo con una consecuencia que no es obvia: filtrar por probabilidad **deja
+    afuera los mensajes que no tienen ninguna** (`language_probability_m IS
+    NULL`), porque NULL no cumple ni `>=` ni `<=`. Eso incluye a los que todavía
+    no pasaron por la detección y a los que quedaron de una corrida vieja que
+    guardaba el idioma sin la confianza. Es el comportamiento correcto —no se
+    puede afirmar que estén dentro del rango— pero conviene que el frontend lo
+    diga, porque combinar "sin detectar" con un rango de probabilidad devuelve
+    cero filas y parece un error.
+    """
+    if prob_min is not None:
+        query = query.filter(Message.language_probability_m >= prob_min)
+    if prob_max is not None:
+        query = query.filter(Message.language_probability_m <= prob_max)
+    return query
+
+
 def _query_mensajes_filtrados(
     session: Session,
     fecha_inicio=None,
     fecha_fin=None,
     id_sm: int | None = None,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
     ):
     """Base compartida de filtros para el muestreo y el conteo. Sin columnas
     todavía: cada llamador decide qué traer (ver `muestrear_mensajes`).
@@ -499,6 +556,9 @@ def _query_mensajes_filtrados(
         fin_dia = datetime.combine(fecha_fin, time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
+    query = _filtrar_por_idioma(query, idiomas)
+    query = _filtrar_por_probabilidad(query, prob_min, prob_max)
+
     return query
 
 
@@ -508,6 +568,9 @@ def contar_mensajes_filtrados(
     fecha_fin=None,
     id_sm: int | None = None,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ):
     """
     Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
@@ -519,7 +582,9 @@ def contar_mensajes_filtrados(
     lado "uno" de la relación (thread -> forum), así que no hay fan-out y
     `.count()` es seguro sin necesitar DISTINCT.
     """
-    return _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss).count()
+    return _query_mensajes_filtrados(
+        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+    ).count()
 
 
 # Cuántos IDs candidatos se sortean por cada mensaje pedido. Con el corpus
@@ -530,6 +595,36 @@ def contar_mensajes_filtrados(
 CANDIDATOS_POR_MENSAJE = 20
 
 
+def _techo_de_ids(session: Session, id_ss: int | None) -> int | None:
+    """Hasta qué `id_m` tiene sentido sortear.
+
+    Sin snapshot es el máximo de la tabla. Con snapshot es el corte
+    (`max_id_m_ss`), y usarlo importa: sortear contra el máximo de la tabla
+    cuando el snapshot corta por la mitad tiraría la mitad de los candidatos
+    fuera de rango, y la muestra se llenaría a fuerza de caer al ORDER BY
+    RAND(). Se toma el mínimo de los dos por si el snapshot quedó apuntando más
+    arriba que el último id que hoy existe (mensajes borrados).
+    """
+    max_id = session.query(func.max(Message.id_m)).scalar()
+    if max_id is None:
+        return None
+
+    if id_ss is None:
+        return max_id
+
+    corte = (
+        session.query(Snapshot.max_id_m_ss)
+        .filter(Snapshot.id_ss == id_ss)
+        .scalar()
+    )
+    if corte is None:
+        # Snapshot inexistente: que no devuelva una muestra "del corpus entero"
+        # como si el filtro no estuviera. El llamador ve una muestra vacía, que
+        # es la lectura honesta de "ese corte no existe".
+        return None
+    return min(max_id, int(corte))
+
+
 def _elegir_ids_al_azar(
     session: Session,
     fecha_inicio=None,
@@ -537,6 +632,9 @@ def _elegir_ids_al_azar(
     id_sm: int | None = None,
     cantidad: int = 50,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ) -> list[int]:
     """
     Elige `cantidad` id_m al azar entre los que cumplen el filtro.
@@ -553,17 +651,33 @@ def _elegir_ids_al_azar(
     Si el filtro es tan selectivo que el sorteo no llega a llenar la muestra
     (por ejemplo un año viejo, con pocos miles de mensajes), cae al ORDER BY
     RAND() de siempre — que sobre un conjunto chico es instantáneo.
+
+    El filtro de idioma es justamente de los selectivos: un idioma marginal deja
+    afuera más del 99% de las filas, así que casi siempre va a terminar en el
+    ORDER BY RAND(). No es un problema: ese camino ordena el resultado del
+    filtro, y con `ix_messages_language_m` ese resultado son miles de filas, no
+    millones.
     """
-    max_id = session.query(func.max(Message.id_m)).scalar()
-    if max_id is None:
+    techo = _techo_de_ids(session, id_ss)
+    if techo is None or techo < 1:
         return []
 
-    cuantos = min(cantidad * CANDIDATOS_POR_MENSAJE, max_id)
-    candidatos = random.sample(range(1, max_id + 1), cuantos)
+    filtros = dict(
+        fecha_inicio=fecha_inicio,
+        fecha_fin=fecha_fin,
+        id_sm=id_sm,
+        id_ss=id_ss,
+        idiomas=idiomas,
+        prob_min=prob_min,
+        prob_max=prob_max,
+    )
+
+    cuantos = min(cantidad * CANDIDATOS_POR_MENSAJE, techo)
+    candidatos = random.sample(range(1, techo + 1), cuantos)
 
     ids = [
         fila[0]
-        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss)
+        for fila in _query_mensajes_filtrados(session, **filtros)
         .filter(Message.id_m.in_(candidatos))
         .limit(cantidad)
         .all()
@@ -573,7 +687,7 @@ def _elegir_ids_al_azar(
 
     return [
         fila[0]
-        for fila in _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm, id_ss)
+        for fila in _query_mensajes_filtrados(session, **filtros)
         .order_by(func.rand())
         .limit(cantidad)
         .all()
@@ -587,11 +701,25 @@ def muestrear_mensajes(
     id_sm: int | None = None,
     cantidad: int = 50,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ):
     """
     Devuelve una muestra aleatoria de mensajes (con su contexto de red social,
     foro y thread) que cumplen los filtros dados. Pensada para una vista
     rápida y representativa del corpus sin tener que recorrerlo entero.
+
+    Además de fecha y red social, la muestra se puede acotar a un `snapshot`
+    (mira exactamente el mismo corte que va a ver un run), a uno o varios
+    idiomas detectados y a un rango de confianza de esa detección. Esto último
+    es lo que permite usar el muestreo para lo que se usa en la práctica:
+    mirar con los propios ojos qué clasificó el detector en la zona dudosa
+    —digamos, entre 0,5 y 0,7— antes de decidir dónde poner el umbral.
+
+    Cada fila trae también `idioma` y `probabilidad`, aunque no se haya
+    filtrado por ellos: sin eso, leer una muestra obliga a ir a buscar a mano
+    qué se detectó en cada mensaje.
 
     Se hace en dos pasos a propósito:
     1) Se eligen los `id_m` (columna angosta, indexada) con
@@ -602,7 +730,10 @@ def muestrear_mensajes(
     2) Con los IDs ya elegidos, se trae el detalle completo (JOIN + texto)
        solo para esas filas.
     """
-    ids_muestreados = _elegir_ids_al_azar(session, fecha_inicio, fecha_fin, id_sm, cantidad, id_ss)
+    ids_muestreados = _elegir_ids_al_azar(
+        session, fecha_inicio, fecha_fin, id_sm, cantidad,
+        id_ss, idiomas, prob_min, prob_max,
+    )
     if not ids_muestreados:
         return []
 
@@ -614,6 +745,8 @@ def muestrear_mensajes(
             Thread.name_t.label("thread"),
             Message.date_m.label("fecha"),
             Message.message_m.label("mensaje"),
+            Message.language_m.label("idioma"),
+            Message.language_probability_m.label("probabilidad"),
         )
         .join(Thread, Thread.id_t == Message.id_t)
         .join(Forum, Forum.id_f == Thread.id_f)
@@ -649,10 +782,14 @@ def exportar_mensajes_filtrados(
     fecha_fin=None,
     id_sm: int | None = None,
     id_ss: int | None = None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ):
     """
     Universo COMPLETO de mensajes que cumplen los filtros dados (fecha, red
-    social y/o snapshot), para exportación a CSV.
+    social, snapshot, idioma(s) y/o rango de confianza), para exportación a
+    CSV.
 
     A diferencia de `muestrear_mensajes`, acá no interesa una muestra sino
     "todos los que matchean" — así que no hay sorteo de IDs ni `ORDER BY
@@ -667,9 +804,10 @@ def exportar_mensajes_filtrados(
     red social por `id_t` usando `mapa_contexto_threads()`, que se calcula
     una sola vez para toda la exportación.
 
-    El filtro por `id_sm` (red social) sigue funcionando igual que antes: se
-    resuelve adentro de `_query_mensajes_filtrados`, contra el conjunto ya
-    angosto de `id_m` candidatos, no contra el resultado final.
+    El filtro por `id_sm` (red social), `idiomas` y `prob_min`/`prob_max`
+    sigue funcionando igual que en el resto de los endpoints: se resuelve
+    adentro de `_query_mensajes_filtrados`, contra el conjunto ya angosto de
+    `id_m` candidatos, no contra el resultado final.
 
     Devuelve la Query sin materializar (no `.all()`): con un corpus grande el
     caller (el endpoint HTTP) debe iterarla con `.yield_per()`, e idealmente
@@ -678,7 +816,7 @@ def exportar_mensajes_filtrados(
     memoria antes de empezar a iterar.
     """
     ids_filtrados = _query_mensajes_filtrados(
-        session, fecha_inicio, fecha_fin, id_sm, id_ss
+        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
     ).subquery()
 
     return (
@@ -840,6 +978,304 @@ def estadisticas_mensajes_por_foro(
         .order_by(func.sum(conteo_sq.c.cnt).desc())
         .all()
     )
+
+
+def _codigos_de_idioma(idiomas: list[str] | None) -> list[str] | None:
+    """Saca `IDIOMA_SIN_DETECTAR` de la lista que llega de la UI.
+
+    Las estadísticas por idioma trabajan sólo sobre lo que ya tiene idioma
+    detectado: "sin detectar" no es un idioma, es trabajo pendiente, y meterlo
+    en un gráfico de distribución lo haría pasar por uno más. El muestreo sí lo
+    acepta —ahí el objetivo es ver mensajes, incluidos los que están sin
+    procesar—, por eso el filtro se limpia acá y no en `_filtrar_por_idioma`.
+
+    Devuelve None si no había filtro, y una lista vacía si el único valor
+    pedido era el centinela; el llamador distingue los dos casos (vacía =
+    "pidieron algo que acá no existe" = ningún resultado).
+    """
+    if not idiomas:
+        return None
+    return [i for i in idiomas if i != IDIOMA_SIN_DETECTAR]
+
+
+def _conteo_mensajes_por_thread_e_idioma(
+    fecha_inicio=None,
+    fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
+):
+    """
+    Igual que `_conteo_mensajes_por_thread`, pero agrupando también por idioma
+    detectado, y arrastrando lo necesario para promediar la probabilidad más
+    arriba sin volver a tocar `messages`.
+
+    `suma_prob` y `cnt_prob` van separados a propósito: el promedio final es el
+    de todos los mensajes juntos, no el promedio de los promedios por thread.
+    Con la suma y la cantidad se puede reagregar bien; con un AVG por thread ya
+    no —un thread de 3 mensajes pesaría lo mismo que uno de 30.000.
+
+    `cnt_prob` cuenta sólo las probabilidades no nulas: puede haber filas con
+    `language_m` puesto y `language_probability_m` en NULL si quedaron de una
+    corrida vieja, y dividir por `cnt` las subestimaría.
+    """
+    query = (
+        select(
+            Message.id_t,
+            Message.language_m.label("idioma"),
+            func.count(Message.id_m).label("cnt"),
+            func.sum(Message.language_probability_m).label("suma_prob"),
+            func.count(Message.language_probability_m).label("cnt_prob"),
+        )
+        .filter(Message.language_m.isnot(None))
+        .group_by(Message.id_t, Message.language_m)
+    )
+    if fecha_inicio is not None:
+        # Fuerza la hora a 00:00:00
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+
+    if fecha_fin is not None:
+        # Fuerza la hora a 23:59:59.999999
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    if idiomas:
+        query = query.filter(Message.language_m.in_(idiomas))
+    query = _filtrar_por_probabilidad(query, prob_min, prob_max)
+
+    return query.subquery()
+
+
+def estadisticas_mensajes_por_idioma(
+    session: Session,
+    id_sm: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
+):
+    """
+    Cantidad de mensajes por idioma detectado (`language_m`), con la
+    probabilidad promedio de esa detección, opcionalmente acotado a una
+    red social y/o franja de fechas. Los mensajes con language_m IS NULL
+    (todavía no procesados por detectLanguage.py) se excluyen: no son un
+    idioma, son "sin detectar todavía".
+
+    `idiomas` acota a un subconjunto de códigos, y `prob_min`/`prob_max` a un
+    rango de confianza. Con el rango puesto, la `cantidad` de cada idioma pasa a
+    ser "cuántos mensajes de ese idioma se detectaron con esta confianza", que
+    es la pregunta detrás de elegir un umbral — y por eso el promedio que sale
+    al lado es el del rango, no el del idioma entero.
+
+    Devuelve filas `(idioma, cantidad, probabilidad_promedio)`, de mayor a
+    menor cantidad. `probabilidad_promedio` puede venir en NULL si ninguna
+    de las filas de ese idioma tiene probabilidad guardada.
+    """
+    codigos = _codigos_de_idioma(idiomas)
+    if codigos is not None and not codigos:
+        # Pidieron filtrar por "sin detectar" y nada más: acá no hay nada que
+        # devolver, y no filtrar sería mostrar todo lo contrario a lo pedido.
+        return []
+
+    if id_sm is None:
+        # Sin filtro de red social no hace falta tocar threads/forums: una
+        # sola pasada agrupando por `language_m`, que después del índice
+        # `ix_messages_language_m` —compuesto con la probabilidad— se resuelve
+        # recorriendo el índice y no la tabla.
+        query = session.query(
+            Message.language_m.label("idioma"),
+            func.count(Message.id_m).label("cantidad"),
+            func.avg(Message.language_probability_m).label("probabilidad_promedio"),
+        ).filter(Message.language_m.isnot(None))
+
+        if fecha_inicio is not None:
+            # Fuerza la hora a 00:00:00
+            inicio_dia = datetime.combine(fecha_inicio, time.min)
+            query = query.filter(Message.date_m >= inicio_dia)
+        if fecha_fin is not None:
+            # Fuerza la hora a 23:59:59.999999
+            fin_dia = datetime.combine(fecha_fin, time.max)
+            query = query.filter(Message.date_m <= fin_dia)
+
+        if codigos:
+            query = query.filter(Message.language_m.in_(codigos))
+        query = _filtrar_por_probabilidad(query, prob_min, prob_max)
+
+        return (
+            query.group_by(Message.language_m)
+            .order_by(func.count(Message.id_m).desc())
+            .all()
+        )
+
+    # Con filtro de red social, misma optimización que las otras dos
+    # estadísticas: se pre-agrega por (thread, idioma) y el join contra
+    # threads/forums ocurre sobre ese resultado ya reducido.
+    conteo_sq = _conteo_mensajes_por_thread_e_idioma(
+        fecha_inicio, fecha_fin, codigos, prob_min, prob_max
+    )
+    cantidad = func.sum(conteo_sq.c.cnt)
+    # NULLIF evita la división por cero cuando un idioma no tiene ninguna
+    # probabilidad guardada: ahí el promedio es NULL, que es la respuesta
+    # honesta ("no sabemos"), no un 0.
+    promedio = func.sum(conteo_sq.c.suma_prob) / func.nullif(
+        func.sum(conteo_sq.c.cnt_prob), 0
+    )
+    return (
+        session.query(
+            conteo_sq.c.idioma.label("idioma"),
+            cantidad.label("cantidad"),
+            promedio.label("probabilidad_promedio"),
+        )
+        .select_from(conteo_sq)
+        .join(Thread, Thread.id_t == conteo_sq.c.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(conteo_sq.c.idioma)
+        .order_by(cantidad.desc())
+        .all()
+    )
+
+
+def listar_idiomas_detectados(session: Session):
+    """Códigos de idioma presentes en el corpus, en orden alfabético.
+
+    Es el catálogo para el multiselect de la UI, no una estadística: por eso
+    devuelve los códigos pelados y sin contar nada. Un `SELECT DISTINCT` sobre
+    `language_m` lo resuelve MariaDB saltando de valor en valor dentro de
+    `ix_messages_language_m` (loose index scan): toca tantas entradas como
+    idiomas distintos hay, no 12,5 M. Contar al mismo tiempo obligaría a
+    recorrer el índice entero, y para llenar un desplegable no hace falta.
+    """
+    filas = (
+        session.query(Message.language_m)
+        .filter(Message.language_m.isnot(None))
+        .distinct()
+        .order_by(Message.language_m)
+        .all()
+    )
+    return [fila[0] for fila in filas]
+
+
+# Tramos en los que se parte el 0.0-1.0 para el histograma de confianza. Diez da
+# cortes en los múltiplos de 0,1, que es como se habla del umbral ("de 0,7 para
+# arriba") y evita tener que explicar el ancho del tramo.
+BINS_PROBABILIDAD = 10
+
+# Tramo aparte para las filas con idioma pero sin confianza guardada. Va como
+# -1 y no como 0 porque no es "confianza cero": son filas de una corrida vieja
+# que no guardaba la probabilidad, y mezclarlas con el primer tramo inventaría
+# detecciones malas que nunca existieron.
+TRAMO_SIN_PROBABILIDAD = -1
+
+
+def _tramo_probabilidad(bins: int):
+    """Expresión SQL que ubica cada mensaje en su tramo de confianza.
+
+    La rama del 1.0 no es un detalle: `FLOOR(1.0 * 10)` da 10, o sea un tramo
+    extra con un único valor adentro —y justo el valor más frecuente, porque una
+    detección perfecta es de lo más común—. Va como CASE y no como
+    `LEAST(..., bins - 1)`, que sería más corto, porque SQLite no tiene LEAST y
+    estos modelos también se usan contra SQLite en las pruebas.
+    """
+    return case(
+        (Message.language_probability_m.is_(None), TRAMO_SIN_PROBABILIDAD),
+        (Message.language_probability_m >= 1.0, bins - 1),
+        else_=func.floor(Message.language_probability_m * bins),
+    )
+
+
+def distribucion_probabilidad_idioma(
+    session: Session,
+    id_sm: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
+    bins: int = BINS_PROBABILIDAD,
+):
+    """
+    Cuántos mensajes cayeron en cada tramo de confianza de la detección.
+
+    Es la vista que el promedio por idioma no da: dos idiomas con promedio 0,85
+    pueden ser uno con todo el volumen apretado ahí y otro mitad en 0,99 y mitad
+    en 0,6. Para decidir a partir de qué probabilidad se confía en la detección
+    hace falta ver el reparto, no el centro.
+
+    Devuelve filas `(tramo, cantidad)` ordenadas por tramo, donde `tramo` es el
+    índice entero del bin —0 es [0,0 - 0,1), `bins - 1` es [0,9 - 1,0]— y
+    `TRAMO_SIN_PROBABILIDAD` agrupa a los que tienen idioma pero no confianza.
+    Traducir el índice a una etiqueta legible es tarea de quien muestra.
+
+    Se agrupa por un tramo calculado y no por la probabilidad cruda a propósito:
+    es un float, así que agrupar por su valor daría miles de grupos de una fila
+    cada uno.
+    """
+    codigos = _codigos_de_idioma(idiomas)
+    if codigos is not None and not codigos:
+        return []
+
+    tramo = _tramo_probabilidad(bins).label("tramo")
+
+    if id_sm is None:
+        # Mismo criterio que el resto de las estadísticas: sin filtro de red
+        # social no se joinea nada, así el agrupado se resuelve en una sola
+        # pasada por `ix_messages_language_fecha`.
+        query = session.query(
+            tramo, func.count(Message.id_m).label("cantidad")
+        ).filter(Message.language_m.isnot(None))
+
+        if fecha_inicio is not None:
+            # Fuerza la hora a 00:00:00
+            inicio_dia = datetime.combine(fecha_inicio, time.min)
+            query = query.filter(Message.date_m >= inicio_dia)
+        if fecha_fin is not None:
+            # Fuerza la hora a 23:59:59.999999
+            fin_dia = datetime.combine(fecha_fin, time.max)
+            query = query.filter(Message.date_m <= fin_dia)
+
+        if codigos:
+            query = query.filter(Message.language_m.in_(codigos))
+        query = _filtrar_por_probabilidad(query, prob_min, prob_max)
+
+        return query.group_by(tramo).order_by(tramo).all()
+
+    # Con red social: se pre-agrega por (thread, tramo) —una fila por
+    # combinación, no por mensaje— y recién después se joinea contra
+    # threads/forums, que es lo que evita unir `messages` entera.
+    sub = (
+        select(
+            Message.id_t,
+            tramo,
+            func.count(Message.id_m).label("cnt"),
+        )
+        .filter(Message.language_m.isnot(None))
+        .group_by(Message.id_t, tramo)
+    )
+    if fecha_inicio is not None:
+        inicio_dia = datetime.combine(fecha_inicio, time.min)
+        sub = sub.filter(Message.date_m >= inicio_dia)
+    if fecha_fin is not None:
+        fin_dia = datetime.combine(fecha_fin, time.max)
+        sub = sub.filter(Message.date_m <= fin_dia)
+    if codigos:
+        sub = sub.filter(Message.language_m.in_(codigos))
+    sub = _filtrar_por_probabilidad(sub, prob_min, prob_max).subquery()
+
+    cantidad = func.sum(sub.c.cnt)
+    return (
+        session.query(sub.c.tramo.label("tramo"), cantidad.label("cantidad"))
+        .select_from(sub)
+        .join(Thread, Thread.id_t == sub.c.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .group_by(sub.c.tramo)
+        .order_by(sub.c.tramo)
+        .all()
+    )
+
 
 # --- Creación ---
 

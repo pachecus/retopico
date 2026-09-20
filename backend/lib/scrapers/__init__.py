@@ -25,6 +25,7 @@ Portados: YouTube, GameOver Uruguay, Reddit, UruguayMilitaria, Montevideo
 Portal, Forobolso y X.
 """
 
+from . import lang_detect
 from .base import (
     Adaptador,
     Corrida,
@@ -46,6 +47,6 @@ from . import (
 __all__ = [
     "Adaptador", "Corrida", "CuotaAgotada", "Foro", "Hilo", "PlazoVencido",
     "SCRAPERS", "ScraperNoRegistrado", "ScraperInterrumpido",
-    "abrir", "correr", "forobolso", "gameover", "montevideoportal", "obtener",
-    "recorrer", "reddit", "uruguaymilitaria", "x", "youtube",
+    "abrir", "correr", "forobolso", "gameover", "lang_detect", "montevideoportal", "obtener", 
+    "recorrer","reddit", "uruguaymilitaria", "youtube",
 ]
