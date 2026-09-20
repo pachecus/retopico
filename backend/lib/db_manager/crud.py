@@ -2171,6 +2171,62 @@ def proximo_schedule(session: Session, max_execution: timedelta):
         .first()
     )
 
+def solapamientos(session: Session,
+                  max_execution: timedelta = MAX_EXECUTION_TIME) -> list[dict]:
+    """Pares de schedules habilitados cuyas ventanas quedan demasiado juntas.
+
+    Hay un solo worker y `ciclo()` corre el scrape entero adentro de su
+    iteración, así que dos jobs nunca se pisan: el segundo simplemente no se
+    evalúa hasta que el primero termina. Lo que pierde es **franja**. Si el
+    primero usa todo su plazo, al segundo le queda exactamente el hueco que hay
+    entre las dos ventanas: a 30 minutos de distancia, arranca con 30 minutos en
+    vez de sus dos horas.
+
+    Es el peor caso y no la regla —un scrape que cierra antes, o que se queda sin
+    cuota y sale por INTERRUPTED, devuelve el worker—, así que esto informa y no
+    bloquea. Hay configuraciones ajustadas que son deliberadas.
+
+    Sólo entre habilitados: uno pausado no compite por el worker.
+
+    Alcanza con comparar cada uno contra el anterior. Los huecos se suman, así
+    que si dos no consecutivos están a menos de la franja, el par consecutivo que
+    tienen en el medio también lo está y ya sale reportado.
+    """
+    filas = (
+        session.query(
+            Schedule.id_schedule,
+            SocialMedia.name_sm.label("red_social"),
+            Schedule.service_s,
+            Schedule.window_start_time_s,
+        )
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
+        .filter(Schedule.enabled_s.is_(True))
+        .order_by(Schedule.window_start_time_s, Schedule.id_schedule)
+        .all()
+    )
+
+    franja_min = int(max_execution.total_seconds()) // 60
+    avisos = []
+    for previo, actual in zip(filas, filas[1:]):
+        hueco = _desde_medianoche(actual.window_start_time_s) - _desde_medianoche(previo.window_start_time_s)
+        if hueco >= max_execution:
+            continue
+        hueco_min = int(hueco.total_seconds()) // 60
+        avisos.append({
+            "ids": [previo.id_schedule, actual.id_schedule],
+            "hueco_min": hueco_min,
+            "franja_min": franja_min,
+            "mensaje": (
+                f"«{actual.service_s}» ({actual.window_start_time_s.strftime('%H:%M')}) "
+                f"abre a {hueco_min} min de «{previo.service_s}» "
+                f"({previo.window_start_time_s.strftime('%H:%M')}). Con un solo "
+                f"worker, si el primero usa toda su franja al segundo le quedan "
+                f"esos {hueco_min} min en vez de {franja_min}."
+            ),
+        })
+    return avisos
+
+
 # --- Creación ---
 
 def crear_schedule(
