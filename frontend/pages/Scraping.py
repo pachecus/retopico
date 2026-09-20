@@ -200,6 +200,18 @@ with tab_jobs:
             st.session_state["jobs_refresh"] += 1
             st.rerun()
 
+    # Los avisos de solapamiento van acá arriba y no en cada tarjeta: el problema
+    # es de a pares, y en la tarjeta de uno solo no se entiende contra quién.
+    solapes, solapes_err = fetch("/scheduler/solapamientos")
+    if not solapes_err and solapes:
+        st.warning(
+            "\n\n".join(
+                ["**Ventanas demasiado juntas para un solo worker**"]
+                + [f"- {sol['mensaje']}" for sol in solapes]
+            ),
+            icon="⏱️",
+        )
+
     if err:
         st.error(err)
     elif not jobs:
@@ -459,6 +471,8 @@ with tab_nuevo:
                         f"✅ Job creado con id `{resultado.get('id_schedule')}`. "
                         "Andá a la pestaña 'Jobs Programados' para verlo."
                     )
+                    for aviso in resultado.get("advertencias") or []:
+                        st.warning(aviso, icon="⏱️")
                     st.session_state["jobs_refresh"] += 1
 
 
