@@ -265,18 +265,6 @@ with tab_muestreo:
             st.caption("ℹ️ No se pudo cargar el catálogo de redes sociales.")
             red_social_sel = "Todas"
 
-    with col_f3:
-        if snapshots:
-            opciones_ss = ["Ninguno"] + [snap["name_ss"] for snap in snapshots]
-            snapshot_sel = st.selectbox(
-                "Snapshot (opcional)",
-                opciones_ss,
-                help="Acota el universo a los mensajes que existían al momento de ese snapshot.",
-            )
-        else:
-            st.caption("ℹ️ No hay snapshots fijados todavía.")
-            snapshot_sel = "Ninguno"
-
     # date_input puede devolver una sola fecha si el usuario todavía no
     # terminó de elegir el rango; en ese caso no filtramos por fecha.
     fecha_inicio = fecha_fin = None
