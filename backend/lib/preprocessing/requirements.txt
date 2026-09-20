@@ -1,2 +1,29 @@
+# normalize_orthography
 pyspellchecker==0.8.2
 autocorrect==2.6.1
+
+# clean_noise: emoji_libreria ("emoji" u opcionalmente "demoji")
+emoji
+demoji
+
+# clean_noise: hashtags_libreria ("wordninja" u opcionalmente "ekphrasis")
+wordninja
+ekphrasis
+
+# clean_noise: fecha_hora (parseo flexible opcional; la detección en el
+# módulo hoy es con regex, no usa dateparser todavía, pero queda declarado
+# acá para cuando se sume esa opción sin tener que tocar este archivo).
+dateparser
+
+# lemmatize (elegir una según 'libreria'; las tres conviven en el archivo
+# porque el catálogo puede tener una fila de `preprocessing` para cada una)
+spacy
+# El modelo de spaCy se instala aparte, no vía pip normal:
+#   python -m spacy download es_core_news_sm
+simplemma
+stanza
+
+# llm_process
+transformers
+torch
+huggingface_hub
