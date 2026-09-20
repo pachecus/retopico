@@ -1,0 +1,11 @@
+# Dependencias propias de este ejecutor (main.py / run.sh), separadas de las
+# de lib/preprocessing (ver lib/preprocessing/requirements.txt, que run.sh
+# instala aparte). No se mezclan en un solo archivo para que quede claro cuál
+# lista crece si se agrega un paso de preprocesamiento nuevo y cuál crece si
+# cambia algo del propio ejecutor (formato de config, forma de leer el CSV).
+#
+# PyYAML: parsea el archivo de configuración (ver README, "Por qué YAML").
+# El resto de este script usa únicamente la librería estándar (csv, argparse,
+# pathlib) — no hace falta pandas: la lectura es secuencial y en lotes con
+# csv.DictReader/DictWriter, sin cargar el archivo entero en memoria.
+PyYAML==6.0.2
