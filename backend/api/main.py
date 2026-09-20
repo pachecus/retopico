@@ -17,7 +17,7 @@ from typing import Any, Literal, Optional
 import yaml
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -47,12 +47,31 @@ def get_db():
 # ── Schemas Pydantic ──────────────────────────────────────────────────────────
 # Payloads de entrada.
 
+def _ventana_o_error(hora: time | None) -> time | None:
+    """Rechaza una ventana con la que el job no podría cumplir su franja.
+
+    La regla vive en `crud` junto a la constante que la define; acá sólo se
+    traduce a un error de payload. Es validación de esquema y no del endpoint
+    para que valga igual al crear y al editar, sin tener que acordarse en cada
+    uno.
+    """
+    motivo = crud.validar_ventana(hora)
+    if motivo:
+        raise ValueError(motivo)
+    return hora
+
+
 class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
     id_sm: int
     service_s: str
     window_start_time_s: time
     enabled_s: bool = True
+
+    @field_validator("window_start_time_s")
+    @classmethod
+    def _validar_ventana(cls, v: time) -> time:
+        return _ventana_o_error(v)
 
 
 
@@ -90,6 +109,11 @@ class ScheduleUpdate(BaseModel):
     enabled_s: Optional[bool] = None
     window_start_time_s: Optional[time] = None
     status_s: Optional[Literal["READY"]] = None
+
+    @field_validator("window_start_time_s")
+    @classmethod
+    def _validar_ventana(cls, v: Optional[time]) -> Optional[time]:
+        return _ventana_o_error(v)
 
 
 class SnapshotCreate(BaseModel):
