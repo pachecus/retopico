@@ -2353,6 +2353,51 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
     )
 
 
+# --- Borrado ---
+
+def borrar_schedule(session: Session, id_schedule: int) -> None:
+    """Baja de un schedule. No hace commit.
+
+    **Ninguna tabla lo referencia**, así que el DELETE no arrastra corpus: `run`
+    no lo apunta y `schedule` sólo apunta hacia `social_media`. Los logs de sus
+    corridas viven fuera de la base, en el volumen, y quedan donde están: la API
+    los monta en sólo lectura y de todos modos son el historial de lo que pasó,
+    que no deja de haber pasado porque el job ya no esté.
+
+    Dos estados lo impiden, y por motivos distintos:
+
+    - **RUNNING** es el lock de la corrida en curso. `cerrar_schedule` es un
+      UPDATE: sin la fila afecta cero filas y no lanza, así que la corrida
+      terminaría sin dejar estado en ningún lado y el orquestador seguiría como
+      si nada.
+
+    - **ERROR** es lo que mantiene parado al orquestador hasta que una persona
+      mire. Borrar la fila apaga esa condición sola y el sistema retoma solo,
+      que es exactamente saltear la revisión que la parada pide — y la parada
+      existe porque un scrape cortado pudo dejar marcas de agua adelantadas sin
+      sus mensajes. Primero Reactivar, después borrar.
+    """
+    fila = session.get(Schedule, id_schedule)
+    if fila is None:
+        raise LookupError(f"No existe el schedule {id_schedule}")
+
+    if fila.status_s == "RUNNING":
+        raise ValueError(
+            f"El schedule {id_schedule} está corriendo ahora mismo. Borrarlo "
+            f"dejaría la corrida sin dónde cerrar. Esperá a que termine."
+        )
+
+    if fila.status_s == "ERROR":
+        raise ValueError(
+            f"El schedule {id_schedule} está en ERROR, que es lo que mantiene "
+            f"detenido al orquestador hasta que alguien revise qué pasó. "
+            f"Borrarlo levantaría la parada sin esa revisión: reactivalo "
+            f"primero y después borralo."
+        )
+
+    session.delete(fila)
+
+
 # ============================================================
 # MODEL
 # ============================================================
