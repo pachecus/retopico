@@ -606,11 +606,37 @@ def estadisticas_mensajes_por_idioma(
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
 
+def _avisos_de(db: Session, id_schedule: int) -> list[str]:
+    """Los solapamientos que involucran a este schedule, ya commiteado.
+
+    Se recalcula el cuadro entero y se filtra, en vez de comparar sólo la hora
+    nueva contra las demás: así el estado de `enabled_s` sale de la fila y no
+    hay que reproducir acá la regla de quién compite por el worker. Son menos de
+    veinte filas.
+
+    No bloquea la operación: dos ventanas juntas pueden ser deliberadas.
+    """
+    return [s["mensaje"] for s in crud.solapamientos(db)
+            if id_schedule in s["ids"]]
+
+
 @app.get("/scheduler/jobs")
 def listar_jobs(db: Session = Depends(get_db)):
     """Lista todos los schedules con el nombre de su red social."""
     filas = crud.listar_schedules(db)
     return [row._asdict() for row in filas]
+
+
+@app.get("/scheduler/solapamientos")
+def listar_solapamientos(db: Session = Depends(get_db)):
+    """Ventanas habilitadas demasiado juntas para un worker único.
+
+    Endpoint propio y no parte de `/scheduler/salud`: ese sirve el último
+    reporte que dejó el orquestador al pararse y da 404 mientras no hubo
+    ninguna parada. Esto es un chequeo en vivo contra la base, y es lo único
+    que cubre los schedules que ya estaban creados.
+    """
+    return crud.solapamientos(db)
 
 
 @app.get("/scheduler/jobs/{id_schedule}")
@@ -634,7 +660,9 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
             window_start_time_s=payload.window_start_time_s,
         )
         db.commit()
-        return {"id_schedule": nuevo.id_schedule, "mensaje": "Schedule creado correctamente"}
+        return {"id_schedule": nuevo.id_schedule,
+                "mensaje": "Schedule creado correctamente",
+                "advertencias": _avisos_de(db, nuevo.id_schedule)}
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
@@ -651,7 +679,9 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Schedule {id_schedule} no encontrado")
         db.commit()
-        return {"id_schedule": actualizado.id_schedule, "mensaje": "Schedule actualizado correctamente"}
+        return {"id_schedule": actualizado.id_schedule,
+                "mensaje": "Schedule actualizado correctamente",
+                "advertencias": _avisos_de(db, actualizado.id_schedule)}
     except HTTPException:
         raise
     except Exception as e:
