@@ -26,6 +26,13 @@ from components.ui import (
     render_log,
 )
 
+# El backend rechaza estos dos igual; acá se usan para deshabilitar el botón
+# con el motivo a la vista, en vez de ofrecerlo y que falle.
+ESTADOS_SIN_BORRADO = {
+    "RUNNING": "Está corriendo ahora mismo: borrarlo dejaría la corrida sin dónde cerrar.",
+    "ERROR": "Está en ERROR, que es lo que mantiene detenido al orquestador. Reactivalo primero.",
+}
+
 st.set_page_config(
     page_title="Scraping — uy-social",
     page_icon="🕸️",
@@ -80,6 +87,38 @@ render_sidebar()
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
+@st.dialog("Eliminar job programado")
+def confirmar_borrado(job):
+    """Confirmación aparte para el borrado, a diferencia de los foros.
+
+    Un foro se vuelve a agregar con un handle; un schedule hay que rearmarlo
+    entero, y el botón queda al lado de Pausar, que es inofensivo.
+    """
+    st.markdown(
+        f"Vas a eliminar **{job['red_social']} · {job.get('window_start_time_s')}** "
+        f"(`{job['service_s']}`, id `{job['id_schedule']}`)."
+    )
+
+    corridas, _ = fetch_silencioso(f"/scheduler/jobs/{job['id_schedule']}/logs")
+    if corridas:
+        st.info(
+            f"Tiene **{len(corridas)}** corrida(s) registrada(s). No se borran: "
+            "quedan abajo de la lista, en «Corridas de jobs eliminados».",
+            icon="📄",
+        )
+
+    col_si, col_no = st.columns(2)
+    if col_si.button("Eliminar", type="primary", use_container_width=True):
+        _, del_err = fetch(f"/scheduler/jobs/{job['id_schedule']}", method="DELETE")
+        if del_err:
+            st.error(del_err)
+        else:
+            st.session_state["jobs_refresh"] += 1
+            st.rerun()
+    if col_no.button("Cancelar", use_container_width=True):
+        st.rerun()
+
+
 def parse_hora(valor):
     """Convierte lo que venga de la API (string, None, time) a un time válido
     para st.time_input, o None si no se puede interpretar."""
@@ -324,6 +363,18 @@ with tab_jobs:
                                 st.toast("Job reactivado: vuelve a estar en READY.", icon="✅")
                                 st.rerun()
 
+                    # Deshabilitado y no escondido cuando no se puede: que se vea
+                    # el motivo, en vez de preguntarse dónde está el botón.
+                    motivo = ESTADOS_SIN_BORRADO.get(job.get("status_s"))
+                    if st.button(
+                        "🗑 Eliminar",
+                        key=f"borrar_{job['id_schedule']}",
+                        use_container_width=True,
+                        disabled=motivo is not None,
+                        help=motivo or "Saca el job. Sus corridas quedan guardadas.",
+                    ):
+                        confirmar_borrado(job)
+
                 # ── Edición inline del job (mejora de navegabilidad: no hay
                 # que salir de la lista ni ir a otra página para editar) ──────
                 with st.expander(f"✏️ Editar «{job['red_social']} · {win_start}»"):
@@ -390,6 +441,37 @@ with tab_jobs:
                             st.error(det_err)
                         else:
                             render_log(detalle["lineas"])
+
+    # ── Corridas de jobs que ya no están ──────────────────────────────────────
+    # Borrar un schedule no borra su historial: los logs son archivos y la API
+    # los monta en sólo lectura. Sin esto quedarían sin camino desde la pantalla.
+    huerfanas, huerfanas_err = fetch("/scheduler/logs/huerfanos")
+    if not huerfanas_err and huerfanas:
+        st.divider()
+        st.subheader("🗃️ Corridas de jobs eliminados")
+        st.caption(
+            "El job ya no existe, pero lo que hizo quedó registrado. "
+            "Agrupado por el id que tenía."
+        )
+        for grupo in huerfanas:
+            id_viejo = grupo["id_schedule"]
+            with st.expander(
+                f"Job eliminado · id {id_viejo} — {len(grupo['corridas'])} corrida(s)"
+            ):
+                corrida_h = st.selectbox(
+                    "Corrida",
+                    grupo["corridas"],
+                    format_func=formatear_corrida,
+                    key=f"corrida_huerfana_{id_viejo}",
+                    help="De la más reciente a la más vieja.",
+                )
+                detalle_h, det_h_err = fetch(
+                    f"/scheduler/jobs/{id_viejo}/logs/{corrida_h}"
+                )
+                if det_h_err:
+                    st.error(det_h_err)
+                else:
+                    render_log(detalle_h["lineas"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — CREAR NUEVO JOB
