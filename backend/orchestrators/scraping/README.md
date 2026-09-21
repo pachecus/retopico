@@ -45,6 +45,35 @@ De ahí salen dos reglas que conviene tener presentes:
 El año está cubierto cuando ningún foro queda pendiente. Ese es el momento de
 congelar y avanzar, y el frontend lo muestra.
 
+### La salida de emergencia
+
+El avance de a un año es el camino normal, y sigue siendo el único que la API
+acepta sin que se lo pidan explícito. Pero hay casos que de a un año no se
+resuelven: agregar un foro en 2022 que no existía cuando se recolectó 2020, o
+querer bajar el piso a un año anterior al que arrancó el corpus. Para eso,
+`PUT /scraping/config/anio` acepta `forzar`, que deja saltar la guarda a pedido
+en vez de sacarla.
+
+Tres cosas que conviene tener claras antes de usarlo:
+
+- **Volver a un año no sobrescribe nada.** El scraper relee el hilo entero cada
+  vez y `insertar_mensajes` compara contra lo guardado para insertar sólo la
+  diferencia, así que un año ya bajado no se duplica ni se pisa. Los `id_m`
+  viejos quedan donde están, que es lo que sostiene la FK de `message_versions`,
+  las asignaciones de tópicos y los cortes de los snapshots.
+- **Lo que cuesta es cuota.** Invalidar las marcas apaga la señal de cambio
+  —`al_dia` exige que la marca sea posterior a `ventana_cambiada_en`—, así que
+  el catálogo se reabre entero. Es deliberado, es lo que hace que un año nuevo
+  se recolecte de verdad, y volver para atrás paga exactamente lo mismo.
+- **La ventana es una sola para las seis redes.** Volver a 2020 hace que
+  *todos* los scrapers re-recorran sus foros de 2020, aunque lo que interese sea
+  uno solo. No hay backfill por foro: mientras tanto, lo práctico es pausar los
+  schedules de las otras redes y volver a habilitarlos después.
+
+Saltar hacia adelante es el movimiento que no tiene vuelta: los años salteados
+quedan sin recolectar y nada lo avisa después. Lo único visible es que tienen
+menos mensajes de los que deberían.
+
 ## Selección de tareas
 
 ```sql

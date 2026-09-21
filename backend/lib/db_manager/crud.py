@@ -1673,26 +1673,85 @@ def config_de_scraping(session: Session) -> dict:
 
 # --- Modificación ---
 
-def avanzar_ventana(session: Session, anio: int) -> dict:
+def _mensaje_de_ventana(desde: int, hasta: int, piso_nuevo: int | None) -> str:
+    """Qué implica este movimiento, según hacia dónde va.
+
+    No es lo mismo saltear que volver: uno deja un hueco que nadie va a llenar,
+    el otro rehace trabajo ya hecho. El texto sale de acá y no de la API porque
+    es dominio, no presentación — la misma frase sirve para un log.
+    """
+    invalidadas = ("Todas las marcas de completitud quedaron invalidadas: la "
+                   "próxima corrida vuelve a recorrer el catálogo entero.")
+
+    if hasta == desde:
+        cuerpo = (f"La ventana sigue en {desde}: lo que se rehace es la "
+                  f"recorrida, no los mensajes. ")
+    elif hasta == desde + 1:
+        cuerpo = f"Ventana movida de {desde} a {hasta}. "
+    elif hasta > desde:
+        salteados = (f"{desde + 1} queda" if hasta == desde + 2
+                     else f"{desde + 1}–{hasta - 1} quedan")
+        cuerpo = (f"Ventana saltada de {desde} a {hasta}: {salteados} sin "
+                  f"recolectar. Ese hueco no se nota después —lo único visible es "
+                  f"que tienen menos mensajes de los que deberían—, así que "
+                  f"conviene anotarlo en algún lado. ")
+    else:
+        cuerpo = (f"Ventana vuelta de {desde} a {hasta}, un año que ya se había "
+                  f"dado por cerrado. No se sobrescribe nada: el scraper relee y "
+                  f"suma sólo lo que falta. Lo que cambia es que cualquier "
+                  f"snapshot tomado sobre {hasta} deja de representar el año "
+                  f"completo, porque lo que entre ahora queda por encima de su "
+                  f"corte. ")
+
+    piso = f" El piso del corpus bajó a {piso_nuevo}." if piso_nuevo is not None else ""
+    return cuerpo + invalidadas + piso
+
+
+def avanzar_ventana(session: Session, anio: int, forzar: bool = False) -> dict:
     """Mueve la ventana e **invalida las marcas en la misma transacción**.
 
-    Las dos escrituras tienen que ir juntas. Si el año avanza y
+    Las dos escrituras tienen que ir juntas. Si el año cambia y
     `ventana_cambiada_en` no se actualiza, todas las marcas siguen valiendo:
     cada hilo se saltea porque su señal no cambió, y el año nuevo no se
     recolecta. Sin error y sin log. Por eso es una operación y no dos updates.
 
-    Sólo se avanza de a un año. Saltear uno dejaría un hueco en el corpus, y el
-    hueco no se nota después: lo único que se vería es que ese año tiene menos
-    mensajes de los que debería.
+    Por defecto **sólo se avanza de a un año**: saltear uno dejaría un hueco en
+    el corpus, y el hueco no se nota después. Esa guarda sigue intacta; lo que
+    `forzar` hace es permitir pasarla a propósito, para los casos que existen y
+    que de a un año no se resuelven — bajar el piso a un año anterior, o volver
+    a un año viejo porque se agregó un foro que no estaba cuando se recolectó.
+
+    Con `forzar` valen tres movimientos que antes no:
+
+    - **Saltar hacia adelante.** Deja años sin recolectar. Nadie los va a llenar
+      después y nada lo avisa.
+    - **Volver atrás.** No sobrescribe: `insertar_mensajes` compara contra lo
+      guardado y suma sólo lo que falta, así que un año ya bajado no se duplica
+      ni se pisa. Lo que cuesta es cuota, porque invalidar las marcas apaga la
+      señal de cambio y el catálogo se reabre entero.
+    - **Quedarse en el mismo año.** Sin `forzar` es un no-op; con `forzar`
+      reescribe `ventana_cambiada_en`, que es la única forma de pedir que el
+      catálogo del año en curso se recorra entero de nuevo. No rehace datos:
+      cada hilo se reabre contra la fuente aunque su señal no se haya movido, y
+      `insertar_mensajes` sigue sumando sólo lo que falte. Sirve cuando las
+      marcas no son confiables —un hilo que cambió sin que la fuente lo
+      reportara, un scraper corregido que ahora levanta lo que antes se perdía—
+      y cuesta una recorrida completa de cuota.
+
+    Si el año forzado queda por debajo de `anio_inicio_corpus`, el piso baja con
+    él **en la misma transacción**: si no, `config` quedaría diciendo que el
+    corpus empieza en un año posterior al que se está recolectando.
     """
     actual = int(_valor_config(session, "anio_en_curso"))
-    if anio == actual:
+
+    if anio == actual and not forzar:
         return {"anio": anio, "cambio": False}
 
-    if anio != actual + 1:
+    if anio != actual + 1 and not forzar:
         raise ValueError(
             f"La ventana está en {actual} y sólo puede avanzar a {actual + 1}. "
-            f"Saltar a {anio} dejaría un hueco en el corpus."
+            f"Saltar a {anio} dejaría un hueco en el corpus. Si es a propósito, "
+            f"mandá `forzar`."
         )
 
     momento = datetime.now()
@@ -1702,7 +1761,15 @@ def avanzar_ventana(session: Session, anio: int) -> dict:
         {Config.value_cfg: momento.isoformat(timespec="seconds")},
         synchronize_session=False)
 
-    return {"anio": anio, "cambio": True, "desde": actual, "cambiada_en": momento}
+    piso = int(_valor_config(session, "anio_inicio_corpus"))
+    piso_nuevo = anio if anio < piso else None
+    if piso_nuevo is not None:
+        session.query(Config).filter(Config.key_cfg == "anio_inicio_corpus").update(
+            {Config.value_cfg: str(piso_nuevo)}, synchronize_session=False)
+
+    return {"anio": anio, "cambio": True, "desde": actual, "cambiada_en": momento,
+            "forzado": forzar, "piso_nuevo": piso_nuevo,
+            "mensaje": _mensaje_de_ventana(actual, anio, piso_nuevo)}
 
 
 # ============================================================
