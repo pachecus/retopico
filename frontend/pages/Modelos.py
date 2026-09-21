@@ -121,9 +121,64 @@ with tab_instancias:
     )
     
     with sub_inst_ver:
-        st.subheader("📋 Instancias Configuradas")
-        st.info("(TODO) Mostrar tarjetas/tabla con las instancias. Botón para generar Run de entrenamiento.", icon="🚧")
-        
+        c1, c2 = st.columns([8, 1])
+        c1.subheader("📋 Instancias Configuradas")
+        c2.button("🔄 Recargar", key="btn_reload_inst")
+
+        with st.spinner("Cargando instancias..."):
+            instancias, error_inst = fetch("/model-instances")
+
+        if error_inst:
+            st.error(f"Error al cargar instancias: {error_inst}")
+        elif not instancias:
+            st.info("No hay instancias creadas. Ve a la pestaña 'Crear' para configurar una.", icon="ℹ️")
+        else:
+            # Agrupar instancias por modelo base
+            from collections import defaultdict
+            modelos_agrupados = defaultdict(list)
+            for inst in instancias:
+                modelos_agrupados[inst["id_mdl"]].append(inst)
+
+            # Mostrar cada grupo
+            for id_mdl, grupo_instancias in modelos_agrupados.items():
+                # Tomamos los datos del modelo base de la primera instancia del grupo
+                info_modelo = grupo_instancias[0]
+                trainable_badge = "Entrenable" if info_modelo.get("trainable_mdl") else "Pre-entrenado"
+                
+                titulo_expander = f"🧠 {info_modelo['name_mdl']} ({trainable_badge}) — {len(grupo_instancias)} instancia(s)"
+                
+                with st.expander(titulo_expander, expanded=False):
+                    st.caption(info_modelo.get("desc_mdl", "Sin descripción"))
+                    
+                    # Mostrar las instancias de este modelo
+                    for inst in grupo_instancias:
+                        with st.container(border=True):
+                            st.markdown(f"<h4 style='margin:0'>[{inst['id_mi']}] {inst['name_mi']}</h4>", unsafe_allow_html=True)
+                            
+                            params_mi = inst.get("params_mi") or {}
+                            params_mdl = inst.get("params_mdl") or {}
+                            props = params_mdl.get("properties", {})
+                            
+                            if not params_mi:
+                                st.info("Esta instancia no tiene hiperparámetros configurados.")
+                            else:
+                                st.markdown(f"**⚙️ Valores de Hiperparámetros ({len(params_mi)}):**")
+                                for p_key, p_val in params_mi.items():
+                                    p_title = props.get(p_key, {}).get("title", p_key)
+                                    st.markdown(f"- **`{p_key}`** ({p_title}): `{p_val}`")
+                                        
+                            # Lógica del botón de Run
+                            trainable = inst.get("trainable_mdl", False)
+                            has_training = inst.get("has_training_run", False)
+                            
+                            if trainable and not has_training:
+                                btn_label = "▶️ Generar Run de entrenamiento"
+                            else:
+                                btn_label = "▶️ Generar Run de Ejecución"
+                                
+                            if st.button(btn_label, key=f"btn_run_{inst['id_mi']}"):
+                                st.toast(f"TODO: Redirigir a Tareas con id_mi={inst['id_mi']} para crear el run", icon="🚧")
+
     with sub_inst_crear:
         st.subheader("➕ Crear Instancia")
         
@@ -136,7 +191,24 @@ with tab_instancias:
             st.info("No hay modelos base registrados para instanciar.", icon="ℹ️")
         else:
             modelos_inst_dict = {m["id_mdl"]: m for m in modelos_inst}
-            
+
+            # ── Limpieza diferida tras guardar exitosamente ───────────────
+            # Este bloque va FUERA del `if inst_active` para que se ejecute
+            # en el rerun posterior al guardado, cuando inst_active ya es False.
+            if st.session_state.get("inst_clear_form", False):
+                loaded = st.session_state.get("inst_loaded_model", {})
+                props_cleanup = loaded.get("params_mdl", {}).get("properties", {})
+                extra_keys = ["inst_json_ready", "inst_last_signature", "inst_payload"]
+                for key in ["inst_name", "inst_modelo_selector"] + extra_keys + [f"inst_p_{k}" for k in props_cleanup.keys()]:
+                    st.session_state.pop(key, None)
+                st.session_state["inst_clear_form"] = False
+                st.session_state["inst_active"] = False
+
+                st.success("✅ Instancia creada exitosamente.")
+                if st.session_state.pop("inst_was_trainable", False):
+                    st.info("💡 Este modelo es entrenable. Ve a la sección de **Tareas** para generar un Run de entrenamiento.")
+
+            # ── Selector de modelo base ───────────────────────────────────
             def on_base_model_select():
                 sid = st.session_state.get("inst_modelo_selector")
                 if sid == 0:
@@ -166,17 +238,7 @@ with tab_instancias:
                 reqs = params_schema.get("required", [])
                 
                 inst_params_payload = {}
-                
-                if st.session_state.get("inst_clear_form", False):
-                    # Limpiamos todo el estado asociado al formulario
-                    st.session_state["inst_name"] = ""
-                    for p_key in props.keys():
-                        if f"inst_p_{p_key}" in st.session_state:
-                            del st.session_state[f"inst_p_{p_key}"]
-                    st.session_state["inst_clear_form"] = False
-                    st.session_state["inst_active"] = False
-                    st.session_state["inst_modelo_selector"] = 0
-                    st.rerun()
+
 
                 if not props:
                     st.info("Este modelo no requiere hiperparámetros.")
@@ -200,11 +262,13 @@ with tab_instancias:
                                 kwargs["min_value"] = (int(p_val["minimum"]) if p_type == "integer" else float(p_val["minimum"]))
                             if "maximum" in p_val:
                                 kwargs["max_value"] = (int(p_val["maximum"]) if p_type == "integer" else float(p_val["maximum"]))
-                                
-                            if "default" in p_val and st_key not in st.session_state:
-                                kwargs["value"] = (int(p_val["default"]) if p_type == "integer" else float(p_val["default"]))
-                            elif st_key not in st.session_state:
-                                kwargs["value"] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
+
+                            
+                            if st_key not in st.session_state:
+                                if "default" in p_val:
+                                    st.session_state[st_key] = (int(p_val["default"]) if p_type == "integer" else float(p_val["default"]))
+                                else:
+                                    st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
                                 
                             val = st.number_input(label, **kwargs)
                             inst_params_payload[p_key] = val
@@ -221,32 +285,240 @@ with tab_instancias:
                             val = st.text_input(label, help=p_desc, key=st_key)
                             inst_params_payload[p_key] = val
 
+                # Calcular firma del estado actual para invalidar el guardado si el usuario cambia algo
+                import json as _json
+                inst_current_state = {"name": name_mi, "id_mdl": modelo_seleccionado["id_mdl"]}
+                inst_current_state.update({k: v for k, v in inst_params_payload.items()})
+                inst_current_signature = _json.dumps(inst_current_state, sort_keys=True, default=str)
+
+                if st.session_state.get("inst_last_signature") != inst_current_signature:
+                    st.session_state["inst_json_ready"] = False
+
                 st.divider()
-                
-                if st.button("🚀 Crear Instancia", type="primary"):
+
+                # Botones: Generar JSON (primary) + Guardar Instancia (disabled si no hay JSON listo)
+                col_btn1, col_btn2 = st.columns([1, 4])
+                with col_btn1:
+                    gen_clicked = st.button("💾 Generar JSON", type="primary", key="inst_btn_gen")
+
+                btn_guardar_ph = col_btn2.empty()
+
+                if gen_clicked:
                     if not name_mi.strip():
                         st.error("El nombre de la instancia es obligatorio.")
+                        st.session_state["inst_json_ready"] = False
                     else:
-                        payload = {
+                        st.session_state["inst_json_ready"] = True
+                        st.session_state["inst_last_signature"] = inst_current_signature
+                        st.session_state["inst_payload"] = {
                             "id_mdl": modelo_seleccionado["id_mdl"],
                             "name_mi": name_mi,
                             "params_mi": inst_params_payload
                         }
-                        with st.spinner("Guardando instancia..."):
-                            datos, error = fetch("/model-instances", method="POST", payload=payload)
-                        
-                        if error:
-                            st.error(f"Error al crear la instancia: {error}")
-                        else:
-                            st.success("✅ Instancia creada exitosamente.")
-                            if modelo_seleccionado.get("trainable_mdl"):
-                                st.info("💡 Este modelo es entrenable. Puedes generar un Run para entrenarlo desde la sección de Tareas.")
-                            # Activamos la limpieza para la próxima interacción
-                            st.session_state["inst_clear_form"] = True
-        
+
+                # El placeholder se llena DESPUÉS de evaluar gen_clicked para que su estado (disabled) esté actualizado
+                if btn_guardar_ph.button("🚀 Guardar Instancia", disabled=not st.session_state.get("inst_json_ready", False), key="inst_btn_save"):
+                    payload = st.session_state.get("inst_payload", {})
+                    with st.spinner("Guardando instancia..."):
+                        datos, error = fetch("/model-instances", method="POST", payload=payload)
+                    if error:
+                        st.error(f"Error al crear la instancia: {error}")
+                    else:
+                        st.session_state["inst_was_trainable"] = modelo_seleccionado.get("trainable_mdl", False)
+                        st.session_state["inst_clear_form"] = True
+                        st.rerun()
+
+                if st.session_state.get("inst_json_ready", False) and gen_clicked:
+                    st.success(f"¡Instancia '{name_mi}' generada exitosamente! Revisa el JSON y presiona 'Guardar Instancia'.")
+                    st.json(st.session_state["inst_payload"])
+                elif st.session_state.get("inst_json_ready", False):
+                    # Mostrar el JSON también en reruns subsiguientes (el usuario aún no guardó)
+                    st.json(st.session_state["inst_payload"])
+
     with sub_inst_editar:
         st.subheader("✏️ Editar / Borrar Instancia")
-        st.info("(TODO) Selector de instancia para editar nombre/parámetros o eliminar.", icon="🚧")
+        
+        with st.spinner("Cargando instancias..."):
+            instancias_edit, error_edit = fetch("/model-instances")
+            
+        if error_edit:
+            st.error(error_edit)
+        elif not instancias_edit:
+            st.info("No hay instancias registradas para editar.", icon="ℹ️")
+        else:
+            instancias_dict = {i["id_mi"]: i for i in instancias_edit}
+            
+            # ── Limpieza diferida tras guardar/borrar exitosamente ───────────────
+            if st.session_state.get("ie_clear_form", False):
+                loaded = st.session_state.get("ie_loaded_inst", {})
+                props_cleanup = loaded.get("params_mdl", {}).get("properties", {})
+                extra_keys = ["ie_json_ready", "ie_last_signature", "ie_payload", "ie_name", "ie_selector_ui"]
+                for key in extra_keys + [f"ie_p_{k}" for k in props_cleanup.keys()]:
+                    st.session_state.pop(key, None)
+                st.session_state["ie_clear_form"] = False
+                st.session_state["ie_active"] = False
+
+            def on_inst_select():
+                sid = st.session_state.get("ie_selector_ui")
+                if sid == 0:
+                    st.session_state["ie_active"] = False
+                    return
+                st.session_state["ie_active"] = True
+                st.session_state["ie_loaded_inst"] = instancias_dict[sid]
+                
+                st.session_state["ie_original_json"] = {
+                    "name_mi": instancias_dict[sid]["name_mi"],
+                    "params_mi": instancias_dict[sid].get("params_mi") or {}
+                }
+                
+                # Inicializar el nombre desde la BD si no existe en session_state (forzando reset al cambiar selector)
+                st.session_state["ie_name"] = instancias_dict[sid]["name_mi"]
+                
+                # Para los hiperparámetros, borramos las keys anteriores de session_state
+                # para que se reinicialicen con los valores de la base de datos
+                for k in list(st.session_state.keys()):
+                    if k.startswith("ie_p_"):
+                        st.session_state.pop(k, None)
+                st.session_state["ie_json_ready"] = False
+                st.session_state.pop("ie_last_signature", None)
+                
+            st.selectbox(
+                "Seleccionar Instancia",
+                options=[0] + [i["id_mi"] for i in instancias_edit],
+                format_func=lambda x: "--- Selecciona una instancia ---" if x == 0 else f"[{x}] {instancias_dict[x]['name_mi']} (Modelo: {instancias_dict[x]['name_mdl']})",
+                key="ie_selector_ui",
+                on_change=on_inst_select
+            )
+            
+            if st.session_state.get("ie_active"):
+                inst_loaded = st.session_state["ie_loaded_inst"]
+                st.divider()
+                st.markdown("**Metadatos de la Instancia**")
+                name_ie = st.text_input("Nombre de la Instancia", key="ie_name")
+                
+                st.markdown("**Hiperparámetros**")
+                params_schema = inst_loaded.get("params_mdl", {})
+                props = params_schema.get("properties", {})
+                saved_params = inst_loaded.get("params_mi") or {}
+                
+                ie_params_payload = {}
+                
+                if not props:
+                    st.info("Este modelo no requiere hiperparámetros.")
+                else:
+                    for p_key, p_val in props.items():
+                        p_type = p_val.get("type", "string")
+                        p_title = p_val.get("title", p_key)
+                        p_desc = p_val.get("description", "")
+                        req_tag = "*" if p_key in params_schema.get("required", []) else ""
+                        label = f"{p_title} {req_tag}"
+                        
+                        st_key = f"ie_p_{p_key}"
+                        # Obtener valor inicial: priorizar valor guardado en BD, sino default del schema
+                        initial_val = saved_params.get(p_key)
+                        if initial_val is None and "default" in p_val:
+                            initial_val = p_val["default"]
+                            
+                        if p_type in ["integer", "number"]:
+                            step_val = 1 if p_type == "integer" else 0.1
+                            format_val = None if p_type == "integer" else "%g"
+                            
+                            kwargs = {"step": step_val, "format": format_val, "help": p_desc, "key": st_key}
+                            if "minimum" in p_val:
+                                kwargs["min_value"] = (int(p_val["minimum"]) if p_type == "integer" else float(p_val["minimum"]))
+                            if "maximum" in p_val:
+                                kwargs["max_value"] = (int(p_val["maximum"]) if p_type == "integer" else float(p_val["maximum"]))
+                                
+                            if st_key not in st.session_state:
+                                if initial_val is not None:
+                                    st.session_state[st_key] = (int(initial_val) if p_type == "integer" else float(initial_val))
+                                else:
+                                    st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
+                                
+                            val = st.number_input(label, **kwargs)
+                            ie_params_payload[p_key] = val
+                            
+                        elif p_type == "boolean":
+                            if st_key not in st.session_state:
+                                st.session_state[st_key] = bool(initial_val) if initial_val is not None else False
+                            val = st.toggle(label, help=p_desc, key=st_key)
+                            ie_params_payload[p_key] = val
+                            
+                        else: # string
+                            if st_key not in st.session_state:
+                                st.session_state[st_key] = str(initial_val) if initial_val is not None else ""
+                            val = st.text_input(label, help=p_desc, key=st_key)
+                            ie_params_payload[p_key] = val
+                            
+                import json as _json
+                ie_current_state = {"name": name_ie}
+                ie_current_state.update({k: v for k, v in ie_params_payload.items()})
+                ie_current_signature = _json.dumps(ie_current_state, sort_keys=True, default=str)
+                
+                if st.session_state.get("ie_last_signature") != ie_current_signature:
+                    st.session_state["ie_json_ready"] = False
+                    
+                st.divider()
+                
+                col_gen, col_del = st.columns([1, 1])
+                
+                with col_gen:
+                    gen_clicked_ie = st.button("🔨 Generar nuevo JSON", key="ie_btn_gen", use_container_width=True)
+                    
+                with col_del:
+                    with st.popover("🗑️ Eliminar Instancia", help="Haz clic para confirmar", use_container_width=True):
+                        st.error("¿Estás seguro de que deseas eliminar esta instancia? Si está siendo usada por un Run, la base de datos rechazará la operación.", icon="⚠️")
+                        if st.button("Sí, Eliminar Definitivamente", type="primary", key="ie_btn_del_confirm"):
+                            with st.spinner("Borrando..."):
+                                datos, error = fetch(f"/model-instances/{inst_loaded['id_mi']}", method="DELETE")
+                            if error:
+                                st.error(f"Error al borrar: {error}")
+                            else:
+                                st.toast("✅ Instancia borrada exitosamente.")
+                                st.session_state["ie_clear_form"] = True
+                                st.rerun()
+                
+                if gen_clicked_ie:
+                    if not name_ie.strip():
+                        st.error("El nombre de la instancia es obligatorio.")
+                        st.session_state["ie_json_ready"] = False
+                    else:
+                        st.session_state["ie_json_ready"] = True
+                        st.session_state["ie_last_signature"] = ie_current_signature
+                        st.session_state["ie_payload"] = {
+                            "name_mi": name_ie,
+                            "params_mi": ie_params_payload
+                        }
+                        
+                if st.session_state.get("ie_json_ready", False):
+                    if gen_clicked_ie:
+                        st.success(f"¡Cambios listos! Revisa el JSON y presiona 'Guardar Cambios'.")
+                    
+                    import difflib
+                    original_schema = st.session_state.get("ie_original_json", {})
+                    new_schema = st.session_state.get("ie_payload", {})
+                    
+                    orig_str = _json.dumps(original_schema, indent=2).splitlines()
+                    new_str = _json.dumps(new_schema, indent=2).splitlines()
+                    
+                    diff = list(difflib.unified_diff(orig_str, new_str, fromfile="Original", tofile="Modificado", lineterm=""))
+                    
+                    with st.expander("🔍 Ver diferencias (Diff)", expanded=True):
+                        if not diff:
+                            st.info("No hay modificaciones en la instancia.")
+                        else:
+                            st.code("\n".join(diff), language="diff")
+                if st.session_state.get("ie_json_ready", False):
+                    if st.button("💾 Guardar Cambios", use_container_width=True, key="ie_btn_save"):
+                        payload = st.session_state.get("ie_payload", {})
+                        with st.spinner("Actualizando instancia..."):
+                            datos, error = fetch(f"/model-instances/{inst_loaded['id_mi']}", method="PATCH", payload=payload)
+                        if error:
+                            st.error(f"Error al actualizar la instancia: {error}")
+                        else:
+                            st.toast("✅ Instancia actualizada exitosamente.")
+                            st.session_state["ie_clear_form"] = True
+                            st.rerun()
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB PRINCIPAL: Modelos
@@ -321,13 +593,12 @@ with tab_modelos:
         
         # 1. Limpieza diferida del formulario (flag)
         if st.session_state.get("mb_clear_form", False):
-            st.session_state["mb_name"] = ""
-            st.session_state["mb_desc"] = ""
-            
-            keys_to_clear = ["mb_params", "mb_counter", "mb_json_ready", "mb_last_signature", "mb_payload"]
+            # pop() y no asignación directa: Streamlit prohíbe escribir en
+            # una clave que ya está registrada como widget en el mismo ciclo.
+            keys_to_clear = ["mb_name", "mb_desc", "mb_params", "mb_counter", "mb_json_ready", "mb_last_signature", "mb_payload"]
             for k in list(st.session_state.keys()):
                 if k in keys_to_clear or k.startswith("mb_p_"):
-                    del st.session_state[k]
+                    st.session_state.pop(k, None)
                     
             st.session_state["mb_params"] = []
             st.session_state["mb_counter"] = 0
@@ -569,15 +840,13 @@ with tab_modelos:
         
         # 1. Limpieza diferida (flag) tras guardar o borrar exitosamente
         if st.session_state.get("me_clear_form", False):
-            if "me_selector_ui" in st.session_state:
-                st.session_state["me_selector_ui"] = 0
-            st.session_state["me_active"] = False
-            
-            keys_to_delete = ["me_name", "me_desc", "me_trainable", "me_loaded_id", "me_original_json", "me_payload", "me_json_ready", "me_params", "me_counter", "me_last_signature"]
+            # pop() y no asignación directa: Streamlit prohíbe escribir en
+            # una clave que ya está registrada como widget en el mismo ciclo.
+            keys_to_delete = ["me_selector_ui", "me_name", "me_desc", "me_trainable", "me_loaded_id", "me_original_json", "me_payload", "me_json_ready", "me_params", "me_counter", "me_last_signature"]
             for k in list(st.session_state.keys()):
                 if k.startswith("me_p_") or k in keys_to_delete:
-                    del st.session_state[k]
-                    
+                    st.session_state.pop(k, None)
+            st.session_state["me_active"] = False
             st.session_state["me_clear_form"] = False
             
         st.warning("⚠️ **Zona Debug:** Editar modelos puede romper instancias existentes si se altera el schema.", icon="🛠️")
