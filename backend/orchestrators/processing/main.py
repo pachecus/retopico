@@ -56,12 +56,12 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
 
 
 def ejecutar(run, log: JobLog, session) -> None:
-    """Despacha según el tipo de run (implícito por `id_mdl`, ver README).
+    """Despacha según el tipo de run (implícito por `id_mi`, ver README).
 
-    Preprocesamiento (`id_mdl IS NULL`) ya corre de verdad. Modelo sigue stub:
-    bloqueado por `lib/nlp_processor`, que todavía no existe.
+    Preprocesamiento (`id_mi IS NULL`) ya corre de verdad. Modelo sigue stub:
+    bloqueado por `lib/nlp_processor`.
     """
-    if run.id_mdl is not None:
+    if run.id_mi is not None:
         corpus = run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo"
         log.warning("stub", tipo="modelo", corpus=corpus,
                     detalle="todavía no existe lib/nlp_processor")
@@ -89,10 +89,11 @@ def ciclo() -> None:
 
         crud.iniciar_run(session, run.id_r)
         session.commit()
+        nombre_instancia = f"{run.model_instance_1.name_mi} ({run.model_instance_1.name_mdl})" if run.model_instance_1 else "sin modelo"
         log.info(
             "start",
             corrida=run.desc_r or f"Tarea {run.id_r}",
-            modelo=run.model_1.name_mdl if run.model_1 else "sin modelo",
+            modelo=nombre_instancia,
             corpus=run.snapshot_1.name_ss if run.snapshot_1 else "corpus completo",
         )
 

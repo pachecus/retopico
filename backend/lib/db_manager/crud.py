@@ -1839,7 +1839,8 @@ def _run_con_nombres(session: Session):
     `joinedload` cada fila dispararía cuatro consultas más."""
     return session.query(Run).options(
         joinedload(Run.preprocessing_pipeline_1),
-        joinedload(Run.model_1),
+        # model_instance_1 → model_1 para llegar al nombre del modelo base
+        joinedload(Run.model_instance_1),
         joinedload(Run.snapshot_1),
         joinedload(Run.user_1),
     )
@@ -1870,7 +1871,7 @@ def proximo_run(session: Session):
 def crear_run(
     session: Session,
     id_pp: int,
-    id_mdl: int | None = None,
+    id_mi: int | None = None,
     id_ss: int | None = None,
     id_u: int | None = None,
     desc_r: str | None = None,
@@ -1883,7 +1884,7 @@ def crear_run(
     """
     nuevo = Run(
         id_pp=id_pp,
-        id_mdl=id_mdl,
+        id_mi=id_mi,
         id_ss=id_ss,
         id_u=id_u,
         desc_r=desc_r,

@@ -27,8 +27,8 @@ No hay columna de tipo: **el tipo es implícito**.
 
 | | |
 |---|---|
-| `id_mdl IS NULL` | corrida de sólo preprocesamiento |
-| `id_mdl` con valor | corrida de modelo |
+| `id_mi IS NULL` | corrida de sólo preprocesamiento |
+| `id_mi` con valor | corrida de modelo |
 
 `id_ss` apunta al snapshot contra el que corre; en NULL, corre contra todo lo que
 haya en la base. `params_r` lleva el resto de la configuración, incluido el rango
@@ -44,7 +44,7 @@ son `fecha_inicio` / `fecha_fin` (ISO), ambas opcionales.
 
 ## Cómo se arma una corrida de preprocesamiento
 
-Con `id_mdl IS NULL`, lo que `ejecutar()` tiene que hacer —hoy stub, ver más
+Con `id_mi IS NULL`, lo que `ejecutar()` tiene que hacer —hoy stub, ver más
 abajo— es:
 
 ```python

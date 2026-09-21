@@ -126,7 +126,7 @@ class ModelInstanceUpdate(BaseModel):
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
     id_pp: int
-    id_mdl: Optional[int] = None
+    id_mi: Optional[int] = None
     id_ss: Optional[int] = None
     id_u: Optional[int] = None
     desc_r: Optional[str] = None
@@ -136,14 +136,17 @@ class RunCreate(BaseModel):
 def _run_a_dict(run) -> dict:
     """Una corrida como la ve el frontend: ids para los combos, nombres para
     mostrar. Un `id_pp: 1` no le dice nada a nadie."""
+    mi = run.model_instance_1  # None si es un run de solo preprocesamiento
     return {
         "id_r": run.id_r,
         "id_pp": run.id_pp,
-        "id_mdl": run.id_mdl,
+        "id_mi": run.id_mi,
         "id_ss": run.id_ss,
         "id_u": run.id_u,
         "pipeline": run.preprocessing_pipeline_1.name_pp if run.preprocessing_pipeline_1 else None,
-        "modelo": run.model_1.name_mdl if run.model_1 else None,
+        # Nombre del modelo base, accedido a través de la instancia
+        "modelo": mi.model_1.name_mdl if mi and mi.model_1 else None,
+        "instancia": mi.name_mi if mi else None,
         "snapshot": run.snapshot_1.name_ss if run.snapshot_1 else None,
         "usuario": run.user_1.name_u if run.user_1 else None,
         "date_r": run.date_r,
@@ -151,8 +154,9 @@ def _run_a_dict(run) -> dict:
         "topic_qtty_r": run.topic_qtty_r,
         "params_r": run.params_r,
         "status_r": run.status_r,
-        # Implícito: sin modelo, es sólo preprocesamiento.
-        "tipo": "preprocesamiento" if run.id_mdl is None else "modelo",
+        "is_training_r": run.is_training_r,
+        # Implícito: sin instancia, es sólo preprocesamiento.
+        "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
     }
 
 
@@ -832,7 +836,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
         nuevo = crud.crear_run(
             db,
             id_pp=payload.id_pp,
-            id_mdl=payload.id_mdl,
+            id_mi=payload.id_mi,
             id_ss=payload.id_ss,
             id_u=payload.id_u,
             desc_r=payload.desc_r,

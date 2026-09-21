@@ -91,7 +91,8 @@ with tab_cola:
 
         for run in runs_a_mostrar:
             corpus = run.get("snapshot") or "corpus completo"
-            modelo = run.get("modelo") or "sin modelo"
+            modelo = run.get("modelo") or ""
+            instancia = run.get("instancia") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
             ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
             st.markdown(
@@ -101,7 +102,7 @@ with tab_cola:
                     <p>
                         <strong>Tipo:</strong> {run['tipo']} &nbsp;|&nbsp;
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
-                        <strong>Modelo:</strong> {modelo} &nbsp;|&nbsp;
+                        <strong>Instancia:</strong> {instancia} {f"({modelo})" if modelo else ""} &nbsp;|&nbsp;
                         <strong>Corpus:</strong> {corpus} &nbsp;|&nbsp;
                         <strong>Ejecutada:</strong> {ejecutada}
                     </p>
@@ -185,10 +186,10 @@ with tab_nueva:
 
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing/pipelines")[0] or []
-    modelos = fetch("/models")[0] or []
+    instancias = fetch("/model-instances")[0] or []
 
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
-    etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
+    etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
     etiquetas_snap = {
         s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
     }
@@ -254,23 +255,20 @@ with tab_nueva:
                 help="Obligatorio: es lo único que identifica a la tarea en la lista.",
             )
         with col_d:
-            id_mdl = st.selectbox(
-                "Modelo de tópicos",
-                options=[None] + list(etiquetas_mdl),
+            id_mi = st.selectbox(
+                "Instancia de modelo de tópicos",
+                options=[None] + list(etiquetas_mi),
                 format_func=lambda i: (
-                    "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mdl.get(i, str(i))
+                    "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mi.get(i, str(i))
                 ),
-                help="Sin modelo, la tarea sólo preprocesa. El tipo de tarea sale de acá.",
+                help="Sin instancia de modelo, la tarea sólo preprocesa.",
             )
 
-        for elegido, catalogo, clave_id, clave_desc in (
-            (id_pp, pipelines, "id_pp", "desc_pp"),
-            (id_mdl, modelos, "id_mdl", "desc_mdl"),
-        ):
-            if elegido is not None:
-                item = next((x for x in catalogo if x[clave_id] == elegido), None)
-                if item and item.get(clave_desc):
-                    st.caption(f"ℹ️ {item[clave_desc]}")
+        # Remove the tuple for id_mdl logic
+        if id_pp is not None:
+            item = next((x for x in pipelines if x["id_pp"] == id_pp), None)
+            if item and item.get("desc_pp"):
+                st.caption(f"ℹ️ {item['desc_pp']}")
 
         encolar = st.form_submit_button("▶️ Encolar", use_container_width=True)
 
@@ -289,7 +287,7 @@ with tab_nueva:
                 payload = {
                     "id_pp": int(id_pp),
                     "id_ss": int(id_ss) if id_ss else None,
-                    "id_mdl": int(id_mdl) if id_mdl else None,
+                    "id_mi": int(id_mi) if id_mi else None,
                     "desc_r": desc_r.strip(),
                     "params_r": params_r or None,
                 }

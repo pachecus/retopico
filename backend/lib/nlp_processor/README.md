@@ -16,8 +16,8 @@ run:
 
 | | |
 |---|---|
-| `id_mdl IS NULL` | corrida de sólo preprocesamiento |
-| `id_mdl` con valor | corrida de modelo |
+| `id_mi IS NULL` | corrida de sólo preprocesamiento |
+| `id_mi` con valor | corrida de modelo |
 | `id_ss` | contra qué snapshot corre; en NULL, contra todo el corpus |
 | `params_r` | el resto de la configuración, incluido el rango de fechas |
 
