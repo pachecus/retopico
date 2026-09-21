@@ -76,8 +76,14 @@ class ScheduleCreate(BaseModel):
 
 
 class AnioUpdate(BaseModel):
-    """Payload para avanzar la ventana del corpus."""
+    """Payload para mover la ventana del corpus.
+
+    `forzar` no saca la guarda: la deja pasar a pedido. Sin él, el endpoint
+    sigue aceptando únicamente el año siguiente, que es el movimiento normal y
+    el que no necesita que nadie piense.
+    """
     anio: int = Field(ge=2000, le=2100)
+    forzar: bool = False
 
 
 class ForoUpdate(BaseModel):
@@ -912,15 +918,22 @@ def config_de_scraping(db: Session = Depends(get_db)):
 
 @app.put("/scraping/config/anio")
 def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
-    """Avanza la ventana al año siguiente.
+    """Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.
 
-    Endpoint propio y no un PATCH genérico porque **son dos escrituras que tienen
-    que ir juntas**: el año y la marca que invalida las pasadas hechas sobre el
-    año anterior. Separadas, avanzar no recolectaría nada nuevo y no habría forma
-    de darse cuenta.
+    Endpoint propio y no un PATCH genérico porque **son escrituras que tienen
+    que ir juntas**: el año, la marca que invalida las pasadas hechas sobre el
+    año anterior y —si el año forzado baja del piso— el piso mismo. Separadas,
+    mover la ventana no recolectaría nada nuevo y no habría forma de darse
+    cuenta.
+
+    409 y no 422 al rechazar un salto sin `forzar`: el payload está bien armado,
+    lo que no admite el movimiento es el estado actual de la ventana.
+
+    El texto del resultado lo arma `crud`: cambia según la dirección, y lo que
+    hay que decir sobre saltear, volver o rehacer es dominio y no presentación.
     """
     try:
-        r = crud.avanzar_ventana(db, payload.anio)
+        r = crud.avanzar_ventana(db, payload.anio, forzar=payload.forzar)
         db.commit()
     except ValueError as e:
         db.rollback()
@@ -933,9 +946,10 @@ def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
         return {"anio": r["anio"], "mensaje": "La ventana ya estaba en ese año"}
     return {
         "anio": r["anio"],
-        "mensaje": (f"Ventana movida de {r['desde']} a {r['anio']}. Todas las "
-                    f"marcas de completitud quedaron invalidadas: la próxima "
-                    f"corrida revisa el catálogo entero."),
+        "desde": r["desde"],
+        "forzado": r["forzado"],
+        "piso_nuevo": r["piso_nuevo"],
+        "mensaje": r["mensaje"],
     }
 
 
