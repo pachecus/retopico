@@ -87,6 +87,86 @@ render_sidebar()
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
+@st.dialog("Mover la ventana del corpus")
+def confirmar_anio_manual(actual: int, destino: int, piso: int):
+    """El "¿estás seguro?" del cambio de año, con el motivo según la dirección.
+
+    No es un aviso genérico: saltear, volver y rehacer tienen consecuencias
+    distintas, y la que importa es la de lo que estás por hacer.
+    """
+    st.markdown(f"### {actual} → {destino}")
+
+    if destino > actual + 1:
+        salteados = (f"{actual + 1} queda" if destino == actual + 2
+                     else f"{actual + 1} a {destino - 1} quedan")
+        st.warning(
+            f"**Vas para adelante salteando años.** {salteados} sin "
+            "recolectar, y nadie los va a llenar después. El hueco no se nota: "
+            "lo único visible es que tienen menos mensajes de los que deberían.",
+            icon="⚠️",
+        )
+    elif destino < actual:
+        st.warning(
+            f"**Volvés a un año ya cerrado.** No se sobrescribe nada: el "
+            "scraper relee y suma sólo lo que falta, así que lo que ya está "
+            "queda intacto. Lo que cambia es que los snapshots tomados sobre "
+            f"{destino} dejan de representar el año completo, porque lo que "
+            "entre ahora queda por encima de su corte.",
+            icon="⚠️",
+        )
+        st.caption(
+            "La ventana es una sola para todas las redes: volver hace que "
+            "**todos** los scrapers re-recorran ese año. Si lo que te interesa "
+            "es un foro puntual, conviene pausar los otros schedules mientras "
+            "corre el backfill."
+        )
+    elif destino == actual:
+        st.warning(
+            "**Volvés a recorrer el año en curso.** La ventana no se mueve y "
+            "ningún mensaje se reescribe: lo que se rehace es la recorrida. "
+            "Cada hilo se vuelve a abrir contra la fuente aunque su señal de "
+            "cambio diga que no pasó nada, y entra sólo lo que falte — que "
+            "normalmente es nada.",
+            icon="⚠️",
+        )
+        st.caption(
+            "Sirve cuando no confiás en las marcas: un hilo que cambió sin que "
+            "la fuente lo reportara, o mensajes que un scraper viejo no "
+            "levantaba y uno corregido sí. Si no hay nada de eso, el resultado "
+            "son cero mensajes nuevos y una recorrida de cuota gastada."
+        )
+    else:
+        st.info("Es el avance normal, de a un año.", icon="ℹ️")
+
+    if destino < piso:
+        st.info(
+            f"El piso del corpus baja de **{piso}** a **{destino}**: pasa a ser "
+            "el año en que el corpus empieza.",
+            icon="📉",
+        )
+
+    st.caption(
+        "En todos los casos se invalidan las marcas de completitud, así que la "
+        "próxima corrida reabre el catálogo entero. Eso cuesta cuota."
+    )
+
+    entendido = st.checkbox("Entiendo lo que implica", key="anio_entendido")
+    col_si, col_no = st.columns(2)
+    if col_si.button("Mover la ventana", type="primary", use_container_width=True,
+                     disabled=not entendido):
+        r, err = fetch("/scraping/config/anio", method="PUT",
+                       payload={"anio": destino, "forzar": True})
+        if err:
+            st.error(err)
+        else:
+            # Se guarda para después del rerun: el diálogo se cierra y el
+            # mensaje explica qué acaba de pasar, que es cuando hace falta.
+            st.session_state["ventana_aviso"] = r["mensaje"]
+            st.rerun()
+    if col_no.button("Cancelar", use_container_width=True):
+        st.rerun()
+
+
 @st.dialog("Eliminar job programado")
 def confirmar_borrado(job):
     """Confirmación aparte para el borrado, a diferencia de los foros.
@@ -569,6 +649,10 @@ with tab_corpus:
         "viejo entra igual. Cuando el año cierra se congela y se avanza."
     )
 
+    aviso_ventana = st.session_state.pop("ventana_aviso", None)
+    if aviso_ventana:
+        st.success(aviso_ventana, icon="🗓️")
+
     cfg, cfg_err = fetch("/scraping/config")
     if cfg_err:
         st.error(cfg_err)
@@ -632,8 +716,37 @@ with tab_corpus:
             if err:
                 st.error(err)
             else:
-                st.success(r["mensaje"])
+                st.session_state["ventana_aviso"] = r["mensaje"]
                 st.rerun()
+
+        # Aparte del botón de arriba y detrás de un expander: el avance de a un
+        # año es la operación normal, esto es la salida de emergencia.
+        with st.expander("🔧 Asignar el año a mano"):
+            st.caption(
+                "Para lo que de a un año no se resuelve: bajar el piso a un año "
+                "anterior, o volver a uno ya cerrado porque se agregó un foro "
+                "que no existía cuando se recolectó. Pide confirmación y te dice "
+                "qué implica antes de hacerlo."
+            )
+            col_num, col_ir = st.columns([2, 1])
+            with col_num:
+                destino = st.number_input(
+                    "Año del corpus",
+                    min_value=2000,
+                    max_value=datetime.now().year,
+                    value=int(cfg["anio"]),
+                    step=1,
+                    key="anio_manual",
+                    help="Un año futuro no tiene sentido: la ventana no "
+                         "abarcaría ningún mensaje existente.",
+                )
+            with col_ir:
+                st.markdown("<div style='margin-top:1.8rem'></div>",
+                            unsafe_allow_html=True)
+                if st.button("Ver qué implica", use_container_width=True,
+                             key="anio_manual_btn"):
+                    confirmar_anio_manual(int(cfg["anio"]), int(destino),
+                                          int(cfg["anio_inicio"]))
 
     st.divider()
     st.subheader("📡 Foros")
