@@ -143,6 +143,16 @@ class Message(Base):
         # Reconciliar acotado a la ventana: WHERE id_t = ? AND date_m entre
         # sus bordes. Con los índices sueltos son cientos de miles de filas.
         Index("ix_messages_thread_fecha", "id_t", "date_m"),
+        # Sin esto, cualquier filtro o GROUP BY por idioma (el explorador de
+        # umbral de `language_stats_app.py`, el endpoint
+        Index("ix_messages_language_m", "language_m", "language_probability_m"),
+        # El de arriba sirve mientras el filtro sea sólo idioma + probabilidad.
+        # La vista de Idioma agrega SIEMPRE una franja de fechas, y ahí ese
+        # índice deja de alcanzar: `date_m` no está adentro, así que MariaDB
+        # tendría que ir a buscar cada fila para descartarla por fecha, y
+        # termina prefiriendo `ix_messages_date_m` y filtrando el idioma fila
+        # por fila.
+        Index("ix_messages_language_fecha", "language_m", "date_m", "language_probability_m"),
     )
 
     id_m = Column(BigIntPK, primary_key=True, autoincrement=True)
@@ -150,6 +160,7 @@ class Message(Base):
     message_m = Column(mysql.TEXT(), nullable=False)
     date_m = Column(TIMESTAMP, nullable=False)
     language_m = Column(String(10))
+    language_probability_m = Column(Float, nullable=True)
 
     thread_1 = relationship("Thread", back_populates="messages_n")
     messages_cleaned_n = relationship("MessageVersion", back_populates="messages_raw_1")

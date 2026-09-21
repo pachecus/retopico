@@ -2,16 +2,21 @@
 Página: Explorador de Mensajes.
 
 Permite navegar el corpus de mensajes almacenados en la base de datos:
-- Muestreo aleatorio filtrado por fecha y red social, para tener una
-  visión general rápida del contenido.
+- Muestreo aleatorio filtrado por fecha, red social, snapshot, idioma(s) y
+  confianza de la detección, para tener una visión general rápida del
+  contenido — y para poder mirar a mano la zona dudosa del clasificador.
 - Estadísticas del corpus (mensajes por año, mensajes por red social).
+- Idioma detectado: distribución por idioma y reparto de la confianza en
+  tramos, que es lo que se mira para decidir dónde poner el umbral.
 
-Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`).
+Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`,
+`/snapshots`).
 """
 
 import os
 import sys
 from datetime import date, timedelta
+from html import escape
 
 import pandas as pd
 import plotly.express as px
@@ -102,6 +107,97 @@ def cargar_redes_sociales():
     return data
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def cargar_idiomas():
+    """Catálogo de idiomas detectados, para el multiselect de filtro.
+
+    TTL largo a propósito: la lista de idiomas presentes en el corpus cambia
+    cuando aparece uno nuevo, o sea casi nunca, y esto se pide en cada rerun de
+    Streamlit (que son muchos: uno por cada vez que el usuario toca cualquier
+    widget de la página).
+
+    Devuelve `(idiomas, centinela_sin_detectar)`. El centinela lo manda la API
+    en vez de estar escrito acá para que haya un solo lugar donde vive ese
+    valor.
+    """
+    data, err = fetch("/mensajes/idiomas")
+    if err or not data:
+        return [], "sin_detectar"
+    return data.get("idiomas", []), data.get("sin_detectar", "sin_detectar")
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cargar_snapshots():
+    """Cortes del corpus disponibles, para muestrear sobre el mismo universo
+    que va a ver un run."""
+    data, err = fetch("/snapshots")
+    if err or not data:
+        return []
+    return data
+
+
+def descargar_csv_completo(params: dict, timeout: int = 300):
+    """
+    Pide a `/mensajes/exportar` el universo COMPLETO de mensajes que cumplen
+    los filtros dados (sin el límite de la muestra) y devuelve los bytes del
+    CSV listos para `st.download_button`.
+
+    A diferencia de `fetch()`, acá no se espera JSON: la API devuelve
+    `text/csv` en streaming, así que se lee el contenido crudo de la
+    respuesta. El timeout es más generoso que el resto de la página porque el
+    universo completo (sin tope de cantidad) puede ser mucho más grande que
+    cualquier muestra.
+    """
+    try:
+        r = requests.get(f"{API_BASE}/mensajes/exportar", params=params, timeout=timeout, stream=True)
+        r.raise_for_status()
+        return r.content, None
+    except requests.exceptions.ConnectionError:
+        return None, f"No se puede conectar a la API en `{API_BASE}`."
+    except requests.exceptions.Timeout:
+        return None, f"La API tardó más de {timeout}s en responder (timeout)."
+    except requests.exceptions.HTTPError as e:
+        try:
+            detalle = e.response.json().get("detail", e.response.text)
+        except Exception:
+            detalle = e.response.text
+        return None, f"Error {e.response.status_code}: {detalle}"
+    except requests.exceptions.RequestException as e:
+        return None, f"Error de red al consultar la API: {e}"
+
+
+# Rango completo = sin filtro. La distinción importa y no es cosmética: mandar
+# `prob_min=0.0` NO es lo mismo que no mandar nada, porque una probabilidad NULL
+# no cumple `>= 0.0` y esos mensajes quedarían afuera sin que nadie lo haya
+# pedido.
+RANGO_PROB_COMPLETO = (0.0, 1.0)
+
+
+def params_de_probabilidad(rango: tuple[float, float]) -> dict:
+    """Traduce el slider de confianza a parámetros de la API."""
+    if rango == RANGO_PROB_COMPLETO:
+        return {}
+    return {"prob_min": rango[0], "prob_max": rango[1]}
+
+
+def aviso_filtro_incompatible(idiomas_sel, centinela, rango_prob) -> None:
+    """Avisa por la única combinación de filtros que siempre da cero.
+
+    Un mensaje sin idioma detectado tampoco tiene confianza guardada, y NULL no
+    entra en ningún rango. Pedir las dos cosas juntas devuelve una tabla vacía
+    que se lee como "no hay datos" cuando en realidad es "esto no puede
+    existir".
+    """
+    if centinela in idiomas_sel and rango_prob != RANGO_PROB_COMPLETO:
+        st.warning(
+            "«Sin detectar» y un rango de confianza no se pueden cumplir a la "
+            "vez: un mensaje sin idioma tampoco tiene probabilidad. Sacá uno de "
+            "los dos filtros.",
+            icon="⚠️",
+        )
+
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def contar_mensajes_cacheado(params_tuple: tuple):
     """
@@ -112,7 +208,8 @@ def contar_mensajes_cacheado(params_tuple: tuple):
     misma consulta de conteo, aunque el filtro no haya cambiado. Con TTL de
     30s alcanza para que la barra de progreso/slider se sienta responsiva
     sin machacar la API. `params_tuple` tiene que ser hasheable (por eso no
-    se pasa el dict directo).
+    se pasa el dict directo, y por eso la lista de idiomas viaja como tupla:
+    `requests` repite el parámetro igual que con una lista).
     """
     params = dict(params_tuple)
     # Timeout generoso: en un corpus grande, contar sobre fechas amplias sin
@@ -130,8 +227,12 @@ st.markdown(
 st.divider()
 
 redes_sociales = cargar_redes_sociales()
+idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
+snapshots = cargar_snapshots()
 
-tab_muestreo, tab_stats = st.tabs(["🎲 Muestreo", "📊 Estadísticas"])
+tab_muestreo, tab_stats, tab_idioma = st.tabs(
+    ["🎲 Muestreo", "📊 Estadísticas", "🌐 Idioma"]
+)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — MUESTREO FILTRADO
@@ -146,7 +247,7 @@ with tab_muestreo:
     # Fecha y red social viven FUERA del form a propósito: así Streamlit
     # re-ejecuta la página en cuanto el usuario los toca y podemos consultar
     # /mensajes/conteo en vivo, sin esperar a que aprete "Muestrear".
-    col_f1, col_f2 = st.columns([1, 1])
+    col_f1, col_f2, col_f3 = st.columns([1, 1, 1])
 
     with col_f1:
         hoy = date.today()
@@ -179,17 +280,91 @@ with tab_muestreo:
             None,
         )
 
+    # Segunda fila de filtros: snapshot, idioma y confianza. Van también fuera
+    # del form, por lo mismo que fecha y red social — el conteo de arriba tiene
+    # que reflejar el filtro completo, o el "hay N disponibles" hablaría de un
+    # universo distinto del que se va a muestrear.
+    col_snap, col_idioma, col_prob = st.columns([1, 1, 1])
+
+    with col_snap:
+        snapshots = cargar_snapshots()
+        if snapshots:
+            etiquetas_ss = {
+                # El nombre solo no alcanza para elegir: dos cortes se
+                # distinguen por cuántos mensajes agarran, no por cómo se
+                # llaman.
+                f"#{s['id_ss']} — {s['name_ss']} ({s.get('msg_qtty_ss') or '?'} msj)": s["id_ss"]
+                for s in snapshots
+            }
+            snapshot_sel = st.selectbox(
+                "Snapshot",
+                ["Corpus completo"] + list(etiquetas_ss),
+                help=(
+                    "Acota la muestra al mismo corte que vería un run: los "
+                    "mensajes hasta el `max_id_m_ss` del snapshot."
+                ),
+            )
+            id_ss = etiquetas_ss.get(snapshot_sel)
+        else:
+            st.caption("ℹ️ No hay snapshots registrados.")
+            id_ss = None
+
+    with col_idioma:
+        opciones_idioma = idiomas_disponibles + [IDIOMA_SIN_DETECTAR]
+        idiomas_sel = st.multiselect(
+            "Idioma(s)",
+            opciones_idioma,
+            default=[],
+            format_func=lambda i: (
+                "sin detectar" if i == IDIOMA_SIN_DETECTAR else i
+            ),
+            help=(
+                "Vacío = todos. «sin detectar» son los que todavía no pasaron "
+                "por la detección de idioma."
+            ),
+            key="idiomas_muestreo",
+        )
+
+    with col_prob:
+        rango_prob = st.slider(
+            "Confianza de la detección",
+            min_value=0.0,
+            max_value=1.0,
+            value=RANGO_PROB_COMPLETO,
+            step=0.05,
+            help=(
+                "Todo el rango = sin filtrar. Apenas se mueve, quedan afuera "
+                "los mensajes sin probabilidad guardada: NULL no entra en "
+                "ningún rango."
+            ),
+            key="prob_muestreo",
+        )
+
+    aviso_filtro_incompatible(idiomas_sel, IDIOMA_SIN_DETECTAR, rango_prob)
+
+    # Los filtros que comparten el conteo y el muestreo se arman una sola vez:
+    # si se escribieran dos veces, la primera diferencia entre las dos copias
+    # haría que el número de arriba deje de describir a la muestra de abajo.
+    filtros_extra = {}
+    if id_ss is not None:
+        filtros_extra["id_ss"] = id_ss
+    if idiomas_sel:
+        filtros_extra["idiomas"] = tuple(idiomas_sel)
+    filtros_extra.update(params_de_probabilidad(rango_prob))
+
     if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
         st.error("La fecha de inicio no puede ser posterior a la fecha de fin.")
         cantidad_disponible = 0
     else:
-        params_conteo = {}
+        params_conteo = dict(filtros_extra)
         if fecha_inicio:
             params_conteo["fecha_inicio"] = fecha_inicio.isoformat()
         if fecha_fin:
             params_conteo["fecha_fin"] = fecha_fin.isoformat()
         if id_sm is not None:
             params_conteo["id_sm"] = id_sm
+        if id_ss is not None:
+            params_conteo["id_ss"] = id_ss
 
         with st.spinner("Calculando mensajes disponibles..."):
             conteo, err_conteo = contar_mensajes_cacheado(tuple(sorted(params_conteo.items())))
@@ -243,13 +418,19 @@ with tab_muestreo:
         )
 
     if submitted:
-        params = {"cantidad": cantidad}
+        params = {"cantidad": cantidad, **filtros_extra}
+        # `idiomas` viaja como tupla por el caché del conteo; `requests` la
+        # repite igual que a una lista (`?idiomas=es&idiomas=pt`).
+        if "idiomas" in params:
+            params["idiomas"] = list(params["idiomas"])
         if fecha_inicio:
             params["fecha_inicio"] = fecha_inicio.isoformat()
         if fecha_fin:
             params["fecha_fin"] = fecha_fin.isoformat()
         if id_sm is not None:
             params["id_sm"] = id_sm
+        if id_ss is not None:
+            params["id_ss"] = id_ss
 
         with st.spinner("Muestreando mensajes..."):
             # Timeout más generoso que el default: aunque la query ya está
@@ -277,44 +458,117 @@ with tab_muestreo:
         st.divider()
         df = pd.DataFrame(resultados)
 
-        c1, c2, c3 = st.columns(3)
+        c1, c2, c3, c4 = st.columns(4)
         c1.metric("💬 Mensajes en la muestra", len(df))
         if not df.empty:
             c2.metric("🏛️ Foros representados", df["foro"].nunique())
             c3.metric("🗂️ Threads representados", df["thread"].nunique())
+            # `dropna()` antes de contar: los "sin detectar" no son un idioma
+            # más, y sumarlos acá inflaría el número.
+            c4.metric("🗣️ Idiomas en la muestra", df["idioma"].dropna().nunique())
 
+        # Una muestra que no se puede leer por confianza no sirve para lo que
+        # se usa: ver con los propios ojos qué clasificó el detector en la zona
+        # dudosa. Por eso idioma y probabilidad van en la tabla aunque no se
+        # haya filtrado por ellos.
         st.caption("Vista general (tabla) — expandí un mensaje para ver el texto completo.")
         st.dataframe(
-            df[["id_m", "red_social", "foro", "thread", "fecha", "mensaje"]],
+            df[["id_m", "red_social", "foro", "thread", "fecha",
+                "idioma", "probabilidad", "mensaje"]],
             use_container_width=True,
             hide_index=True,
             column_config={
+                "idioma": st.column_config.TextColumn("Idioma", width="small"),
+                "probabilidad": st.column_config.NumberColumn(
+                    "Confianza",
+                    format="%.2f",
+                    help="Vacío = el mensaje todavía no pasó por la detección.",
+                ),
                 "mensaje": st.column_config.TextColumn("mensaje", width="large"),
             },
         )
 
         with st.expander("📄 Ver mensajes en detalle (tarjetas)"):
             for m in resultados:
+                # Sin idioma detectado se escribe así y no con un guión suelto:
+                # en una tarjeta de texto libre, un "—" se confunde con el
+                # separador de la línea de metadatos.
+                idioma = m.get("idioma") or "sin detectar"
+                prob = m.get("probabilidad")
+                confianza = f" ({prob:.2f})" if prob is not None else ""
                 st.markdown(
                     f"""
                     <div class='mensaje-card'>
                         <div class='meta'>
-                            #{m['id_m']} &nbsp;|&nbsp; {m['red_social']} &nbsp;›&nbsp;
-                            {m['foro']} &nbsp;›&nbsp; {m['thread']} &nbsp;|&nbsp; {m['fecha']}
+                            #{m['id_m']} &nbsp;|&nbsp; {escape(str(m['red_social']))} &nbsp;›&nbsp;
+                            {escape(str(m['foro']))} &nbsp;›&nbsp; {escape(str(m['thread']))} &nbsp;|&nbsp; {escape(str(m['fecha']))}
+                            &nbsp;|&nbsp; 🗣️ {escape(idioma)}{escape(confianza)}
                         </div>
-                        <div class='texto'>{m['mensaje']}</div>
+                        <div class='texto'>{escape(str(m['mensaje']))}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
 
-        csv = df.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            "⬇️ Descargar muestra (CSV)",
-            data=csv,
-            file_name="muestreo_mensajes.csv",
-            mime="text/csv",
-        )
+        csv_muestra = df.to_csv(index=False).encode("utf-8")
+        col_desc1, col_desc2 = st.columns([1, 1])
+
+        with col_desc1:
+            st.download_button(
+                "⬇️ Descargar muestra (CSV)",
+                data=csv_muestra,
+                file_name="muestreo_mensajes.csv",
+                mime="text/csv",
+                use_container_width=True,
+                help="Solo los mensajes que se ven arriba (la muestra al azar de la última corrida).",
+            )
+
+        with col_desc2:
+            # A diferencia de la muestra, esto trae TODO el universo que
+            # cumple los filtros actuales (fecha, red social y snapshot),
+            # sin el tope de la cantidad muestreada. Se resuelve en dos
+            # pasos: un botón dispara la descarga completa desde la API y
+            # guarda los bytes en sesión, recién ahí se puede mostrar el
+            # `download_button` real (necesita los datos ya listos al
+            # momento de renderizarse).
+            if st.button(
+                "📦 Preparar descarga completa (CSV)",
+                use_container_width=True,
+                help="Trae TODOS los mensajes que cumplen el filtro actual, no solo la muestra.",
+            ):
+                # Mismo criterio que `filtros_extra` más arriba: la descarga
+                # completa tiene que respetar TODOS los filtros vigentes
+                # (fecha, red social, snapshot, idioma y confianza), no solo
+                # los tres primeros — si no, el CSV completo describe un
+                # universo más amplio que el que el usuario ve en pantalla.
+                params_exportacion = dict(filtros_extra)
+                if fecha_inicio:
+                    params_exportacion["fecha_inicio"] = fecha_inicio.isoformat()
+                if fecha_fin:
+                    params_exportacion["fecha_fin"] = fecha_fin.isoformat()
+                if id_sm is not None:
+                    params_exportacion["id_sm"] = id_sm
+                if id_ss is not None:
+                    params_exportacion["id_ss"] = id_ss
+
+                with st.spinner("Exportando el universo completo de mensajes..."):
+                    csv_completo, err_exportacion = descargar_csv_completo(params_exportacion)
+
+                if err_exportacion:
+                    st.error(err_exportacion)
+                    st.session_state.pop("exportacion_csv", None)
+                else:
+                    st.session_state["exportacion_csv"] = csv_completo
+
+            csv_completo = st.session_state.get("exportacion_csv")
+            if csv_completo:
+                st.download_button(
+                    "⬇️ Descargar CSV completo",
+                    data=csv_completo,
+                    file_name="mensajes_exportados.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — ESTADÍSTICAS
@@ -470,3 +724,208 @@ with tab_stats:
                 yaxis_title="Mensajes",
             )
             st.plotly_chart(fig_bar, use_container_width=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 3 — IDIOMA
+# ══════════════════════════════════════════════════════════════════════════════
+# Reusa los filtros de `tab_stats` (`id_sm_stats`, `fecha_inicio_stats`,
+# `fecha_fin_stats`) en vez de duplicar los widgets: Streamlit re-ejecuta el
+# script entero en cada rerun, así que esas variables ya están calculadas para
+# cuando se llega acá. Dos selectores de fecha en la misma página, además de
+# ocupar lugar, invitan a dejarlos desincronizados sin querer.
+with tab_idioma:
+    st.subheader("🌐 Idioma detectado")
+    st.caption(
+        "Distribución de `language_m` sobre los mensajes que ya pasaron por "
+        "detección de idioma. La red social y las fechas se toman de la "
+        "pestaña de Estadísticas; el idioma y la confianza se filtran acá."
+    )
+
+    col_idioma_f, col_prob_f = st.columns([2, 1])
+
+    with col_idioma_f:
+        idiomas_stats = st.multiselect(
+            "Idioma(s)",
+            idiomas_disponibles,
+            default=[],
+            help=(
+                "Vacío = todos los idiomas detectados. «Sin detectar» no "
+                "aparece acá: no es un idioma, es trabajo pendiente, y en un "
+                "gráfico de distribución pasaría por uno más."
+            ),
+            key="idiomas_stats",
+        )
+
+    with col_prob_f:
+        rango_prob_stats = st.slider(
+            "Confianza de la detección",
+            min_value=0.0,
+            max_value=1.0,
+            value=RANGO_PROB_COMPLETO,
+            step=0.05,
+            help=(
+                "Acota a los mensajes detectados con esa confianza. Las "
+                "cantidades de abajo pasan a ser las de ese rango."
+            ),
+            key="prob_stats",
+        )
+
+    params_idioma = {}
+    if id_sm_stats is not None:
+        params_idioma["id_sm"] = id_sm_stats
+    if fecha_inicio_stats:
+        params_idioma["fecha_inicio"] = fecha_inicio_stats.isoformat()
+    if fecha_fin_stats:
+        params_idioma["fecha_fin"] = fecha_fin_stats.isoformat()
+    if idiomas_stats:
+        params_idioma["idiomas"] = idiomas_stats
+    params_idioma.update(params_de_probabilidad(rango_prob_stats))
+
+    if rango_prob_stats != RANGO_PROB_COMPLETO:
+        st.info(
+            f"Filtrando por confianza entre {rango_prob_stats[0]:.2f} y "
+            f"{rango_prob_stats[1]:.2f}. Los mensajes sin probabilidad guardada "
+            "quedan afuera: una confianza NULL no entra en ningún rango.",
+            icon="ℹ️",
+        )
+
+    stats_idioma, err_idioma = fetch(
+        "/mensajes/estadisticas/por-idioma",
+        params=params_idioma or None,
+        timeout=30,
+    )
+
+    if err_idioma:
+        st.error(err_idioma)
+    elif not stats_idioma:
+        st.info(
+            "No hay mensajes con idioma detectado para este filtro. Si la "
+            "base tiene mensajes, puede que todavía no haya corrido "
+            "`detectLanguage.py` de la rama exp/lang-detect sobre ellos."
+        )
+    else:
+        df_idioma = pd.DataFrame(stats_idioma)
+        total_idioma = int(df_idioma["cantidad"].sum())
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("💬 Mensajes con idioma", f"{total_idioma:,}".replace(",", "."))
+        c2.metric("🗣️ Idiomas distintos", df_idioma["idioma"].nunique())
+        c3.metric("🥇 Más frecuente", str(df_idioma.iloc[0]["idioma"]))
+
+        fig_idioma = px.bar(
+            df_idioma.sort_values("cantidad", ascending=False),
+            x="idioma",
+            y="cantidad",
+            text="cantidad",
+            template=PLOTLY_TEMPLATE,
+            color_discrete_sequence=COLOR_SEQUENCE,
+        )
+        fig_idioma.update_traces(textposition="outside")
+        fig_idioma.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            margin=dict(t=10, b=10, l=10, r=10),
+            xaxis_title="Idioma",
+            yaxis_title="Mensajes",
+        )
+        st.plotly_chart(fig_idioma, use_container_width=True)
+
+        # `probabilidad_promedio` puede venir en None si esas filas todavía no
+        # tienen probabilidad guardada (detección vieja): se muestra vacío en
+        # vez de un 0, que se leería como "detección malísima".
+        df_tabla = df_idioma.copy()
+        df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
+        st.dataframe(
+            df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "idioma": st.column_config.TextColumn("Idioma"),
+                "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
+                "probabilidad_promedio": st.column_config.NumberColumn(
+                    "Confianza promedio", format="%.2f"
+                ),
+            },
+        )
+        st.caption(
+            "La confianza promedio es el promedio de `language_probability_m` "
+            "de ese idioma dentro del filtro aplicado."
+        )
+
+    st.divider()
+
+    # ── Distribución de la confianza ──────────────────────────────────────
+    # El promedio de arriba esconde la forma del reparto: 0,85 puede ser todo
+    # junto en 0,85, o mitad en 0,99 y mitad en 0,6. Son dos situaciones que
+    # piden umbrales distintos, y la única manera de distinguirlas es ver
+    # cuántos mensajes cayeron en cada tramo.
+    st.markdown("**📐 Distribución de la probabilidad**")
+    st.caption(
+        "Cuántos mensajes detectó el clasificador con cada nivel de confianza, "
+        "con los mismos filtros de arriba."
+    )
+
+    distribucion, err_dist = fetch(
+        "/mensajes/estadisticas/distribucion-probabilidad",
+        params=params_idioma or None,
+        timeout=30,
+    )
+
+    if err_dist:
+        st.error(err_dist)
+    elif not distribucion or not distribucion.get("total"):
+        st.info("No hay mensajes con idioma detectado para este filtro.")
+    else:
+        df_dist = pd.DataFrame(distribucion["tramos"])
+        total_dist = int(distribucion["total"])
+
+        col_tabla, col_graf = st.columns([1.2, 1])
+
+        with col_tabla:
+            st.dataframe(
+                df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "etiqueta": st.column_config.TextColumn("Tramo de confianza"),
+                    "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                    "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
+                    "acumulado_desde": st.column_config.NumberColumn(
+                        "Acumulado ≥",
+                        format="%d",
+                        help=(
+                            "Mensajes en este tramo y en todos los de más "
+                            "confianza: con cuántos te quedás si cortás acá."
+                        ),
+                    ),
+                },
+            )
+            st.caption(
+                f"Total con idioma detectado: {total_dist:,}".replace(",", ".")
+                + ". El último tramo incluye el 1,00; «sin confianza guardada» "
+                "son filas con idioma pero sin probabilidad (detección vieja) y "
+                "por eso no entran en el acumulado."
+            )
+
+        with col_graf:
+            # Sólo los tramos reales: la barra de "sin confianza guardada" no
+            # tiene lugar en un eje que va de 0 a 1, y ponerla al costado la
+            # haría parecer el tramo más bajo.
+            df_barras = df_dist[df_dist["tramo"] >= 0].sort_values("tramo")
+            fig_dist = px.bar(
+                df_barras,
+                x="etiqueta",
+                y="cantidad",
+                template=PLOTLY_TEMPLATE,
+                color_discrete_sequence=COLOR_SEQUENCE,
+            )
+            fig_dist.update_layout(
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                margin=dict(t=10, b=10, l=10, r=10),
+                xaxis_title="Confianza",
+                yaxis_title="Mensajes",
+            )
+            st.plotly_chart(fig_dist, use_container_width=True)

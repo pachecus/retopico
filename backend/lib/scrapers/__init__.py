@@ -18,10 +18,14 @@ Cada red implementa un `Adaptador` con tres métodos —`resolver`, `hilos`,
 atomicidad de las marcas, la reconciliación y los estados. Lo que sea «cómo se
 recorre» vive en cada red, aunque a primera vista se parezcan.
 
-Portados: YouTube.
-Faltan Reddit, Forobolso, GameOver Uruguay, X y UruguayMilitaria.
+Las que no entran en ese molde le pasan su propio recorrido a `correr()` por el
+parámetro `caminar`, y heredan igual el contrato de las tres salidas.
+
+Portados: YouTube, GameOver Uruguay, Reddit, UruguayMilitaria, Montevideo
+Portal, Forobolso y X.
 """
 
+from . import lang_detect
 from .base import (
     Adaptador,
     Corrida,
@@ -35,10 +39,14 @@ from .base import (
     recorrer,
 )
 from .registro import SCRAPERS, ScraperNoRegistrado, obtener
-from . import youtube
+from . import (
+    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, x,
+    youtube,
+)
 
 __all__ = [
     "Adaptador", "Corrida", "CuotaAgotada", "Foro", "Hilo", "PlazoVencido",
     "SCRAPERS", "ScraperNoRegistrado", "ScraperInterrumpido",
-    "abrir", "correr", "obtener", "recorrer", "youtube",
+    "abrir", "correr", "forobolso", "gameover", "lang_detect", "montevideoportal", "obtener", 
+    "recorrer","reddit", "uruguaymilitaria", "youtube",
 ]

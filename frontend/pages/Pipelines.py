@@ -30,6 +30,7 @@ import json
 import os
 import sys
 from datetime import date, timedelta
+from html import escape
 
 import pandas as pd
 import requests
@@ -599,8 +600,9 @@ with tab_pipelines:
 
                         for m in resultados:
                             st.markdown(
-                                f"<div class='meta-line'>#{m['id_m']} &nbsp;|&nbsp; {m['red_social']} › {m['foro']} › {m['thread']} "
-                                f"&nbsp;|&nbsp; {m['fecha']} &nbsp;|&nbsp; procesado {m['fecha_procesado']}</div>",
+                                f"<div class='meta-line'>#{m['id_m']} &nbsp;|&nbsp; {escape(str(m['red_social']))} › "
+                                f"{escape(str(m['foro']))} › {escape(str(m['thread']))} "
+                                f"&nbsp;|&nbsp; {escape(str(m['fecha']))} &nbsp;|&nbsp; procesado {escape(str(m['fecha_procesado']))}</div>",
                                 unsafe_allow_html=True,
                             )
                             col_antes, col_centro, col_despues = st.columns([2, 1, 2])
@@ -608,7 +610,7 @@ with tab_pipelines:
                             with col_antes:
                                 st.markdown(
                                     f"<div class='split-col antes'><div class='titulo'>Antes</div>"
-                                    f"<div class='texto'>{m['mensaje_original']}</div></div>",
+                                    f"<div class='texto'>{escape(str(m['mensaje_original']))}</div></div>",
                                     unsafe_allow_html=True,
                                 )
                             with col_centro:
@@ -620,7 +622,7 @@ with tab_pipelines:
                                 texto_limpio = m.get("mensaje_limpio") or "*(sin texto limpio registrado)*"
                                 st.markdown(
                                     f"<div class='split-col despues'><div class='titulo'>Después</div>"
-                                    f"<div class='texto'>{texto_limpio}</div></div>",
+                                    f"<div class='texto'>{escape(str(texto_limpio))}</div></div>",
                                     unsafe_allow_html=True,
                                 )
                             st.write("")  # separación entre mensajes

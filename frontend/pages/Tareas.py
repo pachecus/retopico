@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.api import fetch, fetch_silencioso
+from components.api import fetch, fetch_binario, fetch_silencioso, subir_archivo
 from components.sidebar import render_sidebar
 from components.ui import CSS_COMUN, badge_estado, render_log
 
@@ -121,6 +121,84 @@ with tab_cola:
                         st.error(err)
                     else:
                         st.rerun()
+
+            with st.expander("📦 Cluster (exportar / importar)"):
+                id_r = run["id_r"]
+                col_csv, col_yaml, col_import = st.columns(3)
+
+                # Mismo patrón de dos pasos que usa Mensajes.py: un botón
+                # dispara la descarga desde la API y guarda los bytes en
+                # sesión (con clave por run, para no pisar la de otra fila),
+                # recién ahí se puede mostrar el `download_button` real.
+                with col_csv:
+                    if st.button("📄 Preparar CSV", key=f"prep_csv_{id_r}",
+                                 help="Mensajes de esta corrida, listos para el cluster.",
+                                 use_container_width=True):
+                        with st.spinner("Exportando mensajes..."):
+                            datos, err = fetch_binario(f"/runs/{id_r}/exportar/csv")
+                        if err:
+                            st.error(err)
+                            st.session_state.pop(f"csv_run_{id_r}", None)
+                        else:
+                            st.session_state[f"csv_run_{id_r}"] = datos
+
+                    csv_bytes = st.session_state.get(f"csv_run_{id_r}")
+                    if csv_bytes:
+                        st.download_button(
+                            "⬇️ Descargar CSV",
+                            data=csv_bytes,
+                            file_name=f"run_{id_r}_mensajes.csv",
+                            mime="text/csv",
+                            key=f"dl_csv_{id_r}",
+                            use_container_width=True,
+                        )
+
+                with col_yaml:
+                    if st.button("📝 Preparar YAML", key=f"prep_yaml_{id_r}",
+                                 help="Config del pipeline + IDs para reimportar el resultado.",
+                                 use_container_width=True):
+                        with st.spinner("Armando YAML..."):
+                            datos, err = fetch_binario(f"/runs/{id_r}/exportar/yaml")
+                        if err:
+                            st.error(err)
+                            st.session_state.pop(f"yaml_run_{id_r}", None)
+                        else:
+                            st.session_state[f"yaml_run_{id_r}"] = datos
+
+                    yaml_bytes = st.session_state.get(f"yaml_run_{id_r}")
+                    if yaml_bytes:
+                        st.download_button(
+                            "⬇️ Descargar YAML",
+                            data=yaml_bytes,
+                            file_name=f"run_{id_r}_config.yaml",
+                            mime="application/x-yaml",
+                            key=f"dl_yaml_{id_r}",
+                            use_container_width=True,
+                        )
+
+                with col_import:
+                    archivo = st.file_uploader(
+                        "CSV procesado por el cluster",
+                        type="csv",
+                        key=f"upload_{id_r}",
+                        help=(
+                            "La salida de orchestrators/processing_standalone: mismas "
+                            "columnas del CSV de entrada + 'mensaje_procesado'."
+                        ),
+                    )
+                    if st.button("📥 Importar", key=f"importar_{id_r}",
+                                 disabled=archivo is None, use_container_width=True):
+                        with st.spinner("Importando y cerrando la corrida..."):
+                            resultado, err = subir_archivo(
+                                f"/runs/{id_r}/importar", "archivo", archivo.name, archivo.getvalue()
+                            )
+                        if err:
+                            st.error(err)
+                        else:
+                            st.success(f"✅ {resultado['mensaje']}")
+                            st.session_state.pop(f"csv_run_{id_r}", None)
+                            st.session_state.pop(f"yaml_run_{id_r}", None)
+                            st.rerun()
 
     panel_cola()
 
