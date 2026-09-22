@@ -15,6 +15,7 @@ Modelos disponibles:
 
 from .base import BaseTopicModel
 from .btm import BTMModel
+from .registro import MODELOS, ModeloNoRegistrado, obtener_clase
 
-__all__ = ["BaseTopicModel", "BTMModel"]
+__all__ = ["BaseTopicModel", "BTMModel", "MODELOS", "ModeloNoRegistrado", "obtener_clase"]
 

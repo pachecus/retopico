@@ -17,6 +17,7 @@ Diseño y desacoplamiento:
   de procesamiento (`backend/orchestrators/processing/`).
 """
 
-from .models import BaseTopicModel, BTMModel
+from .models import BaseTopicModel, BTMModel, MODELOS, ModeloNoRegistrado, obtener_clase
 
-__all__ = ["BaseTopicModel", "BTMModel"]
+__all__ = ["BaseTopicModel", "BTMModel", "MODELOS", "ModeloNoRegistrado", "obtener_clase"]
+

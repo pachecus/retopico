@@ -34,8 +34,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Preprocessing, PipelineSequence,
-    PreprocessingPipeline, Snapshot, Run, Model, ModelInstance, Evaluation,
+    MessageVersion, MessageTopic, ThreadTopic, Schedule, Preprocessing,
+    PipelineSequence, PreprocessingPipeline, Snapshot, Run, Model,
+    ModelInstance, Evaluation,
 )
 
 
@@ -1404,6 +1405,56 @@ def mensajes_para_run(session: Session, run: Run):
     return query.order_by(Message.id_m)
 
 
+def mensajes_limpios_para_run(session: Session, run: Run):
+    """Textos ya preprocesados que le corresponden a un run de modelado.
+
+    Devuelve pares `(id_m, clean_message_mv)` desde `message_versions`,
+    aplicando los mismos filtros de scope que `mensajes_para_run`:
+
+    - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
+    - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
+      mensaje original, con los mismos límites de día que el resto del sistema.
+    - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
+    - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
+      sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
+
+    El orquestador materializa con `.all()` y desempaqueta:
+        rows = crud.mensajes_limpios_para_run(session, run).all()
+        ids   = [r.id_m for r in rows]
+        texts = [r.clean_message_mv for r in rows]
+
+    No usa yield_per: el modelo necesita el corpus entero en memoria para
+    calcular la matriz de co-ocurrencias. Si el corpus fuera demasiado grande
+    para RAM habrá que revisar esta decisión.
+    """
+    query = (
+        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
+        .join(Message, Message.id_m == MessageVersion.id_m)
+        .filter(MessageVersion.id_pp == run.id_pp)
+        .filter(
+            MessageVersion.clean_message_mv.isnot(None),
+            MessageVersion.clean_message_mv != "",
+        )
+    )
+
+    if run.id_ss is not None:
+        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
+
+    params = run.params_r or {}
+    if params.get("fecha_inicio"):
+        # Fuerza la hora a 00:00:00, mismo criterio que mensajes_para_run.
+        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+    if params.get("fecha_fin"):
+        # Fuerza la hora a 23:59:59.999999.
+        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
+    # sean consistentes si la query se ejecuta dos veces en el mismo run.
+    return query.order_by(MessageVersion.id_m)
+
+
 def cobertura_preprocesamiento(
     session: Session,
     id_pp: int,
@@ -1607,6 +1658,115 @@ def guardar_versiones_mensajes(
     stmt = stmt.on_duplicate_key_update(
         clean_message_mv=stmt.inserted.clean_message_mv,
         date_mv=stmt.inserted.date_mv,
+    )
+    session.execute(stmt)
+
+
+def guardar_topicos(
+    session: Session,
+    id_r: int,
+    topicos: list[dict],
+) -> list[int]:
+    """Inserta los tópicos de un run y devuelve sus `id_dt` generados.
+
+    `topicos` es la salida de `BaseTopicModel.get_topics()`:
+        [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
+
+    Devuelve la lista de `id_dt` en el mismo orden que `topicos`, para que
+    el llamador pueda construir el mapa `topic_id_local -> id_dt` necesario
+    en `guardar_asignaciones_mensajes`.
+
+    No hace commit: el llamador agrupa estas tres funciones en una sola
+    transacción y hace commit al final.
+    """
+    ids_dt = []
+    for t in topicos:
+        dt = DynamicTopic(id_r=id_r)
+        session.add(dt)
+        session.flush()   # obtiene id_dt sin commit
+        ids_dt.append(dt.id_dt)
+    return ids_dt
+
+
+def hilos_de_mensajes(session: Session, ids_m: list[int]) -> dict[int, int]:
+    """Mapea id_m a id_t para una lista de mensajes.
+
+    Se fracciona la lista internamente para no exceder los límites
+    de tamaño de paquete de MySQL (ej. max_allowed_packet) al armar un
+    `IN (...)` muy grande si el modelo procesó cientos de miles de textos.
+    """
+    if not ids_m:
+        return {}
+
+    resultado = {}
+    tamano_lote = 10000
+    for i in range(0, len(ids_m), tamano_lote):
+        lote_ids = ids_m[i:i + tamano_lote]
+        filas = (
+            session.query(Message.id_m, Message.id_t)
+            .filter(Message.id_m.in_(lote_ids))
+            .all()
+        )
+        resultado.update({fila.id_m: fila.id_t for fila in filas})
+    
+    return resultado
+
+
+def guardar_asignaciones_mensajes(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución documento-tópico en `message_dt`.
+
+    `asignaciones` es una lista de `(id_m, id_dt, probabilidad)`. El llamador
+    la construye a partir de la matriz P(z|d) devuelta por `transform()` y
+    el mapa `topic_id_local -> id_dt` de `guardar_topicos`.
+
+    Usa upsert (`INSERT ... ON DUPLICATE KEY UPDATE`): si el run se reintenta
+    después de un ERROR a mitad del guardado, no rompe contra la PK compuesta
+    `(id_m, id_dt)` sino que actualiza la probabilidad con el valor nuevo.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_m": id_m, "id_dt": id_dt, "probability_mdt": float(prob)}
+        for id_m, id_dt, prob in asignaciones
+    ]
+    stmt = mysql_insert(MessageTopic).values(filas)
+    stmt = stmt.on_duplicate_key_update(
+        probability_mdt=stmt.inserted.probability_mdt,
+    )
+    session.execute(stmt)
+
+
+def guardar_asignaciones_hilos(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución tópico-hilo en `thread_dt`.
+
+    `asignaciones` es una lista de `(id_t, id_dt, probabilidad)`. El llamador
+    calcula el promedio de `probability_mdt` de los mensajes de cada hilo y
+    lo pasa ya agregado; este CRUD solo inserta.
+
+    Usa upsert para ser seguro a reintentos, igual que
+    `guardar_asignaciones_mensajes`.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_t": id_t, "id_dt": id_dt, "probability_tdt": float(prob)}
+        for id_t, id_dt, prob in asignaciones
+    ]
+    stmt = mysql_insert(ThreadTopic).values(filas)
+    stmt = stmt.on_duplicate_key_update(
+        probability_tdt=stmt.inserted.probability_tdt,
     )
     session.execute(stmt)
 
