@@ -2569,6 +2569,7 @@ def crear_run(
     id_u: int | None = None,
     desc_r: str | None = None,
     params_r: dict | None = None,
+    is_training_r: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
@@ -2582,6 +2583,7 @@ def crear_run(
         id_u=id_u,
         desc_r=desc_r,
         params_r=params_r,
+        is_training_r=is_training_r,
     )
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit

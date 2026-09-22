@@ -135,6 +135,7 @@ class RunCreate(BaseModel):
     id_u: Optional[int] = None
     desc_r: Optional[str] = None
     params_r: Optional[dict[str, Any]] = None
+    is_training_r: bool = False
 
 
 def _run_a_dict(run) -> dict:
@@ -1126,6 +1127,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
             id_u=payload.id_u,
             desc_r=payload.desc_r,
             params_r=payload.params_r,
+            is_training_r=payload.is_training_r,
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}
