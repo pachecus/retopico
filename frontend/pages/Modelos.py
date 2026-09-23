@@ -237,19 +237,17 @@ with tab_instancias:
                 st.session_state["inst_loaded_model"] = modelos_inst_dict[sid]
 
             options_mdl = [0] + [m["id_mdl"] for m in modelos_inst]
-            default_index = 0
             
             if "_default_id_mdl" in st.session_state:
                 default_val = st.session_state.pop("_default_id_mdl")
                 if default_val in options_mdl:
-                    default_index = options_mdl.index(default_val)
+                    st.session_state["inst_modelo_selector"] = default_val
                     st.session_state["inst_active"] = True
                     st.session_state["inst_loaded_model"] = modelos_inst_dict[default_val]
 
             st.selectbox(
                 "Seleccionar Modelo Base",
                 options=options_mdl,
-                index=default_index,
                 format_func=lambda x: "--- Selecciona un modelo ---" if x == 0 else f"[{x}] {modelos_inst_dict[x]['name_mdl']}",
                 key="inst_modelo_selector",
                 on_change=on_base_model_select

@@ -349,16 +349,15 @@ with tab_nueva:
         )
     with col_d:
         options_mi = [None] + list(etiquetas_mi)
-        default_index = 0
         if "_default_id_mi" in st.session_state:
             default_val = st.session_state.pop("_default_id_mi")
             if default_val in options_mi:
-                default_index = options_mi.index(default_val)
+                st.session_state["sb_id_mi_tareas"] = default_val
 
         id_mi = st.selectbox(
             "Instancia de modelo de tópicos",
             options=options_mi,
-            index=default_index,
+            key="sb_id_mi_tareas",
             format_func=lambda i: (
                 "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mi.get(i, str(i))
             ),
