@@ -153,13 +153,15 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
     # Necesita saber a qué hilo pertenece cada mensaje.
     id_m_a_id_t = crud.hilos_de_mensajes(session, ids)
     acum: dict[tuple[int, int], list[float]] = defaultdict(list)
+    mensajes_por_hilo: dict[int, int] = defaultdict(int)
     for id_m, id_dt, prob in asig_mensajes:
         id_t = id_m_a_id_t.get(id_m)
         if id_t is not None:
             acum[(id_t, id_dt)].append(prob)
+            mensajes_por_hilo[id_t] += 1
 
     asig_hilos = [
-        (id_t, id_dt, sum(probs) / len(probs))
+        (id_t, id_dt, sum(probs) / mensajes_por_hilo[id_t])
         for (id_t, id_dt), probs in acum.items()
     ]
     crud.guardar_asignaciones_hilos(session, asig_hilos)
