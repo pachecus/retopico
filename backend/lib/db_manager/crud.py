@@ -1681,7 +1681,13 @@ def guardar_topicos(
     """
     ids_dt = []
     for t in topicos:
-        dt = DynamicTopic(id_r=id_r)
+        palabras = [word for word, peso in t.get("words", [])]
+        nombre_concatenado = ", ".join(palabras)
+        
+        if len(nombre_concatenado) > 100:
+            nombre_concatenado = nombre_concatenado[:97] + "..."
+            
+        dt = DynamicTopic(id_r=id_r, name_dt=nombre_concatenado)
         session.add(dt)
         session.flush()   # obtiene id_dt sin commit
         ids_dt.append(dt.id_dt)
