@@ -59,10 +59,6 @@ BTM resuelve esto modelando la co-ocurrencia de pares de palabras (**biterms**) 
 ```
 backend/lib/nlp_processor/
 ├── __init__.py                  # Exporta BaseTopicModel y BTMModel
-├── preprocessing/               # Módulo de preprocesamiento (en desarrollo)
-│   └── __init__.py
-├── evaluation/                  # Métricas de coherencia y evaluación (en desarrollo)
-│   └── __init__.py
 └── models/
     ├── __init__.py              # Exporta BaseTopicModel y BTMModel
     ├── README.md                # Este documento de contexto

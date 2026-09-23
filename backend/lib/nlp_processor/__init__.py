@@ -1,10 +1,8 @@
 """
 nlp_processor — Librería de Procesamiento de Lenguaje Natural y Modelado de Tópicos
 ===================================================================================
-Librería matemática pura encargada de:
-1. Modelos de tópicos (BTM, BERTopic, LDA, etc.) bajo la interfaz BaseTopicModel.
-2. Preprocesamiento y limpieza de texto (en desarrollo).
-3. Evaluación de tópicos y métricas de coherencia (en desarrollo).
+Librería matemática pura encargada de modelos de tópicos
+(BTM, BERTopic, LDA, etc.) bajo la interfaz BaseTopicModel.
 
 Diseño y desacoplamiento:
 -------------------------
