@@ -17,6 +17,7 @@ COPY orchestrators/processing/requirements.txt .
 # imagen final se mantenga liviana.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
+        libgomp1 \
     && pip install --no-cache-dir \
         -r lib-db-requirements.txt \
         -r lib-prep-requirements.txt \
