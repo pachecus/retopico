@@ -1741,11 +1741,14 @@ def guardar_asignaciones_mensajes(
         {"id_m": id_m, "id_dt": id_dt, "probability_mdt": float(prob)}
         for id_m, id_dt, prob in asignaciones
     ]
-    stmt = mysql_insert(MessageTopic).values(filas)
-    stmt = stmt.on_duplicate_key_update(
-        probability_mdt=stmt.inserted.probability_mdt,
-    )
-    session.execute(stmt)
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(MessageTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_mdt=stmt.inserted.probability_mdt,
+        )
+        session.execute(stmt)
 
 
 def guardar_asignaciones_hilos(
@@ -1770,11 +1773,14 @@ def guardar_asignaciones_hilos(
         {"id_t": id_t, "id_dt": id_dt, "probability_tdt": float(prob)}
         for id_t, id_dt, prob in asignaciones
     ]
-    stmt = mysql_insert(ThreadTopic).values(filas)
-    stmt = stmt.on_duplicate_key_update(
-        probability_tdt=stmt.inserted.probability_tdt,
-    )
-    session.execute(stmt)
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(ThreadTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_tdt=stmt.inserted.probability_tdt,
+        )
+        session.execute(stmt)
 
 
 # ============================================================
