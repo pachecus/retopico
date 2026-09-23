@@ -35,8 +35,8 @@ Todos los modelos deben heredar de [`BaseTopicModel`](base.py) e implementar:
 ### D. Separación de Preprocesamiento
 - El modelo **asume que los textos ya llegan limpios y normalizados** desde el orquestador. El modelo no ejecuta limpieza de expresiones regulares, URLs o stopwords generales en crudo (salvo el control de vocabulario interno como `min_df`/`max_features` del vectorizador).
 
-### E. Descarte de Artefactos de Modelo
-- En esta etapa inicial, los modelos entrenados se descartan de memoria tras la inferencia; únicamente se persisten los resultados tabulares en MariaDB. A futuro se puede añadir soporte de serialización (`save`/`load`) sin alterar el contrato base.
+### E. Serialización de Artefactos de Modelo
+- Los modelos entrenados se serializan (vía `pickle` o similar) y se guardan en disco (ej. `modelo_{id_mi}.pkl`) por el orquestador. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
 
 ---
 
@@ -72,9 +72,8 @@ backend/lib/nlp_processor/
 
 ---
 
-## 5. Próximos Pasos
+## 5. Estado Actual
 
-1. **Implementar `models/btm.py`:** Completar `fit()`, `transform()` y `get_topics()` integrando `bitermplus.BTMClassifier` o su API de Gibbs sampling.
-2. **Conectar en el Orquestador:** En `backend/orchestrators/processing/main.py`, reemplazar el stub de `ejecutar()` para invocar `BTMModel` con los datos cargados.
-3. **Persistencia en BD:** Implementar en `backend/lib/db_manager/crud.py` las funciones de inserción por lotes para `dynamic_topics`, `message_dt` y el cálculo de agregación para `thread_dt`.
-
+1. **`models/btm.py` Implementado:** Integración completa de `bitermplus.BTMClassifier` con manejo de documentos cortos.
+2. **Conexión en el Orquestador:** Completada en `backend/orchestrators/processing/main.py`. El ciclo de vida de Entrenamiento e Inferencia está operativo, incluyendo la carga y guardado de modelos `.pkl`.
+3. **Persistencia en BD:** Implementadas en `crud.py` las funciones de inserción por lotes para `dynamic_topics`, `message_dt` y `thread_dt`, asegurando consistencia matemática e integridad de la base de datos.
