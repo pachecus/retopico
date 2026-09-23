@@ -21,8 +21,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
+import jsonschema
+
 from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
+from lib.db_manager.models import Model, ModelInstance
 from lib import joblog
 
 
@@ -333,6 +336,16 @@ def listar_model_instances(db: Session = Depends(get_db)):
 def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
     """Crea una instancia de un modelo con sus parámetros."""
     try:
+        modelo = db.get(Model, payload.id_mdl)
+        if not modelo:
+            raise HTTPException(status_code=404, detail="Modelo base no encontrado")
+            
+        if payload.params_mi and modelo.params_mdl:
+            try:
+                jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
+            except jsonschema.exceptions.ValidationError as ve:
+                raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+
         nuevo = crud.crear_model_instance(
             db,
             id_mdl=payload.id_mdl,
@@ -341,6 +354,9 @@ def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get
         )
         db.commit()
         return {"id_mi": nuevo.id_mi, "mensaje": "Instancia creada correctamente"}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
@@ -349,6 +365,18 @@ def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get
 def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Session = Depends(get_db)):
     """Actualiza una instancia de modelo existente."""
     try:
+        if payload.params_mi is not None:
+            instancia = db.get(ModelInstance, id_mi)
+            if not instancia:
+                raise HTTPException(status_code=404, detail="Instancia no encontrada")
+                
+            modelo = instancia.model_1
+            if modelo and modelo.params_mdl:
+                try:
+                    jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
+                except jsonschema.exceptions.ValidationError as ve:
+                    raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+
         actualizado = crud.modificar_model_instance(
             db,
             id_mi=id_mi,
