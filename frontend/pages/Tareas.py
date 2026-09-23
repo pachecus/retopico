@@ -45,6 +45,22 @@ st.divider()
 
 tab_cola, tab_nueva = st.tabs(["📋 Cola de tareas", "➕ Encolar tarea"])
 
+if st.session_state.pop("_jump_to_encolar", False):
+    import streamlit.components.v1 as components
+    components.html(
+        """
+        <script>
+            setTimeout(function() {
+                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
+                if (tabs.length > 1) {
+                    tabs[1].click();
+                }
+            }, 100);
+        </script>
+        """,
+        height=0
+    )
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — COLA
 # ══════════════════════════════════════════════════════════════════════════════
@@ -332,9 +348,17 @@ with tab_nueva:
             help="Obligatorio: es lo único que identifica a la tarea en la lista.",
         )
     with col_d:
+        options_mi = [None] + list(etiquetas_mi)
+        default_index = 0
+        if "_default_id_mi" in st.session_state:
+            default_val = st.session_state.pop("_default_id_mi")
+            if default_val in options_mi:
+                default_index = options_mi.index(default_val)
+
         id_mi = st.selectbox(
             "Instancia de modelo de tópicos",
-            options=[None] + list(etiquetas_mi),
+            options=options_mi,
+            index=default_index,
             format_func=lambda i: (
                 "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mi.get(i, str(i))
             ),

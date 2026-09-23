@@ -112,6 +112,23 @@ st.divider()
 # ── Pestañas Principales ──────────────────────────────────────────────────────
 tab_instancias, tab_modelos = st.tabs(["⚙️ Instancias", "🧠 Modelos"])
 
+if st.session_state.pop("_jump_to_inst_crear", False):
+    import streamlit.components.v1 as components
+    components.html(
+        """
+        <script>
+            setTimeout(function() {
+                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
+                if (tabs.length > 3) {
+                    tabs[0].click();
+                    setTimeout(() => tabs[3].click(), 50);
+                }
+            }, 100);
+        </script>
+        """,
+        height=0
+    )
+
 # ══════════════════════════════════════════════════════════════════════════
 # TAB PRINCIPAL: Instancias
 # ══════════════════════════════════════════════════════════════════════════
@@ -177,7 +194,9 @@ with tab_instancias:
                                 btn_label = "▶️ Generar Run de Ejecución"
                                 
                             if st.button(btn_label, key=f"btn_run_{inst['id_mi']}"):
-                                st.toast(f"TODO: Redirigir a Tareas con id_mi={inst['id_mi']} para crear el run", icon="🚧")
+                                st.session_state["_default_id_mi"] = inst['id_mi']
+                                st.session_state["_jump_to_encolar"] = True
+                                st.switch_page("pages/Tareas.py")
 
     with sub_inst_crear:
         st.subheader("➕ Crear Instancia")
@@ -217,9 +236,20 @@ with tab_instancias:
                 st.session_state["inst_active"] = True
                 st.session_state["inst_loaded_model"] = modelos_inst_dict[sid]
 
+            options_mdl = [0] + [m["id_mdl"] for m in modelos_inst]
+            default_index = 0
+            
+            if "_default_id_mdl" in st.session_state:
+                default_val = st.session_state.pop("_default_id_mdl")
+                if default_val in options_mdl:
+                    default_index = options_mdl.index(default_val)
+                    st.session_state["inst_active"] = True
+                    st.session_state["inst_loaded_model"] = modelos_inst_dict[default_val]
+
             st.selectbox(
                 "Seleccionar Modelo Base",
-                options=[0] + [m["id_mdl"] for m in modelos_inst],
+                options=options_mdl,
+                index=default_index,
                 format_func=lambda x: "--- Selecciona un modelo ---" if x == 0 else f"[{x}] {modelos_inst_dict[x]['name_mdl']}",
                 key="inst_modelo_selector",
                 on_change=on_base_model_select
@@ -585,7 +615,10 @@ with tab_modelos:
                                 
                                 st.markdown(f"- **`{p_key}`{req_tag}** *({p_type})*: {p_title} - {p_desc}{extra_str}")
                                 
-                    st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}", help="Ir a la pestaña de 'Crear Instancia'")
+                    if st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}", help="Ir a la pestaña de 'Crear Instancia'"):
+                        st.session_state["_jump_to_inst_crear"] = True
+                        st.session_state["_default_id_mdl"] = modelo['id_mdl']
+                        st.rerun()
         
     with sub_mod_crear:
         st.subheader("➕ Crear Modelo Base")
