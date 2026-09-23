@@ -1147,6 +1147,11 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     """Encola una corrida. La API no espera a que termine."""
     try:
+        if payload.is_training_r and payload.id_mi is not None:
+            instancia = db.get(ModelInstance, payload.id_mi)
+            if instancia and instancia.training_run_1:
+                raise HTTPException(status_code=400, detail="La instancia de modelo ya posee un entrenamiento previo. Solo se permiten corridas de inferencia.")
+
         nuevo = crud.crear_run(
             db,
             id_pp=payload.id_pp,
