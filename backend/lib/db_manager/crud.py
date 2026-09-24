@@ -36,8 +36,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Preprocessing, PipelineSequence,
-    PreprocessingPipeline, Snapshot, Run, Model, Evaluation,
+    MessageVersion, MessageTopic, ThreadTopic, Schedule, Preprocessing,
+    PipelineSequence, PreprocessingPipeline, Snapshot, Run, Model,
+    ModelInstance, Evaluation,
 )
 
 
@@ -1616,6 +1617,56 @@ def mensajes_para_run(session: Session, run: Run):
     return query.order_by(Message.id_m)
 
 
+def mensajes_limpios_para_run(session: Session, run: Run):
+    """Textos ya preprocesados que le corresponden a un run de modelado.
+
+    Devuelve pares `(id_m, clean_message_mv)` desde `message_versions`,
+    aplicando los mismos filtros de scope que `mensajes_para_run`:
+
+    - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
+    - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
+      mensaje original, con los mismos límites de día que el resto del sistema.
+    - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
+    - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
+      sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
+
+    El orquestador materializa con `.all()` y desempaqueta:
+        rows = crud.mensajes_limpios_para_run(session, run).all()
+        ids   = [r.id_m for r in rows]
+        texts = [r.clean_message_mv for r in rows]
+
+    No usa yield_per: el modelo necesita el corpus entero en memoria para
+    calcular la matriz de co-ocurrencias. Si el corpus fuera demasiado grande
+    para RAM habrá que revisar esta decisión.
+    """
+    query = (
+        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
+        .join(Message, Message.id_m == MessageVersion.id_m)
+        .filter(MessageVersion.id_pp == run.id_pp)
+        .filter(
+            MessageVersion.clean_message_mv.isnot(None),
+            MessageVersion.clean_message_mv != "",
+        )
+    )
+
+    if run.id_ss is not None:
+        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
+
+    params = run.params_r or {}
+    if params.get("fecha_inicio"):
+        # Fuerza la hora a 00:00:00, mismo criterio que mensajes_para_run.
+        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+    if params.get("fecha_fin"):
+        # Fuerza la hora a 23:59:59.999999.
+        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
+    # sean consistentes si la query se ejecuta dos veces en el mismo run.
+    return query.order_by(MessageVersion.id_m)
+
+
 def cobertura_preprocesamiento(
     session: Session,
     id_pp: int,
@@ -1821,6 +1872,127 @@ def guardar_versiones_mensajes(
         date_mv=stmt.inserted.date_mv,
     )
     session.execute(stmt)
+
+
+def guardar_topicos(
+    session: Session,
+    id_r: int,
+    topicos: list[dict],
+) -> list[int]:
+    """Inserta los tópicos de un run y devuelve sus `id_dt` generados.
+
+    `topicos` es la salida de `BaseTopicModel.get_topics()`:
+        [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
+
+    Devuelve la lista de `id_dt` en el mismo orden que `topicos`, para que
+    el llamador pueda construir el mapa `topic_id_local -> id_dt` necesario
+    en `guardar_asignaciones_mensajes`.
+
+    No hace commit: el llamador agrupa estas tres funciones en una sola
+    transacción y hace commit al final.
+    """
+    ids_dt = []
+    for t in topicos:
+        palabras = [word for word, peso in t.get("words", [])]
+        nombre_concatenado = ", ".join(palabras)
+        
+        if len(nombre_concatenado) > 100:
+            nombre_concatenado = nombre_concatenado[:97] + "..."
+            
+        dt = DynamicTopic(id_r=id_r, name_dt=nombre_concatenado)
+        session.add(dt)
+        session.flush()   # obtiene id_dt sin commit
+        ids_dt.append(dt.id_dt)
+    return ids_dt
+
+
+def hilos_de_mensajes(session: Session, ids_m: list[int]) -> dict[int, int]:
+    """Mapea id_m a id_t para una lista de mensajes.
+
+    Se fracciona la lista internamente para no exceder los límites
+    de tamaño de paquete de MySQL (ej. max_allowed_packet) al armar un
+    `IN (...)` muy grande si el modelo procesó cientos de miles de textos.
+    """
+    if not ids_m:
+        return {}
+
+    resultado = {}
+    tamano_lote = 10000
+    for i in range(0, len(ids_m), tamano_lote):
+        lote_ids = ids_m[i:i + tamano_lote]
+        filas = (
+            session.query(Message.id_m, Message.id_t)
+            .filter(Message.id_m.in_(lote_ids))
+            .all()
+        )
+        resultado.update({fila.id_m: fila.id_t for fila in filas})
+    
+    return resultado
+
+
+def guardar_asignaciones_mensajes(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución documento-tópico en `message_dt`.
+
+    `asignaciones` es una lista de `(id_m, id_dt, probabilidad)`. El llamador
+    la construye a partir de la matriz P(z|d) devuelta por `transform()` y
+    el mapa `topic_id_local -> id_dt` de `guardar_topicos`.
+
+    Usa upsert (`INSERT ... ON DUPLICATE KEY UPDATE`): si el run se reintenta
+    después de un ERROR a mitad del guardado, no rompe contra la PK compuesta
+    `(id_m, id_dt)` sino que actualiza la probabilidad con el valor nuevo.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_m": id_m, "id_dt": id_dt, "probability_mdt": float(prob)}
+        for id_m, id_dt, prob in asignaciones
+    ]
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(MessageTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_mdt=stmt.inserted.probability_mdt,
+        )
+        session.execute(stmt)
+
+
+def guardar_asignaciones_hilos(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución tópico-hilo en `thread_dt`.
+
+    `asignaciones` es una lista de `(id_t, id_dt, probabilidad)`. El llamador
+    calcula el promedio de `probability_mdt` de los mensajes de cada hilo y
+    lo pasa ya agregado; este CRUD solo inserta.
+
+    Usa upsert para ser seguro a reintentos, igual que
+    `guardar_asignaciones_mensajes`.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_t": id_t, "id_dt": id_dt, "probability_tdt": float(prob)}
+        for id_t, id_dt, prob in asignaciones
+    ]
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(ThreadTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_tdt=stmt.inserted.probability_tdt,
+        )
+        session.execute(stmt)
 
 
 # ============================================================
@@ -2645,6 +2817,143 @@ def listar_modelos(session: Session):
     """Modelos de tópicos disponibles."""
     return session.query(Model).order_by(Model.id_mdl).all()
 
+# --- Creación ---
+
+def crear_modelo(
+    session: Session,
+    name_mdl: str,
+    desc_mdl: str | None,
+    params_mdl: dict,
+    trainable_mdl: bool = True
+):
+    """Alta de un nuevo modelo base (algoritmo)."""
+    nuevo = Model(
+        name_mdl=name_mdl,
+        desc_mdl=desc_mdl,
+        params_mdl=params_mdl,
+        trainable_mdl=trainable_mdl
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+# --- Modificación ---
+
+def actualizar_modelo(session: Session, id_mdl: int, **campos):
+    """
+    Actualiza los campos indicados de un modelo base.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+    campos_permitidos = {"name_mdl", "desc_mdl", "params_mdl", "trainable_mdl"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(modelo, campo, valor)
+    session.flush()
+    return modelo
+
+# --- Borrado ---
+
+def eliminar_modelo(session: Session, id_mdl: int):
+    """
+    Borra un modelo base del catálogo. Lanza ValueError si el modelo está en uso
+    por alguna instancia.
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+        
+    en_uso = session.query(ModelInstance).filter(ModelInstance.id_mdl == id_mdl).count()
+    if en_uso:
+        raise ValueError(
+            f"El modelo {id_mdl} está en uso por {en_uso} instancia(s); "
+            "elimina las instancias primero."
+        )
+        
+    session.delete(modelo)
+    session.flush()
+    return modelo
+
+
+# ============================================================
+# MODEL INSTANCE
+# ============================================================
+
+# --- Lectura ---
+
+def listar_model_instances(session: Session):
+    """Todas las instancias de modelos, con su modelo base asociado y la lista de runs."""
+    return (
+        session.query(ModelInstance)
+        .options(
+            joinedload(ModelInstance.model_1),
+            joinedload(ModelInstance.runs_n)
+        )
+        .order_by(ModelInstance.id_mi.desc())
+        .all()
+    )
+
+# --- Creación ---
+
+def crear_model_instance(
+    session: Session,
+    id_mdl: int,
+    name_mi: str,
+    params_mi: dict | None = None
+):
+    """Alta de una nueva instancia de modelo con sus hiperparámetros."""
+    nuevo = ModelInstance(
+        id_mdl=id_mdl,
+        name_mi=name_mi,
+        params_mi=params_mi,
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+# --- Modificación ---
+
+def modificar_model_instance(
+    session: Session,
+    id_mi: int,
+    name_mi: str | None = None,
+    params_mi: dict | None = None
+):
+    """Actualiza el nombre y/o hiperparámetros de una instancia existente."""
+    inst = session.query(ModelInstance).filter_by(id_mi=id_mi).first()
+    if not inst:
+        return None
+        
+    if name_mi is not None:
+        inst.name_mi = name_mi
+    if params_mi is not None:
+        inst.params_mi = params_mi
+        
+    session.flush()
+    return inst
+
+# --- Borrado ---
+
+def borrar_model_instance(session: Session, id_mi: int):
+    """Elimina una instancia, siempre que no esté siendo usada en un Run."""
+    inst = session.query(ModelInstance).filter_by(id_mi=id_mi).first()
+    if not inst:
+        return None
+        
+    en_uso = session.query(Run).filter(Run.id_mi == id_mi).count()
+    if en_uso:
+        raise ValueError(
+            f"La instancia {id_mi} está en uso por {en_uso} run(s). "
+            "Elimina las corridas primero."
+        )
+        
+    session.delete(inst)
+    session.flush()
+    return inst
+
 
 # ============================================================
 # RUN
@@ -2657,7 +2966,8 @@ def _run_con_nombres(session: Session):
     `joinedload` cada fila dispararía cuatro consultas más."""
     return session.query(Run).options(
         joinedload(Run.preprocessing_pipeline_1),
-        joinedload(Run.model_1),
+        # model_instance_1 → model_1 para llegar al nombre del modelo base
+        joinedload(Run.model_instance_1),
         joinedload(Run.snapshot_1),
         joinedload(Run.user_1),
     )
@@ -2688,11 +2998,12 @@ def proximo_run(session: Session):
 def crear_run(
     session: Session,
     id_pp: int,
-    id_mdl: int | None = None,
+    id_mi: int | None = None,
     id_ss: int | None = None,
     id_u: int | None = None,
     desc_r: str | None = None,
     params_r: dict | None = None,
+    is_training_r: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
@@ -2701,11 +3012,12 @@ def crear_run(
     """
     nuevo = Run(
         id_pp=id_pp,
-        id_mdl=id_mdl,
+        id_mi=id_mi,
         id_ss=id_ss,
         id_u=id_u,
         desc_r=desc_r,
         params_r=params_r,
+        is_training_r=is_training_r,
     )
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit

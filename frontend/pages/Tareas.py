@@ -45,6 +45,22 @@ st.divider()
 
 tab_cola, tab_nueva = st.tabs(["📋 Cola de tareas", "➕ Encolar tarea"])
 
+if st.session_state.pop("_jump_to_encolar", False):
+    import streamlit.components.v1 as components
+    components.html(
+        """
+        <script>
+            setTimeout(function() {
+                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
+                if (tabs.length > 1) {
+                    tabs[1].click();
+                }
+            }, 100);
+        </script>
+        """,
+        height=0
+    )
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — COLA
 # ══════════════════════════════════════════════════════════════════════════════
@@ -91,7 +107,8 @@ with tab_cola:
 
         for run in runs_a_mostrar:
             corpus = run.get("snapshot") or "corpus completo"
-            modelo = run.get("modelo") or "sin modelo"
+            modelo = run.get("modelo") or ""
+            instancia = run.get("instancia") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
             ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
             st.markdown(
@@ -101,7 +118,7 @@ with tab_cola:
                     <p>
                         <strong>Tipo:</strong> {run['tipo']} &nbsp;|&nbsp;
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
-                        <strong>Modelo:</strong> {modelo} &nbsp;|&nbsp;
+                        <strong>Instancia:</strong> {instancia} {f"({modelo})" if modelo else ""} &nbsp;|&nbsp;
                         <strong>Corpus:</strong> {corpus} &nbsp;|&nbsp;
                         <strong>Ejecutada:</strong> {ejecutada}
                     </p>
@@ -263,10 +280,10 @@ with tab_nueva:
 
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing/pipelines")[0] or []
-    modelos = fetch("/models")[0] or []
+    instancias = fetch("/model-instances")[0] or []
 
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
-    etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
+    etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
     etiquetas_snap = {
         s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
     }
@@ -317,65 +334,81 @@ with tab_nueva:
             else:
                 st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} (sin filtro de fecha).")
 
-    with st.form("form_nueva_tarea"):
-        col_c, col_d = st.columns(2)
-        with col_c:
-            id_pp = st.selectbox(
-                "Pipeline de preprocesamiento",
-                options=list(etiquetas_pp),
-                format_func=lambda i: etiquetas_pp.get(i, str(i)),
-                help="Con qué receta se limpia el texto. Es obligatorio.",
-            )
-            desc_r = st.text_input(
-                "Nombre de la tarea",
-                placeholder="ej. BERTopic sobre el corpus 2020-2026",
-                help="Obligatorio: es lo único que identifica a la tarea en la lista.",
-            )
-        with col_d:
-            id_mdl = st.selectbox(
-                "Modelo de tópicos",
-                options=[None] + list(etiquetas_mdl),
-                format_func=lambda i: (
-                    "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mdl.get(i, str(i))
-                ),
-                help="Sin modelo, la tarea sólo preprocesa. El tipo de tarea sale de acá.",
-            )
+    col_c, col_d = st.columns(2)
+    with col_c:
+        id_pp = st.selectbox(
+            "Pipeline de preprocesamiento",
+            options=list(etiquetas_pp),
+            format_func=lambda i: etiquetas_pp.get(i, str(i)),
+            help="Con qué receta se limpia el texto. Es obligatorio.",
+        )
+        desc_r = st.text_input(
+            "Nombre de la tarea",
+            placeholder="ej. BERTopic sobre el corpus 2020-2026",
+            help="Obligatorio: es lo único que identifica a la tarea en la lista.",
+        )
+    with col_d:
+        options_mi = [None] + list(etiquetas_mi)
+        if "_default_id_mi" in st.session_state:
+            default_val = st.session_state.pop("_default_id_mi")
+            if default_val in options_mi:
+                st.session_state["sb_id_mi_tareas"] = default_val
 
-        for elegido, catalogo, clave_id, clave_desc in (
-            (id_pp, pipelines, "id_pp", "desc_pp"),
-            (id_mdl, modelos, "id_mdl", "desc_mdl"),
-        ):
-            if elegido is not None:
-                item = next((x for x in catalogo if x[clave_id] == elegido), None)
-                if item and item.get(clave_desc):
-                    st.caption(f"ℹ️ {item[clave_desc]}")
+        id_mi = st.selectbox(
+            "Instancia de modelo de tópicos",
+            options=options_mi,
+            key="sb_id_mi_tareas",
+            format_func=lambda i: (
+                "Sin modelo (sólo preprocesamiento)" if i is None else etiquetas_mi.get(i, str(i))
+            ),
+            help="Sin instancia de modelo, la tarea sólo preprocesa.",
+        )
 
-        encolar = st.form_submit_button("▶️ Encolar", use_container_width=True)
-
-        if encolar:
-            if not desc_r.strip():
-                st.error("El nombre de la tarea es obligatorio.")
-            elif f_inicio and f_fin and f_inicio > f_fin:
-                st.error("'Desde' no puede ser posterior a 'Hasta'.")
-            else:
-                params_r = {}
-                if f_inicio:
-                    params_r["fecha_inicio"] = f_inicio.isoformat()
-                if f_fin:
-                    params_r["fecha_fin"] = f_fin.isoformat()
-
-                payload = {
-                    "id_pp": int(id_pp),
-                    "id_ss": int(id_ss) if id_ss else None,
-                    "id_mdl": int(id_mdl) if id_mdl else None,
-                    "desc_r": desc_r.strip(),
-                    "params_r": params_r or None,
-                }
-                resultado, err = fetch("/runs", method="POST", payload=payload)
-                if err:
-                    st.error(err)
+        is_training_r = False
+        if id_mi is not None:
+            inst_obj = next((i for i in instancias if i["id_mi"] == id_mi), None)
+            if inst_obj and inst_obj.get("trainable_mdl"):
+                has_training = inst_obj.get("has_training_run", False)
+                if not has_training:
+                    st.info("💡 Esta instancia nunca fue entrenada. Se generará un Run de Entrenamiento.")
+                    is_training_r = True
                 else:
-                    st.success(
-                        f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
-                        "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
-                    )
+                    st.info("💡 Esta instancia ya fue entrenada. Se generará un Run de Inferencia.")
+                    is_training_r = False
+
+    # Remove the tuple for id_mdl logic
+    if id_pp is not None:
+        item = next((x for x in pipelines if x["id_pp"] == id_pp), None)
+        if item and item.get("desc_pp"):
+            st.caption(f"ℹ️ {item['desc_pp']}")
+
+    encolar = st.button("▶️ Encolar", use_container_width=True)
+
+    if encolar:
+        if not desc_r.strip():
+            st.error("El nombre de la tarea es obligatorio.")
+        elif f_inicio and f_fin and f_inicio > f_fin:
+            st.error("'Desde' no puede ser posterior a 'Hasta'.")
+        else:
+            params_r = {}
+            if f_inicio:
+                params_r["fecha_inicio"] = f_inicio.isoformat()
+            if f_fin:
+                params_r["fecha_fin"] = f_fin.isoformat()
+
+            payload = {
+                "id_pp": int(id_pp),
+                "id_ss": int(id_ss) if id_ss else None,
+                "id_mi": int(id_mi) if id_mi else None,
+                "desc_r": desc_r.strip(),
+                "params_r": params_r or None,
+                "is_training_r": is_training_r,
+            }
+            resultado, err = fetch("/runs", method="POST", payload=payload)
+            if err:
+                st.error(err)
+            else:
+                st.success(
+                    f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
+                    "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
+                )

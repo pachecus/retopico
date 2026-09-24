@@ -21,8 +21,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
+import jsonschema
+
 from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
+from lib.db_manager.models import Model, ModelInstance
 from lib import joblog
 
 
@@ -133,27 +136,60 @@ class SnapshotCreate(BaseModel):
     desc_ss: Optional[str] = None
 
 
+class ModeloCreate(BaseModel):
+    """Payload para dar de alta un nuevo modelo base."""
+    name_mdl: str
+    desc_mdl: Optional[str] = None
+    params_mdl: dict
+    trainable_mdl: bool = True
+    
+    
+class ModeloUpdate(BaseModel):
+    """Payload para actualizar un modelo base existente."""
+    name_mdl: Optional[str] = None
+    desc_mdl: Optional[str] = None
+    params_mdl: Optional[dict] = None
+    trainable_mdl: Optional[bool] = None
+
+
+class ModelInstanceCreate(BaseModel):
+    """Payload para crear una instancia de modelo."""
+    id_mdl: int
+    name_mi: str
+    params_mi: Optional[dict] = None
+    
+class ModelInstanceUpdate(BaseModel):
+    """Payload para actualizar una instancia de modelo existente."""
+    name_mi: Optional[str] = None
+    params_mi: Optional[dict] = None
+
+
+
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
     id_pp: int
-    id_mdl: Optional[int] = None
+    id_mi: Optional[int] = None
     id_ss: Optional[int] = None
     id_u: Optional[int] = None
     desc_r: Optional[str] = None
     params_r: Optional[dict[str, Any]] = None
+    is_training_r: bool = False
 
 
 def _run_a_dict(run) -> dict:
     """Una corrida como la ve el frontend: ids para los combos, nombres para
     mostrar. Un `id_pp: 1` no le dice nada a nadie."""
+    mi = run.model_instance_1  # None si es un run de solo preprocesamiento
     return {
         "id_r": run.id_r,
         "id_pp": run.id_pp,
-        "id_mdl": run.id_mdl,
+        "id_mi": run.id_mi,
         "id_ss": run.id_ss,
         "id_u": run.id_u,
         "pipeline": run.preprocessing_pipeline_1.name_pp if run.preprocessing_pipeline_1 else None,
-        "modelo": run.model_1.name_mdl if run.model_1 else None,
+        # Nombre del modelo base, accedido a través de la instancia
+        "modelo": mi.model_1.name_mdl if mi and mi.model_1 else None,
+        "instancia": mi.name_mi if mi else None,
         "snapshot": run.snapshot_1.name_ss if run.snapshot_1 else None,
         "usuario": run.user_1.name_u if run.user_1 else None,
         "date_r": run.date_r,
@@ -161,8 +197,9 @@ def _run_a_dict(run) -> dict:
         "topic_qtty_r": run.topic_qtty_r,
         "params_r": run.params_r,
         "status_r": run.status_r,
-        # Implícito: sin modelo, es sólo preprocesamiento.
-        "tipo": "preprocesamiento" if run.id_mdl is None else "modelo",
+        "is_training_r": run.is_training_r,
+        # Implícito: sin instancia, es sólo preprocesamiento.
+        "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
     }
 
 
@@ -273,13 +310,180 @@ def cambiar_estado_red(id_sm: int, payload: SocialMediaUpdate,
     }
 
 
+
+# ── Endpoints de Modelos ──────────────────────────────────────────────────────
+
 @app.get("/models")
 def listar_modelos(db: Session = Depends(get_db)):
-    """Catálogo de modelos, para el combo de encolar."""
+    """Catálogo de modelos, con su schema y metadatos."""
     return [
-        {"id_mdl": m.id_mdl, "name_mdl": m.name_mdl, "desc_mdl": m.desc_mdl}
+        {
+            "id_mdl": m.id_mdl,
+            "name_mdl": m.name_mdl,
+            "desc_mdl": m.desc_mdl,
+            "params_mdl": m.params_mdl,
+            "trainable_mdl": m.trainable_mdl
+        }
         for m in crud.listar_modelos(db)
     ]
+
+
+@app.post("/models", status_code=201)
+def crear_modelo(payload: ModeloCreate, db: Session = Depends(get_db)):
+    """Da de alta un modelo base en el catálogo."""
+    try:
+        nuevo = crud.crear_modelo(
+            db,
+            name_mdl=payload.name_mdl,
+            desc_mdl=payload.desc_mdl,
+            params_mdl=payload.params_mdl,
+            trainable_mdl=payload.trainable_mdl,
+        )
+        db.commit()
+        return {"id_mdl": nuevo.id_mdl, "mensaje": "Modelo creado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/models/{id_mdl}")
+def actualizar_modelo(id_mdl: int, payload: ModeloUpdate, db: Session = Depends(get_db)):
+    """Actualiza un modelo base existente."""
+    try:
+        modelo = crud.actualizar_modelo(db, id_mdl, **payload.dict(exclude_unset=True))
+        if modelo is None:
+            raise HTTPException(status_code=404, detail="Modelo no encontrado")
+        db.commit()
+        return {"id_mdl": modelo.id_mdl, "mensaje": "Modelo actualizado correctamente"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/models/{id_mdl}")
+def eliminar_modelo(id_mdl: int, db: Session = Depends(get_db)):
+    """Borra un modelo base (siempre que no tenga instancias asociadas)."""
+    try:
+        modelo = crud.eliminar_modelo(db, id_mdl)
+        if modelo is None:
+            raise HTTPException(status_code=404, detail="Modelo no encontrado")
+        db.commit()
+        return {"id_mdl": id_mdl, "mensaje": "Modelo eliminado correctamente"}
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ── Endpoints de Instancias de Modelos ────────────────────────────────────────
+
+@app.get("/model-instances")
+def listar_model_instances(db: Session = Depends(get_db)):
+    """Lista todas las instancias de modelos con sus metadatos, modelo base y estado de entrenamiento."""
+    instancias = crud.listar_model_instances(db)
+    return [
+        {
+            "id_mi": i.id_mi,
+            "name_mi": i.name_mi,
+            "params_mi": i.params_mi,
+            "id_mdl": i.id_mdl,
+            "name_mdl": i.model_1.name_mdl,
+            "desc_mdl": i.model_1.desc_mdl,
+            "trainable_mdl": i.model_1.trainable_mdl,
+            "params_mdl": i.model_1.params_mdl,
+            "has_training_run": bool(i.training_run_1),
+        }
+        for i in instancias
+    ]
+
+@app.post("/model-instances", status_code=201)
+def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
+    """Crea una instancia de un modelo con sus parámetros."""
+    try:
+        modelo = db.get(Model, payload.id_mdl)
+        if not modelo:
+            raise HTTPException(status_code=404, detail="Modelo base no encontrado")
+            
+        if payload.params_mi and modelo.params_mdl:
+            try:
+                jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
+            except jsonschema.exceptions.ValidationError as ve:
+                raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+
+        nuevo = crud.crear_model_instance(
+            db,
+            id_mdl=payload.id_mdl,
+            name_mi=payload.name_mi,
+            params_mi=payload.params_mi,
+        )
+        db.commit()
+        return {"id_mi": nuevo.id_mi, "mensaje": "Instancia creada correctamente"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.patch("/model-instances/{id_mi}")
+def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Session = Depends(get_db)):
+    """Actualiza una instancia de modelo existente."""
+    try:
+        if payload.params_mi is not None:
+            instancia = db.get(ModelInstance, id_mi)
+            if not instancia:
+                raise HTTPException(status_code=404, detail="Instancia no encontrada")
+                
+            modelo = instancia.model_1
+            if modelo and modelo.params_mdl:
+                try:
+                    jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
+                except jsonschema.exceptions.ValidationError as ve:
+                    raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+
+        actualizado = crud.modificar_model_instance(
+            db,
+            id_mi=id_mi,
+            name_mi=payload.name_mi,
+            params_mi=payload.params_mi,
+        )
+        if not actualizado:
+            raise HTTPException(status_code=404, detail="Instancia no encontrada")
+        db.commit()
+        return {"mensaje": "Instancia actualizada correctamente"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.delete("/model-instances/{id_mi}")
+def borrar_model_instance(id_mi: int, db: Session = Depends(get_db)):
+    """Borra una instancia si no está en uso."""
+    try:
+        borrado = crud.borrar_model_instance(db, id_mi)
+        if not borrado:
+            raise HTTPException(status_code=404, detail="Instancia no encontrada")
+        db.commit()
+        return {"mensaje": "Instancia eliminada correctamente"}
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
@@ -1096,14 +1300,20 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     """Encola una corrida. La API no espera a que termine."""
     try:
+        if payload.is_training_r and payload.id_mi is not None:
+            instancia = db.get(ModelInstance, payload.id_mi)
+            if instancia and instancia.training_run_1:
+                raise HTTPException(status_code=400, detail="La instancia de modelo ya posee un entrenamiento previo. Solo se permiten corridas de inferencia.")
+
         nuevo = crud.crear_run(
             db,
             id_pp=payload.id_pp,
-            id_mdl=payload.id_mdl,
+            id_mi=payload.id_mi,
             id_ss=payload.id_ss,
             id_u=payload.id_u,
             desc_r=payload.desc_r,
             params_r=payload.params_r,
+            is_training_r=payload.is_training_r,
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}

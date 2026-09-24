@@ -53,6 +53,7 @@ def render_sidebar() -> None:
         # El orden sigue el flujo de trabajo, no el número de archivo: la
         # navegación automática de Streamlit está oculta.
         st.markdown("**Gestión de Modelos**")
+        st.page_link("pages/Modelos.py",   label="🧠 Modelos")
         st.page_link("pages/Tareas.py",    label="⚙️ Tareas")
         st.page_link("pages/Topicos.py",   label="🖧 Tópicos")
         st.page_link("pages/Pipelines.py", label="🔀 Pipelines")
