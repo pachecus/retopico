@@ -45,6 +45,30 @@ De ahí salen dos reglas que conviene tener presentes:
 El año está cubierto cuando ningún foro queda pendiente. Ese es el momento de
 congelar y avanzar, y el frontend lo muestra.
 
+### Retirar una red
+
+`social_media.enabled_sm` en False es una red de la que **se dejó de
+recolectar**. Sus mensajes siguen siendo corpus y se consultan igual; lo que
+cambia son dos cosas, y la segunda es la que la hace necesaria:
+
+- El orquestador no levanta sus jobs. `proximo_schedule` filtra por la red antes
+  que por el schedule: son dos decisiones de distinto nivel, y "esta red no se
+  recolecta más" no puede quedar colgando de que alguien se acuerde de pausar
+  todos sus jobs uno por uno.
+- Sus foros salen de la cuenta de cobertura. Si no, quedarían `pendientes` para
+  siempre —nadie los va a completar— y la señal de "el año cerró" no se
+  encendería nunca: el avance de año queda trabado en el frontend. Es el mismo
+  motivo por el que los foros sin identificador ya estaban afuera.
+
+Retirar **no toca los schedules ni los foros**. Al reactivar, los jobs quedan
+como estaban, así que hay que volver a habilitarlos a mano — pausarlos
+automáticamente sería una escritura que después nadie deshace.
+
+No es `external_id_f = NULL` en cada foro, que sacaría los foros de la cuenta
+igual: eso se lee como "mal configurado", la pantalla de Foros ofrece un campo
+para corregirlo, y alguien lo corregiría. Retirar una red es una decisión y tiene
+que poder leerse como tal.
+
 ### La salida de emergencia
 
 El avance de a un año es el camino normal, y sigue siendo el único que la API

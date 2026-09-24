@@ -12,11 +12,8 @@ from datetime import datetime
 from lib import scrapers
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
-# La hora de reset y el largo de la franja no se definen acá: la API también
-# las necesita —valida la ventana de un schedule antes de guardarla— y no puede
-# importar un orquestador. Viven al lado de `proximo_schedule`, que es la única
-# función que las usa contra la base. Se siguen pasando explícitas en cada
-# llamada, así que el ciclo se lee igual que antes.
+# Viven en crud y no acá: la API también las necesita para validar, y no
+# puede importar un orquestador.
 from lib.db_manager.crud import HORA_RESET, MAX_EXECUTION_TIME
 from lib.joblog import JobLog, escribir_diagnostico, nombre_corrida_schedule
 
