@@ -11,4 +11,4 @@ PyYAML==6.0.2
 # de POST /runs/{id_r}/importar (no se importa directo en el código).
 python-multipart==0.0.20
 # jsonschema: valida los parámetros de modelos y model instances
-jsonschema>=4.20.0
+jsonschema==4.20.0
