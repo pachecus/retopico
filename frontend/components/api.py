@@ -58,6 +58,8 @@ def fetch(endpoint: str, method: str = "GET", payload: dict | None = None,
             r = requests.post(url, json=payload, timeout=timeout)
         elif method == "PATCH":
             r = requests.patch(url, json=payload, timeout=timeout)
+        elif method == "PUT":
+            r = requests.put(url, json=payload, timeout=timeout)
         elif method == "DELETE":
             r = requests.delete(url, timeout=timeout)
         else:
