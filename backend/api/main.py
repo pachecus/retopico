@@ -122,6 +122,11 @@ class ScheduleUpdate(BaseModel):
         return _ventana_o_error(v)
 
 
+class SocialMediaUpdate(BaseModel):
+    """Payload para retirar una red de la recolección, o reactivarla."""
+    enabled_sm: bool
+
+
 class SnapshotCreate(BaseModel):
     """El límite y la cantidad no se piden: los resuelve la base."""
     name_ss: str
@@ -226,9 +231,46 @@ def listar_social_media(db: Session = Depends(get_db)):
     """
     Catálogo de redes sociales, usado por el frontend para armar el
     combobox de selección al crear un schedule (id_sm + name_sm).
+
+    Incluye las retiradas, con `enabled_sm` en False. No se filtran acá porque
+    esta misma lista arma los filtros de Mensajes y Pipelines, y los mensajes de
+    una red retirada siguen siendo corpus: esconderlos ahí sería esconder datos.
+    Cada pantalla decide qué hacer con la marca.
     """
     filas = crud.listar_social_media(db)
-    return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
+    return [{"id_sm": f.id_sm, "name_sm": f.name_sm,
+             "enabled_sm": bool(f.enabled_sm)} for f in filas]
+
+
+@app.patch("/social-media/{id_sm}")
+def cambiar_estado_red(id_sm: int, payload: SocialMediaUpdate,
+                       db: Session = Depends(get_db)):
+    """Retira una red de la recolección, o la vuelve a poner.
+
+    Retirarla no borra nada: sus foros, hilos y mensajes quedan, y se siguen
+    consultando igual. Lo que cambia es que el orquestador deja de levantar sus
+    jobs y que sus foros salen de la cuenta de cobertura — sin eso quedarían
+    pendientes para siempre y el año no cerraría nunca.
+    """
+    try:
+        fila = crud.cambiar_estado_social_media(db, id_sm, payload.enabled_sm)
+        db.commit()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {
+        "id_sm": fila.id_sm,
+        "name_sm": fila.name_sm,
+        "enabled_sm": bool(fila.enabled_sm),
+        "mensaje": (f"«{fila.name_sm}» vuelve a recolectarse."
+                    if payload.enabled_sm else
+                    f"«{fila.name_sm}» queda retirada: se deja de recolectar y "
+                    f"sus foros salen de la cuenta de cobertura. Lo ya "
+                    f"recolectado no se toca."),
+    }
 
 
 @app.get("/models")
@@ -851,12 +893,8 @@ def listar_logs_huerfanos(db: Session = Depends(get_db)):
     """Corridas cuyo schedule ya no existe, agrupadas por el id que tenían.
 
     Borrar un schedule no borra su historial: los logs son archivos y la API
-    monta el volumen en sólo lectura. Sin esto quedarían sin camino desde la
-    pantalla —el expander de logs vive dentro de la tarjeta del job—, aunque
-    `/scheduler/jobs/{id}/logs` los siga sirviendo si uno se acuerda del id.
-
-    Va antes de `/scheduler/jobs/...` en el archivo sólo por orden de lectura:
-    no hay conflicto de rutas, el prefijo es distinto.
+    los monta en sólo lectura. Sin esto quedarían sin camino desde la
+    pantalla, aunque `/scheduler/jobs/{id}/logs` los siga sirviendo.
     """
     vivos = {fila.id_schedule for fila in crud.listar_schedules(db)}
 

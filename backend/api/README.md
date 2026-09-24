@@ -63,6 +63,13 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   no lanza— o en `ERROR`, que es lo que mantiene detenido al orquestador hasta
   que alguien revise: borrarlo levantaría la parada salteando justamente la
   revisión que la motiva.
+- **Retirar una red no la esconde de los datos.** `/social-media` devuelve las
+  retiradas con `enabled_sm` en False y no las filtra: esa misma lista arma los
+  filtros de Mensajes y Pipelines, y los mensajes de una red retirada siguen
+  siendo corpus. Filtrarlas en el endpoint sería esconder datos en la pantalla
+  que existe para explorarlos. Cada consumidor decide: el combo de crear un
+  schedule sí se queda con las activas, porque un job de una red retirada no lo
+  levanta nadie.
 - **Los logs sobreviven al schedule.** Son archivos en el volumen, que la API
   monta en sólo lectura, así que un borrado no los toca.
   `/scheduler/logs/huerfanos` es el camino a los de un job que ya no está — los
