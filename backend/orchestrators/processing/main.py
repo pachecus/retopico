@@ -121,24 +121,17 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
     log.info("inferencia_completa",
              documentos=len(texts), topicos=len(topicos), secs=log.segundos)
 
-    # ── Persistencia — una sola transacción ──────────────────────────────────
-    # Solo en training: los tópicos son nuevos. En inferencia los tópicos
-    # son los del run de entrenamiento; no se vuelven a insertar.
-    if run.is_training_r:
-        ids_dt = crud.guardar_topicos(session, run.id_r, topicos)
-    else:
-        # Recupera los id_dt del run de entrenamiento, en orden de topic_id.
-        ids_dt = [
-            dt.id_dt
-            for dt in sorted(
-                mi.training_run_1.dynamic_topics_n, key=lambda d: d.id_dt
-            )
-        ]
-        if len(ids_dt) != p_zd.shape[1]:
-            raise ValueError(
-                f"El run de entrenamiento tiene {len(ids_dt)} tópicos pero el "
-                f"modelo transformó con {p_zd.shape[1]}. Artefacto inconsistente."
-            )
+    # ── Persistencia ─────────────────────────────────────────────────────────
+    # Siempre guardamos los tópicos bajo el id_r actual (sea entrenamiento o inferencia).
+    # Esto aísla los resultados de esta corrida para que los runs
+    # no pisen sus históricos en message_dt.
+    ids_dt = crud.guardar_topicos(session, run.id_r, topicos)
+
+    if len(ids_dt) != p_zd.shape[1]:
+        raise ValueError(
+            f"Se guardaron {len(ids_dt)} tópicos pero el "
+            f"modelo transformó con {p_zd.shape[1]}. Artefacto inconsistente."
+        )
 
     # Asignaciones mensaje → tópico: solo el tópico más probable por mensaje
     # (argmax de cada fila). Guardar toda la matriz sería O(docs × topics) filas.
