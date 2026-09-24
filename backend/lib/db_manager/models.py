@@ -13,7 +13,7 @@ traduce como borrar + crear (ver el README de db_manager).
 
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, TIMESTAMP, Date, JSON,
-    ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint, TIME
+    ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint, TIME, text
 )
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import relationship, declarative_base
@@ -75,10 +75,21 @@ class Schedule(Base):
 
 ### SOCIAL MEDIA BRANCH
 class SocialMedia(Base):
+    """Una red de la que se recolecta. `enabled_sm` en False es una red
+    **retirada**: se dejó de recolectar, pero lo que aportó sigue siendo corpus.
+
+    Es una columna y no `external_id_f = NULL` en cada foro de la red: eso los
+    saca de la cuenta de cobertura igual, pero se lee como "mal configurado" y el
+    frontend ofrece un campo para corregirlo. Retirar es una decisión, no un
+    error.
+    """
     __tablename__ = "social_media"
 
     id_sm = Column(Integer, primary_key=True, autoincrement=True)
     name_sm = Column(String(50), nullable=False)
+    # NOT NULL con default: en NULL quedaría afuera del filtro de cobertura y de
+    # selección de tareas sin que nada lo avise. Mismo motivo que `status_s`.
+    enabled_sm = Column(mysql.BOOLEAN(), nullable=False, server_default=text("1"))
 
     forum_n = relationship("Forum", back_populates="red_social_1")
     schedule_n = relationship("Schedule", back_populates="red_social_1")
