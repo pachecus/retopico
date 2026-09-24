@@ -20,18 +20,17 @@ los usa.
 Nota de arquitectura: las funciones de orquestación (reset de
 schedules, cola de runs, diagnóstico) viven acá y no en `orchestrators/`
 porque nadie toca MariaDB salvo `db_manager`. Constantes como la hora
-de reset o el máximo de ejecución siguen llegando como parámetro, pero
-sus valores por defecto viven acá y no en el orquestador: la API los
-necesita para validar una ventana antes de guardarla, y no puede
-importar un orquestador. Una copia de cada lado se desincroniza sin que
-nada avise, que es justo la clase de falla que definen.
+de reset o el máximo de ejecución llegan como parámetro, y sus valores
+por defecto viven acá y no en el orquestador: la API también los
+necesita para validar, y no puede importar un orquestador.
 """
 
 import random
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import case, func, insert, or_, select, text, update
+from sqlalchemy import case, cast, func, insert, or_, select, text, update
+from sqlalchemy.dialects.mysql import DOUBLE as MYSQL_DOUBLE
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
 
@@ -43,14 +42,124 @@ from .models import (
 
 
 # ============================================================
+# TRANSFERENCIA DEL CORPUS
+# ============================================================
+
+# Lo que necesita `corpus_io` para mover el corpus entre bases. Vive acá y no
+# allá porque es escritura sobre MariaDB, que es de esta capa.
+
+
+def upsert_filas(session: Session, modelo, filas: list[dict]) -> int:
+    """Inserta o actualiza filas por clave primaria. No hace commit.
+
+    `INSERT ... ON DUPLICATE KEY UPDATE` y no `merge()` por fila: son cientos de
+    miles de filas, y de paso es **idempotente** — reimportar el mismo archivo
+    dos veces no cambia nada.
+
+    Nunca borra: una fila que no viene en el archivo se queda como está. Es a
+    propósito (ver `corpus_io.md`), no un descuido.
+    """
+    if not filas:
+        return 0
+
+    tabla = modelo.__table__
+    claves = {c.name for c in tabla.primary_key.columns}
+    columnas = [c for c in filas[0] if c not in claves]
+
+    stmt = mysql_insert(tabla).values(filas)
+    session.execute(stmt.on_duplicate_key_update(
+        **{c: stmt.inserted[c] for c in columnas}))
+    return len(filas)
+
+
+def mensajes_hasta(session: Session, hasta_id: int, desde_id: int = 0,
+                   limite: int = 50_000):
+    """Mensajes del tramo `(desde_id, hasta_id]`, por id creciente y de a lotes.
+
+    El corte por `id_m` y no por fecha coincide con el de un snapshot: orden de
+    inserción.
+
+    `language_probability_m` se lee casteada a DOUBLE: es FLOAT en la base, y
+    MySQL la trunca a 6 dígitos en el protocolo de texto — sin el cast, una fila
+    puede cruzar el umbral del filtro de idioma al copiarse. Detalle completo en
+    `corpus_io.md`. Por lo mismo se piden columnas y no entidades: sobre una
+    entidad el atributo ya viene truncado.
+    """
+    columnas = [
+        # asdecimal=False: se quiere el float, no un Decimal de diez dígitos.
+        cast(c, MYSQL_DOUBLE(asdecimal=False)).label(c.name)
+        if c.name == "language_probability_m" else c
+        for c in Message.__table__.columns
+    ]
+    return (
+        session.query(*columnas)
+        .filter(Message.id_m > desde_id, Message.id_m <= hasta_id)
+        .order_by(Message.id_m)
+        .limit(limite)
+        .all()
+    )
+
+
+def snapshots_hasta(session: Session, hasta_id: int):
+    """Snapshots cuyo corte entra en lo que se está exportando.
+
+    Uno con `max_id_m_ss` más alto que el tramo exportado sería una promesa que
+    el archivo no puede cumplir: del otro lado se vería un snapshot al que le
+    faltan mensajes, que es exactamente el modo de falla que hay que evitar.
+    """
+    return (
+        session.query(Snapshot)
+        .filter(Snapshot.max_id_m_ss <= hasta_id)
+        .order_by(Snapshot.id_ss)
+        .all()
+    )
+
+
+def verificar_snapshot(session: Session, id_ss: int) -> tuple[int, int] | None:
+    """`(esperados, presentes)` para un snapshot, o None si no existe.
+
+    `msg_qtty_ss` es el conteo que había al congelar el corte. Contar de nuevo
+    las filas por debajo de `max_id_m_ss` y comparar es una verificación exacta
+    de que el corpus llegó completo — y no hubo que inventar ningún checksum,
+    ya estaba en el esquema.
+    """
+    fila = session.get(Snapshot, id_ss)
+    if fila is None:
+        return None
+    presentes = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= fila.max_id_m_ss)
+        .scalar()
+    )
+    return int(fila.msg_qtty_ss or 0), int(presentes)
+
+
+# ============================================================
 # SOCIAL MEDIA
 # ============================================================
 
 # --- Lectura ---
 
 def listar_social_media(session: Session):
-    """Todas las redes sociales registradas."""
+    """Todas las redes sociales, retiradas incluidas: sus mensajes siguen siendo
+    corpus. Quien necesite sólo las activas filtra por `enabled_sm`, que viaja
+    en la fila.
+    """
     return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
+
+
+def cambiar_estado_social_media(session: Session, id_sm: int, enabled_sm: bool):
+    """Retira una red o la vuelve a poner en recolección. No hace commit.
+
+    No toca los schedules: el filtro de `proximo_schedule` alcanza para que no
+    corran, y pausarlos acá sería una escritura que al reactivar nadie deshace.
+    """
+    fila = session.get(SocialMedia, id_sm)
+    if fila is None:
+        raise LookupError(f"No existe la red social {id_sm}")
+    fila.enabled_sm = enabled_sm
+    session.flush()
+    return fila
 
 
 # ============================================================
@@ -91,7 +200,7 @@ def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
     q = (
         session.query(
             Forum.id_f, Forum.id_sm, Forum.name_f, Forum.external_id_f,
-            Forum.last_update_f, SocialMedia.name_sm,
+            Forum.last_update_f, SocialMedia.name_sm, SocialMedia.enabled_sm,
             func.count(Thread.id_t).label("hilos"),
         )
         .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
@@ -110,10 +219,13 @@ def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
         "external_id_f": f.external_id_f,
         "hilos": f.hilos,
         "last_update_f": f.last_update_f,
-        # Tres estados que conviene no confundir: sin identificador el scraper
-        # lo saltea, y con marca vieja la pasada fue sobre otro año.
+        "red_activa": bool(f.enabled_sm),
+        # Cuatro estados que conviene no confundir. `red_retirada` va primero
+        # porque explica el resto: un foro de una red parada puede estar
+        # pendiente para siempre y no es un problema a resolver.
         "estado": (
-            "sin_identificador" if not f.external_id_f
+            "red_retirada" if not f.enabled_sm
+            else "sin_identificador" if not f.external_id_f
             else "cubierto" if f.last_update_f and f.last_update_f >= corte
             else "pendiente"
         ),
@@ -166,11 +278,22 @@ def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
     `pendientes` clavado por encima de cero para siempre, y la señal de "el año
     cerró" no se encendería nunca. Se siguen viendo en `foros_con_estado`, que
     es donde hay que ir a arreglarlos.
+
+    **Los de una red retirada, igual.** Sin este filtro, retirar una red
+    trabaría el avance de año para siempre: el botón se deshabilita con
+    `pendientes > 0`. Con `id_sm` explícito se cuentan igual, porque ahí quien
+    pregunta ya sabe por qué red pregunta.
     """
     corte = ventana_cambiada_en(session)
-    q = session.query(Forum).filter(Forum.external_id_f.isnot(None))
+    q = (
+        session.query(Forum)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .filter(Forum.external_id_f.isnot(None))
+    )
     if id_sm is not None:
         q = q.filter(Forum.id_sm == id_sm)
+    else:
+        q = q.filter(SocialMedia.enabled_sm.is_(True))
 
     total = q.count()
     al_dia = q.filter(Forum.last_update_f.isnot(None),
@@ -1301,10 +1424,24 @@ def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     return nuevo
 
 
+def _idioma_de(texto: str, detector) -> dict:
+    """Las columnas de idioma para una fila nueva, o nada si no hay detector.
+
+    Devuelve un dict y no una tupla para poder desarmarlo en el mismo literal de
+    la fila: sin detector no agrega claves y el INSERT queda exactamente como
+    antes, con `language_m` librado a su default (NULL).
+    """
+    if detector is None:
+        return {}
+    idioma, probabilidad = detector(texto)
+    return {"language_m": idioma, "language_probability_m": probabilidad}
+
+
 def insertar_mensajes(session: Session, id_t: int,
                       mensajes: list[tuple[str, datetime]],
                       existentes: Counter,
-                      ventana: tuple[datetime, datetime]) -> int:
+                      ventana: tuple[datetime, datetime],
+                      idioma_de=None) -> int:
     """Inserta lo que falte para que la base tenga lo mismo que la fuente.
 
     Compara cantidades, no presencia: si la fuente trae siete copias de un texto
@@ -1320,6 +1457,12 @@ def insertar_mensajes(session: Session, id_t: int,
 
     El filtro de la ventana se aplica acá y no en cada scraper: es *la* regla
     que define el corpus.
+
+    `idioma_de` es `texto -> (idioma, probabilidad)`, inyectada y no importada:
+    el detector vive en `lib.scrapers`, que ya importa `crud`, así que el import
+    al revés sería un ciclo. Se detecta sólo sobre lo que se inserta, después de
+    restar lo que ya está; sin detector, o si no resuelve, `language_m` queda en
+    NULL.
     """
     inicio, fin = ventana
     entrantes = Counter(
@@ -1329,13 +1472,79 @@ def insertar_mensajes(session: Session, id_t: int,
     faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
 
     a_insertar = [
-        {"id_t": id_t, "message_m": texto, "date_m": fecha}
+        {"id_t": id_t, "message_m": texto, "date_m": fecha,
+         **_idioma_de(texto, idioma_de)}
         for (texto, fecha), veces in faltantes.items()
         for _ in range(veces)
     ]
     if a_insertar:
         session.execute(insert(Message), a_insertar)
     return len(a_insertar)
+
+
+# ── Sólo para backend/orchestrators/scraping/backfill_idioma.py ─────────────
+# Script de una sola vez. Se borran junto con él: desde que `Corrida.guardar()`
+# clasifica al insertar, un mensaje nace con idioma y esto no vuelve a hacer falta.
+
+def mensajes_sin_idioma(session: Session, limite: int, desde_id: int = 0):
+    """Un lote de `(id_m, message_m)` sin clasificar, por id creciente.
+
+    Pagina por `id_m > desde_id` y no por OFFSET: el backfill escribe sobre lo
+    mismo que lee, y con OFFSET cada lote se correría dejando filas sin visitar.
+    """
+    return (
+        session.query(Message.id_m, Message.message_m)
+        .filter(Message.language_m.is_(None), Message.id_m > desde_id)
+        .order_by(Message.id_m)
+        .limit(limite)
+        .all()
+    )
+
+
+def contar_mensajes_sin_idioma(session: Session) -> int:
+    """Cuántos quedan sin clasificar, para mostrar avance."""
+    return (
+        session.query(func.count(Message.id_m))
+        .filter(Message.language_m.is_(None))
+        .scalar()
+    )
+
+
+_FILAS_POR_UPDATE = 1_000  # por sentencia; ver el porqué en el docstring de abajo
+
+
+def guardar_idiomas(session: Session, clasificados: list[dict]) -> int:
+    """Escribe idioma y probabilidad de un lote (`id_m`, `language_m`,
+    `language_probability_m`). No hace commit.
+
+    Un UPDATE con CASE por cada mil filas, no fila por fila: `bulk_update_mappings`
+    hace un round-trip por mensaje, y medido sobre 5.000 filas eso eran 25s contra
+    14s del clasificador — el costo dominante era la espera a la base, no el
+    trabajo. Lo que no se pudo clasificar no se manda: queda en NULL para poder
+    reintentarse después.
+    """
+    if not clasificados:
+        return 0
+
+    for inicio in range(0, len(clasificados), _FILAS_POR_UPDATE):
+        tramo = clasificados[inicio:inicio + _FILAS_POR_UPDATE]
+        ids = [f["id_m"] for f in tramo]
+        session.execute(
+            update(Message)
+            .where(Message.id_m.in_(ids))
+            .values(
+                language_m=case(
+                    {f["id_m"]: f["language_m"] for f in tramo},
+                    value=Message.id_m),
+                language_probability_m=case(
+                    {f["id_m"]: f["language_probability_m"] for f in tramo},
+                    value=Message.id_m),
+            )
+            .execution_options(synchronize_session=False)
+        )
+    return len(clasificados)
+
+# ── Fin del bloque del backfill de idioma ────────────────────────────────────
 
 
 # ============================================================
@@ -1708,39 +1917,19 @@ def _mensaje_de_ventana(desde: int, hasta: int, piso_nuevo: int | None) -> str:
 
 
 def avanzar_ventana(session: Session, anio: int, forzar: bool = False) -> dict:
-    """Mueve la ventana e **invalida las marcas en la misma transacción**.
+    """Mueve la ventana e **invalida las marcas en la misma transacción**: si el
+    año cambia y `ventana_cambiada_en` no se actualiza, cada hilo se saltea
+    porque su señal no cambió, y el año nuevo no se recolecta. Sin error y sin
+    log.
 
-    Las dos escrituras tienen que ir juntas. Si el año cambia y
-    `ventana_cambiada_en` no se actualiza, todas las marcas siguen valiendo:
-    cada hilo se saltea porque su señal no cambió, y el año nuevo no se
-    recolecta. Sin error y sin log. Por eso es una operación y no dos updates.
-
-    Por defecto **sólo se avanza de a un año**: saltear uno dejaría un hueco en
-    el corpus, y el hueco no se nota después. Esa guarda sigue intacta; lo que
-    `forzar` hace es permitir pasarla a propósito, para los casos que existen y
-    que de a un año no se resuelven — bajar el piso a un año anterior, o volver
-    a un año viejo porque se agregó un foro que no estaba cuando se recolectó.
-
-    Con `forzar` valen tres movimientos que antes no:
-
-    - **Saltar hacia adelante.** Deja años sin recolectar. Nadie los va a llenar
-      después y nada lo avisa.
-    - **Volver atrás.** No sobrescribe: `insertar_mensajes` compara contra lo
-      guardado y suma sólo lo que falta, así que un año ya bajado no se duplica
-      ni se pisa. Lo que cuesta es cuota, porque invalidar las marcas apaga la
-      señal de cambio y el catálogo se reabre entero.
-    - **Quedarse en el mismo año.** Sin `forzar` es un no-op; con `forzar`
-      reescribe `ventana_cambiada_en`, que es la única forma de pedir que el
-      catálogo del año en curso se recorra entero de nuevo. No rehace datos:
-      cada hilo se reabre contra la fuente aunque su señal no se haya movido, y
-      `insertar_mensajes` sigue sumando sólo lo que falte. Sirve cuando las
-      marcas no son confiables —un hilo que cambió sin que la fuente lo
-      reportara, un scraper corregido que ahora levanta lo que antes se perdía—
-      y cuesta una recorrida completa de cuota.
+    Sin `forzar`, sólo se avanza de a un año —saltear uno deja un hueco que
+    después no se nota—. Con `forzar` esa guarda se puede saltar a propósito;
+    qué implica cada dirección (adelante, atrás, mismo año) está en el README
+    del orquestador y en el diálogo del frontend que lo pide, no acá.
 
     Si el año forzado queda por debajo de `anio_inicio_corpus`, el piso baja con
-    él **en la misma transacción**: si no, `config` quedaría diciendo que el
-    corpus empieza en un año posterior al que se está recolectando.
+    él en la misma transacción: si no, `config` mentiría sobre dónde empieza el
+    corpus.
     """
     actual = int(_valor_config(session, "anio_en_curso"))
 
@@ -2097,26 +2286,20 @@ def ultima_ventana_valida(max_execution: timedelta = MAX_EXECUTION_TIME) -> time
 def validar_ventana(hora_inicio: time | None,
                     max_execution: timedelta = MAX_EXECUTION_TIME,
                     hora_reset: time = HORA_RESET) -> str | None:
-    """Por qué esta hora no sirve como ventana, o None si sirve.
-
-    Son los dos límites que el README del orquestador ya documentaba como algo
-    que tenía que saber quien configura. Acá dejan de depender de que se acuerde.
+    """Por qué esta hora no sirve como ventana, o None si sirve. Detalle de los
+    dos límites en el README del orquestador.
 
     - **La franja no cruza medianoche.** `proximo_schedule` arma el límite con
-      `ADDTIME`, que no da la vuelta al día: una ventana a las 23:30 con franja
-      de dos horas da `25:30:00`. MariaDB lo acepta sin chistar —TIME llega a
-      838:59:59— y `CURTIME()` no lo alcanza nunca, así que el job queda
-      elegible sólo hasta las 23:59:59 y arranca con los minutos que le queden
-      al día en vez de su franja entera. Sin error y sin log.
-
+      `ADDTIME`, que no da la vuelta al día: 23:30 con franja de dos horas da
+      `25:30:00`, que MariaDB acepta pero `CURTIME()` nunca alcanza. El job
+      queda elegible sólo hasta las 23:59:59. Sin error y sin log.
     - **La franja tiene que sobrevivir al reset.** Un job con ventana anterior a
-      `hora_reset` recién vuelve a READY a esa hora; si para entonces ya venció,
-      no corre nunca y nada lo avisa. Con los valores de hoy no puede pasar
-      —00:30 más dos horas cae bien lejos del borde—, pero se enciende solo si
-      alguien mueve el reset, que es el punto de validar contra las dos.
+      `hora_reset` recién vuelve a READY a esa hora; si ya venció, no corre
+      nunca. No pasa con los valores de hoy, pero se enciende si alguien mueve
+      el reset.
 
     Devuelve texto y no lanza: quien llama decide si es un 400, una advertencia
-    en pantalla o una línea de log.
+    o una línea de log.
     """
     if hora_inicio is None:
         return None
@@ -2228,7 +2411,13 @@ def proximo_schedule(session: Session, max_execution: timedelta):
     limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
     return (
         session.query(Schedule)
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(
+            # La red retirada gana sobre el schedule habilitado. Son dos
+            # decisiones de distinto nivel —"esta red no se recolecta más" contra
+            # "este job está pausado"— y la de arriba no se puede dejar colgando
+            # de que alguien se acuerde de pausar todos sus jobs.
+            SocialMedia.enabled_sm.is_(True),
             Schedule.enabled_s.is_(True),
             Schedule.status_s == "READY",
             func.curtime() >= Schedule.window_start_time_s,
@@ -2242,22 +2431,15 @@ def solapamientos(session: Session,
                   max_execution: timedelta = MAX_EXECUTION_TIME) -> list[dict]:
     """Pares de schedules habilitados cuyas ventanas quedan demasiado juntas.
 
-    Hay un solo worker y `ciclo()` corre el scrape entero adentro de su
-    iteración, así que dos jobs nunca se pisan: el segundo simplemente no se
-    evalúa hasta que el primero termina. Lo que pierde es **franja**. Si el
-    primero usa todo su plazo, al segundo le queda exactamente el hueco que hay
-    entre las dos ventanas: a 30 minutos de distancia, arranca con 30 minutos en
-    vez de sus dos horas.
+    Con un worker único, dos jobs nunca se pisan: el segundo espera a que
+    termine el primero. Lo que pierde es franja — si el primero usa toda la
+    suya, al segundo le queda exactamente el hueco entre las dos ventanas.
+    Informa y no bloquea: es el peor caso, no la regla, y hay configuraciones
+    ajustadas que son deliberadas.
 
-    Es el peor caso y no la regla —un scrape que cierra antes, o que se queda sin
-    cuota y sale por INTERRUPTED, devuelve el worker—, así que esto informa y no
-    bloquea. Hay configuraciones ajustadas que son deliberadas.
-
-    Sólo entre habilitados: uno pausado no compite por el worker.
-
-    Alcanza con comparar cada uno contra el anterior. Los huecos se suman, así
-    que si dos no consecutivos están a menos de la franja, el par consecutivo que
-    tienen en el medio también lo está y ya sale reportado.
+    Comparar cada uno contra el anterior alcanza: los huecos se suman, así que
+    un par no consecutivo demasiado cerca ya sale reportado por el consecutivo
+    que tienen en el medio.
     """
     filas = (
         session.query(
@@ -2425,24 +2607,12 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
 def borrar_schedule(session: Session, id_schedule: int) -> None:
     """Baja de un schedule. No hace commit.
 
-    **Ninguna tabla lo referencia**, así que el DELETE no arrastra corpus: `run`
-    no lo apunta y `schedule` sólo apunta hacia `social_media`. Los logs de sus
-    corridas viven fuera de la base, en el volumen, y quedan donde están: la API
-    los monta en sólo lectura y de todos modos son el historial de lo que pasó,
-    que no deja de haber pasado porque el job ya no esté.
+    Ninguna tabla lo referencia, así que no arrastra corpus. Los logs de sus
+    corridas quedan en el volumen: la API los monta en sólo lectura y siguen
+    siendo el historial de lo que pasó.
 
-    Dos estados lo impiden, y por motivos distintos:
-
-    - **RUNNING** es el lock de la corrida en curso. `cerrar_schedule` es un
-      UPDATE: sin la fila afecta cero filas y no lanza, así que la corrida
-      terminaría sin dejar estado en ningún lado y el orquestador seguiría como
-      si nada.
-
-    - **ERROR** es lo que mantiene parado al orquestador hasta que una persona
-      mire. Borrar la fila apaga esa condición sola y el sistema retoma solo,
-      que es exactamente saltear la revisión que la parada pide — y la parada
-      existe porque un scrape cortado pudo dejar marcas de agua adelantadas sin
-      sus mensajes. Primero Reactivar, después borrar.
+    RUNNING y ERROR lo impiden — el motivo de cada uno va en el mensaje de la
+    excepción, no acá.
     """
     fila = session.get(Schedule, id_schedule)
     if fila is None:

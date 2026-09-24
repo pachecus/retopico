@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Iterable, NamedTuple, Protocol
 
 from ..db_manager import crud
+from . import lang_detect
 
 
 class ScraperInterrumpido(Exception):
@@ -157,6 +158,12 @@ class Corrida:
         Seis personas escribiendo lo mismo en el mismo segundo son seis mensajes
         y los seis quedan.
 
+        Cada mensaje nuevo se clasifica por idioma al insertarse. Va acá y no en
+        cada adaptador porque este método es el único camino a la base: las seis
+        redes lo ganan sin tocar nada. Si el clasificador no está disponible, la
+        fila queda con `language_m` en NULL y la corrida no se cae — el idioma es
+        metadata secundaria.
+
         Un hilo incompleto guarda igual lo que bajó, y queda con la marca en
         NULL para rehacerse entero. No se pierde el trabajo.
 
@@ -165,7 +172,8 @@ class Corrida:
         """
         existentes = crud.mensajes_existentes(self.session, id_t, self.ventana)
         insertados = crud.insertar_mensajes(
-            self.session, id_t, mensajes, existentes, self.ventana)
+            self.session, id_t, mensajes, existentes, self.ventana,
+            idioma_de=lang_detect.detectar)
 
         if completo:
             crud.marcar_hilo_completo(self.session, id_t, datetime.now(), revision)
@@ -219,8 +227,15 @@ def abrir(session, log, plazo: datetime | None) -> Corrida:
         ventana_cambiada=crud.ventana_cambiada_en(session),
         plazo=plazo,
     )
+    # Una vez por corrida y no por mensaje: si falta py3langid, todo el lote
+    # queda sin idioma y conviene verlo en el log en vez de deducirlo de una
+    # columna vacía.
+    hay_idioma, motivo = lang_detect.disponible()
     log.info("inicio", anio=corrida.ventana[0].year,
-             plazo=plazo.isoformat() if plazo else None)
+             plazo=plazo.isoformat() if plazo else None,
+             idioma=hay_idioma)
+    if not hay_idioma:
+        log.warning("sin_deteccion_idioma", motivo=motivo)
     return corrida
 
 
