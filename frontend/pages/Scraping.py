@@ -297,8 +297,11 @@ if hay_error and salud:
 
 # Intentamos traer el catálogo de redes sociales para armar el combobox de id_sm.
 # Si el endpoint todavía no existe, hacemos fallback al number_input original.
-social_medias, sm_endpoint_err = fetch("/social-media")
-hay_endpoint_sm = sm_endpoint_err is None and social_medias is not None
+social_medias_todas, sm_endpoint_err = fetch("/social-media")
+# Para crear un job sólo sirven las activas: un schedule de una red retirada no
+# lo levanta el orquestador, así que ofrecerla sería ofrecer algo que no corre.
+social_medias = [r for r in (social_medias_todas or []) if r.get("enabled_sm", True)]
+hay_endpoint_sm = sm_endpoint_err is None and social_medias_todas is not None
 
 # ══════════════════════════════════════════════════════════════════════════════
 # PESTAÑAS: mejora de navegabilidad principal (separa "ver" de "crear")
@@ -653,6 +656,10 @@ with tab_corpus:
     if aviso_ventana:
         st.success(aviso_ventana, icon="🗓️")
 
+    aviso_red = st.session_state.pop("red_aviso", None)
+    if aviso_red:
+        st.success(aviso_red, icon="🛰️")
+
     cfg, cfg_err = fetch("/scraping/config")
     if cfg_err:
         st.error(cfg_err)
@@ -749,6 +756,43 @@ with tab_corpus:
                                           int(cfg["anio_inicio"]))
 
     st.divider()
+    st.subheader("🛰️ Redes")
+    st.caption(
+        "Retirar una red **no borra nada**: sus mensajes siguen siendo corpus y "
+        "se consultan igual. Lo que para es la recolección — el orquestador deja "
+        "de levantar sus jobs, y sus foros salen de la cuenta de cobertura, que "
+        "si no quedarían pendientes para siempre y el año no cerraría nunca."
+    )
+
+    redes, redes_err = fetch("/social-media")
+    if redes_err:
+        st.error(redes_err)
+    elif redes:
+        for red in redes:
+            activa = red.get("enabled_sm", True)
+            c_nombre, c_estado, c_btn = st.columns([3, 2, 1])
+            c_nombre.markdown(f"**{escape(str(red['name_sm']))}**")
+            c_estado.markdown(
+                "<small style='color:#16a34a'>● recolectando</small>" if activa
+                else "<small style='color:#64748b'>■ retirada</small>",
+                unsafe_allow_html=True)
+            if c_btn.button("Retirar" if activa else "Reactivar",
+                            key=f"red_{red['id_sm']}", use_container_width=True):
+                r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
+                               payload={"enabled_sm": not activa})
+                if err:
+                    st.error(err)
+                else:
+                    st.session_state["red_aviso"] = r["mensaje"]
+                    st.rerun()
+
+        st.caption(
+            "Reactivar una red **no rehabilita sus jobs**: quedan como los "
+            "dejaste. Y sus foros vuelven a contar para la cobertura, así que "
+            "los que tengan la marca vieja aparecen pendientes de nuevo."
+        )
+
+    st.divider()
     st.subheader("📡 Foros")
     st.caption(
         "Lo que el scraper recorre: un canal de YouTube, un subreddit, un foro. "
@@ -756,7 +800,6 @@ with tab_corpus:
         "por su nombre, porque el nombre lo cambia quien publica."
     )
 
-    redes, _ = fetch("/social-media")
     if redes:
         with st.expander("➕  Agregar un foro", expanded=False):
             with st.form("form_foro"):
@@ -798,7 +841,8 @@ with tab_corpus:
                 "recolecta nada de ellos. Cargá el handle en cada uno."
             )
 
-        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️"}
+        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️",
+                 "red_retirada": "⏹️"}
         for f in foros:
             col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1])
 
@@ -844,7 +888,8 @@ with tab_corpus:
 
         st.caption(
             "✅ cubierto sobre el año en curso  ·  ⏳ le falta una pasada limpia  ·  "
-            "⚠️ sin identificador, el scraper lo saltea. "
+            "⚠️ sin identificador, el scraper lo saltea  ·  ⏹️ su red está "
+            "retirada, no se recolecta ni cuenta para la cobertura. "
             "Un foro con publicaciones bajadas no se puede eliminar: se llevaría "
             "mensajes que son parte del corpus."
         )
