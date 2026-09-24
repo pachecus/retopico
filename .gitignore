@@ -3,6 +3,7 @@
 x_session.json
 __pycache__/
 backups/
+exports/
 # Dumps de Reddit: cientos de MB, estáticos y reproducibles. Se bajan aparte.
 dumps/
 
