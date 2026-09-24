@@ -26,6 +26,13 @@ from components.ui import (
     render_log,
 )
 
+# El backend rechaza estos dos igual; acá se usan para deshabilitar el botón
+# con el motivo a la vista, en vez de ofrecerlo y que falle.
+ESTADOS_SIN_BORRADO = {
+    "RUNNING": "Está corriendo ahora mismo: borrarlo dejaría la corrida sin dónde cerrar.",
+    "ERROR": "Está en ERROR, que es lo que mantiene detenido al orquestador. Reactivalo primero.",
+}
+
 st.set_page_config(
     page_title="Scraping — uy-social",
     page_icon="🕸️",
@@ -80,6 +87,118 @@ render_sidebar()
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
+@st.dialog("Mover la ventana del corpus")
+def confirmar_anio_manual(actual: int, destino: int, piso: int):
+    """El "¿estás seguro?" del cambio de año, con el motivo según la dirección.
+
+    No es un aviso genérico: saltear, volver y rehacer tienen consecuencias
+    distintas, y la que importa es la de lo que estás por hacer.
+    """
+    st.markdown(f"### {actual} → {destino}")
+
+    if destino > actual + 1:
+        salteados = (f"{actual + 1} queda" if destino == actual + 2
+                     else f"{actual + 1} a {destino - 1} quedan")
+        st.warning(
+            f"**Vas para adelante salteando años.** {salteados} sin "
+            "recolectar, y nadie los va a llenar después. El hueco no se nota: "
+            "lo único visible es que tienen menos mensajes de los que deberían.",
+            icon="⚠️",
+        )
+    elif destino < actual:
+        st.warning(
+            f"**Volvés a un año ya cerrado.** No se sobrescribe nada: el "
+            "scraper relee y suma sólo lo que falta, así que lo que ya está "
+            "queda intacto. Lo que cambia es que los snapshots tomados sobre "
+            f"{destino} dejan de representar el año completo, porque lo que "
+            "entre ahora queda por encima de su corte.",
+            icon="⚠️",
+        )
+        st.caption(
+            "La ventana es una sola para todas las redes: volver hace que "
+            "**todos** los scrapers re-recorran ese año. Si lo que te interesa "
+            "es un foro puntual, conviene pausar los otros schedules mientras "
+            "corre el backfill."
+        )
+    elif destino == actual:
+        st.warning(
+            "**Volvés a recorrer el año en curso.** La ventana no se mueve y "
+            "ningún mensaje se reescribe: lo que se rehace es la recorrida. "
+            "Cada hilo se vuelve a abrir contra la fuente aunque su señal de "
+            "cambio diga que no pasó nada, y entra sólo lo que falte — que "
+            "normalmente es nada.",
+            icon="⚠️",
+        )
+        st.caption(
+            "Sirve cuando no confiás en las marcas: un hilo que cambió sin que "
+            "la fuente lo reportara, o mensajes que un scraper viejo no "
+            "levantaba y uno corregido sí. Si no hay nada de eso, el resultado "
+            "son cero mensajes nuevos y una recorrida de cuota gastada."
+        )
+    else:
+        st.info("Es el avance normal, de a un año.", icon="ℹ️")
+
+    if destino < piso:
+        st.info(
+            f"El piso del corpus baja de **{piso}** a **{destino}**: pasa a ser "
+            "el año en que el corpus empieza.",
+            icon="📉",
+        )
+
+    st.caption(
+        "En todos los casos se invalidan las marcas de completitud, así que la "
+        "próxima corrida reabre el catálogo entero. Eso cuesta cuota."
+    )
+
+    entendido = st.checkbox("Entiendo lo que implica", key="anio_entendido")
+    col_si, col_no = st.columns(2)
+    if col_si.button("Mover la ventana", type="primary", use_container_width=True,
+                     disabled=not entendido):
+        r, err = fetch("/scraping/config/anio", method="PUT",
+                       payload={"anio": destino, "forzar": True})
+        if err:
+            st.error(err)
+        else:
+            # Se guarda para después del rerun: el diálogo se cierra y el
+            # mensaje explica qué acaba de pasar, que es cuando hace falta.
+            st.session_state["ventana_aviso"] = r["mensaje"]
+            st.rerun()
+    if col_no.button("Cancelar", use_container_width=True):
+        st.rerun()
+
+
+@st.dialog("Eliminar job programado")
+def confirmar_borrado(job):
+    """Confirmación aparte para el borrado, a diferencia de los foros.
+
+    Un foro se vuelve a agregar con un handle; un schedule hay que rearmarlo
+    entero, y el botón queda al lado de Pausar, que es inofensivo.
+    """
+    st.markdown(
+        f"Vas a eliminar **{job['red_social']} · {job.get('window_start_time_s')}** "
+        f"(`{job['service_s']}`, id `{job['id_schedule']}`)."
+    )
+
+    corridas, _ = fetch_silencioso(f"/scheduler/jobs/{job['id_schedule']}/logs")
+    if corridas:
+        st.info(
+            f"Tiene **{len(corridas)}** corrida(s) registrada(s). No se borran: "
+            "quedan abajo de la lista, en «Corridas de jobs eliminados».",
+            icon="📄",
+        )
+
+    col_si, col_no = st.columns(2)
+    if col_si.button("Eliminar", type="primary", use_container_width=True):
+        _, del_err = fetch(f"/scheduler/jobs/{job['id_schedule']}", method="DELETE")
+        if del_err:
+            st.error(del_err)
+        else:
+            st.session_state["jobs_refresh"] += 1
+            st.rerun()
+    if col_no.button("Cancelar", use_container_width=True):
+        st.rerun()
+
+
 def parse_hora(valor):
     """Convierte lo que venga de la API (string, None, time) a un time válido
     para st.time_input, o None si no se puede interpretar."""
@@ -178,8 +297,11 @@ if hay_error and salud:
 
 # Intentamos traer el catálogo de redes sociales para armar el combobox de id_sm.
 # Si el endpoint todavía no existe, hacemos fallback al number_input original.
-social_medias, sm_endpoint_err = fetch("/social-media")
-hay_endpoint_sm = sm_endpoint_err is None and social_medias is not None
+social_medias_todas, sm_endpoint_err = fetch("/social-media")
+# Para crear un job sólo sirven las activas: un schedule de una red retirada no
+# lo levanta el orquestador, así que ofrecerla sería ofrecer algo que no corre.
+social_medias = [r for r in (social_medias_todas or []) if r.get("enabled_sm", True)]
+hay_endpoint_sm = sm_endpoint_err is None and social_medias_todas is not None
 
 # ══════════════════════════════════════════════════════════════════════════════
 # PESTAÑAS: mejora de navegabilidad principal (separa "ver" de "crear")
@@ -199,6 +321,18 @@ with tab_jobs:
         if st.button("🔄 Actualizar", use_container_width=True, key="btn_refresh_top"):
             st.session_state["jobs_refresh"] += 1
             st.rerun()
+
+    # Los avisos de solapamiento van acá arriba y no en cada tarjeta: el problema
+    # es de a pares, y en la tarjeta de uno solo no se entiende contra quién.
+    solapes, solapes_err = fetch("/scheduler/solapamientos")
+    if not solapes_err and solapes:
+        st.warning(
+            "\n\n".join(
+                ["**Ventanas demasiado juntas para un solo worker**"]
+                + [f"- {sol['mensaje']}" for sol in solapes]
+            ),
+            icon="⏱️",
+        )
 
     if err:
         st.error(err)
@@ -312,6 +446,18 @@ with tab_jobs:
                                 st.toast("Job reactivado: vuelve a estar en READY.", icon="✅")
                                 st.rerun()
 
+                    # Deshabilitado y no escondido cuando no se puede: que se vea
+                    # el motivo, en vez de preguntarse dónde está el botón.
+                    motivo = ESTADOS_SIN_BORRADO.get(job.get("status_s"))
+                    if st.button(
+                        "🗑 Eliminar",
+                        key=f"borrar_{job['id_schedule']}",
+                        use_container_width=True,
+                        disabled=motivo is not None,
+                        help=motivo or "Saca el job. Sus corridas quedan guardadas.",
+                    ):
+                        confirmar_borrado(job)
+
                 # ── Edición inline del job (mejora de navegabilidad: no hay
                 # que salir de la lista ni ir a otra página para editar) ──────
                 with st.expander(f"✏️ Editar «{job['red_social']} · {win_start}»"):
@@ -333,6 +479,7 @@ with tab_jobs:
                                 "Inicio de ventana",
                                 value=parse_hora(job.get("window_start_time_s")),
                                 key=f"edit_window_{job['id_schedule']}",
+                                help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
                             )
 
                         guardar = st.form_submit_button("💾 Guardar cambios", use_container_width=True)
@@ -377,6 +524,37 @@ with tab_jobs:
                             st.error(det_err)
                         else:
                             render_log(detalle["lineas"])
+
+    # ── Corridas de jobs que ya no están ──────────────────────────────────────
+    # Borrar un schedule no borra su historial: los logs son archivos y la API
+    # los monta en sólo lectura. Sin esto quedarían sin camino desde la pantalla.
+    huerfanas, huerfanas_err = fetch("/scheduler/logs/huerfanos")
+    if not huerfanas_err and huerfanas:
+        st.divider()
+        st.subheader("🗃️ Corridas de jobs eliminados")
+        st.caption(
+            "El job ya no existe, pero lo que hizo quedó registrado. "
+            "Agrupado por el id que tenía."
+        )
+        for grupo in huerfanas:
+            id_viejo = grupo["id_schedule"]
+            with st.expander(
+                f"Job eliminado · id {id_viejo} — {len(grupo['corridas'])} corrida(s)"
+            ):
+                corrida_h = st.selectbox(
+                    "Corrida",
+                    grupo["corridas"],
+                    format_func=formatear_corrida,
+                    key=f"corrida_huerfana_{id_viejo}",
+                    help="De la más reciente a la más vieja.",
+                )
+                detalle_h, det_h_err = fetch(
+                    f"/scheduler/jobs/{id_viejo}/logs/{corrida_h}"
+                )
+                if det_h_err:
+                    st.error(det_h_err)
+                else:
+                    render_log(detalle_h["lineas"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 2 — CREAR NUEVO JOB
@@ -428,6 +606,7 @@ with tab_nuevo:
             window_start = st.time_input(
                 "Hora de inicio de ventana (Default: 00:00:00)",
                 value=time(0, 0, 0),
+                help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
             )
         with col_d:
             # Nace armado: no se ofrece elegir otro estado, sería crear algo que
@@ -457,6 +636,8 @@ with tab_nuevo:
                         f"✅ Job creado con id `{resultado.get('id_schedule')}`. "
                         "Andá a la pestaña 'Jobs Programados' para verlo."
                     )
+                    for aviso in resultado.get("advertencias") or []:
+                        st.warning(aviso, icon="⏱️")
                     st.session_state["jobs_refresh"] += 1
 
 
@@ -470,6 +651,14 @@ with tab_corpus:
         "mensaje y no la del video: un comentario de este año sobre un video "
         "viejo entra igual. Cuando el año cierra se congela y se avanza."
     )
+
+    aviso_ventana = st.session_state.pop("ventana_aviso", None)
+    if aviso_ventana:
+        st.success(aviso_ventana, icon="🗓️")
+
+    aviso_red = st.session_state.pop("red_aviso", None)
+    if aviso_red:
+        st.success(aviso_red, icon="🛰️")
 
     cfg, cfg_err = fetch("/scraping/config")
     if cfg_err:
@@ -534,8 +723,74 @@ with tab_corpus:
             if err:
                 st.error(err)
             else:
-                st.success(r["mensaje"])
+                st.session_state["ventana_aviso"] = r["mensaje"]
                 st.rerun()
+
+        # Aparte del botón de arriba y detrás de un expander: el avance de a un
+        # año es la operación normal, esto es la salida de emergencia.
+        with st.expander("🔧 Asignar el año a mano"):
+            st.caption(
+                "Para lo que de a un año no se resuelve: bajar el piso a un año "
+                "anterior, o volver a uno ya cerrado porque se agregó un foro "
+                "que no existía cuando se recolectó. Pide confirmación y te dice "
+                "qué implica antes de hacerlo."
+            )
+            col_num, col_ir = st.columns([2, 1])
+            with col_num:
+                destino = st.number_input(
+                    "Año del corpus",
+                    min_value=2000,
+                    max_value=datetime.now().year,
+                    value=int(cfg["anio"]),
+                    step=1,
+                    key="anio_manual",
+                    help="Un año futuro no tiene sentido: la ventana no "
+                         "abarcaría ningún mensaje existente.",
+                )
+            with col_ir:
+                st.markdown("<div style='margin-top:1.8rem'></div>",
+                            unsafe_allow_html=True)
+                if st.button("Ver qué implica", use_container_width=True,
+                             key="anio_manual_btn"):
+                    confirmar_anio_manual(int(cfg["anio"]), int(destino),
+                                          int(cfg["anio_inicio"]))
+
+    st.divider()
+    st.subheader("🛰️ Redes")
+    st.caption(
+        "Retirar una red **no borra nada**: sus mensajes siguen siendo corpus y "
+        "se consultan igual. Lo que para es la recolección — el orquestador deja "
+        "de levantar sus jobs, y sus foros salen de la cuenta de cobertura, que "
+        "si no quedarían pendientes para siempre y el año no cerraría nunca."
+    )
+
+    redes, redes_err = fetch("/social-media")
+    if redes_err:
+        st.error(redes_err)
+    elif redes:
+        for red in redes:
+            activa = red.get("enabled_sm", True)
+            c_nombre, c_estado, c_btn = st.columns([3, 2, 1])
+            c_nombre.markdown(f"**{escape(str(red['name_sm']))}**")
+            c_estado.markdown(
+                "<small style='color:#16a34a'>● recolectando</small>" if activa
+                else "<small style='color:#64748b'>■ retirada</small>",
+                unsafe_allow_html=True)
+            if c_btn.button("Retirar" if activa else "Reactivar",
+                            key=f"red_{red['id_sm']}", use_container_width=True):
+                r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
+                               payload={"enabled_sm": not activa})
+                if err:
+                    st.error(err)
+                else:
+                    st.session_state["red_aviso"] = r["mensaje"]
+                    st.rerun()
+
+        st.caption(
+            "Reactivar una red **no rehabilita sus jobs**: quedan como los "
+            "dejaste. Y sus foros vuelven a contar para la cobertura, así que "
+            "los que tengan la marca vieja aparecen pendientes de nuevo."
+        )
 
     st.divider()
     st.subheader("📡 Foros")
@@ -545,7 +800,6 @@ with tab_corpus:
         "por su nombre, porque el nombre lo cambia quien publica."
     )
 
-    redes, _ = fetch("/social-media")
     if redes:
         with st.expander("➕  Agregar un foro", expanded=False):
             with st.form("form_foro"):
@@ -587,7 +841,8 @@ with tab_corpus:
                 "recolecta nada de ellos. Cargá el handle en cada uno."
             )
 
-        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️"}
+        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️",
+                 "red_retirada": "⏹️"}
         for f in foros:
             col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1])
 
@@ -633,7 +888,8 @@ with tab_corpus:
 
         st.caption(
             "✅ cubierto sobre el año en curso  ·  ⏳ le falta una pasada limpia  ·  "
-            "⚠️ sin identificador, el scraper lo saltea. "
+            "⚠️ sin identificador, el scraper lo saltea  ·  ⏹️ su red está "
+            "retirada, no se recolecta ni cuenta para la cobertura. "
             "Un foro con publicaciones bajadas no se puede eliminar: se llevaría "
             "mensajes que son parte del corpus."
         )

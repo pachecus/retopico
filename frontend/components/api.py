@@ -20,6 +20,33 @@ TIMEOUT = 10
 TIMEOUT_LARGO = 180
 
 
+def _detalle_legible(respuesta) -> str:
+    """El `detail` de un error de la API, como texto para mostrar en pantalla.
+
+    Un 422 no trae un string sino la lista de errores por campo que arma
+    Pydantic, y volcarla cruda muestra el dict entero —`type`, `loc`, `url`— en
+    el medio de un formulario. Se arma el texto con los `msg`, que es lo único
+    que le sirve a quien está mirando.
+    """
+    try:
+        cuerpo = respuesta.json()
+    except ValueError:
+        return respuesta.text
+
+    detalle = cuerpo.get("detail", cuerpo) if isinstance(cuerpo, dict) else cuerpo
+    if not isinstance(detalle, list):
+        return str(detalle)
+
+    motivos = []
+    for error in detalle:
+        if not isinstance(error, dict):
+            motivos.append(str(error))
+            continue
+        # Pydantic le antepone "Value error, " a lo que levanta el validador.
+        motivos.append(str(error.get("msg", error)).removeprefix("Value error, "))
+    return " · ".join(motivos)
+
+
 def fetch(endpoint: str, method: str = "GET", payload: dict | None = None,
           timeout: int = TIMEOUT):
     """Llama a la API y devuelve `(datos, error)`. Uno de los dos es None."""
@@ -42,11 +69,7 @@ def fetch(endpoint: str, method: str = "GET", payload: dict | None = None,
     except requests.exceptions.Timeout:
         return None, f"La API no respondió en {timeout} segundos."
     except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
+        return None, f"Error {e.response.status_code}: {_detalle_legible(e.response)}"
 
 
 def fetch_silencioso(endpoint: str):

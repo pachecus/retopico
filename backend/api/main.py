@@ -17,7 +17,7 @@ from typing import Any, Literal, Optional
 import yaml
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -47,6 +47,20 @@ def get_db():
 # ── Schemas Pydantic ──────────────────────────────────────────────────────────
 # Payloads de entrada.
 
+def _ventana_o_error(hora: time | None) -> time | None:
+    """Rechaza una ventana con la que el job no podría cumplir su franja.
+
+    La regla vive en `crud` junto a la constante que la define; acá sólo se
+    traduce a un error de payload. Es validación de esquema y no del endpoint
+    para que valga igual al crear y al editar, sin tener que acordarse en cada
+    uno.
+    """
+    motivo = crud.validar_ventana(hora)
+    if motivo:
+        raise ValueError(motivo)
+    return hora
+
+
 class ScheduleCreate(BaseModel):
     """Payload para crear un schedule nuevo."""
     id_sm: int
@@ -54,11 +68,22 @@ class ScheduleCreate(BaseModel):
     window_start_time_s: time
     enabled_s: bool = True
 
+    @field_validator("window_start_time_s")
+    @classmethod
+    def _validar_ventana(cls, v: time) -> time:
+        return _ventana_o_error(v)
+
 
 
 class AnioUpdate(BaseModel):
-    """Payload para avanzar la ventana del corpus."""
+    """Payload para mover la ventana del corpus.
+
+    `forzar` no saca la guarda: la deja pasar a pedido. Sin él, el endpoint
+    sigue aceptando únicamente el año siguiente, que es el movimiento normal y
+    el que no necesita que nadie piense.
+    """
     anio: int = Field(ge=2000, le=2100)
+    forzar: bool = False
 
 
 class ForoUpdate(BaseModel):
@@ -90,6 +115,16 @@ class ScheduleUpdate(BaseModel):
     enabled_s: Optional[bool] = None
     window_start_time_s: Optional[time] = None
     status_s: Optional[Literal["READY"]] = None
+
+    @field_validator("window_start_time_s")
+    @classmethod
+    def _validar_ventana(cls, v: Optional[time]) -> Optional[time]:
+        return _ventana_o_error(v)
+
+
+class SocialMediaUpdate(BaseModel):
+    """Payload para retirar una red de la recolección, o reactivarla."""
+    enabled_sm: bool
 
 
 class SnapshotCreate(BaseModel):
@@ -196,9 +231,46 @@ def listar_social_media(db: Session = Depends(get_db)):
     """
     Catálogo de redes sociales, usado por el frontend para armar el
     combobox de selección al crear un schedule (id_sm + name_sm).
+
+    Incluye las retiradas, con `enabled_sm` en False. No se filtran acá porque
+    esta misma lista arma los filtros de Mensajes y Pipelines, y los mensajes de
+    una red retirada siguen siendo corpus: esconderlos ahí sería esconder datos.
+    Cada pantalla decide qué hacer con la marca.
     """
     filas = crud.listar_social_media(db)
-    return [{"id_sm": f.id_sm, "name_sm": f.name_sm} for f in filas]
+    return [{"id_sm": f.id_sm, "name_sm": f.name_sm,
+             "enabled_sm": bool(f.enabled_sm)} for f in filas]
+
+
+@app.patch("/social-media/{id_sm}")
+def cambiar_estado_red(id_sm: int, payload: SocialMediaUpdate,
+                       db: Session = Depends(get_db)):
+    """Retira una red de la recolección, o la vuelve a poner.
+
+    Retirarla no borra nada: sus foros, hilos y mensajes quedan, y se siguen
+    consultando igual. Lo que cambia es que el orquestador deja de levantar sus
+    jobs y que sus foros salen de la cuenta de cobertura — sin eso quedarían
+    pendientes para siempre y el año no cerraría nunca.
+    """
+    try:
+        fila = crud.cambiar_estado_social_media(db, id_sm, payload.enabled_sm)
+        db.commit()
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {
+        "id_sm": fila.id_sm,
+        "name_sm": fila.name_sm,
+        "enabled_sm": bool(fila.enabled_sm),
+        "mensaje": (f"«{fila.name_sm}» vuelve a recolectarse."
+                    if payload.enabled_sm else
+                    f"«{fila.name_sm}» queda retirada: se deja de recolectar y "
+                    f"sus foros salen de la cuenta de cobertura. Lo ya "
+                    f"recolectado no se toca."),
+    }
 
 
 @app.get("/models")
@@ -582,11 +654,37 @@ def estadisticas_mensajes_por_idioma(
 
 # ── Endpoints de Schedule ─────────────────────────────────────────────────────
 
+def _avisos_de(db: Session, id_schedule: int) -> list[str]:
+    """Los solapamientos que involucran a este schedule, ya commiteado.
+
+    Se recalcula el cuadro entero y se filtra, en vez de comparar sólo la hora
+    nueva contra las demás: así el estado de `enabled_s` sale de la fila y no
+    hay que reproducir acá la regla de quién compite por el worker. Son menos de
+    veinte filas.
+
+    No bloquea la operación: dos ventanas juntas pueden ser deliberadas.
+    """
+    return [s["mensaje"] for s in crud.solapamientos(db)
+            if id_schedule in s["ids"]]
+
+
 @app.get("/scheduler/jobs")
 def listar_jobs(db: Session = Depends(get_db)):
     """Lista todos los schedules con el nombre de su red social."""
     filas = crud.listar_schedules(db)
     return [row._asdict() for row in filas]
+
+
+@app.get("/scheduler/solapamientos")
+def listar_solapamientos(db: Session = Depends(get_db)):
+    """Ventanas habilitadas demasiado juntas para un worker único.
+
+    Endpoint propio y no parte de `/scheduler/salud`: ese sirve el último
+    reporte que dejó el orquestador al pararse y da 404 mientras no hubo
+    ninguna parada. Esto es un chequeo en vivo contra la base, y es lo único
+    que cubre los schedules que ya estaban creados.
+    """
+    return crud.solapamientos(db)
 
 
 @app.get("/scheduler/jobs/{id_schedule}")
@@ -610,7 +708,9 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
             window_start_time_s=payload.window_start_time_s,
         )
         db.commit()
-        return {"id_schedule": nuevo.id_schedule, "mensaje": "Schedule creado correctamente"}
+        return {"id_schedule": nuevo.id_schedule,
+                "mensaje": "Schedule creado correctamente",
+                "advertencias": _avisos_de(db, nuevo.id_schedule)}
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
@@ -627,9 +727,33 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Schedule {id_schedule} no encontrado")
         db.commit()
-        return {"id_schedule": actualizado.id_schedule, "mensaje": "Schedule actualizado correctamente"}
+        return {"id_schedule": actualizado.id_schedule,
+                "mensaje": "Schedule actualizado correctamente",
+                "advertencias": _avisos_de(db, actualizado.id_schedule)}
     except HTTPException:
         raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/scheduler/jobs/{id_schedule}")
+def borrar_job(id_schedule: int, db: Session = Depends(get_db)):
+    """Saca un schedule. Sus corridas quedan en el volumen de logs.
+
+    409 y no 400 en los estados que lo impiden: no es un payload mal armado,
+    es el estado actual del sistema el que no lo permite. Mismo criterio que
+    `DELETE /scraping/foros/{id_f}`.
+    """
+    try:
+        crud.borrar_schedule(db, id_schedule)
+        db.commit()
+        return {"mensaje": "Schedule eliminado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
@@ -764,6 +888,27 @@ def reactivar_schedules(db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.get("/scheduler/logs/huerfanos")
+def listar_logs_huerfanos(db: Session = Depends(get_db)):
+    """Corridas cuyo schedule ya no existe, agrupadas por el id que tenían.
+
+    Borrar un schedule no borra su historial: los logs son archivos y la API
+    los monta en sólo lectura. Sin esto quedarían sin camino desde la
+    pantalla, aunque `/scheduler/jobs/{id}/logs` los siga sirviendo.
+    """
+    vivos = {fila.id_schedule for fila in crud.listar_schedules(db)}
+
+    huerfanas: dict[int, list[str]] = {}
+    for nombre in joblog.listar_logs("scraping"):
+        id_schedule = joblog.id_de_schedule(nombre)
+        if id_schedule is None or id_schedule in vivos:
+            continue
+        huerfanas.setdefault(id_schedule, []).append(nombre)
+
+    return [{"id_schedule": id_s, "corridas": corridas}
+            for id_s, corridas in sorted(huerfanas.items())]
+
+
 @app.get("/scheduler/jobs/{id_schedule}/logs")
 def listar_logs_de_job(id_schedule: int):
     """Corridas de un schedule, de la más reciente a la más vieja.
@@ -811,15 +956,22 @@ def config_de_scraping(db: Session = Depends(get_db)):
 
 @app.put("/scraping/config/anio")
 def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
-    """Avanza la ventana al año siguiente.
+    """Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.
 
-    Endpoint propio y no un PATCH genérico porque **son dos escrituras que tienen
-    que ir juntas**: el año y la marca que invalida las pasadas hechas sobre el
-    año anterior. Separadas, avanzar no recolectaría nada nuevo y no habría forma
-    de darse cuenta.
+    Endpoint propio y no un PATCH genérico porque **son escrituras que tienen
+    que ir juntas**: el año, la marca que invalida las pasadas hechas sobre el
+    año anterior y —si el año forzado baja del piso— el piso mismo. Separadas,
+    mover la ventana no recolectaría nada nuevo y no habría forma de darse
+    cuenta.
+
+    409 y no 422 al rechazar un salto sin `forzar`: el payload está bien armado,
+    lo que no admite el movimiento es el estado actual de la ventana.
+
+    El texto del resultado lo arma `crud`: cambia según la dirección, y lo que
+    hay que decir sobre saltear, volver o rehacer es dominio y no presentación.
     """
     try:
-        r = crud.avanzar_ventana(db, payload.anio)
+        r = crud.avanzar_ventana(db, payload.anio, forzar=payload.forzar)
         db.commit()
     except ValueError as e:
         db.rollback()
@@ -832,9 +984,10 @@ def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
         return {"anio": r["anio"], "mensaje": "La ventana ya estaba en ese año"}
     return {
         "anio": r["anio"],
-        "mensaje": (f"Ventana movida de {r['desde']} a {r['anio']}. Todas las "
-                    f"marcas de completitud quedaron invalidadas: la próxima "
-                    f"corrida revisa el catálogo entero."),
+        "desde": r["desde"],
+        "forzado": r["forzado"],
+        "piso_nuevo": r["piso_nuevo"],
+        "mensaje": r["mensaje"],
     }
 
 

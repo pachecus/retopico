@@ -7,12 +7,14 @@ Ver README.md.
 
 import sys
 import time
-from datetime import datetime, timedelta
-from datetime import time as hora
+from datetime import datetime
 
 from lib import scrapers
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
+# Viven en crud y no acá: la API también las necesita para validar, y no
+# puede importar un orquestador.
+from lib.db_manager.crud import HORA_RESET, MAX_EXECUTION_TIME
 from lib.joblog import JobLog, escribir_diagnostico, nombre_corrida_schedule
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -21,17 +23,6 @@ INTERVALO_SEGUNDOS = 60
 
 # Cada cuánto, estando detenido, avisa y se fija si ya lo reactivaron.
 INTERVALO_DETENIDO_SEGUNDOS = 30
-
-# A esta hora arranca el día: todo lo que quedó cerrado vuelve a READY. ERROR no,
-# que es lo que persiste una parada hasta que alguien la levante.
-HORA_RESET = hora(0, 30)
-
-# Hasta cuándo tiene sentido que un job arranque, contado desde su ventana. Pasada
-# esa franja no arranca: reactivar tras una parada no relanza el día entero.
-#
-# Tiene que ser mayor que (HORA_RESET - la ventana más temprana), o ese job vence
-# antes de que el reset lo habilite y no corre nunca.
-MAX_EXECUTION_TIME = timedelta(hours=2)
 
 
 def plazo_de(job) -> datetime:
