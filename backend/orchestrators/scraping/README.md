@@ -45,6 +45,59 @@ De ahí salen dos reglas que conviene tener presentes:
 El año está cubierto cuando ningún foro queda pendiente. Ese es el momento de
 congelar y avanzar, y el frontend lo muestra.
 
+### Retirar una red
+
+`social_media.enabled_sm` en False es una red de la que **se dejó de
+recolectar**. Sus mensajes siguen siendo corpus y se consultan igual; lo que
+cambia son dos cosas, y la segunda es la que la hace necesaria:
+
+- El orquestador no levanta sus jobs. `proximo_schedule` filtra por la red antes
+  que por el schedule: son dos decisiones de distinto nivel, y "esta red no se
+  recolecta más" no puede quedar colgando de que alguien se acuerde de pausar
+  todos sus jobs uno por uno.
+- Sus foros salen de la cuenta de cobertura. Si no, quedarían `pendientes` para
+  siempre —nadie los va a completar— y la señal de "el año cerró" no se
+  encendería nunca: el avance de año queda trabado en el frontend. Es el mismo
+  motivo por el que los foros sin identificador ya estaban afuera.
+
+Retirar **no toca los schedules ni los foros**. Al reactivar, los jobs quedan
+como estaban, así que hay que volver a habilitarlos a mano — pausarlos
+automáticamente sería una escritura que después nadie deshace.
+
+No es `external_id_f = NULL` en cada foro, que sacaría los foros de la cuenta
+igual: eso se lee como "mal configurado", la pantalla de Foros ofrece un campo
+para corregirlo, y alguien lo corregiría. Retirar una red es una decisión y tiene
+que poder leerse como tal.
+
+### La salida de emergencia
+
+El avance de a un año es el camino normal, y sigue siendo el único que la API
+acepta sin que se lo pidan explícito. Pero hay casos que de a un año no se
+resuelven: agregar un foro en 2022 que no existía cuando se recolectó 2020, o
+querer bajar el piso a un año anterior al que arrancó el corpus. Para eso,
+`PUT /scraping/config/anio` acepta `forzar`, que deja saltar la guarda a pedido
+en vez de sacarla.
+
+Tres cosas que conviene tener claras antes de usarlo:
+
+- **Volver a un año no sobrescribe nada.** El scraper relee el hilo entero cada
+  vez y `insertar_mensajes` compara contra lo guardado para insertar sólo la
+  diferencia, así que un año ya bajado no se duplica ni se pisa. Los `id_m`
+  viejos quedan donde están, que es lo que sostiene la FK de `message_versions`,
+  las asignaciones de tópicos y los cortes de los snapshots.
+- **Lo que cuesta es cuota.** Invalidar las marcas apaga la señal de cambio
+  —`al_dia` exige que la marca sea posterior a `ventana_cambiada_en`—, así que
+  el catálogo se reabre entero. Es deliberado, es lo que hace que un año nuevo
+  se recolecte de verdad, y volver para atrás paga exactamente lo mismo.
+- **La ventana es una sola para las seis redes.** Volver a 2020 hace que
+  *todos* los scrapers re-recorran sus foros de 2020, aunque lo que interese sea
+  uno solo. No hay backfill por foro: mientras tanto, lo práctico es pausar los
+  schedules de las otras redes y volver a habilitarlos después.
+
+Saltar hacia adelante es el movimiento que no tiene vuelta: los años salteados
+quedan sin recolectar y nada lo avisa después. Lo único visible es que tienen
+menos mensajes de los que deberían.
+
 ## Selección de tareas
 
 ```sql
@@ -95,14 +148,25 @@ Cada job va desde su ventana hasta esa hora más `MAX_EXECUTION_TIME`. Pasada la
 franja no arranca, así que reactivar después de una parada retoma sólo lo que
 todavía tiene sentido correr en vez de relanzar el día entero.
 
-Dos límites que conviene tener presentes:
+Dos límites, que **ya no dependen de que alguien se acuerde**: los valida
+`crud.validar_ventana` y la API rechaza el alta o la edición que los rompa.
 
+- **Las ventanas no cruzan medianoche.** `ADDTIME` no da la vuelta al día: una
+  ventana a las 23:30 con franja de dos horas da el límite `25:30:00`, que
+  MariaDB acepta —`TIME` llega a 838:59:59— y que `CURTIME()` no alcanza nunca.
+  El job queda elegible sólo hasta las 23:59:59, así que arranca con los minutos
+  que le queden al día en vez de su franja entera. Sin error y sin log. La hora
+  más tardía posible es *(medianoche − `MAX_EXECUTION_TIME`)*: hoy, las 22:00.
 - **`MAX_EXECUTION_TIME` tiene un piso.** Un job con ventana anterior a
   `HORA_RESET` recién queda `READY` a esa hora. Si la franja ya venció para
   entonces, ese job no corre nunca y nada lo avisa. Tiene que ser mayor que
-  *(hora de reset − ventana más temprana)*.
-- **Las ventanas no cruzan medianoche.** `TIME` no da la vuelta al día, así que
-  una ventana a las 23:00 sólo es elegible hasta las 23:59.
+  *(hora de reset − ventana más temprana)*. Con los valores de hoy —00:30 y dos
+  horas— no se puede dar; la validación lo cubre igual, para que mover el reset
+  no reabra el agujero en silencio.
+
+Las dos constantes viven en `lib/db_manager/crud.py`, al lado de
+`proximo_schedule`, y no acá: la API las necesita para validar y no puede
+importar un orquestador. Se siguen pasando explícitas en cada llamada.
 
 ## La parada
 

@@ -20,23 +20,119 @@ los usa.
 Nota de arquitectura: las funciones de orquestación (reset de
 schedules, cola de runs, diagnóstico) viven acá y no en `orchestrators/`
 porque nadie toca MariaDB salvo `db_manager`. Constantes como la hora
-de reset o el máximo de ejecución llegan como parámetro; sus valores
-por defecto viven en el orquestador.
+de reset o el máximo de ejecución llegan como parámetro, y sus valores
+por defecto viven acá y no en el orquestador: la API también los
+necesita para validar, y no puede importar un orquestador.
 """
 
 import random
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import case, func, insert, or_, select, text, update
+from sqlalchemy import case, cast, func, insert, or_, select, text, update
+from sqlalchemy.dialects.mysql import DOUBLE as MYSQL_DOUBLE
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session, joinedload
 
 from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
-    MessageVersion, Schedule, Preprocessing, PipelineSequence,
-    PreprocessingPipeline, Snapshot, Run, Model, Evaluation,
+    MessageVersion, MessageTopic, ThreadTopic, Schedule, Preprocessing,
+    PipelineSequence, PreprocessingPipeline, Snapshot, Run, Model,
+    ModelInstance, Evaluation,
 )
+
+
+# ============================================================
+# TRANSFERENCIA DEL CORPUS
+# ============================================================
+
+# Lo que necesita `corpus_io` para mover el corpus entre bases. Vive acá y no
+# allá porque es escritura sobre MariaDB, que es de esta capa.
+
+
+def upsert_filas(session: Session, modelo, filas: list[dict]) -> int:
+    """Inserta o actualiza filas por clave primaria. No hace commit.
+
+    `INSERT ... ON DUPLICATE KEY UPDATE` y no `merge()` por fila: son cientos de
+    miles de filas, y de paso es **idempotente** — reimportar el mismo archivo
+    dos veces no cambia nada.
+
+    Nunca borra: una fila que no viene en el archivo se queda como está. Es a
+    propósito (ver `corpus_io.md`), no un descuido.
+    """
+    if not filas:
+        return 0
+
+    tabla = modelo.__table__
+    claves = {c.name for c in tabla.primary_key.columns}
+    columnas = [c for c in filas[0] if c not in claves]
+
+    stmt = mysql_insert(tabla).values(filas)
+    session.execute(stmt.on_duplicate_key_update(
+        **{c: stmt.inserted[c] for c in columnas}))
+    return len(filas)
+
+
+def mensajes_hasta(session: Session, hasta_id: int, desde_id: int = 0,
+                   limite: int = 50_000):
+    """Mensajes del tramo `(desde_id, hasta_id]`, por id creciente y de a lotes.
+
+    El corte por `id_m` y no por fecha coincide con el de un snapshot: orden de
+    inserción.
+
+    `language_probability_m` se lee casteada a DOUBLE: es FLOAT en la base, y
+    MySQL la trunca a 6 dígitos en el protocolo de texto — sin el cast, una fila
+    puede cruzar el umbral del filtro de idioma al copiarse. Detalle completo en
+    `corpus_io.md`. Por lo mismo se piden columnas y no entidades: sobre una
+    entidad el atributo ya viene truncado.
+    """
+    columnas = [
+        # asdecimal=False: se quiere el float, no un Decimal de diez dígitos.
+        cast(c, MYSQL_DOUBLE(asdecimal=False)).label(c.name)
+        if c.name == "language_probability_m" else c
+        for c in Message.__table__.columns
+    ]
+    return (
+        session.query(*columnas)
+        .filter(Message.id_m > desde_id, Message.id_m <= hasta_id)
+        .order_by(Message.id_m)
+        .limit(limite)
+        .all()
+    )
+
+
+def snapshots_hasta(session: Session, hasta_id: int):
+    """Snapshots cuyo corte entra en lo que se está exportando.
+
+    Uno con `max_id_m_ss` más alto que el tramo exportado sería una promesa que
+    el archivo no puede cumplir: del otro lado se vería un snapshot al que le
+    faltan mensajes, que es exactamente el modo de falla que hay que evitar.
+    """
+    return (
+        session.query(Snapshot)
+        .filter(Snapshot.max_id_m_ss <= hasta_id)
+        .order_by(Snapshot.id_ss)
+        .all()
+    )
+
+
+def verificar_snapshot(session: Session, id_ss: int) -> tuple[int, int] | None:
+    """`(esperados, presentes)` para un snapshot, o None si no existe.
+
+    `msg_qtty_ss` es el conteo que había al congelar el corte. Contar de nuevo
+    las filas por debajo de `max_id_m_ss` y comparar es una verificación exacta
+    de que el corpus llegó completo — y no hubo que inventar ningún checksum,
+    ya estaba en el esquema.
+    """
+    fila = session.get(Snapshot, id_ss)
+    if fila is None:
+        return None
+    presentes = (
+        session.query(func.count(Message.id_m))
+        .filter(Message.id_m <= fila.max_id_m_ss)
+        .scalar()
+    )
+    return int(fila.msg_qtty_ss or 0), int(presentes)
 
 
 # ============================================================
@@ -46,8 +142,25 @@ from .models import (
 # --- Lectura ---
 
 def listar_social_media(session: Session):
-    """Todas las redes sociales registradas."""
+    """Todas las redes sociales, retiradas incluidas: sus mensajes siguen siendo
+    corpus. Quien necesite sólo las activas filtra por `enabled_sm`, que viaja
+    en la fila.
+    """
     return session.query(SocialMedia).order_by(SocialMedia.id_sm).all()
+
+
+def cambiar_estado_social_media(session: Session, id_sm: int, enabled_sm: bool):
+    """Retira una red o la vuelve a poner en recolección. No hace commit.
+
+    No toca los schedules: el filtro de `proximo_schedule` alcanza para que no
+    corran, y pausarlos acá sería una escritura que al reactivar nadie deshace.
+    """
+    fila = session.get(SocialMedia, id_sm)
+    if fila is None:
+        raise LookupError(f"No existe la red social {id_sm}")
+    fila.enabled_sm = enabled_sm
+    session.flush()
+    return fila
 
 
 # ============================================================
@@ -88,7 +201,7 @@ def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
     q = (
         session.query(
             Forum.id_f, Forum.id_sm, Forum.name_f, Forum.external_id_f,
-            Forum.last_update_f, SocialMedia.name_sm,
+            Forum.last_update_f, SocialMedia.name_sm, SocialMedia.enabled_sm,
             func.count(Thread.id_t).label("hilos"),
         )
         .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
@@ -107,10 +220,13 @@ def foros_con_estado(session: Session, id_sm: int | None = None) -> list[dict]:
         "external_id_f": f.external_id_f,
         "hilos": f.hilos,
         "last_update_f": f.last_update_f,
-        # Tres estados que conviene no confundir: sin identificador el scraper
-        # lo saltea, y con marca vieja la pasada fue sobre otro año.
+        "red_activa": bool(f.enabled_sm),
+        # Cuatro estados que conviene no confundir. `red_retirada` va primero
+        # porque explica el resto: un foro de una red parada puede estar
+        # pendiente para siempre y no es un problema a resolver.
         "estado": (
-            "sin_identificador" if not f.external_id_f
+            "red_retirada" if not f.enabled_sm
+            else "sin_identificador" if not f.external_id_f
             else "cubierto" if f.last_update_f and f.last_update_f >= corte
             else "pendiente"
         ),
@@ -163,11 +279,22 @@ def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
     `pendientes` clavado por encima de cero para siempre, y la señal de "el año
     cerró" no se encendería nunca. Se siguen viendo en `foros_con_estado`, que
     es donde hay que ir a arreglarlos.
+
+    **Los de una red retirada, igual.** Sin este filtro, retirar una red
+    trabaría el avance de año para siempre: el botón se deshabilita con
+    `pendientes > 0`. Con `id_sm` explícito se cuentan igual, porque ahí quien
+    pregunta ya sabe por qué red pregunta.
     """
     corte = ventana_cambiada_en(session)
-    q = session.query(Forum).filter(Forum.external_id_f.isnot(None))
+    q = (
+        session.query(Forum)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .filter(Forum.external_id_f.isnot(None))
+    )
     if id_sm is not None:
         q = q.filter(Forum.id_sm == id_sm)
+    else:
+        q = q.filter(SocialMedia.enabled_sm.is_(True))
 
     total = q.count()
     al_dia = q.filter(Forum.last_update_f.isnot(None),
@@ -1298,10 +1425,24 @@ def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     return nuevo
 
 
+def _idioma_de(texto: str, detector) -> dict:
+    """Las columnas de idioma para una fila nueva, o nada si no hay detector.
+
+    Devuelve un dict y no una tupla para poder desarmarlo en el mismo literal de
+    la fila: sin detector no agrega claves y el INSERT queda exactamente como
+    antes, con `language_m` librado a su default (NULL).
+    """
+    if detector is None:
+        return {}
+    idioma, probabilidad = detector(texto)
+    return {"language_m": idioma, "language_probability_m": probabilidad}
+
+
 def insertar_mensajes(session: Session, id_t: int,
                       mensajes: list[tuple[str, datetime]],
                       existentes: Counter,
-                      ventana: tuple[datetime, datetime]) -> int:
+                      ventana: tuple[datetime, datetime],
+                      idioma_de=None) -> int:
     """Inserta lo que falte para que la base tenga lo mismo que la fuente.
 
     Compara cantidades, no presencia: si la fuente trae siete copias de un texto
@@ -1317,6 +1458,12 @@ def insertar_mensajes(session: Session, id_t: int,
 
     El filtro de la ventana se aplica acá y no en cada scraper: es *la* regla
     que define el corpus.
+
+    `idioma_de` es `texto -> (idioma, probabilidad)`, inyectada y no importada:
+    el detector vive en `lib.scrapers`, que ya importa `crud`, así que el import
+    al revés sería un ciclo. Se detecta sólo sobre lo que se inserta, después de
+    restar lo que ya está; sin detector, o si no resuelve, `language_m` queda en
+    NULL.
     """
     inicio, fin = ventana
     entrantes = Counter(
@@ -1326,13 +1473,79 @@ def insertar_mensajes(session: Session, id_t: int,
     faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
 
     a_insertar = [
-        {"id_t": id_t, "message_m": texto, "date_m": fecha}
+        {"id_t": id_t, "message_m": texto, "date_m": fecha,
+         **_idioma_de(texto, idioma_de)}
         for (texto, fecha), veces in faltantes.items()
         for _ in range(veces)
     ]
     if a_insertar:
         session.execute(insert(Message), a_insertar)
     return len(a_insertar)
+
+
+# ── Sólo para backend/orchestrators/scraping/backfill_idioma.py ─────────────
+# Script de una sola vez. Se borran junto con él: desde que `Corrida.guardar()`
+# clasifica al insertar, un mensaje nace con idioma y esto no vuelve a hacer falta.
+
+def mensajes_sin_idioma(session: Session, limite: int, desde_id: int = 0):
+    """Un lote de `(id_m, message_m)` sin clasificar, por id creciente.
+
+    Pagina por `id_m > desde_id` y no por OFFSET: el backfill escribe sobre lo
+    mismo que lee, y con OFFSET cada lote se correría dejando filas sin visitar.
+    """
+    return (
+        session.query(Message.id_m, Message.message_m)
+        .filter(Message.language_m.is_(None), Message.id_m > desde_id)
+        .order_by(Message.id_m)
+        .limit(limite)
+        .all()
+    )
+
+
+def contar_mensajes_sin_idioma(session: Session) -> int:
+    """Cuántos quedan sin clasificar, para mostrar avance."""
+    return (
+        session.query(func.count(Message.id_m))
+        .filter(Message.language_m.is_(None))
+        .scalar()
+    )
+
+
+_FILAS_POR_UPDATE = 1_000  # por sentencia; ver el porqué en el docstring de abajo
+
+
+def guardar_idiomas(session: Session, clasificados: list[dict]) -> int:
+    """Escribe idioma y probabilidad de un lote (`id_m`, `language_m`,
+    `language_probability_m`). No hace commit.
+
+    Un UPDATE con CASE por cada mil filas, no fila por fila: `bulk_update_mappings`
+    hace un round-trip por mensaje, y medido sobre 5.000 filas eso eran 25s contra
+    14s del clasificador — el costo dominante era la espera a la base, no el
+    trabajo. Lo que no se pudo clasificar no se manda: queda en NULL para poder
+    reintentarse después.
+    """
+    if not clasificados:
+        return 0
+
+    for inicio in range(0, len(clasificados), _FILAS_POR_UPDATE):
+        tramo = clasificados[inicio:inicio + _FILAS_POR_UPDATE]
+        ids = [f["id_m"] for f in tramo]
+        session.execute(
+            update(Message)
+            .where(Message.id_m.in_(ids))
+            .values(
+                language_m=case(
+                    {f["id_m"]: f["language_m"] for f in tramo},
+                    value=Message.id_m),
+                language_probability_m=case(
+                    {f["id_m"]: f["language_probability_m"] for f in tramo},
+                    value=Message.id_m),
+            )
+            .execution_options(synchronize_session=False)
+        )
+    return len(clasificados)
+
+# ── Fin del bloque del backfill de idioma ────────────────────────────────────
 
 
 # ============================================================
@@ -1402,6 +1615,56 @@ def mensajes_para_run(session: Session, run: Run):
     # índice de la PK en vez de un orden arbitrario que puede cambiar entre
     # llamadas y saltear o repetir filas de una vuelta a la otra.
     return query.order_by(Message.id_m)
+
+
+def mensajes_limpios_para_run(session: Session, run: Run):
+    """Textos ya preprocesados que le corresponden a un run de modelado.
+
+    Devuelve pares `(id_m, clean_message_mv)` desde `message_versions`,
+    aplicando los mismos filtros de scope que `mensajes_para_run`:
+
+    - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
+    - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
+      mensaje original, con los mismos límites de día que el resto del sistema.
+    - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
+    - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
+      sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
+
+    El orquestador materializa con `.all()` y desempaqueta:
+        rows = crud.mensajes_limpios_para_run(session, run).all()
+        ids   = [r.id_m for r in rows]
+        texts = [r.clean_message_mv for r in rows]
+
+    No usa yield_per: el modelo necesita el corpus entero en memoria para
+    calcular la matriz de co-ocurrencias. Si el corpus fuera demasiado grande
+    para RAM habrá que revisar esta decisión.
+    """
+    query = (
+        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
+        .join(Message, Message.id_m == MessageVersion.id_m)
+        .filter(MessageVersion.id_pp == run.id_pp)
+        .filter(
+            MessageVersion.clean_message_mv.isnot(None),
+            MessageVersion.clean_message_mv != "",
+        )
+    )
+
+    if run.id_ss is not None:
+        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
+
+    params = run.params_r or {}
+    if params.get("fecha_inicio"):
+        # Fuerza la hora a 00:00:00, mismo criterio que mensajes_para_run.
+        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        query = query.filter(Message.date_m >= inicio_dia)
+    if params.get("fecha_fin"):
+        # Fuerza la hora a 23:59:59.999999.
+        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        query = query.filter(Message.date_m <= fin_dia)
+
+    # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
+    # sean consistentes si la query se ejecuta dos veces en el mismo run.
+    return query.order_by(MessageVersion.id_m)
 
 
 def cobertura_preprocesamiento(
@@ -1611,6 +1874,127 @@ def guardar_versiones_mensajes(
     session.execute(stmt)
 
 
+def guardar_topicos(
+    session: Session,
+    id_r: int,
+    topicos: list[dict],
+) -> list[int]:
+    """Inserta los tópicos de un run y devuelve sus `id_dt` generados.
+
+    `topicos` es la salida de `BaseTopicModel.get_topics()`:
+        [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
+
+    Devuelve la lista de `id_dt` en el mismo orden que `topicos`, para que
+    el llamador pueda construir el mapa `topic_id_local -> id_dt` necesario
+    en `guardar_asignaciones_mensajes`.
+
+    No hace commit: el llamador agrupa estas tres funciones en una sola
+    transacción y hace commit al final.
+    """
+    ids_dt = []
+    for t in topicos:
+        palabras = [word for word, peso in t.get("words", [])]
+        nombre_concatenado = ", ".join(palabras)
+        
+        if len(nombre_concatenado) > 100:
+            nombre_concatenado = nombre_concatenado[:97] + "..."
+            
+        dt = DynamicTopic(id_r=id_r, name_dt=nombre_concatenado)
+        session.add(dt)
+        session.flush()   # obtiene id_dt sin commit
+        ids_dt.append(dt.id_dt)
+    return ids_dt
+
+
+def hilos_de_mensajes(session: Session, ids_m: list[int]) -> dict[int, int]:
+    """Mapea id_m a id_t para una lista de mensajes.
+
+    Se fracciona la lista internamente para no exceder los límites
+    de tamaño de paquete de MySQL (ej. max_allowed_packet) al armar un
+    `IN (...)` muy grande si el modelo procesó cientos de miles de textos.
+    """
+    if not ids_m:
+        return {}
+
+    resultado = {}
+    tamano_lote = 10000
+    for i in range(0, len(ids_m), tamano_lote):
+        lote_ids = ids_m[i:i + tamano_lote]
+        filas = (
+            session.query(Message.id_m, Message.id_t)
+            .filter(Message.id_m.in_(lote_ids))
+            .all()
+        )
+        resultado.update({fila.id_m: fila.id_t for fila in filas})
+    
+    return resultado
+
+
+def guardar_asignaciones_mensajes(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución documento-tópico en `message_dt`.
+
+    `asignaciones` es una lista de `(id_m, id_dt, probabilidad)`. El llamador
+    la construye a partir de la matriz P(z|d) devuelta por `transform()` y
+    el mapa `topic_id_local -> id_dt` de `guardar_topicos`.
+
+    Usa upsert (`INSERT ... ON DUPLICATE KEY UPDATE`): si el run se reintenta
+    después de un ERROR a mitad del guardado, no rompe contra la PK compuesta
+    `(id_m, id_dt)` sino que actualiza la probabilidad con el valor nuevo.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_m": id_m, "id_dt": id_dt, "probability_mdt": float(prob)}
+        for id_m, id_dt, prob in asignaciones
+    ]
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(MessageTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_mdt=stmt.inserted.probability_mdt,
+        )
+        session.execute(stmt)
+
+
+def guardar_asignaciones_hilos(
+    session: Session,
+    asignaciones: list[tuple[int, int, float]],
+) -> None:
+    """Guarda la distribución tópico-hilo en `thread_dt`.
+
+    `asignaciones` es una lista de `(id_t, id_dt, probabilidad)`. El llamador
+    calcula el promedio de `probability_mdt` de los mensajes de cada hilo y
+    lo pasa ya agregado; este CRUD solo inserta.
+
+    Usa upsert para ser seguro a reintentos, igual que
+    `guardar_asignaciones_mensajes`.
+
+    No hace commit.
+    """
+    if not asignaciones:
+        return
+
+    filas = [
+        {"id_t": id_t, "id_dt": id_dt, "probability_tdt": float(prob)}
+        for id_t, id_dt, prob in asignaciones
+    ]
+    tamano_lote = 10000
+    for i in range(0, len(filas), tamano_lote):
+        lote = filas[i:i + tamano_lote]
+        stmt = mysql_insert(ThreadTopic).values(lote)
+        stmt = stmt.on_duplicate_key_update(
+            probability_tdt=stmt.inserted.probability_tdt,
+        )
+        session.execute(stmt)
+
+
 # ============================================================
 # CONFIG — ventana de scraping
 # ============================================================
@@ -1670,26 +2054,65 @@ def config_de_scraping(session: Session) -> dict:
 
 # --- Modificación ---
 
-def avanzar_ventana(session: Session, anio: int) -> dict:
-    """Mueve la ventana e **invalida las marcas en la misma transacción**.
+def _mensaje_de_ventana(desde: int, hasta: int, piso_nuevo: int | None) -> str:
+    """Qué implica este movimiento, según hacia dónde va.
 
-    Las dos escrituras tienen que ir juntas. Si el año avanza y
-    `ventana_cambiada_en` no se actualiza, todas las marcas siguen valiendo:
-    cada hilo se saltea porque su señal no cambió, y el año nuevo no se
-    recolecta. Sin error y sin log. Por eso es una operación y no dos updates.
+    No es lo mismo saltear que volver: uno deja un hueco que nadie va a llenar,
+    el otro rehace trabajo ya hecho. El texto sale de acá y no de la API porque
+    es dominio, no presentación — la misma frase sirve para un log.
+    """
+    invalidadas = ("Todas las marcas de completitud quedaron invalidadas: la "
+                   "próxima corrida vuelve a recorrer el catálogo entero.")
 
-    Sólo se avanza de a un año. Saltear uno dejaría un hueco en el corpus, y el
-    hueco no se nota después: lo único que se vería es que ese año tiene menos
-    mensajes de los que debería.
+    if hasta == desde:
+        cuerpo = (f"La ventana sigue en {desde}: lo que se rehace es la "
+                  f"recorrida, no los mensajes. ")
+    elif hasta == desde + 1:
+        cuerpo = f"Ventana movida de {desde} a {hasta}. "
+    elif hasta > desde:
+        salteados = (f"{desde + 1} queda" if hasta == desde + 2
+                     else f"{desde + 1}–{hasta - 1} quedan")
+        cuerpo = (f"Ventana saltada de {desde} a {hasta}: {salteados} sin "
+                  f"recolectar. Ese hueco no se nota después —lo único visible es "
+                  f"que tienen menos mensajes de los que deberían—, así que "
+                  f"conviene anotarlo en algún lado. ")
+    else:
+        cuerpo = (f"Ventana vuelta de {desde} a {hasta}, un año que ya se había "
+                  f"dado por cerrado. No se sobrescribe nada: el scraper relee y "
+                  f"suma sólo lo que falta. Lo que cambia es que cualquier "
+                  f"snapshot tomado sobre {hasta} deja de representar el año "
+                  f"completo, porque lo que entre ahora queda por encima de su "
+                  f"corte. ")
+
+    piso = f" El piso del corpus bajó a {piso_nuevo}." if piso_nuevo is not None else ""
+    return cuerpo + invalidadas + piso
+
+
+def avanzar_ventana(session: Session, anio: int, forzar: bool = False) -> dict:
+    """Mueve la ventana e **invalida las marcas en la misma transacción**: si el
+    año cambia y `ventana_cambiada_en` no se actualiza, cada hilo se saltea
+    porque su señal no cambió, y el año nuevo no se recolecta. Sin error y sin
+    log.
+
+    Sin `forzar`, sólo se avanza de a un año —saltear uno deja un hueco que
+    después no se nota—. Con `forzar` esa guarda se puede saltar a propósito;
+    qué implica cada dirección (adelante, atrás, mismo año) está en el README
+    del orquestador y en el diálogo del frontend que lo pide, no acá.
+
+    Si el año forzado queda por debajo de `anio_inicio_corpus`, el piso baja con
+    él en la misma transacción: si no, `config` mentiría sobre dónde empieza el
+    corpus.
     """
     actual = int(_valor_config(session, "anio_en_curso"))
-    if anio == actual:
+
+    if anio == actual and not forzar:
         return {"anio": anio, "cambio": False}
 
-    if anio != actual + 1:
+    if anio != actual + 1 and not forzar:
         raise ValueError(
             f"La ventana está en {actual} y sólo puede avanzar a {actual + 1}. "
-            f"Saltar a {anio} dejaría un hueco en el corpus."
+            f"Saltar a {anio} dejaría un hueco en el corpus. Si es a propósito, "
+            f"mandá `forzar`."
         )
 
     momento = datetime.now()
@@ -1699,7 +2122,15 @@ def avanzar_ventana(session: Session, anio: int) -> dict:
         {Config.value_cfg: momento.isoformat(timespec="seconds")},
         synchronize_session=False)
 
-    return {"anio": anio, "cambio": True, "desde": actual, "cambiada_en": momento}
+    piso = int(_valor_config(session, "anio_inicio_corpus"))
+    piso_nuevo = anio if anio < piso else None
+    if piso_nuevo is not None:
+        session.query(Config).filter(Config.key_cfg == "anio_inicio_corpus").update(
+            {Config.value_cfg: str(piso_nuevo)}, synchronize_session=False)
+
+    return {"anio": anio, "cambio": True, "desde": actual, "cambiada_en": momento,
+            "forzado": forzar, "piso_nuevo": piso_nuevo,
+            "mensaje": _mensaje_de_ventana(actual, anio, piso_nuevo)}
 
 
 # ============================================================
@@ -1999,12 +2430,87 @@ def eliminar_pipeline(session: Session, id_pp: int):
 # SCHEDULE
 # ============================================================
 
+# A esta hora arranca el día: todo lo que quedó cerrado vuelve a READY. ERROR no,
+# que es lo que persiste una parada hasta que alguien la levante.
+HORA_RESET = time(0, 30)
+
+# Hasta cuándo tiene sentido que un job arranque, contado desde su ventana. Pasada
+# esa franja no arranca: reactivar tras una parada no relanza el día entero.
+#
+# Tiene que ser mayor que (HORA_RESET - la ventana más temprana), o ese job vence
+# antes de que el reset lo habilite y no corre nunca.
+MAX_EXECUTION_TIME = timedelta(hours=2)
+
+_UN_DIA = timedelta(days=1)
+
+
+def _desde_medianoche(hora: time) -> timedelta:
+    """La hora del día como lo que va desde medianoche hasta ella."""
+    return timedelta(hours=hora.hour, minutes=hora.minute, seconds=hora.second)
+
+
+def ultima_ventana_valida(max_execution: timedelta = MAX_EXECUTION_TIME) -> time:
+    """La hora más tardía que todavía deja entrar la franja entera en el día."""
+    total = int((_UN_DIA - max_execution).total_seconds())
+    return time(total // 3600, (total % 3600) // 60, total % 60)
+
+
+def validar_ventana(hora_inicio: time | None,
+                    max_execution: timedelta = MAX_EXECUTION_TIME,
+                    hora_reset: time = HORA_RESET) -> str | None:
+    """Por qué esta hora no sirve como ventana, o None si sirve. Detalle de los
+    dos límites en el README del orquestador.
+
+    - **La franja no cruza medianoche.** `proximo_schedule` arma el límite con
+      `ADDTIME`, que no da la vuelta al día: 23:30 con franja de dos horas da
+      `25:30:00`, que MariaDB acepta pero `CURTIME()` nunca alcanza. El job
+      queda elegible sólo hasta las 23:59:59. Sin error y sin log.
+    - **La franja tiene que sobrevivir al reset.** Un job con ventana anterior a
+      `hora_reset` recién vuelve a READY a esa hora; si ya venció, no corre
+      nunca. No pasa con los valores de hoy, pero se enciende si alguien mueve
+      el reset.
+
+    Devuelve texto y no lanza: quien llama decide si es un 400, una advertencia
+    o una línea de log.
+    """
+    if hora_inicio is None:
+        return None
+
+    inicio = _desde_medianoche(hora_inicio)
+
+    if inicio + max_execution > _UN_DIA:
+        quedan = int((_UN_DIA - inicio).total_seconds()) // 60
+        franja = int(max_execution.total_seconds()) // 60
+        return (
+            f"Una ventana a las {hora_inicio.strftime('%H:%M')} no entra en el día: "
+            f"la franja termina después de medianoche y CURTIME() nunca pasa de "
+            f"23:59:59, así que el job podría arrancar sólo durante {quedan} min "
+            f"en vez de {franja}. La hora más tardía posible es "
+            f"{ultima_ventana_valida(max_execution).strftime('%H:%M')}."
+        )
+
+    reset = _desde_medianoche(hora_reset)
+    if inicio < reset and inicio + max_execution <= reset:
+        return (
+            f"Una ventana a las {hora_inicio.strftime('%H:%M')} vence antes del "
+            f"reset de las {hora_reset.strftime('%H:%M')}, que es cuando el job "
+            f"vuelve a READY: no llegaría a arrancar nunca."
+        )
+
+    return None
+
+
 # --- Lectura ---
 
 def listar_schedules(session: Session):
     """
     Todos los schedules registrados, junto con el nombre de la red social
     a la que pertenecen.
+
+    Ordenados por hora de ventana y no por id: es el orden real en que corren,
+    porque `proximo_schedule` elige por esa misma columna. El desempate por
+    `id_schedule` no es de adorno — dos jobs a la misma hora quedarían en orden
+    indefinido entre consultas, y el frontend usa el id como key de sus botones.
     """
     return (
         session.query(
@@ -2018,7 +2524,7 @@ def listar_schedules(session: Session):
             Schedule.status_s,
         )
         .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
-        .order_by(Schedule.id_schedule)
+        .order_by(Schedule.window_start_time_s, Schedule.id_schedule)
         .all()
     )
 
@@ -2077,7 +2583,13 @@ def proximo_schedule(session: Session, max_execution: timedelta):
     limite = func.addtime(Schedule.window_start_time_s, _como_time(max_execution))
     return (
         session.query(Schedule)
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
         .filter(
+            # La red retirada gana sobre el schedule habilitado. Son dos
+            # decisiones de distinto nivel —"esta red no se recolecta más" contra
+            # "este job está pausado"— y la de arriba no se puede dejar colgando
+            # de que alguien se acuerde de pausar todos sus jobs.
+            SocialMedia.enabled_sm.is_(True),
             Schedule.enabled_s.is_(True),
             Schedule.status_s == "READY",
             func.curtime() >= Schedule.window_start_time_s,
@@ -2086,6 +2598,55 @@ def proximo_schedule(session: Session, max_execution: timedelta):
         .order_by(Schedule.window_start_time_s)
         .first()
     )
+
+def solapamientos(session: Session,
+                  max_execution: timedelta = MAX_EXECUTION_TIME) -> list[dict]:
+    """Pares de schedules habilitados cuyas ventanas quedan demasiado juntas.
+
+    Con un worker único, dos jobs nunca se pisan: el segundo espera a que
+    termine el primero. Lo que pierde es franja — si el primero usa toda la
+    suya, al segundo le queda exactamente el hueco entre las dos ventanas.
+    Informa y no bloquea: es el peor caso, no la regla, y hay configuraciones
+    ajustadas que son deliberadas.
+
+    Comparar cada uno contra el anterior alcanza: los huecos se suman, así que
+    un par no consecutivo demasiado cerca ya sale reportado por el consecutivo
+    que tienen en el medio.
+    """
+    filas = (
+        session.query(
+            Schedule.id_schedule,
+            SocialMedia.name_sm.label("red_social"),
+            Schedule.service_s,
+            Schedule.window_start_time_s,
+        )
+        .join(SocialMedia, SocialMedia.id_sm == Schedule.id_sm)
+        .filter(Schedule.enabled_s.is_(True))
+        .order_by(Schedule.window_start_time_s, Schedule.id_schedule)
+        .all()
+    )
+
+    franja_min = int(max_execution.total_seconds()) // 60
+    avisos = []
+    for previo, actual in zip(filas, filas[1:]):
+        hueco = _desde_medianoche(actual.window_start_time_s) - _desde_medianoche(previo.window_start_time_s)
+        if hueco >= max_execution:
+            continue
+        hueco_min = int(hueco.total_seconds()) // 60
+        avisos.append({
+            "ids": [previo.id_schedule, actual.id_schedule],
+            "hueco_min": hueco_min,
+            "franja_min": franja_min,
+            "mensaje": (
+                f"«{actual.service_s}» ({actual.window_start_time_s.strftime('%H:%M')}) "
+                f"abre a {hueco_min} min de «{previo.service_s}» "
+                f"({previo.window_start_time_s.strftime('%H:%M')}). Con un solo "
+                f"worker, si el primero usa toda su franja al segundo le quedan "
+                f"esos {hueco_min} min en vez de {franja_min}."
+            ),
+        })
+    return avisos
+
 
 # --- Creación ---
 
@@ -2213,6 +2774,39 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
     )
 
 
+# --- Borrado ---
+
+def borrar_schedule(session: Session, id_schedule: int) -> None:
+    """Baja de un schedule. No hace commit.
+
+    Ninguna tabla lo referencia, así que no arrastra corpus. Los logs de sus
+    corridas quedan en el volumen: la API los monta en sólo lectura y siguen
+    siendo el historial de lo que pasó.
+
+    RUNNING y ERROR lo impiden — el motivo de cada uno va en el mensaje de la
+    excepción, no acá.
+    """
+    fila = session.get(Schedule, id_schedule)
+    if fila is None:
+        raise LookupError(f"No existe el schedule {id_schedule}")
+
+    if fila.status_s == "RUNNING":
+        raise ValueError(
+            f"El schedule {id_schedule} está corriendo ahora mismo. Borrarlo "
+            f"dejaría la corrida sin dónde cerrar. Esperá a que termine."
+        )
+
+    if fila.status_s == "ERROR":
+        raise ValueError(
+            f"El schedule {id_schedule} está en ERROR, que es lo que mantiene "
+            f"detenido al orquestador hasta que alguien revise qué pasó. "
+            f"Borrarlo levantaría la parada sin esa revisión: reactivalo "
+            f"primero y después borralo."
+        )
+
+    session.delete(fila)
+
+
 # ============================================================
 # MODEL
 # ============================================================
@@ -2222,6 +2816,143 @@ def cerrar_schedule(session: Session, id_schedule: int, estado: str) -> None:
 def listar_modelos(session: Session):
     """Modelos de tópicos disponibles."""
     return session.query(Model).order_by(Model.id_mdl).all()
+
+# --- Creación ---
+
+def crear_modelo(
+    session: Session,
+    name_mdl: str,
+    desc_mdl: str | None,
+    params_mdl: dict,
+    trainable_mdl: bool = True
+):
+    """Alta de un nuevo modelo base (algoritmo)."""
+    nuevo = Model(
+        name_mdl=name_mdl,
+        desc_mdl=desc_mdl,
+        params_mdl=params_mdl,
+        trainable_mdl=trainable_mdl
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+# --- Modificación ---
+
+def actualizar_modelo(session: Session, id_mdl: int, **campos):
+    """
+    Actualiza los campos indicados de un modelo base.
+    Devuelve el objeto actualizado, o None si no existe.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+    campos_permitidos = {"name_mdl", "desc_mdl", "params_mdl", "trainable_mdl"}
+    for campo, valor in campos.items():
+        if campo in campos_permitidos:
+            setattr(modelo, campo, valor)
+    session.flush()
+    return modelo
+
+# --- Borrado ---
+
+def eliminar_modelo(session: Session, id_mdl: int):
+    """
+    Borra un modelo base del catálogo. Lanza ValueError si el modelo está en uso
+    por alguna instancia.
+    Devuelve el objeto borrado, o None si no existía.
+    """
+    modelo = session.query(Model).filter(Model.id_mdl == id_mdl).one_or_none()
+    if modelo is None:
+        return None
+        
+    en_uso = session.query(ModelInstance).filter(ModelInstance.id_mdl == id_mdl).count()
+    if en_uso:
+        raise ValueError(
+            f"El modelo {id_mdl} está en uso por {en_uso} instancia(s); "
+            "elimina las instancias primero."
+        )
+        
+    session.delete(modelo)
+    session.flush()
+    return modelo
+
+
+# ============================================================
+# MODEL INSTANCE
+# ============================================================
+
+# --- Lectura ---
+
+def listar_model_instances(session: Session):
+    """Todas las instancias de modelos, con su modelo base asociado y la lista de runs."""
+    return (
+        session.query(ModelInstance)
+        .options(
+            joinedload(ModelInstance.model_1),
+            joinedload(ModelInstance.runs_n)
+        )
+        .order_by(ModelInstance.id_mi.desc())
+        .all()
+    )
+
+# --- Creación ---
+
+def crear_model_instance(
+    session: Session,
+    id_mdl: int,
+    name_mi: str,
+    params_mi: dict | None = None
+):
+    """Alta de una nueva instancia de modelo con sus hiperparámetros."""
+    nuevo = ModelInstance(
+        id_mdl=id_mdl,
+        name_mi=name_mi,
+        params_mi=params_mi,
+    )
+    session.add(nuevo)
+    session.flush()
+    return nuevo
+
+# --- Modificación ---
+
+def modificar_model_instance(
+    session: Session,
+    id_mi: int,
+    name_mi: str | None = None,
+    params_mi: dict | None = None
+):
+    """Actualiza el nombre y/o hiperparámetros de una instancia existente."""
+    inst = session.query(ModelInstance).filter_by(id_mi=id_mi).first()
+    if not inst:
+        return None
+        
+    if name_mi is not None:
+        inst.name_mi = name_mi
+    if params_mi is not None:
+        inst.params_mi = params_mi
+        
+    session.flush()
+    return inst
+
+# --- Borrado ---
+
+def borrar_model_instance(session: Session, id_mi: int):
+    """Elimina una instancia, siempre que no esté siendo usada en un Run."""
+    inst = session.query(ModelInstance).filter_by(id_mi=id_mi).first()
+    if not inst:
+        return None
+        
+    en_uso = session.query(Run).filter(Run.id_mi == id_mi).count()
+    if en_uso:
+        raise ValueError(
+            f"La instancia {id_mi} está en uso por {en_uso} run(s). "
+            "Elimina las corridas primero."
+        )
+        
+    session.delete(inst)
+    session.flush()
+    return inst
 
 
 # ============================================================
@@ -2235,7 +2966,8 @@ def _run_con_nombres(session: Session):
     `joinedload` cada fila dispararía cuatro consultas más."""
     return session.query(Run).options(
         joinedload(Run.preprocessing_pipeline_1),
-        joinedload(Run.model_1),
+        # model_instance_1 → model_1 para llegar al nombre del modelo base
+        joinedload(Run.model_instance_1),
         joinedload(Run.snapshot_1),
         joinedload(Run.user_1),
     )
@@ -2266,11 +2998,12 @@ def proximo_run(session: Session):
 def crear_run(
     session: Session,
     id_pp: int,
-    id_mdl: int | None = None,
+    id_mi: int | None = None,
     id_ss: int | None = None,
     id_u: int | None = None,
     desc_r: str | None = None,
     params_r: dict | None = None,
+    is_training_r: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
@@ -2279,11 +3012,12 @@ def crear_run(
     """
     nuevo = Run(
         id_pp=id_pp,
-        id_mdl=id_mdl,
+        id_mi=id_mi,
         id_ss=id_ss,
         id_u=id_u,
         desc_r=desc_r,
         params_r=params_r,
+        is_training_r=is_training_r,
     )
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit

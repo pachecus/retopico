@@ -1,8 +1,10 @@
-# Las de db_manager se instalan aparte, desde lib/db_manager/requirements.txt
-# (ver el Dockerfile).
+# Las de db_manager y las de lib/scrapers se instalan aparte, desde sus propios
+# requirements.txt (ver el Dockerfile).
 #
-# Acá van las de los scrapers de `lib/scrapers`. Versiones fijas, mismo criterio
-# que db_manager: un build dentro de seis meses tiene que dar lo mismo.
+# Acá van las de las *fuentes*: lo que cada red necesita para hablar con su API o
+# su HTML. Lo que es de `lib/scrapers` como librería —el detector de idioma— vive
+# en `lib/scrapers/requirements.txt`. Versiones fijas, mismo criterio que
+# db_manager: un build dentro de seis meses tiene que dar lo mismo.
 
 # YouTube. `httplib2` la arrastra google-api-python-client, pero se declara
 # igual porque el scraper la importa directo para ponerle timeout al socket:

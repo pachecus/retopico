@@ -111,6 +111,21 @@ def prefijo_schedule(id_schedule: int) -> str:
     return f"schedule_{id_schedule}_"
 
 
+# El mismo formato que arma `nombre_corrida_schedule`, leído al revés.
+_CORRIDA_SCHEDULE = re.compile(r"^schedule_(\d+)_\d{8}_\d{6}$")
+
+
+def id_de_schedule(nombre: str) -> int | None:
+    """De qué schedule es esta corrida, o None si el nombre no tiene esa forma.
+
+    Anclada y con la fecha adentro a propósito. Un `split("_")` daría por buena
+    cualquier cosa que empiece con `schedule_` y la atribuiría a un id que nadie
+    creó nunca, que es peor que no reconocerla.
+    """
+    coincide = _CORRIDA_SCHEDULE.match(nombre)
+    return int(coincide.group(1)) if coincide else None
+
+
 # ── Lectura (la usa la API) ──────────────────────────────────────────────────
 
 def listar_logs(area: str, prefijo: str | None = None) -> list[str]:

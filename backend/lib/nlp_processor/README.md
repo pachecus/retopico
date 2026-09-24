@@ -1,70 +1,36 @@
 # nlp_processor
 
-**Pendiente.** Librería, no contenedor: la importa `orchestrators/processing`.
+Librería matemática pura encargada de la implementación de los modelos de generación de tópicos (por ejemplo, BTM, BERTopic, LDA) bajo la interfaz unificada `BaseTopicModel`.
 
-Se encarga de la limpieza de texto, los embeddings y la generación de tópicos.
+## Diseño y Desacoplamiento
 
-## Dónde encaja
+- Esta librería **NO** interactúa directamente con la base de datos (MariaDB) ni con SQLAlchemy.
+- Opera exclusivamente con estructuras de datos en memoria (listas, arrays de NumPy, DataFrames, diccionarios).
+- La extracción de datos desde la BD, el filtrado (por ejemplo, mediante un snapshot de mensajes y fechas) y la persistencia de los resultados generados por el modelo son responsabilidad del orquestador (`backend/orchestrators/processing/`).
 
-`orchestrators/processing` ya tiene el ciclo entero: consume la tabla `run` como
-cola, toma la primera corrida en `READY`, la marca `RUNNING` y la cierra con su
-resultado. Lo único que falta es el ejecutor — hoy es un stub que loguea y
-espera cinco segundos.
+## Arquitectura
 
-Cuando esta librería exista, ese ejecutor va a despachar según lo que traiga el
-run:
+El paquete exporta principalmente:
 
-| | |
-|---|---|
-| `id_mdl IS NULL` | corrida de sólo preprocesamiento |
-| `id_mdl` con valor | corrida de modelo |
-| `id_ss` | contra qué snapshot corre; en NULL, contra todo el corpus |
-| `params_r` | el resto de la configuración, incluido el rango de fechas |
+- **`BaseTopicModel`**: Clase abstracta que define la interfaz que deben cumplir todos los modelos.
+- **`BTMModel`**: Implementación de Biterm Topic Model optimizada para textos cortos.
+- **`obtener_clase`**: Función para instanciar dinámicamente un modelo dado su nombre registrado.
+- **`MODELOS`**: Diccionario de registro de clases de modelos disponibles.
 
-El filtro del snapshot (`WHERE id_m <= max_id_m_ss`) todavía no está escrito en
-`crud.py`: se suma cuando haya un ejecutor que lo llame.
+*(Nota: Todo lo relacionado a los pipelines de limpieza de texto está en su propia librería y documentado en `backend/lib/preprocessing/README.md`)*.
 
-## Cómo se modela el preprocesamiento
+## Registro de Modelos
 
-El schema dejó de tener una única "versión de stop words" opaca. Ahora son tres
-tablas:
+Se deja una serie de inserts para agregar los modelos base a la BD:
 
-| Tabla | Qué guarda |
-|---|---|
-| `preprocessing` | Catálogo de pasos, versionados de a uno. `params_p` (JSON) lleva lo que ese paso necesita para correr. |
-| `preprocessing_pipeline` | Una composición nombrada de pasos. Es una receta. |
-| `pipeline_sequence` | Qué pasos tiene cada receta y en qué orden (`order_ps`). |
+- **BTM** (Biterm Topic Model).
 
-Un mismo paso entra en varios pipelines sin duplicar sus parámetros. Si cambia
-la configuración de un paso, se crea uno nuevo con otra `version_p` en vez de
-pisar el anterior: así las corridas viejas siguen apuntando al que realmente
-usaron.
-
-`message_versions.id_pp` dice con qué pipeline se generó cada texto limpio, y
-`run.id_pp` con cuál corrió cada ejecución del modelo.
-
-## Tapón conocido
-
-**Las listas de palabras siguen fuera de la base.** El modelo nuevo versiona la
-*configuración* del preprocesamiento, no su contenido: `params_p` guarda la
-referencia al diccionario, no el diccionario. Antes de la primera corrida en
-serio hay que definir dónde viven esos archivos y cómo se anclan desde
-`params_p` — con una versión, un hash o un commit. Si `params_p` apunta a un
-archivo que cambia sin dejar rastro, dos corridas con el mismo `id_pp` dejan de
-ser comparables y nada en la base lo indica.
-
-## Escala
-
-Hay **12.506.371** mensajes y solo 152.313 versiones limpias, todas provenientes
-de una limpieza anterior al versionado (el pipeline `legacy-preclean`, cuyos
-pasos y parámetros no quedaron documentados). Ningún embedding está calculado
-todavía.
-
-La primera pasada no es un trabajo nocturno, es un backfill.
-
-## Al escribir versiones nuevas
-
-`message_versions.date_mv` registra cuándo se procesó **ese** mensaje con **ese**
-pipeline, y es lo que usa `crud._ultima_version_limpia()` para resolver cuál es
-la versión más reciente. La fecha no puede salir del pipeline: el mismo pipeline
-se aplica a distintos conjuntos de mensajes en distintos momentos.
+```sql
+INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
+VALUES (
+    'BTM',
+    '{"type": "object", "properties": {"num_topics": {"type": "integer", "title": "Cantidad de Tópicos (K)", "description": "Número de tópicos a extraer del corpus.", "default": 20, "minimum": 1, "nullable": false}, "alpha": {"type": "number", "title": "Alpha (Prior de Tópicos)", "description": "Hiperparámetro de Dirichlet para la distribución tópico-documento.", "minimum": 0.0, "nullable": true}, "beta": {"type": "number", "title": "Beta (Prior de Palabras)", "description": "Hiperparámetro de Dirichlet para la distribución palabra-tópico.", "default": 0.01, "minimum": 0.0, "nullable": false}, "iterations": {"type": "integer", "title": "Iteraciones del Muestreo (Gibbs)", "description": "Número de iteraciones de Gibbs Sampling.", "default": 1000, "minimum": 1, "nullable": false}, "top_words_m": {"type": "integer", "title": "Top Words (M)", "description": "Número de palabras top por tópico para cálculos internos de bitermplus.", "default": 20, "minimum": 1, "nullable": false}, "seed": {"type": "integer", "title": "Semilla Random", "description": "Semilla aleatoria para reproducibilidad.", "default": 42, "nullable": true}}, "required": ["num_topics", "beta", "iterations", "top_words_m"]}',
+    'Biterm Topic Model - Optimizado para inferencia en textos cortos',
+    1
+);
+```

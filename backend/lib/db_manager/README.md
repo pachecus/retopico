@@ -86,9 +86,17 @@ pip install -r requirements.txt
 Se invocan como módulos desde `backend/`, porque `db_manager` es un paquete:
 
 ```bash
-python -m lib.db_manager.menu      # explorar la base
-python -m lib.db_manager.backup    # backups: generar, restaurar, listar, borrar
+python -m lib.db_manager.menu       # explorar la base
+python -m lib.db_manager.backup     # backups: generar, restaurar, listar, borrar
+python -m lib.db_manager.corpus_io  # pasar el corpus a otra base
 ```
+
+`corpus_io` mueve el corpus entre bases: la máquina que scrapea exporta un
+`.zip` anclado a un snapshot, y cada quien lo importa en la suya. El import es un
+upsert por clave primaria que no renumera, no borra y no toca las tablas de
+análisis, así que los `run` de quien importa siguen en pie.
+
+**Cómo se usa, de los dos lados, y por qué es seguro: [`corpus_io.md`](corpus_io.md).**
 
 ## Flujo normal de trabajo (cada vez que cambiás models.py)
 

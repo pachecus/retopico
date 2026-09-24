@@ -10,3 +10,5 @@ PyYAML==6.0.2
 # python-multipart: lo necesita FastAPI/Starlette para parsear el `UploadFile`
 # de POST /runs/{id_r}/importar (no se importa directo en el código).
 python-multipart==0.0.20
+# jsonschema: valida los parámetros de modelos y model instances
+jsonschema==4.20.0
