@@ -63,6 +63,11 @@ LOTE = 5_000
 
 MANIFIESTO = "manifiesto.json"
 
+# Dónde caen los exports cuando no se pasa --salida. Al lado del módulo y no en el
+# directorio actual: así queda en el mismo lugar se invoque desde donde se invoque
+# (host o contenedor, que ve `lib/` por bind mount), igual que los backups.
+EXPORT_DIR = Path(__file__).resolve().parent / "exports"
+
 
 def _n(valor) -> str:
     """Un entero con puntos de millar. Se formatea el número y no la frase: un
@@ -136,7 +141,8 @@ def exportar(id_ss: int, desde_ss: int | None = None,
         modo = "completo" if desde_ss is None else "incremental"
 
         if destino is None:
-            destino = Path(f"corpus_ss{id_ss}_{datetime.now():%Y%m%d_%H%M%S}.zip")
+            EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+            destino = EXPORT_DIR / f"corpus_ss{id_ss}_{datetime.now():%Y%m%d_%H%M%S}.zip"
 
         filas_por_tabla = {}
         print(f"Exportando hasta id_m={_n(hasta_id)} "
@@ -324,7 +330,7 @@ def main() -> None:
     exp.add_argument("--desde", type=int, default=None,
                      help="snapshot anterior: manda sólo los mensajes nuevos")
     exp.add_argument("--salida", type=Path, default=None,
-                     help="ruta del zip (default: corpus_ssN_<fecha>.zip)")
+                     help="ruta del zip (default: exports/corpus_ssN_<fecha>.zip)")
 
     imp = sub.add_parser("importar", help="mete el corpus de un .zip en esta base")
     imp.add_argument("archivo", type=Path)

@@ -32,7 +32,9 @@ base. De ahí sale todo lo demás.
 
 1. **Creá el snapshot** del corte que querés repartir. Desde el frontend, en la
    pestaña Snapshots. Tarda unos segundos porque cuenta el corpus entero.
-2. **Exportá** con ese número de snapshot. Sale un `.zip` en el directorio actual.
+2. **Exportá** con ese número de snapshot. El `.zip` cae en
+   `backend/lib/db_manager/exports/`, que git ignora. Con `--salida` elegís otra
+   ruta.
 3. **Pasá el archivo** por donde pasás archivos: drive, pendrive, lo que sea. No
    va por el sistema — más abajo está el por qué.
 
