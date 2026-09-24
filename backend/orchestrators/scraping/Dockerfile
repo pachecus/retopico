@@ -14,6 +14,12 @@ RUN pip install --no-cache-dir -r lib-requirements.txt -r requirements.txt
 # scraper no tiene por que volver a bajar 400 MB de Chromium.
 RUN playwright install --with-deps chromium
 
+# Las de `lib/scrapers` van DESPUES de Chromium, y no arriba junto a las otras,
+# por el mismo motivo que esa capa existe: sumarlas al pip de arriba invalidaria
+# la capa del navegador y cada cambio volveria a bajar los 400 MB.
+COPY lib/scrapers/requirements.txt lib-scrapers-requirements.txt
+RUN pip install --no-cache-dir -r lib-scrapers-requirements.txt
+
 COPY lib/ ./lib/
 COPY orchestrators/scraping/ ./
 
