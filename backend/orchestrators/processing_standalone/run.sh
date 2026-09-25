@@ -16,8 +16,8 @@
 #     sintaxis de 3.9/3.10+).
 #   - Con SINGULARITY_IMAGE=/ruta/a/python311.sif: arma el venv y corre todo
 #     adentro de esa imagen (alternativa que sugieren las reglas del cluster
-#     cuando compilar una versión propia es muy difícil). Ver
-#     setup-cluster.md para cómo bajar la imagen con `singularity pull`.
+#     cuando compilar una versión propia es muy difícil). Ver README.md para
+#     cómo bajar la imagen con `singularity pull`.
 #
 # SINGULARITY_ARGS (opcional): argumentos extra para `singularity exec`, por
 # ejemplo binds adicionales ("--bind /otro/disco:/otro/disco"). Se expande
@@ -26,6 +26,12 @@
 # LOGS_DIR (opcional): dónde `lib.joblog.JobLog` escribe los `.jsonl` de la
 # corrida. Default: "<esta carpeta>/logs". El default de la librería
 # ("/app/logs") es de Docker y no sirve acá — ver más abajo.
+#
+# NOTIFICAR_A (opcional): dirección de correo. Si está, se manda un correo al
+# arrancar (datos del job de SLURM + la configuración del pipeline) y otro al
+# terminar (resultado, resumen de la corrida, datos de SLURM y la
+# configuración). Usa el comando `mail` (o `sendmail`) del nodo; si no hay
+# ninguno, se avisa en el log y la corrida sigue igual.
 #
 # Este script NO crea ni instala el virtualenv por su cuenta como parte de
 # una corrida normal. Según las reglas del cluster, un entorno virtual se
@@ -38,13 +44,24 @@
 #        ./run.sh --setup
 #        # o, con Singularity:
 #        SINGULARITY_IMAGE="${HOME}/proyect/python311.sif" ./run.sh --setup
+#        # con los pasos pesados (llm_process, gemma_local, gemini_api,
+#        # lemmatize con stanza) y bajando de antemano los modelos a usar:
+#        ./run.sh --setup --con-llm --modelos-hf "Qwen/Qwen2.5-1.5B-Instruct BSC-LT/salamandra-2b-instruct"
+#
+#      El setup es el único momento con salida a internet garantizada, así
+#      que ahí se descarga todo lo que los pasos necesitan (modelo de spaCy,
+#      diccionario de autocorrect, modelos de stanza y de HuggingFace). Las
+#      corridas después trabajan sin red (HF_HUB_OFFLINE=1).
 #
 #   2) Corrida real (normalmente vía sbatch, pero también sirve interactivo):
 #        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
 #        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv --batch-size 5000
+#        # continuar una corrida que se cortó (tiempo límite, scancel):
+#        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv --reanudar
 #
-# También acepta los tres primeros por variable de entorno (útil para un job
-# de cluster que no arma una línea de comandos):
+# También acepta por variable de entorno INPUT_CSV, CONFIG_FILE, OUTPUT_CSV,
+# BATCH_SIZE y REANUDAR=1 (útil para un job de cluster que no arma una línea
+# de comandos):
 #   INPUT_CSV=mensajes.csv CONFIG_FILE=pipeline.yaml OUTPUT_CSV=procesado.csv ./run.sh
 #
 # Un flag explícito siempre pisa a la variable de entorno equivalente.
@@ -64,6 +81,7 @@ BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
 VENV_DIR="${SCRIPT_DIR}/.venv"
 SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
 SINGULARITY_ARGS="${SINGULARITY_ARGS:-}"
+NOTIFICAR_A="${NOTIFICAR_A:-}"
 
 # lib.joblog.JobLog escribe en $LOGS_DIR/<area>/<nombre>.jsonl, con default
 # "/app/logs" (ver lib/joblog/jsonl.py) — un default pensado para el
@@ -72,6 +90,13 @@ SINGULARITY_ARGS="${SINGULARITY_ARGS:-}"
 # filesystem de la imagen se monta de solo lectura). Si no viene seteada por
 # variable de entorno, la mandamos a una carpeta propia del proyecto.
 LOGS_DIR="${LOGS_DIR:-${SCRIPT_DIR}/logs}"
+
+# Dónde quedan los modelos que se bajan en el setup. Dentro de esta carpeta
+# (y no en ~/.cache, el default de las librerías) para que setup y corridas
+# usen siempre el mismo lugar, se vea a simple vista qué hay descargado y se
+# pueda borrar junto con el venv. Singularity hereda estas variables.
+export HF_HOME="${HF_HOME:-${SCRIPT_DIR}/.cache/huggingface}"
+export STANZA_RESOURCES_DIR="${STANZA_RESOURCES_DIR:-${SCRIPT_DIR}/.cache/stanza}"
 
 log() {
     # Mismo estilo que main.py del orquestador real: "[YYYY-MM-DD HH:MM:SS] ...".
@@ -123,8 +148,30 @@ require_interactive_job() {
 }
 
 # ── Setup: crear el virtualenv e instalar dependencias (solo interactivo) ──
+# Las descargas de datos/modelos son "best effort": si una falla (por
+# ejemplo, el servidor de autocorrect caído) se avisa al final y el setup
+# sigue, porque cada una sólo hace falta para los pipelines que usan ese
+# paso. Lo que sí corta el setup es no poder instalar las dependencias.
+SETUP_AVISOS=()
+
+descarga_opcional() {
+    local descripcion="$1"
+    shift
+    log "descargando: ${descripcion}"
+    if "$@"; then
+        log "ok: ${descripcion}"
+    else
+        log "aviso: falló la descarga de ${descripcion}"
+        SETUP_AVISOS+=("${descripcion}")
+    fi
+}
+
 run_setup() {
     require_interactive_job
+
+    if [[ -n "${MODELOS_HF}" && ${CON_LLM} -eq 0 ]]; then
+        fail "--modelos-hf necesita --con-llm (los modelos de HuggingFace se usan con transformers, que sólo se instala con --con-llm)."
+    fi
 
     if [[ -d "${VENV_DIR}" ]]; then
         log "el virtualenv ya existe en ${VENV_DIR}, no se recrea (borralo a mano primero si querés uno limpio, por ejemplo si cambiaste de SINGULARITY_IMAGE)"
@@ -133,7 +180,7 @@ run_setup() {
         singularity exec ${SINGULARITY_ARGS} "${SINGULARITY_IMAGE}" python3 -m venv "${VENV_DIR}"
     else
         command -v virtualenv-3 >/dev/null 2>&1 \
-            || fail "no se encontró 'virtualenv-3' en el PATH, y no seteaste SINGULARITY_IMAGE como alternativa. Revisá 'module avail python' o usá Singularity (ver setup-cluster.md)."
+            || fail "no se encontró 'virtualenv-3' en el PATH, y no seteaste SINGULARITY_IMAGE como alternativa. Revisá 'module avail python' o usá Singularity (ver README.md)."
         log "creando virtualenv en ${VENV_DIR} con virtualenv-3"
         virtualenv-3 "${VENV_DIR}"
     fi
@@ -141,18 +188,196 @@ run_setup() {
     log "confirmando versión de Python del venv"
     run_python --version
 
-    # Solo lo que necesita lib/preprocessing (pyspellchecker, autocorrect) más
-    # lo propio de este ejecutor (PyYAML). Nada de lib/db_manager ni de
-    # scraping: el cluster no levanta esa infraestructura.
+    # Solo lo que necesita lib/preprocessing más lo propio de este ejecutor
+    # (PyYAML). Nada de lib/db_manager ni de scraping: el cluster no levanta
+    # esa infraestructura.
     log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
     run_python -m pip install --quiet --upgrade pip
     run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
     run_python -m pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
 
-    log "setup terminado OK. Ya podés lanzar corridas (por sbatch o interactivas) con --input/--config/--output."
+    # Modelo de spaCy para `lemmatize` con libreria "spacy". No se instala
+    # con requirements.txt porque spaCy lo distribuye aparte.
+    descarga_opcional "modelo de spaCy es_core_news_sm" \
+        run_python -m spacy download es_core_news_sm
+
+    # autocorrect guarda el diccionario de español adentro del paquete
+    # (dentro del venv) la primera vez que se instancia; hacerlo acá evita
+    # que lo intente en el job batch, donde puede no haber red.
+    descarga_opcional "diccionario de autocorrect (es)" \
+        run_python -c "from autocorrect import Speller; Speller(lang='es')"
+
+    if [[ ${CON_LLM} -eq 1 ]]; then
+        # torch desde el índice de sólo CPU: el de PyPI para Linux trae CUDA
+        # y pesa varios GB más, y el proyecto no usa GPU.
+        log "instalando torch (sólo CPU) y dependencias de LLM"
+        run_python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+        run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements-llm.txt"
+
+        mkdir -p "${STANZA_RESOURCES_DIR}"
+        descarga_opcional "modelo de stanza (es)" \
+            run_python -c "import os, stanza; stanza.download('es', model_dir=os.environ['STANZA_RESOURCES_DIR'], processors='tokenize,mwt,pos,lemma')"
+
+        # Gemma y otros modelos gated necesitan HF_TOKEN exportado en la
+        # sesión del setup (ver .env.example en la raíz del repo).
+        local modelo
+        for modelo in ${MODELOS_HF}; do
+            descarga_opcional "modelo de HuggingFace ${modelo}" \
+                run_python -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" "${modelo}"
+        done
+    fi
+
+    log "modelos y datos descargados en ${SCRIPT_DIR}/.cache y en el venv"
+    if [[ ${#SETUP_AVISOS[@]} -gt 0 ]]; then
+        log "setup terminado CON AVISOS. Falló la descarga de: ${SETUP_AVISOS[*]}. Los pasos que dependen de eso van a fallar en la prueba de arranque de cada corrida; se puede reintentar corriendo el setup de nuevo."
+    else
+        log "setup terminado OK. Ya podés lanzar corridas (por sbatch o interactivas) con --input/--config/--output."
+    fi
     if [[ -n "${SINGULARITY_IMAGE}" ]]; then
         log "recordá exportar la misma SINGULARITY_IMAGE (${SINGULARITY_IMAGE}) al correr el job real."
     fi
+}
+
+# ── Correos de inicio y fin ──────────────────────────────────────────────────
+# Complementan a los de SLURM (`#SBATCH --mail-type`), que sólo traen el
+# asunto. Todo es best effort: si el nodo no puede mandar correo, se avisa y
+# la corrida sigue — un correo nunca tiene que hacer fallar un backfill.
+
+enviar_correo() {
+    local asunto="$1" archivo_cuerpo="$2"
+    [[ -n "${NOTIFICAR_A}" ]] || return 0
+
+    if command -v mail >/dev/null 2>&1; then
+        if mail -s "${asunto}" "${NOTIFICAR_A}" < "${archivo_cuerpo}"; then
+            log "correo enviado a ${NOTIFICAR_A}: ${asunto}"
+            return 0
+        fi
+    else
+        local sendmail_bin
+        sendmail_bin="$(command -v sendmail || true)"
+        # sendmail suele estar en /usr/sbin, que no siempre está en el PATH.
+        if [[ -z "${sendmail_bin}" && -x /usr/sbin/sendmail ]]; then
+            sendmail_bin=/usr/sbin/sendmail
+        fi
+        if [[ -n "${sendmail_bin}" ]] && {
+            printf 'To: %s\nSubject: %s\nContent-Type: text/plain; charset=UTF-8\n\n' "${NOTIFICAR_A}" "${asunto}"
+            cat "${archivo_cuerpo}"
+        } | "${sendmail_bin}" -t; then
+            log "correo enviado a ${NOTIFICAR_A}: ${asunto}"
+            return 0
+        fi
+    fi
+    log "aviso: no se pudo mandar el correo a ${NOTIFICAR_A} (no hay 'mail' ni 'sendmail' en este nodo, o falló el envío). La corrida sigue igual."
+    return 0
+}
+
+# "12345" o "12345_28" (job de un array), para asuntos y nombres de archivo.
+id_job() {
+    if [[ -n "${SLURM_ARRAY_JOB_ID:-}" ]]; then
+        printf '%s_%s' "${SLURM_ARRAY_JOB_ID}" "${SLURM_ARRAY_TASK_ID}"
+    else
+        printf '%s' "${SLURM_JOB_ID:-local}"
+    fi
+}
+
+nombre_pipeline() {
+    # Lectura aproximada de `pipeline.name` sin depender de Python: la
+    # primera línea "name: ..." del YAML, sin comillas.
+    local nombre
+    nombre="$(sed -n 's/^[[:space:]]*name:[[:space:]]*//p' "${CONFIG_FILE}" | head -n 1 | tr -d "\"'\r")"
+    printf '%s' "${nombre:-$(basename "${CONFIG_FILE}")}"
+}
+
+bloque_slurm() {
+    echo "== SLURM =="
+    if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+        echo "(no corre dentro de un job de SLURM)"
+        return
+    fi
+    echo "Job:              $(id_job) (id interno ${SLURM_JOB_ID})"
+    echo "Nombre del job:   ${SLURM_JOB_NAME:-?}"
+    echo "Nodo:             ${SLURMD_NODENAME:-$(hostname)}"
+    echo "Partición / QOS:  ${SLURM_JOB_PARTITION:-?} / ${SLURM_JOB_QOS:-?}"
+    echo "CPUs por tarea:   ${SLURM_CPUS_PER_TASK:-1 (default)}"
+    echo "Memoria pedida:   ${SLURM_MEM_PER_NODE:-${SLURM_MEM_PER_CPU:-?}} MB"
+    if command -v squeue >/dev/null 2>&1; then
+        echo "Tiempo límite:    $(squeue -h -j "${SLURM_JOB_ID}" -o '%l' 2>/dev/null || echo '?')"
+    fi
+    echo "Enviado desde:    ${SLURM_SUBMIT_DIR:-?}"
+}
+
+bloque_archivos() {
+    echo "== Archivos =="
+    echo "Entrada:   ${INPUT_CSV} ($(du -h "${INPUT_CSV}" 2>/dev/null | cut -f1))"
+    echo "Config:    ${CONFIG_FILE}"
+    echo "Salida:    ${OUTPUT_CSV}"
+    echo "Reanudar:  $([[ ${REANUDAR} -eq 1 ]] && echo sí || echo no)"
+    echo "Logs:      ${LOGS_DIR}"
+}
+
+bloque_config() {
+    echo "== Configuración (${CONFIG_FILE}) =="
+    tr -d '\r' < "${CONFIG_FILE}"
+}
+
+describir_codigo() {
+    case "$1" in
+        0) echo "corrida terminada (puede haber filas fallidas individuales)" ;;
+        1) echo "configuración o argumentos inválidos" ;;
+        2) echo "CSV de entrada inexistente o sin las columnas requeridas" ;;
+        3) echo "error inesperado durante el procesamiento" ;;
+        4) echo "algún paso del pipeline no pudo inicializarse (prueba de arranque)" ;;
+        5) echo "corrida abortada: demasiados mensajes fallidos en un lote" ;;
+        143) echo "cortada por SLURM (tiempo límite o scancel); se puede continuar con --reanudar" ;;
+        *) echo "código no documentado" ;;
+    esac
+}
+
+correo_inicio() {
+    [[ -n "${NOTIFICAR_A}" ]] || return 0
+    local cuerpo="${LOGS_DIR}/correo_inicio_$(id_job).txt"
+    {
+        echo "Arrancó la corrida de preprocesamiento standalone."
+        echo
+        bloque_slurm
+        echo
+        bloque_archivos
+        echo
+        bloque_config
+    } > "${cuerpo}"
+    enviar_correo "[preproc] inicio: $(nombre_pipeline) (job $(id_job))" "${cuerpo}"
+}
+
+correo_fin() {
+    [[ -n "${NOTIFICAR_A}" ]] || return 0
+    local codigo="$1"
+    local cuerpo="${LOGS_DIR}/correo_fin_$(id_job).txt"
+    local estado="OK"
+    [[ ${codigo} -eq 0 ]] || estado="ERROR ${codigo}"
+    {
+        echo "Terminó la corrida de preprocesamiento standalone."
+        echo "Resultado: ${estado} — $(describir_codigo "${codigo}")"
+        echo
+        echo "== Resumen =="
+        if [[ -s "${RESUMEN_FILE}" ]]; then
+            cat "${RESUMEN_FILE}"
+        else
+            echo "(main.py no llegó a escribir el resumen; revisar el log de SLURM)"
+        fi
+        echo
+        bloque_slurm
+        if [[ -n "${SLURM_JOB_ID:-}" ]] && command -v sacct >/dev/null 2>&1; then
+            echo
+            echo "sacct (el paso 'batch' sigue en curso: su memoria máxima recién aparece al terminar el job;"
+            echo "la memoria máxima de Python está en el resumen de arriba):"
+            sacct -j "${SLURM_JOB_ID}" --format=JobID,State,Elapsed,TotalCPU,MaxRSS,ReqMem,AllocCPUS 2>/dev/null || true
+        fi
+        echo
+        bloque_archivos
+        echo
+        bloque_config
+    } > "${cuerpo}"
+    enviar_correo "[preproc] ${estado}: $(nombre_pipeline) (job $(id_job))" "${cuerpo}"
 }
 
 # ── Argumentos ───────────────────────────────────────────────────────────────
@@ -161,6 +386,9 @@ INPUT_CSV="${INPUT_CSV:-}"
 CONFIG_FILE="${CONFIG_FILE:-}"
 OUTPUT_CSV="${OUTPUT_CSV:-}"
 BATCH_SIZE="${BATCH_SIZE:-}"
+REANUDAR="${REANUDAR:-0}"
+MODELOS_HF="${MODELOS_HF:-}"
+CON_LLM=0
 DO_SETUP=0
 
 while [[ $# -gt 0 ]]; do
@@ -168,6 +396,14 @@ while [[ $# -gt 0 ]]; do
         --setup)
             DO_SETUP=1
             shift
+            ;;
+        --con-llm)
+            CON_LLM=1
+            shift
+            ;;
+        --modelos-hf)
+            MODELOS_HF="$2"
+            shift 2
             ;;
         --input)
             INPUT_CSV="$2"
@@ -185,6 +421,10 @@ while [[ $# -gt 0 ]]; do
             BATCH_SIZE="$2"
             shift 2
             ;;
+        --reanudar)
+            REANUDAR=1
+            shift
+            ;;
         -h|--help)
             grep '^#' "${BASH_SOURCE[0]}" | sed -e '1d' -e 's/^# \{0,1\}//'
             exit 0
@@ -199,6 +439,8 @@ if [[ ${DO_SETUP} -eq 1 ]]; then
     run_setup
     exit 0
 fi
+
+[[ ${CON_LLM} -eq 0 && -z "${MODELOS_HF}" ]] || fail "--con-llm y --modelos-hf sólo tienen sentido junto con --setup."
 
 [[ -n "${INPUT_CSV}" ]] || fail "falta --input (o la variable de entorno INPUT_CSV): CSV de entrada."
 [[ -n "${CONFIG_FILE}" ]] || fail "falta --config (o la variable de entorno CONFIG_FILE): archivo de configuración YAML."
@@ -226,6 +468,10 @@ venv_parece_armado() {
 venv_parece_armado \
     || fail "no existe (o está incompleto) el virtualenv en ${VENV_DIR}. Corré primero, dentro de un trabajo interactivo: 'interactive -gn' y después './run.sh --setup' (con la misma SINGULARITY_IMAGE si corresponde)."
 
+mkdir -p "${LOGS_DIR}"
+RESUMEN_FILE="${LOGS_DIR}/resumen_$(id_job).txt"
+rm -f "${RESUMEN_FILE}"
+
 log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     log "usando Singularity: ${SINGULARITY_IMAGE}"
@@ -236,10 +482,25 @@ PYTHON_ARGS=(
     "--input" "${INPUT_CSV}"
     "--config" "${CONFIG_FILE}"
     "--output" "${OUTPUT_CSV}"
+    "--resumen" "${RESUMEN_FILE}"
 )
 if [[ -n "${BATCH_SIZE}" ]]; then
     PYTHON_ARGS+=("--batch-size" "${BATCH_SIZE}")
 fi
+if [[ ${REANUDAR} -eq 1 ]]; then
+    PYTHON_ARGS+=("--reanudar")
+fi
+
+# Las corridas no descargan nada: todo lo que hace falta se bajó en el setup.
+# Si falta un modelo, la prueba de arranque de main.py lo detecta y corta con
+# código 4, en vez de intentar una descarga a mitad del job.
+export HF_HUB_OFFLINE=1
+# torch/spaCy usan tantos hilos como núcleos vea el proceso, no los que SLURM
+# le asignó: en un nodo compartido eso compite con otros jobs.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${OMP_NUM_THREADS}}"
+
+correo_inicio
 
 # PYTHONPATH=backend/ es lo que permite que main.py importe "lib.preprocessing"
 # y "lib.joblog" como paquetes, igual que hace orchestrators/processing/main.py
@@ -249,20 +510,28 @@ fi
 # o sin SINGULARITY_IMAGE.
 log "arrancando ejecutor de preprocesamiento"
 log "logs en ${LOGS_DIR}"
-mkdir -p "${LOGS_DIR}"
 export PYTHONPATH="${BACKEND_DIR}"
 export LOGS_DIR
+
+# Cuando SLURM corta el job (tiempo límite, scancel) manda SIGTERM a todos sus
+# procesos y espera unos segundos antes del SIGKILL. Sin trap, bash moriría
+# ahí mismo; con el trap, espera a que termine Python y llega a mandar el
+# correo de fin (código 143) antes del SIGKILL.
+trap 'log "SLURM pidió cortar el job (SIGTERM)"' TERM
+
 set +e
 run_python "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
 EXIT_CODE=$?
 set -e
-unset PYTHONPATH LOGS_DIR
+unset PYTHONPATH
 
 if [[ ${EXIT_CODE} -eq 0 ]]; then
     log "corrida terminada OK"
 else
-    log "corrida terminada con error (exit code ${EXIT_CODE})"
+    log "corrida terminada con error (exit code ${EXIT_CODE}: $(describir_codigo "${EXIT_CODE}"))"
 fi
+
+correo_fin "${EXIT_CODE}"
 
 # Propaga el exit code del Python: si falló, este script tiene que fallar
 # visiblemente (útil para que el scheduler del cluster marque el job como
