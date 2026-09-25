@@ -6,9 +6,8 @@ autocorrect==2.6.1
 emoji
 demoji
 
-# clean_noise: hashtags_libreria ("wordninja" u opcionalmente "ekphrasis")
+# clean_noise: hashtags_libreria "wordninja" ("camelcase" no necesita nada)
 wordninja
-ekphrasis
 
 # clean_noise: fecha_hora (parseo flexible opcional; la detección en el
 # módulo hoy es con regex, no usa dateparser todavía, pero queda declarado
@@ -23,7 +22,13 @@ spacy
 simplemma
 stanza
 
-# llm_process
-transformers
+# llm_process y gemma_local (>= 4.56 por el argumento `dtype` de
+# from_pretrained; Gemma 3 además necesita >= 4.50).
+# accelerate lo pide `device_map="auto"` cuando hay GPU.
+transformers>=4.56
 torch
 huggingface_hub
+accelerate
+
+# gemini_api
+google-genai
