@@ -21,3 +21,8 @@ force_run_*.log
 backend/lib/preprocessing/hardware/*
 # Modelos entrenados (.pkl) generados por el orquestador
 backend/orchestrators/processing/modelos/*
+
+# processing_standalone: modelos que baja `run.sh --setup` y lo que dejan las
+# corridas locales (logs, resúmenes, textos de los correos).
+backend/orchestrators/processing_standalone/.cache/
+backend/orchestrators/processing_standalone/logs/

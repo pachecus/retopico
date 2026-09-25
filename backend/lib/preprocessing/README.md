@@ -123,28 +123,30 @@ mensaje. Tampoco las modifican `quitar_puntuacion`, `minusculas` ni
 El orquestador (`orchestrators/processing/Dockerfile`, `python:3.11-slim`) y
 el ejecutor del cluster (`processing_standalone`, imagen Singularity
 `python311.sif`) corren Python 3.11. Todas las librerías de
-`requirements.txt` se instalaron y se probaron en un venv con **Python
-3.11.15** (septiembre de 2026), y **ninguna es incompatible con 3.11**.
-`ekphrasis` se sacó del paquete por otros motivos: sólo traía corpus en
-inglés y descargaba sus estadísticas de internet.
+`requirements.txt` y `requirements-llm.txt` se instalaron y se probaron en un
+venv con **Python 3.11.15** (septiembre de 2026), y **ninguna es
+incompatible con 3.11**. `ekphrasis` se sacó del paquete por otros motivos:
+sólo traía corpus en inglés y descargaba sus estadísticas de internet.
 
-Lo que sí limita en el cluster no es la versión de Python sino la red, la
-memoria (el `sbatch` de ejemplo pide `--mem=2048`) y la GPU:
+Lo que sí limita en el cluster no es la versión de Python sino la red y la
+memoria (el `sbatch` de ejemplo pide `--mem=2048`; el proyecto no usa GPU).
+La columna "Internet" dice si el paso necesita red al correr; lo que dice
+"sólo en el setup" lo descarga `processing_standalone/run.sh --setup`:
 
-| Paso / opción | Librería (versión probada) | Python 3.11 | Internet en la corrida | Notas para el cluster |
-|---|---|---|---|---|
-| `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter` | librería estándar | ✅ | No | — |
-| `clean_noise` base, `hashtags_libreria: "camelcase"` | librería estándar | ✅ | No | — |
-| `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | ✅ | No | — |
-| `clean_noise` `emoji_libreria: "demoji"` | `demoji` 2.0.0 | ✅ | No | — |
-| `clean_noise` `hashtags_libreria: "wordninja"` | `wordninja` 2.0.0 | ✅ | No | Malo para español (ver arriba). |
-| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | ✅ | No | — |
-| `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | ✅ | **Sí** (primera vez) | Descargar el diccionario en el setup. |
-| `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | ✅ | No | La más liviana. |
-| `lemmatize` `"spacy"` | `spacy` 3.8.16 + `es_core_news_sm` | ✅ | No, si el modelo se instaló en el setup | Sumar `python -m spacy download es_core_news_sm` al setup. |
-| `lemmatize` `"stanza"` | `stanza` 1.14.0 (sólo se verificó la instalación) | ✅ | **Sí** (primera vez) | Depende de `torch`: pesa y consume memoria. |
-| `llm_process`, `gemma_local` | `transformers` 5.17.0, `torch` 2.14.0 (CPU), `accelerate` | ✅ | **Sí** (primera vez) | Un modelo de 1,5B en float32 ocupa ~6 GB de RAM: no entra en `--mem=2048`. Bajar el modelo antes y pedir GPU o más memoria. |
-| `gemini_api` | `google-genai` 2.25.0 | ✅ | **Sí** (en cada mensaje) | Sólo si el nodo de cómputo tiene salida a internet. |
+| Paso / opción | Librería (versión probada) | Archivo | Python 3.11 | Internet | Notas para el cluster |
+|---|---|---|---|---|---|
+| `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter` | librería estándar | — | ✅ | No | — |
+| `clean_noise` base, `hashtags_libreria: "camelcase"` | librería estándar | — | ✅ | No | — |
+| `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
+| `clean_noise` `emoji_libreria: "demoji"` | `demoji` 2.0.0 | `requirements.txt` | ✅ | No | — |
+| `clean_noise` `hashtags_libreria: "wordninja"` | `wordninja` 2.0.0 | `requirements.txt` | ✅ | No | Malo para español (ver arriba). |
+| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | `requirements.txt` | ✅ | No | Su diccionario no tiene conjugaciones ni plurales: "corrige" palabras correctas ("corriendo" -> "corrigendo"). No recomendado. |
+| `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje. |
+| `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | `requirements.txt` | ✅ | No | La más liviana. |
+| `lemmatize` `"spacy"` | `spacy` 3.8.16 + `es_core_news_sm` | `requirements.txt` | ✅ | Sólo en el setup | — |
+| `lemmatize` `"stanza"` | `stanza` 1.14.0 (sólo se verificó la instalación) | `requirements-llm.txt` | ✅ | Sólo en el setup (`--con-llm`) | Depende de `torch`: pesa y consume memoria. |
+| `llm_process`, `gemma_local` | `transformers` 5.17.0, `torch` 2.14.0 (CPU) | `requirements-llm.txt` | ✅ | Sólo en el setup (`--con-llm --modelos-hf`) | Un modelo de 1,5B en float32 ocupa ~6 GB de RAM: no entra en `--mem=2048`. |
+| `gemini_api` | `google-genai` 2.25.0 | `requirements-llm.txt` | ✅ | **Sí, en cada mensaje** | Sólo si el nodo de cómputo tiene salida a internet. |
 
 ## Agregar un paso nuevo
 
@@ -394,7 +396,15 @@ VALUES (
 
 ## Dependencias
 
-Ver `requirements.txt`. Cada paso importa sus librerías de forma perezosa
+Están repartidas en dos archivos: `requirements.txt` (lo liviano, que usan
+casi todos los pipelines) y `requirements-llm.txt` (torch, transformers,
+stanza y google-genai: varios GB, sólo para los pasos de LLM y `lemmatize`
+con stanza). Instalar sólo `requirements.txt` alcanza para importar
+`preprocessing` y correr todo lo demás. Ojo: `orchestrators/processing/Dockerfile`
+instala sólo `requirements.txt`, así que la imagen del orquestador no trae
+los pasos pesados hasta que se le sume `requirements-llm.txt`.
+
+Cada paso importa sus librerías de forma perezosa
 (adentro de la función, no al tope del archivo), así que no hace falta tener
 instaladas las de todos los pasos para poder importar `preprocessing`; sólo
 hacen falta las del/de los paso(s) que efectivamente se vaya a correr:
@@ -410,8 +420,8 @@ hacen falta las del/de los paso(s) que efectivamente se vaya a correr:
 - `lemmatize` — `spacy` (+ el modelo `es_core_news_sm`/`md` descargado
   aparte), `simplemma` y/o `stanza` (descarga el modelo del idioma en tiempo
   de ejecución), según `libreria`.
-- `llm_process`, `gemma_local` — `transformers` (>= 4.56), `torch`,
-  `huggingface_hub` y `accelerate` (descargan el modelo la primera vez que
-  corren; ver notas más arriba). `gemma_local` además necesita la variable
-  de entorno `HF_TOKEN`.
+- `llm_process`, `gemma_local` — `transformers` (>= 4.56), `torch` y
+  `huggingface_hub` (descargan el modelo la primera vez que corren; ver
+  notas más arriba). `gemma_local` además necesita la variable de entorno
+  `HF_TOKEN`.
 - `gemini_api` — `google-genai` y la variable de entorno `GEMINI_API_KEY`.

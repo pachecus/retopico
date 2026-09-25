@@ -14,21 +14,14 @@ wordninja
 # acá para cuando se sume esa opción sin tener que tocar este archivo).
 dateparser
 
-# lemmatize (elegir una según 'libreria'; las tres conviven en el archivo
-# porque el catálogo puede tener una fila de `preprocessing` para cada una)
+# lemmatize (elegir una según 'libreria'). stanza no está acá: depende de
+# torch, así que va en requirements-llm.txt con el resto de lo pesado.
 spacy
 # El modelo de spaCy se instala aparte, no vía pip normal:
 #   python -m spacy download es_core_news_sm
+# (orchestrators/processing_standalone/run.sh --setup ya lo hace).
 simplemma
-stanza
 
-# llm_process y gemma_local (>= 4.56 por el argumento `dtype` de
-# from_pretrained; Gemma 3 además necesita >= 4.50).
-# accelerate lo pide `device_map="auto"` cuando hay GPU.
-transformers>=4.56
-torch
-huggingface_hub
-accelerate
-
-# gemini_api
-google-genai
+# Los pasos llm_process, gemma_local, gemini_api y lemmatize con "stanza"
+# tienen sus dependencias en requirements-llm.txt: torch y transformers
+# suman varios GB, y la mayoría de los pipelines no los usa.

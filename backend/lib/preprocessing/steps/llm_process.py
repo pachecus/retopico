@@ -64,9 +64,10 @@ def _get_model(model_id: str):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(model_id)
-    # `device_map="auto"` necesita `accelerate` instalado (está en
-    # requirements.txt); sin GPU se carga en CPU y en float32, porque
+    # Sin GPU (el caso del proyecto) se carga en CPU y en float32, porque
     # bfloat16 en CPU es mucho más lento o directamente no está soportado.
+    # Con GPU, `device_map="auto"` necesita además `accelerate`, que no está
+    # en requirements-llm.txt.
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
         dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
