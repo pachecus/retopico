@@ -37,6 +37,13 @@ Cada librería carga algo pesado al instanciarse (el modelo de spaCy/stanza, o
 la tabla de reglas de simplemma), por eso `_get_lemmatizer` cachea la función
 resultante por (library, language, modelo_spacy) con `lru_cache` en vez de
 reinstanciar en cada mensaje: importa en un backfill de millones de filas.
+
+Los tokens con "_" se dejan tal cual, con las tres librerías: son las
+etiquetas que agrega `clean_noise` ("etq_fecha", "etq_num",
+"emoji_cara_sonriendo"), que tienen que llegar idénticas al modelo de
+tópicos. Sin esto spaCy las trata como palabras y las "lematiza"
+("etq_hora" -> "etq_horo"). Un "_" escrito en el mensaje original no llega
+hasta acá si `clean_noise` corrió con `quitar_puntuacion`.
 """
 
 import re
@@ -47,6 +54,11 @@ from . import step
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
 _VALID_LIBRARIES = ("spacy", "simplemma", "stanza")
+
+
+def _is_label(token: str) -> bool:
+    """Etiqueta de `clean_noise`, que no se lematiza (ver docstring)."""
+    return "_" in token
 
 
 @lru_cache(maxsize=None)
@@ -61,7 +73,11 @@ def _get_lemmatizer(library: str, language: str, spacy_model: str):
 
         def _lemmatize(text: str) -> str:
             doc = nlp(text)
-            return " ".join(token.lemma_ for token in doc if not token.is_space)
+            return " ".join(
+                token.text if _is_label(token.text) else token.lemma_
+                for token in doc
+                if not token.is_space
+            )
 
         return _lemmatize
 
@@ -70,7 +86,10 @@ def _get_lemmatizer(library: str, language: str, spacy_model: str):
 
         def _lemmatize(text: str) -> str:
             def _lemmatize_token(match: re.Match) -> str:
-                return simplemma.lemmatize(match.group(0), lang=language)
+                word = match.group(0)
+                if _is_label(word):
+                    return word
+                return simplemma.lemmatize(word, lang=language)
             return _TOKEN_RE.sub(_lemmatize_token, text)
 
         return _lemmatize
@@ -98,7 +117,7 @@ def _get_lemmatizer(library: str, language: str, spacy_model: str):
         def _lemmatize(text: str) -> str:
             doc = pipeline(text)
             return " ".join(
-                word.lemma or word.text
+                word.text if _is_label(word.text) else (word.lemma or word.text)
                 for sentence in doc.sentences
                 for word in sentence.words
             )

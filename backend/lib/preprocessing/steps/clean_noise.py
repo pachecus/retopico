@@ -22,46 +22,50 @@ implícito salvo que se diga lo contrario:
       estaba al final del paso. Sirve para que `quitar_puntuacion` no rompa
       "20/09/2026" en "20 09 2026" perdiendo los separadores, sin necesidad
       de mover este paso a otro lugar del pipeline.
-    - "etiquetar": reemplaza la fecha/hora por la etiqueta literal "FECHA" u
-      "HORA" (según qué haya matcheado), como token de reemplazo permanente.
+    - "etiquetar": reemplaza la fecha/hora por la etiqueta "etq_fecha" o
+      "etq_hora" (según qué haya matcheado), como token permanente.
     - "borrar": la saca del texto.
+  Sólo se reconocen fechas con número de mes (20/09/2026, 2026-09-20) o con
+  el nombre del mes escrito ("20 de setiembre", "3 de ene"); "2 de ellos" no
+  es una fecha.
 - `digitos`: "proteger" | "etiquetar" | None (default None). Mismo mecanismo
   que `fecha_hora` pero para números sueltos que no formaban parte de una
-  fecha/hora ya resuelta arriba (por eso este bloque corre después). No tiene
-  opción "borrar" a propósito: si se quiere sacar números del todo, alcanza
-  con no protegerlos/etiquetarlos y dejar que otro paso los filtre, o pedirlo
-  como una mejora aparte si hace falta.
-- `hashtags_libreria`: "ekphrasis" | "wordninja" | None (default None, no se
+  fecha/hora ya resuelta arriba (por eso este bloque corre después);
+  "etiquetar" deja "etq_num". No tiene opción "borrar" a propósito: si se
+  quiere sacar números del todo, alcanza con no protegerlos/etiquetarlos y
+  dejar que otro paso los filtre, o pedirlo como una mejora aparte si hace
+  falta.
+- `hashtags_libreria`: "camelcase" | "wordninja" | None (default None, no se
   segmentan). Separa "#TodoEstaBien" en "Todo Esta Bien" antes de que
-  `quitar_puntuacion` le saque el `#` y lo deje pegado. Ambas librerías traen
-  corpus de segmentación en inglés por default:
-    - "ekphrasis" (`ekphrasis.classes.segmenter.Segmenter`) sólo trae corpus
-      "english"/"twitter", no español.
-    - "wordninja" usa por default una lista de frecuencia de palabras en
-      inglés; para español hay que construir un `wordninja.LanguageModel`
-      con un corpus propio, cosa que este paso no hace todavía.
-  Para hashtags en español el resultado puede ser pobre hasta que se cargue
-  un corpus/modelo en español para alguna de las dos. Se deja igual como
-  opción porque separa razonablemente bien casos con mayúsculas internas
-  ("TodoEstaBien") sin depender del corpus.
-- `emoji_accion`: "borrar" | "etiquetar" (default "borrar", mantiene el
-  comportamiento anterior de sacar emojis).
-- `emoji_libreria`: "emoji" | "demoji" (default "emoji"). Reemplaza el
-  detector por rango Unicode de la versión anterior de este paso por una
-  librería dedicada (cubren más casos: banderas de países específicos,
-  variantes de piel/género, secuencias ZWJ, etc.). "demoji" cachea su tabla
-  de códigos en disco la primera vez y la descarga de internet si no la
-  encuentra; si el contenedor no tiene salida a internet, falla la primera
-  vez que se usa (mismo tipo de problema que `autocorrect` en
-  `normalize_orthography.py`). "emoji" no tiene esa dependencia porque trae
-  los datos empaquetados.
-  Cuando `emoji_accion` es "etiquetar", la salida cruda de las librerías es
-  del estilo ":cara_sonriendo_con_ojos_de_corazon:" (emoji, con `language="es"`
-  cuando el paquete trae esa traducción) o ":smiling_face_with_heart_eyes:"
-  (demoji, siempre en inglés). Esos dos puntos y guiones bajos son ruido para
-  los pasos de después (tokenización, stopwords), así que se limpian acá
-  mismo antes de devolver el texto: se sacan los `:` y los `_` se cambian por
-  espacio, dejando "cara sonriendo con ojos de corazon" como texto plano.
+  `quitar_puntuacion` le saque el `#` y lo deje pegado.
+    - "camelcase": corta en los cambios de minúscula a mayúscula y entre
+      letras y números, con una regex (sin librerías ni corpus). Es la
+      opción recomendada para español: cubre el caso más común en redes
+      ("TodoEstaBien", "Uruguay2030") y no depende de ningún idioma. Lo que
+      viene todo en minúsculas ("#todoestabien") queda como una sola palabra.
+    - "wordninja": segmenta por frecuencia de palabras, así que también corta
+      hashtags en minúsculas, pero su lista de frecuencias es de inglés; para
+      español hay que construir un `wordninja.LanguageModel` con un corpus
+      propio, cosa que este paso no hace todavía.
+- `emoji_accion`: "borrar" | "etiquetar" (default "borrar").
+- `emoji_formato`: "texto" | "token" (default "texto"; sólo aplica con
+  `emoji_accion: "etiquetar"`). Qué se deja en lugar del emoji:
+    - "texto": la descripción como palabras sueltas ("cara sonriendo"). Es lo
+      que mejor entienden los modelos de embeddings y los LLM.
+    - "token": la descripción como un único token, "emoji_cara_sonriendo",
+      protegido de la puntuación y de las minúsculas. Pensado para modelos
+      de bolsa de palabras (LDA, BTM), donde "cara" y "sonriendo" sueltas se
+      mezclarían con esas mismas palabras escritas en el mensaje.
+- `emoji_libreria`: "emoji" | "demoji" (default "emoji"). Usa una librería
+  dedicada en vez de rangos Unicode a mano (cubren banderas de países,
+  variantes de piel/género, secuencias ZWJ, etc.). "emoji" trae las
+  descripciones en español cuando existen (si no, cae al inglés); "demoji"
+  las trae siempre en inglés.
+
+Las etiquetas ("etq_fecha", "etq_hora", "etq_num", "emoji_...") pasan por el
+mismo mecanismo de placeholder que "proteger": así `quitar_puntuacion` no les
+saca el "_" y, al no ser palabras del español, no se confunden con "fecha" u
+"hora" escritas en el mensaje cuando se aplica `minusculas`.
 
 Sin `params` (o con `{}`) sólo corren los booleanos con su default (urls,
 menciones y puntuación se sacan; minúsculas no se aplica) y el bloque de
@@ -96,12 +100,22 @@ _WHITESPACE_RE = re.compile(r"\s+")
 # exhaustivo de fechas en lenguaje natural (para eso existe `dateparser`,
 # ver requirements.txt; queda afuera de este paso para no pagar el costo de
 # esa librería en cada mensaje sólo para "encontrar" la fecha, no parsearla).
+#
+# Meses completos y abreviados; "setiembre"/"set" es la forma más usada en
+# Uruguay. Los más largos van primero para que la alternancia no corte
+# "septiembre" en "sep".
+_MESES = (
+    r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre"
+    r"|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sept|sep"
+    r"|set|oct|nov|dic"
+)
+
 _DATE_RE = re.compile(
-    r"""
+    rf"""
     \b(
-        \d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}                     # 20/09/2026, 20-09-26
-        | \d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}                     # 2026-09-20 (ISO)
-        | \d{1,2}\s+de\s+[a-záéíóúñ]+(?:\s+de\s+\d{2,4})?     # 20 de septiembre (de 2026)
+        \d{{1,2}}[/\-.]\d{{1,2}}[/\-.]\d{{2,4}}                  # 20/09/2026, 20-09-26
+        | \d{{4}}[/\-.]\d{{1,2}}[/\-.]\d{{1,2}}                  # 2026-09-20 (ISO)
+        | \d{{1,2}}\s+de\s+(?:{_MESES})\.?(?:\s+(?:de\s+)?\d{{2,4}})?  # 20 de setiembre (de 2026)
     )\b
     """,
     re.IGNORECASE | re.VERBOSE,
@@ -119,10 +133,18 @@ _TIME_RE = re.compile(
 
 _DIGITS_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
+# Partes de un hashtag para "camelcase": una palabra que puede arrancar con
+# mayúscula ("Todo"), una sigla en mayúsculas que no sigue en minúsculas
+# ("PIB" en "PIBcrece" no, "ONU" en "ONUMujeres" sí) o un número.
+_CAMELCASE_RE = re.compile(
+    r"[A-ZÁÉÍÓÚÜÑ]?[a-záéíóúüñ]+|[A-ZÁÉÍÓÚÜÑ]+(?![a-záéíóúüñ])|\d+"
+)
+
 _VALID_FECHA_HORA = ("proteger", "etiquetar", "borrar")
 _VALID_DIGITOS = ("proteger", "etiquetar")
-_VALID_HASHTAG_LIBS = ("ekphrasis", "wordninja")
+_VALID_HASHTAG_LIBS = ("camelcase", "wordninja")
 _VALID_EMOJI_ACCIONES = ("borrar", "etiquetar")
+_VALID_EMOJI_FORMATOS = ("texto", "token")
 _VALID_EMOJI_LIBS = ("emoji", "demoji")
 
 # Placeholder de "proteger": caracteres del área de uso privado de Unicode
@@ -131,8 +153,8 @@ _VALID_EMOJI_LIBS = ("emoji", "demoji")
 # también en esa misma área (U+E010..U+E019 para 0-9) para que no aparezca
 # ningún dígito ASCII de por medio que el paso de dígitos pudiera "encontrar"
 # y procesar de nuevo por error.
-_PLACEHOLDER_OPEN = "\ue000"
-_PLACEHOLDER_CLOSE = "\ue001"
+_PLACEHOLDER_OPEN = ""
+_PLACEHOLDER_CLOSE = ""
 _PLACEHOLDER_DIGIT_BASE = 0xE010
 
 
@@ -141,36 +163,46 @@ def _make_placeholder(index: int) -> str:
     return f"{_PLACEHOLDER_OPEN}{body}{_PLACEHOLDER_CLOSE}"
 
 
+def _protect(value: str, protected: list, separate: bool = False) -> str:
+    """Guarda `value` en `protected` (in/out, compartida por todo el
+    `execute`) y devuelve el placeholder que lo referencia. El valor vuelve
+    tal cual en `_restore_placeholders`, al final del paso.
+
+    `separate` rodea el placeholder de espacios: se usa para las etiquetas,
+    que no tienen que quedar pegadas a la palabra vecina ("covid19" ->
+    "covid etq_num"), y no para "proteger", que deja el original en su lugar
+    exacto ("covid19" sigue siendo "covid19").
+    """
+    protected.append(value)
+    placeholder = _make_placeholder(len(protected) - 1)
+    return f" {placeholder} " if separate else placeholder
+
+
 def _protect_or_replace(text: str, pattern: re.Pattern, mode: str, label: str,
                          protected: list) -> str:
     """Aplica `pattern` sobre `text` según `mode`:
 
-    - "proteger": guarda el match original en `protected` (in/out, se le va
-      agregando a medida que aparecen matches de distintos patrones en el
-      mismo `execute`) y lo reemplaza por un placeholder que referencia esa
-      posición de la lista.
-    - "etiquetar": reemplaza el match por `label`.
+    - "proteger": protege el match original tal cual.
+    - "etiquetar": protege `label` en lugar del match, para que ni la
+      puntuación ni las minúsculas lo modifiquen (ver docstring del módulo).
     - "borrar": reemplaza el match por un espacio (evita pegar palabras que
       quedaban separadas sólo por la fecha/hora sacada).
     """
     if mode == "proteger":
-        def _sub(match: re.Match) -> str:
-            protected.append(match.group(0))
-            return _make_placeholder(len(protected) - 1)
-        return pattern.sub(_sub, text)
+        return pattern.sub(lambda match: _protect(match.group(0), protected), text)
 
     if mode == "etiquetar":
-        return pattern.sub(label, text)
+        return pattern.sub(lambda match: _protect(label, protected, separate=True), text)
 
     # mode == "borrar"
     return pattern.sub(" ", text)
 
 
 def _restore_placeholders(text: str, protected: list) -> str:
-    """Inversa de `_protect_or_replace(..., mode="proteger", ...)`: vuelve a
-    poner el texto original donde había quedado un placeholder. Se hace al
-    final de `execute`, después de minúsculas y de sacar puntuación, para que
-    lo protegido salga exactamente como estaba en el mensaje original.
+    """Inversa de `_protect`: vuelve a poner el texto guardado donde había
+    quedado un placeholder. Se hace al final de `execute`, después de
+    minúsculas y de sacar puntuación, para que lo protegido salga
+    exactamente como se guardó.
     """
     if not protected:
         return text
@@ -179,22 +211,23 @@ def _restore_placeholders(text: str, protected: list) -> str:
     return text
 
 
+def _segment_camelcase(word: str) -> list[str]:
+    return _CAMELCASE_RE.findall(word) or [word]
+
+
 @lru_cache(maxsize=None)
 def _get_hashtag_segmenter(library: str):
     """Devuelve una función `palabra_sin_numeral: str -> list[str]`, con la
     librería ya inicializada (lo caro de instanciar se cachea por librería,
     no por mensaje).
     """
+    if library == "camelcase":
+        return _segment_camelcase
+
     if library == "wordninja":
         import wordninja
 
         return wordninja.split
-
-    if library == "ekphrasis":
-        from ekphrasis.classes.segmenter import Segmenter
-
-        segmenter = Segmenter(corpus="english")
-        return lambda word: segmenter.segment(word).split()
 
     raise ValueError(
         f"clean_noise no reconoce la librería de hashtags '{library}'. "
@@ -202,42 +235,47 @@ def _get_hashtag_segmenter(library: str):
     )
 
 
-_EMOJI_LABEL_CLEAN_RE = re.compile(r"[:_]")
-
-
-def _clean_emoji_label(text: str) -> str:
-    """':cara_sonriendo:' -> ' cara sonriendo '. Ver docstring del módulo,
-    sección `emoji_accion`."""
-    return _EMOJI_LABEL_CLEAN_RE.sub(" ", text)
+def _emoji_description_words(description: str) -> list[str]:
+    """':cara_sonriendo:' (emoji) o 'flag: Uruguay' (demoji) ->
+    ['cara', 'sonriendo'] / ['flag', 'uruguay']."""
+    return re.findall(r"[^\W_]+", description.lower())
 
 
 @lru_cache(maxsize=None)
-def _get_emoji_functions(library: str):
-    """Devuelve `(borrar_fn, etiquetar_fn)`, cada una `text: str -> str`, con
-    la librería ya importada."""
+def _get_emoji_replacer(library: str):
+    """Devuelve `reemplazar(text, reemplazo_fn) -> str`, que cambia cada emoji
+    de `text` por `reemplazo_fn(descripcion)`, con la librería ya importada.
+
+    Se reemplaza emoji por emoji (y no con `demojize` sobre el texto entero y
+    una limpieza posterior de ':' y '_'), para que esa limpieza no toque los
+    ':' y '_' que el mensaje ya traía por su cuenta.
+    """
     if library == "emoji":
         import emoji as emoji_lib
 
-        def _borrar(text: str) -> str:
-            return emoji_lib.replace_emoji(text, replace=" ")
+        # Las traducciones no vienen cargadas en `EMOJI_DATA` por default: sin
+        # esto, `data["es"]` no existe y todo caería al inglés.
+        emoji_lib.config.load_language("es")
 
-        def _etiquetar(text: str) -> str:
-            labeled = emoji_lib.demojize(text, language="es")
-            return _clean_emoji_label(labeled)
+        def _replace(text: str, replacement) -> str:
+            def _one(chars: str, data: dict) -> str:
+                return replacement(data.get("es") or data.get("en") or "")
+            return emoji_lib.replace_emoji(text, replace=_one)
 
-        return _borrar, _etiquetar
+        return _replace
 
     if library == "demoji":
         import demoji
 
-        def _borrar(text: str) -> str:
-            return demoji.replace(text, " ")
+        def _replace(text: str, replacement) -> str:
+            # Los más largos primero: una secuencia ZWJ (familia, bandera)
+            # contiene emojis simples que no se tienen que reemplazar sueltos.
+            found = demoji.findall(text)
+            for chars in sorted(found, key=len, reverse=True):
+                text = text.replace(chars, replacement(found[chars]))
+            return text
 
-        def _etiquetar(text: str) -> str:
-            labeled = demoji.replace_with_desc(text, sep=":")
-            return _clean_emoji_label(labeled)
-
-        return _borrar, _etiquetar
+        return _replace
 
     raise ValueError(
         f"clean_noise no reconoce la librería de emojis '{library}'. "
@@ -245,74 +283,80 @@ def _get_emoji_functions(library: str):
     )
 
 
+def _validate_option(params: dict, key: str, valid: tuple, default=None,
+                     allow_none: bool = True):
+    value = params.get(key, default)
+    if value is None and allow_none:
+        return None
+    if value not in valid:
+        opciones = f"{valid} o None" if allow_none else f"{valid}"
+        raise ValueError(
+            f"clean_noise: '{key}' tiene que ser uno de {opciones}. "
+            f"Recibido: {value!r}."
+        )
+    return value
+
+
 @step("clean_noise")
 def execute(text: str, params: dict) -> str:
+    # Se validan todas las opciones antes de tocar el texto: un params_p mal
+    # escrito falla igual en el primer mensaje, contenga o no fechas/emojis.
+    fecha_hora = _validate_option(params, "fecha_hora", _VALID_FECHA_HORA)
+    digitos = _validate_option(params, "digitos", _VALID_DIGITOS)
+    hashtags_libreria = _validate_option(params, "hashtags_libreria", _VALID_HASHTAG_LIBS)
+    emoji_accion = _validate_option(params, "emoji_accion", _VALID_EMOJI_ACCIONES,
+                                    default="borrar", allow_none=False)
+    emoji_formato = _validate_option(params, "emoji_formato", _VALID_EMOJI_FORMATOS,
+                                     default="texto", allow_none=False)
+    emoji_libreria = _validate_option(params, "emoji_libreria", _VALID_EMOJI_LIBS,
+                                      default="emoji", allow_none=False)
+
     protected: list = []
 
-    # 1. Fecha y hora: primero, porque contienen los dígitos y la puntuación
-    #    (separadores "/", "-", ":") que los pasos de más abajo tocarían.
-    fecha_hora = params.get("fecha_hora")
-    if fecha_hora is not None:
-        if fecha_hora not in _VALID_FECHA_HORA:
-            raise ValueError(
-                "clean_noise: 'fecha_hora' tiene que ser uno de "
-                f"{_VALID_FECHA_HORA} o None. Recibido: {fecha_hora!r}."
-            )
-        text = _protect_or_replace(text, _DATE_RE, fecha_hora, "FECHA", protected)
-        text = _protect_or_replace(text, _TIME_RE, fecha_hora, "HORA", protected)
-
-    # 2. Dígitos sueltos que no formaban parte de una fecha/hora ya resuelta
-    #    arriba (esas ya no tienen dígitos ASCII sueltos: quedaron protegidas,
-    #    etiquetadas o borradas).
-    digitos = params.get("digitos")
-    if digitos is not None:
-        if digitos not in _VALID_DIGITOS:
-            raise ValueError(
-                "clean_noise: 'digitos' tiene que ser uno de "
-                f"{_VALID_DIGITOS} o None. Recibido: {digitos!r}."
-            )
-        text = _protect_or_replace(text, _DIGITS_RE, digitos, "NUM", protected)
-
-    # 3. Hashtags: se segmentan mientras el '#' todavía está para poder
-    #    ubicar el límite de la palabra con precisión.
-    hashtags_libreria = params.get("hashtags_libreria")
-    if hashtags_libreria is not None:
-        if hashtags_libreria not in _VALID_HASHTAG_LIBS:
-            raise ValueError(
-                "clean_noise: 'hashtags_libreria' tiene que ser uno de "
-                f"{_VALID_HASHTAG_LIBS} o None. Recibido: {hashtags_libreria!r}."
-            )
-        segment = _get_hashtag_segmenter(hashtags_libreria)
-
-        def _segment_hashtag(match: re.Match) -> str:
-            return " ".join(segment(match.group(1)))
-
-        text = _HASHTAG_RE.sub(_segment_hashtag, text)
-
+    # 1. URLs y menciones primero: contienen dígitos, fechas ("/2026/09/20/")
+    #    y '#' de anclas que los bloques de abajo procesarían por error.
     if params.get("quitar_urls", True):
         text = _URL_RE.sub(" ", text)
 
     if params.get("quitar_menciones", True):
         text = _MENTION_RE.sub(" ", text)
 
-    # 4. Emojis: por librería en vez de por rango Unicode a mano (ver
-    #    docstring del módulo). Etiquetar limpia colones/guiones bajos de la
-    #    salida de la librería en la misma pasada, así lo que llega a
-    #    `quitar_puntuacion` ya es texto plano separado por espacios.
-    emoji_accion = params.get("emoji_accion", "borrar")
-    if emoji_accion not in _VALID_EMOJI_ACCIONES:
-        raise ValueError(
-            "clean_noise: 'emoji_accion' tiene que ser uno de "
-            f"{_VALID_EMOJI_ACCIONES}. Recibido: {emoji_accion!r}."
+    # 2. Fecha y hora: antes que dígitos y puntuación, porque contienen los
+    #    dígitos y los separadores ("/", "-", ":") que esos pasos tocarían.
+    if fecha_hora is not None:
+        text = _protect_or_replace(text, _DATE_RE, fecha_hora, "etq_fecha", protected)
+        text = _protect_or_replace(text, _TIME_RE, fecha_hora, "etq_hora", protected)
+
+    # 3. Dígitos sueltos que no formaban parte de una fecha/hora ya resuelta
+    #    arriba (esas ya no tienen dígitos ASCII sueltos: quedaron protegidas,
+    #    etiquetadas o borradas).
+    if digitos is not None:
+        text = _protect_or_replace(text, _DIGITS_RE, digitos, "etq_num", protected)
+
+    # 4. Hashtags: se segmentan mientras el '#' todavía está para poder
+    #    ubicar el límite de la palabra con precisión.
+    if hashtags_libreria is not None:
+        segment = _get_hashtag_segmenter(hashtags_libreria)
+        text = _HASHTAG_RE.sub(lambda match: " ".join(segment(match.group(1))), text)
+
+    # 5. Emojis: por librería en vez de por rango Unicode a mano (ver
+    #    docstring del módulo).
+    replace_emojis = _get_emoji_replacer(emoji_libreria)
+    if emoji_accion == "borrar":
+        text = replace_emojis(text, lambda description: " ")
+    elif emoji_formato == "texto":
+        text = replace_emojis(
+            text, lambda description: f" {' '.join(_emoji_description_words(description))} "
         )
-    emoji_libreria = params.get("emoji_libreria", "emoji")
-    if emoji_libreria not in _VALID_EMOJI_LIBS:
-        raise ValueError(
-            "clean_noise: 'emoji_libreria' tiene que ser uno de "
-            f"{_VALID_EMOJI_LIBS}. Recibido: {emoji_libreria!r}."
+    else:
+        text = replace_emojis(
+            text,
+            lambda description: _protect(
+                "_".join(["emoji", *_emoji_description_words(description)]),
+                protected,
+                separate=True,
+            ),
         )
-    borrar_emoji, etiquetar_emoji = _get_emoji_functions(emoji_libreria)
-    text = borrar_emoji(text) if emoji_accion == "borrar" else etiquetar_emoji(text)
 
     if params.get("quitar_puntuacion", True):
         text = _PUNCTUATION_RE.sub(" ", text)
@@ -320,10 +364,9 @@ def execute(text: str, params: dict) -> str:
     if params.get("minusculas", False):
         text = text.lower()
 
-    # 5. Restaurar lo protegido, tal cual estaba en el mensaje original
-    #    (incluida mayúscula/minúscula y puntuación propia de la fecha/hora
-    #    o del número), después de minúsculas y de sacar puntuación para que
-    #    ninguno de los dos pasos anteriores lo haya podido tocar.
+    # 6. Restaurar lo protegido (el original o la etiqueta), después de
+    #    minúsculas y de sacar puntuación para que ninguno de los dos pasos
+    #    anteriores lo haya podido tocar.
     text = _restore_placeholders(text, protected)
 
     # Cada sustitución de arriba deja un espacio en el lugar de lo que sacó,
