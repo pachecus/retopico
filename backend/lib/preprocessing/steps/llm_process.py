@@ -64,11 +64,15 @@ def _get_model(model_id: str):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(model_id)
+    # `device_map="auto"` necesita `accelerate` instalado (está en
+    # requirements.txt); sin GPU se carga en CPU y en float32, porque
+    # bfloat16 en CPU es mucho más lento o directamente no está soportado.
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
-        torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+        dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
         device_map="auto" if torch.cuda.is_available() else None,
     )
+    model.eval()
     return tokenizer, model
 
 
@@ -78,13 +82,17 @@ def _generate(model_id: str, prompt: str, max_new_tokens: int, temperature: floa
     tokenizer, model = _get_model(model_id)
 
     messages = [{"role": "user", "content": prompt}]
+    # `return_dict=True` explícito: según la versión de `transformers`,
+    # `apply_chat_template` devuelve un tensor pelado o un dict
+    # (`input_ids` + `attention_mask`). Pidiendo siempre el dict, el código
+    # de abajo funciona igual con cualquiera de las dos.
     inputs = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=True, return_tensors="pt"
+        messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
     ).to(model.device)
 
     with torch.no_grad():
         output_ids = model.generate(
-            inputs,
+            **inputs,
             max_new_tokens=max_new_tokens,
             do_sample=temperature > 0,
             temperature=temperature if temperature > 0 else None,
@@ -93,7 +101,7 @@ def _generate(model_id: str, prompt: str, max_new_tokens: int, temperature: floa
 
     # `output_ids` incluye el prompt de entrada; nos quedamos sólo con los
     # tokens generados después de él.
-    generated = output_ids[0][inputs.shape[-1]:]
+    generated = output_ids[0][inputs["input_ids"].shape[-1]:]
     return tokenizer.decode(generated, skip_special_tokens=True).strip()
 
 
