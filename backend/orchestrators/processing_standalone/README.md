@@ -264,7 +264,7 @@ pipeline:
     - modulo: clean_noise
       quitar_urls: true
       quitar_menciones: true
-      quitar_emojis: true
+      emoji_accion: borrar
       quitar_puntuacion: true
     - modulo: delete_stopwords
       archivo: spanish.txt
@@ -419,4 +419,4 @@ si hace falta comparar corridas.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
   fuera de la base (ver `lib/nlp_processor/README.md`): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
-  que hace `params_p` hoy.
+  que hace `params_p` hoy.
