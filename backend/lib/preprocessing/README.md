@@ -60,7 +60,7 @@ implementación si sólo cambió la configuración.
 | `identity` | No transforma el texto. Sirve de plantilla y para probar el encadenado. | Ninguno. |
 | `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis y puntuación; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
 | `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"` o `"english.txt"`. |
-| `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). |
+| `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). `distancia` (sólo `"spellchecker"`, 1 o 2, default 2): con 1 es unas 50 veces más rápido. |
 | `dictionary_filter` | Placeholder, todavía no implementado (se comporta como `identity`). | Ninguno por ahora. |
 | `lemmatize` | Lleva cada palabra a su forma de diccionario ("corriendo" -> "correr"). No toca las etiquetas de `clean_noise` (tokens con `_`). | `libreria` (obligatorio): `"spacy"`, `"simplemma"` o `"stanza"`. `idioma` (default `"es"`). `modelo_spacy` (sólo con `"spacy"`, default `"es_core_news_sm"`). |
 | `expand_slang` | "Descomprime" jergas/abreviaturas a su forma estándar ("xq" -> "porque"), con el mismo mecanismo que `delete_stopwords` pero reemplazando en vez de sacando. | `archivo` (obligatorio): nombre de un CSV `jerga,expansion` en `hardware/` (por ahora `"jergas_es.csv"`). |
@@ -140,7 +140,7 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 | `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "demoji"` | `demoji` 2.0.0 | `requirements.txt` | ✅ | No | — |
 | `clean_noise` `hashtags_libreria: "wordninja"` | `wordninja` 2.0.0 | `requirements.txt` | ✅ | No | Malo para español (ver arriba). |
-| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | `requirements.txt` | ✅ | No | Su diccionario no tiene conjugaciones ni plurales: "corrige" palabras correctas ("corriendo" -> "corrigendo"). No recomendado. |
+| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | `requirements.txt` | ✅ | No | Su diccionario no tiene conjugaciones ni plurales: "corrige" palabras correctas ("corriendo" -> "corrigendo"). No recomendado. Con `distancia: 2` (default) ~0,75 s por mensaje; con 1, ~20 ms. |
 | `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje. |
 | `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | `requirements.txt` | ✅ | No | La más liviana. |
 | `lemmatize` `"spacy"` | `spacy` 3.8.16 + `es_core_news_sm` | `requirements.txt` | ✅ | Sólo en el setup | — |

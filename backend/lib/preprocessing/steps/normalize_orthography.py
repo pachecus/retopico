@@ -40,17 +40,20 @@ _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
 _VALID_LIBRARIES = ("spellchecker", "autocorrect")
 
+_VALID_DISTANCES = (1, 2)
+
 
 @lru_cache(maxsize=None)
-def _get_corrector(library: str, language: str):
+def _get_corrector(library: str, language: str, distance: int):
     """Devuelve una función `word: str -> str`, ya con el diccionario de la
-    librería elegida cargado. Cacheada por (library, language): instanciar
-    `SpellChecker` o `Speller` es lo caro acá, no corregir una palabra.
+    librería elegida cargado. Cacheada por (library, language, distance):
+    instanciar `SpellChecker` o `Speller` es lo caro acá, no corregir una
+    palabra.
     """
     if library == "spellchecker":
         from spellchecker import SpellChecker
 
-        corrector = SpellChecker(language=language)
+        corrector = SpellChecker(language=language, distance=distance)
 
         def _correct(word: str) -> str:
             suggestion = corrector.correction(word)
@@ -92,7 +95,13 @@ def execute(text: str, params: dict) -> str:
         )
 
     language = params.get("idioma", "es")
-    correct = _get_corrector(library, language)
+    distance = params.get("distancia", 2)
+    if distance not in _VALID_DISTANCES:
+        raise ValueError(
+            "normalize_orthography acepta 'distancia' 1 o 2 en params_p. "
+            f"Recibido: {distance!r}."
+        )
+    correct = _get_corrector(library, language, distance)
 
     def _correct_match(match: re.Match) -> str:
         word = match.group(0)
