@@ -132,6 +132,147 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 | `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje. |
 | `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | `requirements.txt` | ✅ | No | — |
 
+## Pipelines validados en ClusterUY
+
+Tres pipelines, uno por **tipo de entrada** que necesitan los modelos de
+tópicos, en vez de uno por modelo: los modelos que leen lo mismo comparten
+pipeline. Los tres corrieron en ClusterUY con `processing_standalone` el
+2026-09-27 (runs 31, 32 y 33, sobre el mismo corpus de 5981 mensajes) y sus
+resultados ya están importados en la base.
+
+| Pipeline | `id_pp` | Modelos | Pasos |
+|---|---|---|---|
+| 1. Bolsa de palabras | 22 | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) |
+| 2. Embeddings | 21 | BERTopic | `clean_noise` → `expand_slang` |
+| 3. LLM | 23 | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
+
+Los `id_pp` son los de la base actual del proyecto; en otra base pueden ser
+otros.
+
+**Para correrlos en ClusterUY** (ver `orchestrators/processing_standalone/README.md`):
+
+- Cada bloque YAML de abajo sirve tal cual como `--config` de `run.sh` (la
+  sección `run:` que agrega el export de la API es opcional: son metadatos).
+- **Los archivos de `hardware/` no viajan con `git pull`** (`.gitignore`
+  excluye esa carpeta): hay que subir a mano `jergas_es.csv`, `spanish.txt` y
+  `english.txt` al clon del cluster, por el puerto 10022. Sin ellos, los
+  pipelines 1 y 2 cortan en la prueba de arranque (código 4) con
+  `FileNotFoundError`.
+- Ninguno necesita internet, GPU ni las dependencias de LLM: alcanza con el
+  setup básico (`run.sh --setup`), 1 CPU y `--mem=2048`.
+- Como referencia de velocidad, el pipeline 3 procesó los 5981 mensajes en
+  0,7 s (~8900 mensajes/s).
+
+### 1. Bolsa de palabras: LDA, BTM, GSDMM, ETM
+
+Para modelos que cuentan palabras: lo que importa es que la misma idea se
+escriba siempre igual, aunque se pierda la oración.
+
+- `clean_noise` con la variante "bolsa de palabras": saca URLs, menciones y
+  puntuación, pasa a minúsculas, cambia fechas, horas y números por
+  etiquetas (`etq_fecha`, `etq_hora`, `etq_num`), separa hashtags por
+  mayúsculas y deja cada emoji como un único token (`emoji_cara_sonriendo`).
+- `expand_slang` va **antes** de sacar stopwords, para que `xq` pase a
+  `porque` y después se elimine como cualquier otra stopword.
+- `lemmatize` va **antes** de `delete_stopwords`, para que también se
+  eliminen las formas lematizadas (`fue` → `ser`).
+- Stopwords en español y en inglés: el corpus tiene fragmentos en inglés.
+
+```yaml
+pipeline:
+  name: '1. Bolsa de palabras: LDA, BTM, GSDMM, ETM'
+  steps:
+  - modulo: clean_noise
+    quitar_urls: true
+    quitar_menciones: true
+    quitar_puntuacion: true
+    minusculas: true
+    fecha_hora: etiquetar
+    digitos: etiquetar
+    hashtags_libreria: camelcase
+    emoji_accion: etiquetar
+    emoji_formato: token
+    emoji_libreria: emoji
+  - modulo: expand_slang
+    archivo: jergas_es.csv
+  - modulo: lemmatize
+    libreria: simplemma
+    idioma: es
+  - modulo: delete_stopwords
+    archivo: spanish.txt
+  - modulo: delete_stopwords
+    archivo: english.txt
+```
+
+Ejemplo:
+
+| Entrada | Salida |
+|---|---|
+| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `etq_fecha etq_hora jugar peñarol manya` |
+| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha tambien` |
+
+> Limitaciones conocidas de `simplemma`: algunos nombres propios vuelven con
+> mayúscula aunque el texto ya se haya pasado a minúsculas (`uruguay` →
+> `Uruguay`, que queda como una palabra distinta de `uruguay`), y hay
+> lematizaciones erróneas (`frío` → `freír`).
+
+### 2. Embeddings: BERTopic
+
+Para modelos que leen oraciones con un modelo de embeddings: se saca el
+ruido, pero se deja el texto lo más natural posible.
+
+- `clean_noise` con la variante "embeddings": saca URLs, menciones y
+  puntuación, **no** pasa a minúsculas (los modelos de embeddings usan esa
+  señal), deja fechas y números como están y cambia cada emoji por su
+  descripción en español como texto (`cara llorando de risa`).
+- `expand_slang` para que el modelo de embeddings reciba palabras que
+  conoce (`xq` → `porque`).
+- **Sin** stopwords ni lematización: el modelo de embeddings necesita la
+  oración completa, y BERTopic saca las stopwords después, en su propio
+  vectorizador, sólo para armar la descripción de cada tópico.
+
+```yaml
+pipeline:
+  name: '2. Embeddings: BERTopic'
+  steps:
+  - modulo: clean_noise
+    quitar_urls: true
+    quitar_menciones: true
+    quitar_puntuacion: true
+    fecha_hora: proteger
+    digitos: proteger
+    hashtags_libreria: camelcase
+    emoji_accion: etiquetar
+    emoji_formato: texto
+    emoji_libreria: emoji
+  - modulo: expand_slang
+    archivo: jergas_es.csv
+```
+
+Ejemplo:
+
+| Entrada | Salida |
+|---|---|
+| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `El 20/09/2026 a las 14:30 juega Peñarol vamos todos Vamos Manya` |
+| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas tambien` |
+
+> Limitación conocida de `expand_slang`: expande `pa` a `para` también
+> cuando es la exclamación uruguaya (`PA FRIÓ` → `PARA FRIÓ`).
+
+### 3. LLM
+
+Para `LLMTopicModel` (ver `lib/nlp_processor/models/README.md`): el LLM
+entiende mejor el mensaje original que cualquier versión limpiada, así que
+no se transforma nada. Existe como pipeline para que el run tenga un `id_pp`
+y los textos queden en `message_versions` como los de los otros modelos.
+
+```yaml
+pipeline:
+  name: 3. LLM
+  steps:
+  - modulo: identity
+```
+
 ## Agregar un paso nuevo
 
 1. Crear `steps/mi_paso.py` con la firma `(text: str, params: dict) -> str`
