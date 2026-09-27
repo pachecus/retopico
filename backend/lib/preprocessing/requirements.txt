@@ -14,14 +14,5 @@ wordninja
 # acá para cuando se sume esa opción sin tener que tocar este archivo).
 dateparser
 
-# lemmatize (elegir una según 'libreria'). stanza no está acá: depende de
-# torch, así que va en requirements-llm.txt con el resto de lo pesado.
-spacy
-# El modelo de spaCy se instala aparte, no vía pip normal:
-#   python -m spacy download es_core_news_sm
-# (orchestrators/processing_standalone/run.sh --setup ya lo hace).
+# lemmatize ("libreria": "simplemma", la única opción).
 simplemma
-
-# Los pasos llm_process, gemma_local, gemini_api y lemmatize con "stanza"
-# tienen sus dependencias en requirements-llm.txt: torch y transformers
-# suman varios GB, y la mayoría de los pipelines no los usa.
