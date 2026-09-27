@@ -163,7 +163,7 @@ el resultado depende de ver todo el corpus junto.
 
 Hoy cada tarea del array procesa su CSV completo en un solo núcleo
 (`--ntasks=1`, sin `--cpus-per-task`). Como referencia, un pipeline de
-limpieza + jergas + stopwords + lematización con spaCy procesa del orden de
+limpieza + jergas + stopwords + lematización procesa del orden de
 cientos de mensajes por segundo por núcleo, y `normalize_orthography` con
 `autocorrect` ~0,7 ms por mensaje. Hay dos formas de repartir el trabajo, a
 definir según lo que permita el cluster:
@@ -171,9 +171,9 @@ definir según lo que permita el cluster:
 1. **`--cpus-per-task=N` y varios procesos dentro del job.** Un solo job
    pide N núcleos y `main.py` reparte los lotes entre N procesos. Requiere
    cambiar `main.py` (hoy no usa más de un núcleo aunque se le den más:
-   `run.sh` sólo le pasa `SLURM_CPUS_PER_TASK` a torch/spaCy como cantidad de
+   `run.sh` sólo le pasa `SLURM_CPUS_PER_TASK` a OpenMP/MKL como cantidad de
    hilos) y cuidar la memoria: cada proceso carga su propia copia de los
-   modelos (spaCy ~100 MB, un LLM varios GB).
+   diccionarios.
 2. **Partir el CSV entre tareas del array.** Cada tarea procesa una porción
    (por ejemplo, `--particion 3/10`: las filas cuyo número de fila módulo 10
    da 3) y escribe su propia salida; al final se concatenan. No comparte
@@ -296,33 +296,12 @@ Además descarga, aprovechando que el interactivo tiene internet, lo que los
 pasos necesitan en tiempo de ejecución, para que los jobs batch no dependan
 de la red:
 
-- el modelo de spaCy `es_core_news_sm` (para `lemmatize` con `spacy`);
 - el diccionario de español de `autocorrect` (para `normalize_orthography`
   con `autocorrect`; queda guardado dentro del venv).
 
-Si una de estas descargas falla, el setup termina igual con un aviso que
-dice cuál: sólo la necesitan los pipelines que usan ese paso, y se puede
-reintentar corriendo el setup de nuevo (no reinstala lo que ya está).
-
-**4b) (Opcional) Pasos pesados: LLMs y stanza**
-
-```bash
-SINGULARITY_IMAGE="${HOME}/proyect/python311.sif" ./run.sh --setup --con-llm \
-    --modelos-hf "Qwen/Qwen2.5-1.5B-Instruct BSC-LT/salamandra-2b-instruct"
-```
-
-`--con-llm` instala `lib/preprocessing/requirements-llm.txt` (torch de sólo
-CPU, transformers, stanza, google-genai; varios GB) y baja el modelo de
-stanza para español. `--modelos-hf` baja de antemano los modelos de
-HuggingFace que vayan a usar `llm_process`/`gemma_local`. Todo queda en
-`.cache/` dentro de esta carpeta. Para Gemma hay que exportar antes
-`HF_TOKEN` en la sesión (ver `.env.example` en la raíz del repo).
-
-Las corridas trabajan sin red (`HF_HUB_OFFLINE=1`): si un pipeline usa un
-modelo que no se bajó en el setup, la prueba de arranque corta la corrida
-con código 4 en vez de intentar descargarlo a mitad del job. Ojo con la
-memoria: un modelo de 1,5B–2B parámetros en CPU ocupa ~6–8 GB de RAM, muy
-por encima del `--mem=2048` del ejemplo.
+Si esa descarga falla, el setup termina igual con un aviso: sólo la
+necesitan los pipelines que usan ese paso, y se puede reintentar corriendo el
+setup de nuevo (no reinstala lo que ya está).
 
 Si en algún momento se prefiere no usar Singularity (por ejemplo si el
 cluster suma un módulo de Python 3.10+ más adelante), correr
@@ -351,17 +330,16 @@ imagen).
 Con `--setup` (sólo en un trabajo interactivo): crea el virtualenv en
 `.venv/`, instala `lib/preprocessing/requirements.txt` más
 `requirements.txt` de esta carpeta (`PyYAML`) y descarga los datos y modelos
-(ver "Setup inicial del cluster"). Con `--con-llm`, además
-`requirements-llm.txt`. No instala nada de `lib/db_manager` ni de scraping.
+(ver "Setup inicial del cluster"). No instala nada de `lib/db_manager` ni
+de scraping, ni las dependencias de LLM: este ejecutor sólo preprocesa.
 
 En una corrida:
 
 1. Valida que el CSV de entrada, el archivo de configuración y el venv
    existan.
-2. Configura el entorno: `HF_HOME`/`STANZA_RESOURCES_DIR` apuntando a
-   `.cache/`, `HF_HUB_OFFLINE=1`, y `OMP_NUM_THREADS` igual a los CPUs que
-   asignó SLURM (si no, torch/spaCy abren tantos hilos como núcleos tenga el
-   nodo y compiten con otros jobs).
+2. Configura el entorno: `OMP_NUM_THREADS` igual a los CPUs que asignó
+   SLURM (si no, las librerías numéricas abren tantos hilos como núcleos
+   tenga el nodo y compiten con otros jobs).
 3. Manda el correo de inicio (si `NOTIFICAR_A` está seteada).
 4. Invoca `main.py` con `PYTHONPATH` apuntando a `backend/`, para que
    `import lib.preprocessing` y `import lib.joblog` resuelvan igual que
@@ -546,9 +524,9 @@ Dos resguardos evitan que un problema que afecta a **todos** los mensajes
 consuma el job entero produciendo columnas vacías:
 
 - **Prueba de arranque:** antes de abrir el CSV, cada paso se aplica a un
-  texto de ejemplo. Si falla (falta el modelo de spaCy, un modelo de
-  HuggingFace que no se bajó en el setup, `GEMINI_API_KEY`), la corrida
-  termina con código 4.
+  texto de ejemplo. Si falla (falta un archivo de `hardware/`, el
+  diccionario de autocorrect no se bajó en el setup, el pipeline usa un
+  paso que ya no existe), la corrida termina con código 4.
 - **Umbral de fallos por lote:** si en un lote de 20 filas o más falla más
   del 50% de los mensajes (configurable con `--max-fallos-lote`; 100 lo
   desactiva), la corrida se corta con código 5 sin escribir ese lote. El
@@ -591,4 +569,4 @@ si hace falta comparar corridas.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
   fuera de la base (ver `lib/nlp_processor/README.md`): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
-  que hace `params_p` hoy.
+  que hace `params_p` hoy.

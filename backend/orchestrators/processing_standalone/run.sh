@@ -50,14 +50,10 @@
 #        ./run.sh --setup
 #        # o, con Singularity:
 #        SINGULARITY_IMAGE="${HOME}/proyect/python311.sif" ./run.sh --setup
-#        # con los pasos pesados (llm_process, gemma_local, gemini_api,
-#        # lemmatize con stanza) y bajando de antemano los modelos a usar:
-#        ./run.sh --setup --con-llm --modelos-hf "Qwen/Qwen2.5-1.5B-Instruct BSC-LT/salamandra-2b-instruct"
 #
 #      El setup es el único momento con salida a internet garantizada, así
-#      que ahí se descarga todo lo que los pasos necesitan (modelo de spaCy,
-#      diccionario de autocorrect, modelos de stanza y de HuggingFace). Las
-#      corridas después trabajan sin red (HF_HUB_OFFLINE=1).
+#      que ahí se descarga lo que los pasos necesitan aparte de pip (hoy, el
+#      diccionario de autocorrect). Las corridas después trabajan sin red.
 #
 #   2) Corrida real (normalmente vía sbatch, pero también sirve interactivo):
 #        ./run.sh --input mensajes.csv --config pipeline.yaml --output procesado.csv
@@ -97,13 +93,6 @@ ADJUNTO_MAX_MB="${ADJUNTO_MAX_MB:-10}"
 # filesystem de la imagen se monta de solo lectura). Si no viene seteada por
 # variable de entorno, la mandamos a una carpeta propia del proyecto.
 LOGS_DIR="${LOGS_DIR:-${SCRIPT_DIR}/logs}"
-
-# Dónde quedan los modelos que se bajan en el setup. Dentro de esta carpeta
-# (y no en ~/.cache, el default de las librerías) para que setup y corridas
-# usen siempre el mismo lugar, se vea a simple vista qué hay descargado y se
-# pueda borrar junto con el venv. Singularity hereda estas variables.
-export HF_HOME="${HF_HOME:-${SCRIPT_DIR}/.cache/huggingface}"
-export STANZA_RESOURCES_DIR="${STANZA_RESOURCES_DIR:-${SCRIPT_DIR}/.cache/stanza}"
 
 log() {
     # Mismo estilo que main.py del orquestador real: "[YYYY-MM-DD HH:MM:SS] ...".
@@ -181,10 +170,6 @@ descarga_opcional() {
 run_setup() {
     require_interactive_job
 
-    if [[ -n "${MODELOS_HF}" && ${CON_LLM} -eq 0 ]]; then
-        fail "--modelos-hf necesita --con-llm (los modelos de HuggingFace se usan con transformers, que sólo se instala con --con-llm)."
-    fi
-
     if [[ -d "${VENV_DIR}" ]]; then
         log "el virtualenv ya existe en ${VENV_DIR}, no se recrea (borralo a mano primero si querés uno limpio, por ejemplo si cambiaste de SINGULARITY_IMAGE)"
     elif [[ -n "${SINGULARITY_IMAGE}" ]]; then
@@ -208,38 +193,12 @@ run_setup() {
     run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
     run_python -m pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
 
-    # Modelo de spaCy para `lemmatize` con libreria "spacy". No se instala
-    # con requirements.txt porque spaCy lo distribuye aparte.
-    descarga_opcional "modelo de spaCy es_core_news_sm" \
-        run_python -m spacy download es_core_news_sm
-
     # autocorrect guarda el diccionario de español adentro del paquete
     # (dentro del venv) la primera vez que se instancia; hacerlo acá evita
     # que lo intente en el job batch, donde puede no haber red.
     descarga_opcional "diccionario de autocorrect (es)" \
         run_python -c "from autocorrect import Speller; Speller(lang='es')"
 
-    if [[ ${CON_LLM} -eq 1 ]]; then
-        # torch desde el índice de sólo CPU: el de PyPI para Linux trae CUDA
-        # y pesa varios GB más, y el proyecto no usa GPU.
-        log "instalando torch (sólo CPU) y dependencias de LLM"
-        run_python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-        run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements-llm.txt"
-
-        mkdir -p "${STANZA_RESOURCES_DIR}"
-        descarga_opcional "modelo de stanza (es)" \
-            run_python -c "import os, stanza; stanza.download('es', model_dir=os.environ['STANZA_RESOURCES_DIR'], processors='tokenize,mwt,pos,lemma')"
-
-        # Gemma y otros modelos gated necesitan HF_TOKEN exportado en la
-        # sesión del setup (ver .env.example en la raíz del repo).
-        local modelo
-        for modelo in ${MODELOS_HF}; do
-            descarga_opcional "modelo de HuggingFace ${modelo}" \
-                run_python -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" "${modelo}"
-        done
-    fi
-
-    log "modelos y datos descargados en ${SCRIPT_DIR}/.cache y en el venv"
     if [[ ${#SETUP_AVISOS[@]} -gt 0 ]]; then
         log "setup terminado CON AVISOS. Falló la descarga de: ${SETUP_AVISOS[*]}. Los pasos que dependen de eso van a fallar en la prueba de arranque de cada corrida; se puede reintentar corriendo el setup de nuevo."
     else
@@ -531,8 +490,6 @@ CONFIG_FILE="${CONFIG_FILE:-}"
 OUTPUT_CSV="${OUTPUT_CSV:-}"
 BATCH_SIZE="${BATCH_SIZE:-}"
 REANUDAR="${REANUDAR:-0}"
-MODELOS_HF="${MODELOS_HF:-}"
-CON_LLM=0
 DO_SETUP=0
 
 while [[ $# -gt 0 ]]; do
@@ -540,14 +497,6 @@ while [[ $# -gt 0 ]]; do
         --setup)
             DO_SETUP=1
             shift
-            ;;
-        --con-llm)
-            CON_LLM=1
-            shift
-            ;;
-        --modelos-hf)
-            MODELOS_HF="$2"
-            shift 2
             ;;
         --input)
             INPUT_CSV="$2"
@@ -583,8 +532,6 @@ if [[ ${DO_SETUP} -eq 1 ]]; then
     run_setup
     exit 0
 fi
-
-[[ ${CON_LLM} -eq 0 && -z "${MODELOS_HF}" ]] || fail "--con-llm y --modelos-hf sólo tienen sentido junto con --setup."
 
 [[ -n "${INPUT_CSV}" ]] || fail "falta --input (o la variable de entorno INPUT_CSV): CSV de entrada."
 [[ -n "${CONFIG_FILE}" ]] || fail "falta --config (o la variable de entorno CONFIG_FILE): archivo de configuración YAML."
@@ -636,11 +583,11 @@ if [[ ${REANUDAR} -eq 1 ]]; then
 fi
 
 # Las corridas no descargan nada: todo lo que hace falta se bajó en el setup.
-# Si falta un modelo, la prueba de arranque de main.py lo detecta y corta con
+# Si falta algo, la prueba de arranque de main.py lo detecta y corta con
 # código 4, en vez de intentar una descarga a mitad del job.
-export HF_HUB_OFFLINE=1
-# torch/spaCy usan tantos hilos como núcleos vea el proceso, no los que SLURM
-# le asignó: en un nodo compartido eso compite con otros jobs.
+# Las librerías numéricas (OpenMP/MKL) usan tantos hilos como núcleos vea el
+# proceso, no los que SLURM le asignó: en un nodo compartido eso compite con
+# otros jobs.
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${OMP_NUM_THREADS}}"
 

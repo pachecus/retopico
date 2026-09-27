@@ -70,9 +70,9 @@ def huella_config(pasos: list[tuple[str, dict]]) -> str:
 
 def probar_pasos(pasos: list[tuple[str, dict]], log: JobLog) -> float:
     """Corre el pipeline una vez sobre un texto de prueba, antes de abrir el
-    CSV. Los pasos cargan sus modelos/diccionarios en el primer mensaje: si
-    algo falta (el modelo de spaCy, un modelo de HuggingFace que no se bajó
-    en el setup, la API key de Gemini), sin esta prueba fallaría CADA
+    CSV. Los pasos cargan sus diccionarios en el primer mensaje: si algo
+    falta (un archivo de `hardware/`, el diccionario de autocorrect que no
+    se bajó en el setup), sin esta prueba fallaría CADA
     mensaje y la corrida recorrería millones de filas produciendo columnas
     vacías hasta agotar el tiempo del job.
 
