@@ -81,19 +81,21 @@ LOGS_DIR="${PROYECTO_DIR}/logs"
 # Correo de inicio (datos del job + config) y de fin (resumen + datos del job
 # + config). Dejarlo vacío para no recibirlos.
 NOTIFICAR_A="cristhian.rossi@fing.edu.uy"
+# Tamaño máximo (MB, ya comprimido) del CSV de salida adjunto al correo de fin.
+ADJUNTO_MAX_MB=10
 
 # 1 para continuar una corrida que se cortó (ver "Reanudar una corrida").
 REANUDAR=0
 
-export INPUT_CSV CONFIG_FILE OUTPUT_CSV SINGULARITY_IMAGE LOGS_DIR NOTIFICAR_A REANUDAR
+export INPUT_CSV CONFIG_FILE OUTPUT_CSV SINGULARITY_IMAGE LOGS_DIR NOTIFICAR_A ADJUNTO_MAX_MB REANUDAR
 
 "${RUN_SH}"
 ```
 
 ### Correos de inicio y fin
 
-Con `NOTIFICAR_A` seteada, `run.sh` manda dos correos con el comando `mail`
-del nodo (o `sendmail` si no hay `mail`):
+Con `NOTIFICAR_A` seteada, `run.sh` manda dos correos con `sendmail` (o con
+`mail`, sin adjuntos, si el nodo no tiene `sendmail`):
 
 - **Inicio** — asunto `[preproc] inicio: <pipeline> (job <id>_<tarea>)`.
   Trae los datos del job de SLURM (id, tarea del array, nodo, partición,
@@ -103,12 +105,28 @@ del nodo (o `sendmail` si no hay `mail`):
   Trae el resultado con la explicación del código de salida, el resumen de
   la corrida (filas procesadas y retomadas, fallidas, velocidad, duración,
   memoria máxima de Python, ruta del log detallado), la salida de `sacct`
-  para el job, los datos de SLURM y el YAML de la configuración.
+  para el job, los datos de SLURM y el YAML de la configuración. Adjunta:
+  - **El log de SLURM** (el archivo de `#SBATCH --output`), siempre, termine
+    bien o mal. Si pesa más de 2 MB, sólo sus últimas 2000 líneas (donde
+    está el error).
+  - **El CSV de salida comprimido** (`.csv.gz`), sólo si la corrida terminó
+    OK y el `.gz` pesa hasta `ADJUNTO_MAX_MB` (default 10; `0` para no
+    adjuntarlo nunca). Si pesa más, el correo trae la ruta para bajarlo
+    por el puerto 10022.
+
+  La sección "Adjuntos" del cuerpo dice qué vino y, si algo no se adjuntó,
+  por qué.
 
 Si SLURM corta el job (tiempo límite o `scancel`), `run.sh` atrapa el
 `SIGTERM`, espera a que termine Python y manda el correo de fin con código
 143 antes de que SLURM lo mate del todo. Todo esto es best effort: si el nodo
 no puede mandar correo, queda un aviso en el log de SLURM y la corrida sigue.
+
+> **Por qué `sendmail` y no `mail`:** el `mail` del cluster (heirloom mailx
+> 12.5) le pasa el mensaje a `sendmail` y vuelve sin esperar la entrega. Con
+> el correo de fin, el job terminaba en ese mismo segundo, SLURM mataba los
+> procesos que le quedaban y el correo nunca salía, aunque el log dijera
+> "correo enviado". `sendmail` recién vuelve con el mensaje ya en la cola.
 
 > **A confirmar en el cluster:** que los nodos de cómputo tengan `mail` o
 > `sendmail` y puedan mandar correo hacia afuera. Se puede probar desde el

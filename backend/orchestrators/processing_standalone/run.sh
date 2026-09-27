@@ -30,8 +30,14 @@
 # NOTIFICAR_A (opcional): dirección de correo. Si está, se manda un correo al
 # arrancar (datos del job de SLURM + la configuración del pipeline) y otro al
 # terminar (resultado, resumen de la corrida, datos de SLURM y la
-# configuración). Usa el comando `mail` (o `sendmail`) del nodo; si no hay
-# ninguno, se avisa en el log y la corrida sigue igual.
+# configuración), con el log de SLURM adjunto y, si terminó OK, el CSV de
+# salida comprimido. Usa `sendmail` del nodo (o `mail`, sin adjuntos, si no
+# hay `sendmail`); si no hay ninguno, se avisa en el log y la corrida sigue
+# igual.
+#
+# ADJUNTO_MAX_MB (opcional, default 10): tamaño máximo del CSV de salida ya
+# comprimido (.gz) para adjuntarlo al correo de fin. Si pesa más, el correo
+# sólo trae la ruta. 0 = no adjuntar nunca el CSV.
 #
 # Este script NO crea ni instala el virtualenv por su cuenta como parte de
 # una corrida normal. Según las reglas del cluster, un entorno virtual se
@@ -82,6 +88,7 @@ VENV_DIR="${SCRIPT_DIR}/.venv"
 SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
 SINGULARITY_ARGS="${SINGULARITY_ARGS:-}"
 NOTIFICAR_A="${NOTIFICAR_A:-}"
+ADJUNTO_MAX_MB="${ADJUNTO_MAX_MB:-10}"
 
 # lib.joblog.JobLog escribe en $LOGS_DIR/<area>/<nombre>.jsonl, con default
 # "/app/logs" (ver lib/joblog/jsonl.py) — un default pensado para el
@@ -111,6 +118,11 @@ fail() {
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
     command -v singularity >/dev/null 2>&1 || fail "SINGULARITY_IMAGE está seteada pero no se encontró el comando 'singularity' en el PATH."
+fi
+
+if [[ ! "${ADJUNTO_MAX_MB}" =~ ^[0-9]+$ ]]; then
+    log "aviso: ADJUNTO_MAX_MB='${ADJUNTO_MAX_MB}' no es un número entero de MB; se usa 10."
+    ADJUNTO_MAX_MB=10
 fi
 
 # ── Invocación de Python, con o sin contenedor ──────────────────────────────
@@ -241,33 +253,81 @@ run_setup() {
 # ── Correos de inicio y fin ──────────────────────────────────────────────────
 # Complementan a los de SLURM (`#SBATCH --mail-type`), que sólo traen el
 # asunto. Todo es best effort: si el nodo no puede mandar correo, se avisa y
-# la corrida sigue — un correo nunca tiene que hacer fallar un backfill.
+# la corrida sigue — un correo nunca tiene que hacer fallar un backfill (por
+# eso se llaman con "|| true", que además apaga el "set -e" adentro).
+#
+# Se manda con `sendmail` y no con `mail`: el `mail` del cluster (heirloom
+# mailx 12.5) le pasa el mensaje a sendmail y vuelve sin esperar a que lo
+# entregue. Para el correo de fin eso no alcanza: el job termina en ese mismo
+# segundo, SLURM mata los procesos que le quedan y el correo nunca sale
+# (el log decía "correo enviado" igual). `sendmail` recién vuelve cuando el
+# mensaje ya está en la cola del MTA. Además, con `sendmail` se pueden
+# adjuntar archivos armando el mensaje MIME a mano, sin depender de la
+# variante de `mail` instalada (`-a` en una, `-A` en otra).
 
+# Mensaje MIME completo por stdout: cuerpo en texto plano + un adjunto en
+# base64 por cada ruta que venga después del cuerpo.
+armar_mensaje_mime() {
+    local asunto="$1" archivo_cuerpo="$2"
+    shift 2
+    local separador="preproc-$(date +%s)-$$"
+    local adjunto nombre tipo
+
+    printf 'To: %s\n' "${NOTIFICAR_A}"
+    # Un encabezado sólo admite ASCII y el asunto lleva el nombre del
+    # pipeline (con tildes): va codificado según RFC 2047.
+    printf 'Subject: =?UTF-8?B?%s?=\n' "$(printf '%s' "${asunto}" | base64 -w0)"
+    printf 'MIME-Version: 1.0\n'
+    printf 'Content-Type: multipart/mixed; boundary="%s"\n\n' "${separador}"
+
+    printf -- '--%s\n' "${separador}"
+    printf 'Content-Type: text/plain; charset=UTF-8\n'
+    printf 'Content-Transfer-Encoding: 8bit\n\n'
+    cat "${archivo_cuerpo}"
+
+    for adjunto in "$@"; do
+        nombre="$(basename "${adjunto}")"
+        case "${nombre}" in
+            *.gz) tipo="application/gzip" ;;
+            *) tipo="text/plain; charset=UTF-8" ;;
+        esac
+        printf '\n--%s\n' "${separador}"
+        printf 'Content-Type: %s; name="%s"\n' "${tipo}" "${nombre}"
+        printf 'Content-Transfer-Encoding: base64\n'
+        printf 'Content-Disposition: attachment; filename="%s"\n\n' "${nombre}"
+        base64 "${adjunto}"
+    done
+    printf '\n--%s--\n' "${separador}"
+}
+
+# enviar_correo ASUNTO ARCHIVO_CUERPO [ADJUNTO...]
 enviar_correo() {
     local asunto="$1" archivo_cuerpo="$2"
+    shift 2
     [[ -n "${NOTIFICAR_A}" ]] || return 0
 
-    if command -v mail >/dev/null 2>&1; then
-        if mail -s "${asunto}" "${NOTIFICAR_A}" < "${archivo_cuerpo}"; then
-            log "correo enviado a ${NOTIFICAR_A}: ${asunto}"
+    local sendmail_bin
+    sendmail_bin="$(command -v sendmail || true)"
+    # sendmail suele estar en /usr/sbin, que no siempre está en el PATH.
+    if [[ -z "${sendmail_bin}" && -x /usr/sbin/sendmail ]]; then
+        sendmail_bin=/usr/sbin/sendmail
+    fi
+
+    if [[ -n "${sendmail_bin}" ]]; then
+        # -oi: una línea con sólo "." en un adjunto no corta el mensaje.
+        if armar_mensaje_mime "${asunto}" "${archivo_cuerpo}" "$@" | "${sendmail_bin}" -t -oi; then
+            log "correo enviado a ${NOTIFICAR_A}: ${asunto} ($# adjunto(s))"
             return 0
         fi
-    else
-        local sendmail_bin
-        sendmail_bin="$(command -v sendmail || true)"
-        # sendmail suele estar en /usr/sbin, que no siempre está en el PATH.
-        if [[ -z "${sendmail_bin}" && -x /usr/sbin/sendmail ]]; then
-            sendmail_bin=/usr/sbin/sendmail
-        fi
-        if [[ -n "${sendmail_bin}" ]] && {
-            printf 'To: %s\nSubject: %s\nContent-Type: text/plain; charset=UTF-8\n\n' "${NOTIFICAR_A}" "${asunto}"
-            cat "${archivo_cuerpo}"
-        } | "${sendmail_bin}" -t; then
-            log "correo enviado a ${NOTIFICAR_A}: ${asunto}"
+    elif command -v mail >/dev/null 2>&1; then
+        # Respaldo sin adjuntos y sin garantía de entrega si el job termina
+        # enseguida (ver arriba).
+        if mail -s "${asunto}" "${NOTIFICAR_A}" < "${archivo_cuerpo}"; then
+            log "correo enviado con 'mail' a ${NOTIFICAR_A}: ${asunto} (sin adjuntos: no hay sendmail en este nodo)"
             return 0
         fi
     fi
-    log "aviso: no se pudo mandar el correo a ${NOTIFICAR_A} (no hay 'mail' ni 'sendmail' en este nodo, o falló el envío). La corrida sigue igual."
+    log "aviso: no se pudo mandar el correo a ${NOTIFICAR_A} (no hay 'sendmail' ni 'mail' en este nodo, o falló el envío). La corrida sigue igual."
     return 0
 }
 
@@ -348,15 +408,96 @@ correo_inicio() {
     enviar_correo "[preproc] inicio: $(nombre_pipeline) (job $(id_job))" "${cuerpo}"
 }
 
+# Ruta del .out de SLURM de este job (lo que dice `#SBATCH --output`), o
+# nada si no se encuentra. scontrol la da ya resuelta (con %A/%a/%j
+# reemplazados); si no, se prueban los nombres por default de SLURM.
+ruta_log_slurm() {
+    [[ -n "${SLURM_JOB_ID:-}" ]] || return 0
+    local ruta=""
+    if command -v scontrol >/dev/null 2>&1; then
+        ruta="$(scontrol show job "${SLURM_JOB_ID}" 2>/dev/null | sed -n 's/^[[:space:]]*StdOut=//p' | head -n 1 || true)"
+    fi
+    if [[ -n "${ruta}" && -f "${ruta}" ]]; then
+        printf '%s' "${ruta}"
+        return 0
+    fi
+    local candidato
+    for candidato in \
+        "${SLURM_SUBMIT_DIR:-.}/slurm-${SLURM_ARRAY_JOB_ID:-}_${SLURM_ARRAY_TASK_ID:-}.out" \
+        "${SLURM_SUBMIT_DIR:-.}/slurm-${SLURM_JOB_ID}.out"; do
+        if [[ -f "${candidato}" ]]; then
+            printf '%s' "${candidato}"
+            return 0
+        fi
+    done
+}
+
+# Preparan en DIR_ADJUNTOS las copias a adjuntar (ADJUNTOS) y dejan en
+# NOTAS_ADJUNTOS una línea por archivo para el cuerpo del correo, así se
+# sabe qué vino y qué no (y por qué).
+LOG_SLURM_MAX_BYTES=$((2 * 1024 * 1024))
+LOG_SLURM_LINEAS_COLA=2000
+
+adjuntar_log_slurm() {
+    local ruta
+    ruta="$(ruta_log_slurm)"
+    if [[ -z "${ruta}" ]]; then
+        NOTAS_ADJUNTOS+=("Log de SLURM: no se adjunta (no corre en SLURM o no se encontró el archivo de --output)")
+        return 0
+    fi
+    # Se adjunta una copia: el original sigue abierto por SLURM.
+    local destino="${DIR_ADJUNTOS}/$(basename "${ruta}")"
+    if [[ $(stat -c %s "${ruta}") -gt ${LOG_SLURM_MAX_BYTES} ]]; then
+        tail -n "${LOG_SLURM_LINEAS_COLA}" "${ruta}" > "${destino}"
+        NOTAS_ADJUNTOS+=("Log de SLURM: adjunto, sólo las últimas ${LOG_SLURM_LINEAS_COLA} líneas (el completo pesa $(du -h "${ruta}" | cut -f1), está en ${ruta})")
+    else
+        cp "${ruta}" "${destino}"
+        NOTAS_ADJUNTOS+=("Log de SLURM: adjunto (${ruta})")
+    fi
+    ADJUNTOS+=("${destino}")
+}
+
+adjuntar_salida() {
+    local codigo="$1"
+    if [[ ${codigo} -ne 0 ]]; then
+        NOTAS_ADJUNTOS+=("CSV de salida: no se adjunta (la corrida no terminó OK)")
+        return 0
+    fi
+    if [[ ! -f "${OUTPUT_CSV}" ]]; then
+        NOTAS_ADJUNTOS+=("CSV de salida: no se adjunta (no existe ${OUTPUT_CSV})")
+        return 0
+    fi
+    local destino="${DIR_ADJUNTOS}/$(basename "${OUTPUT_CSV}").gz"
+    gzip -c "${OUTPUT_CSV}" > "${destino}"
+    local tamano
+    tamano="$(du -h "${destino}" | cut -f1)"
+    if [[ $(stat -c %s "${destino}") -gt $((ADJUNTO_MAX_MB * 1024 * 1024)) ]]; then
+        NOTAS_ADJUNTOS+=("CSV de salida: no se adjunta (comprimido pesa ${tamano}, más que ADJUNTO_MAX_MB=${ADJUNTO_MAX_MB}); bajarlo de ${OUTPUT_CSV}")
+        return 0
+    fi
+    NOTAS_ADJUNTOS+=("CSV de salida: adjunto comprimido con gzip (${tamano})")
+    ADJUNTOS+=("${destino}")
+}
+
 correo_fin() {
     [[ -n "${NOTIFICAR_A}" ]] || return 0
     local codigo="$1"
     local cuerpo="${LOGS_DIR}/correo_fin_$(id_job).txt"
     local estado="OK"
     [[ ${codigo} -eq 0 ]] || estado="ERROR ${codigo}"
+
+    ADJUNTOS=()
+    NOTAS_ADJUNTOS=()
+    DIR_ADJUNTOS="$(mktemp -d)"
+    adjuntar_log_slurm
+    adjuntar_salida "${codigo}"
+
     {
         echo "Terminó la corrida de preprocesamiento standalone."
         echo "Resultado: ${estado} — $(describir_codigo "${codigo}")"
+        echo
+        echo "== Adjuntos =="
+        printf '%s\n' ${NOTAS_ADJUNTOS[@]+"${NOTAS_ADJUNTOS[@]}"}
         echo
         echo "== Resumen =="
         if [[ -s "${RESUMEN_FILE}" ]]; then
@@ -377,7 +518,10 @@ correo_fin() {
         echo
         bloque_config
     } > "${cuerpo}"
-    enviar_correo "[preproc] ${estado}: $(nombre_pipeline) (job $(id_job))" "${cuerpo}"
+    # ${arr[@]+...}: en bash 4.2 (CentOS 7) un array vacío con "set -u" da
+    # "unbound variable" y corta el script.
+    enviar_correo "[preproc] ${estado}: $(nombre_pipeline) (job $(id_job))" "${cuerpo}" ${ADJUNTOS[@]+"${ADJUNTOS[@]}"}
+    rm -rf "${DIR_ADJUNTOS}"
 }
 
 # ── Argumentos ───────────────────────────────────────────────────────────────
@@ -500,7 +644,7 @@ export HF_HUB_OFFLINE=1
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${OMP_NUM_THREADS}}"
 
-correo_inicio
+correo_inicio || true
 
 # PYTHONPATH=backend/ es lo que permite que main.py importe "lib.preprocessing"
 # y "lib.joblog" como paquetes, igual que hace orchestrators/processing/main.py
@@ -531,7 +675,7 @@ else
     log "corrida terminada con error (exit code ${EXIT_CODE}: $(describir_codigo "${EXIT_CODE}"))"
 fi
 
-correo_fin "${EXIT_CODE}"
+correo_fin "${EXIT_CODE}" || true
 
 # Propaga el exit code del Python: si falló, este script tiene que fallar
 # visiblemente (útil para que el scheduler del cluster marque el job como
