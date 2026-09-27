@@ -26,6 +26,7 @@ necesita para validar, y no puede importar un orquestador.
 """
 
 import random
+import re
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
@@ -1425,6 +1426,52 @@ def crear_mensaje(session: Session, id_t: int, message_m: str, date_m):
     return nuevo
 
 
+# Una imagen incrustada en el texto: `image/png;base64,<datos>`, con o sin el
+# `data:` o el host que el parser de GameOver le antepone.
+#
+# GameOver parte los datos con espacios en lugares al azar, pero nunca con saltos
+# de línea: la imagen termina en el primero. Esos espacios sólo se aceptan si la
+# imagen termina en un salto de línea (o si es enorme y llega al final del
+# mensaje). Sin esa condición, una imagen seguida de texto en la misma línea se
+# comería el texto, que es peor que dejar un resto de la imagen. Todo lo demás
+# (Reddit, sin espacios) se saca como un bloque compacto.
+_BASE64 = "A-Za-z0-9+/="
+_IMAGEN_INCRUSTADA = re.compile(
+    r"(?:https?://[^\s/]+/|data:)?image/[A-Za-z0-9.+-]+;base64,(?:"
+    rf"[{_BASE64} ]*[{_BASE64}](?=\n)"          # partida con espacios, termina en salto
+    rf"|[{_BASE64} ]{{1000,}}[{_BASE64}]\Z"     # partida y enorme, llega al final
+    rf"|[{_BASE64}]+"                            # compacta
+    r")"
+)
+MARCADOR_IMAGEN = "[imagen]"
+
+# `message_m` es TEXT: el tope son 65.535 **bytes**, no caracteres.
+MAX_BYTES_MENSAJE = 65_535
+_SUFIJO_RECORTE = "[recortado]"
+
+
+def limpiar_mensaje(texto: str) -> tuple[str, bool, bool]:
+    """`(texto, sacó imágenes, se recortó)`.
+
+    Cambia cada imagen incrustada por `[imagen]`: no es texto, y una sola de un
+    post de 69.000 caracteres tumbó una corrida entera al no entrar en la columna.
+    Si igual se pasa del tope, se recorta: el recorte es una red de seguridad
+    para que un mensaje no vuelva a matar un scrape, no un criterio de limpieza.
+    """
+    con_imagen = False
+    if ";base64," in texto:  # chequeo barato: esto corre con cada mensaje que se relee
+        texto, n = _IMAGEN_INCRUSTADA.subn(MARCADOR_IMAGEN, texto)
+        con_imagen = n > 0
+
+    recortado = False
+    # Con 4 bytes por carácter en el peor caso, debajo de este largo no puede pasarse.
+    if len(texto) > MAX_BYTES_MENSAJE // 4 and len(texto.encode("utf-8")) > MAX_BYTES_MENSAJE:
+        tope = MAX_BYTES_MENSAJE - len(_SUFIJO_RECORTE.encode("utf-8"))
+        texto = texto.encode("utf-8")[:tope].decode("utf-8", errors="ignore") + _SUFIJO_RECORTE
+        recortado = True
+    return texto, con_imagen, recortado
+
+
 def _idioma_de(texto: str, detector) -> dict:
     """Las columnas de idioma para una fila nueva, o nada si no hay detector.
 
@@ -1442,7 +1489,8 @@ def insertar_mensajes(session: Session, id_t: int,
                       mensajes: list[tuple[str, datetime]],
                       existentes: Counter,
                       ventana: tuple[datetime, datetime],
-                      idioma_de=None) -> int:
+                      idioma_de=None,
+                      contadores: dict | None = None) -> int:
     """Inserta lo que falte para que la base tenga lo mismo que la fuente.
 
     Compara cantidades, no presencia: si la fuente trae siete copias de un texto
@@ -1464,13 +1512,32 @@ def insertar_mensajes(session: Session, id_t: int,
     al revés sería un ciclo. Se detecta sólo sobre lo que se inserta, después de
     restar lo que ya está; sin detector, o si no resuelve, `language_m` queda en
     NULL.
+
+    Los textos se limpian (`limpiar_mensaje`) **antes** de compararlos con
+    `existentes`: lo guardado ya está limpio, y comparar el texto crudo haría creer
+    que falta cada mensaje con imagen y lo duplicaría en cada relectura. El idioma
+    se detecta sobre el texto limpio, no sobre los datos de la imagen.
+
+    `contadores`, si viene, acumula `imagenes_sacadas` y `mensajes_recortados` de
+    lo que se inserta de verdad (no de lo que sólo se relee).
     """
     inicio, fin = ventana
-    entrantes = Counter(
-        (texto, fecha) for texto, fecha in mensajes
-        if inicio <= fecha < fin and texto.strip()
-    )
+    entrantes: Counter = Counter()
+    marcas: dict = {}
+    for texto, fecha in mensajes:
+        if not (inicio <= fecha < fin):
+            continue
+        limpio, con_imagen, recortado = limpiar_mensaje(texto)
+        if limpio.strip():
+            entrantes[(limpio, fecha)] += 1
+            marcas[(limpio, fecha)] = (con_imagen, recortado)
     faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
+
+    if contadores is not None:
+        for clave, veces in faltantes.items():
+            con_imagen, recortado = marcas[clave]
+            contadores["imagenes_sacadas"] = contadores.get("imagenes_sacadas", 0) + veces * con_imagen
+            contadores["mensajes_recortados"] = contadores.get("mensajes_recortados", 0) + veces * recortado
 
     a_insertar = [
         {"id_t": id_t, "message_m": texto, "date_m": fecha,

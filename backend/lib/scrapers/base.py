@@ -103,7 +103,7 @@ class Corrida:
     stats: dict = field(default_factory=lambda: {
         "foros": 0, "hilos_vistos": 0, "hilos_procesados": 0,
         "hilos_salteados": 0, "hilos_parciales": 0, "mensajes": 0,
-        "foros_completos": 0,
+        "foros_completos": 0, "imagenes_sacadas": 0, "mensajes_recortados": 0,
     })
 
     # ── Plazo ────────────────────────────────────────────────────────────────
@@ -171,9 +171,13 @@ class Corrida:
         desde una marca que miente y esos mensajes no se recuperarían nunca.
         """
         existentes = crud.mensajes_existentes(self.session, id_t, self.ventana)
+        recortados_antes = self.stats["mensajes_recortados"]
         insertados = crud.insertar_mensajes(
             self.session, id_t, mensajes, existentes, self.ventana,
-            idioma_de=lang_detect.detectar)
+            idioma_de=lang_detect.detectar, contadores=self.stats)
+        if self.stats["mensajes_recortados"] > recortados_antes:
+            self.log.warning("mensaje_recortado", id_t=id_t,
+                             cantidad=self.stats["mensajes_recortados"] - recortados_antes)
 
         if completo:
             crud.marcar_hilo_completo(self.session, id_t, datetime.now(), revision)
