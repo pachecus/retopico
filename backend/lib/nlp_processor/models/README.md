@@ -54,22 +54,143 @@ BTM resuelve esto modelando la co-ocurrencia de pares de palabras (**biterms**) 
 
 ---
 
-## 4. Estructura de Archivos del Módulo
+## 4. LLM Topic Model (estilo TopicGPT)
+
+`LLMTopicModel` (`name_mdl = "LLM"`) no estima distribuciones de palabras:
+le pide a un LLM que **lea los mensajes, proponga tópicos y clasifique cada
+mensaje** en uno de ellos. Está adaptado de *TopicGPT* (Pham et al., NAACL
+2024). Cumple `BaseTopicModel`, así que el orquestador lo entrena, lo guarda
+en `.pkl` y persiste sus resultados igual que a BTM, sin cambios.
+
+### Qué hace, paso a paso
+
+```
+fit(texts)                                              transform(texts)
+──────────────────────────────────────────────────      ─────────────────────────────
+1. Descubrimiento           2. Consolidación            3. Asignación
+muestra de sample_size      todos los candidatos        cada mensaje -> uno de los
+mensajes, en lotes de       con su frecuencia ->        K tópicos o "Otros", en
+batch_size. En cada lote    como máximo num_topics      lotes de batch_size
+el LLM reusa un tópico      tópicos finales, con        mensajes por pedido
+ya visto o propone uno      nombre, descripción y
+nuevo (se cuenta en         palabras clave
+cuántos lotes aparece)
+```
+
+1. **Descubrimiento.** Se elige al azar (con `seed`) una muestra de
+   `sample_size` mensajes y se le pasa al LLM de a `batch_size`, junto con
+   los tópicos encontrados hasta ese momento (los 100 más frecuentes). El
+   prompt le pide tópicos generales ("Fútbol uruguayo", no "El gol de Suárez
+   del domingo") y que ignore mensajes sin contenido (saludos, risas).
+2. **Consolidación.** Un único pedido con todos los candidatos y en cuántos
+   lotes apareció cada uno. El LLM une los que tratan del mismo tema, descarta
+   los muy específicos y devuelve como máximo `num_topics` tópicos, cada uno
+   con nombre, descripción de una oración y 5 a 10 palabras clave. Si la
+   respuesta no es válida se reintenta una vez; si vuelve a fallar, el run
+   termina en ERROR.
+3. **Asignación.** El LLM recibe la lista numerada de tópicos (más el
+   `0. Otros`) y un lote de mensajes numerados, y devuelve
+   `{"n° de mensaje": n° de tópico}`. Los mensajes que no devuelve se
+   reintentan una vez; si siguen sin respuesta van a "Otros" y se cuentan en
+   el evento `llm_assign_failed_docs` del log. Los mensajes vacíos van
+   directo a "Otros", sin gastar un pedido.
+
+Lo que queda guardado en el `.pkl` es la configuración y la **lista de
+tópicos** (no el LLM): un run de inferencia posterior clasifica con esa misma
+lista, sin volver a descubrir tópicos.
+
+### Qué devuelve (y en qué se diferencia de BTM)
+
+| | BTM | LLM |
+|---|---|---|
+| `transform()` | Matriz de probabilidades $P(z \mid d)$ | Matriz **one-hot**: cada mensaje tiene un único tópico, con probabilidad 1.0 |
+| Cantidad de tópicos | Exactamente `num_topics` | **Como máximo** `num_topics`, **más "Otros"** en la última columna |
+| Palabras de `get_topics()` | Las más probables del tópico, con su peso | Palabras clave que **escribe el LLM**, todas con peso 1.0. Alguna puede no aparecer textualmente en el corpus (importa para métricas de coherencia) |
+| Extras en `get_topics()` | — | `name` y `description` de cada tópico |
+| Determinismo | Con `seed`, sí | Con `temperature=0` casi; una API puede variar entre corridas |
+
+> `crud.guardar_topicos` arma `name_dt` pegando las palabras de `words`, así
+> que hoy el nombre que da el LLM ("Política y elecciones") **no se guarda**
+> en `dynamic_topics`, sólo sus palabras clave. Guardarlo requiere que
+> `guardar_topicos` use `t.get("name")` cuando venga (cambio en
+> `db_manager`, pendiente).
+
+### Qué entrada le conviene
+
+El LLM entiende oraciones: conviene darle la salida del pipeline **"3. LLM"**
+(texto casi crudo, sólo `identity`). Con la salida del pipeline de bolsa de
+palabras (lematizada, sin stopwords ni puntuación) entiende mucho peor los
+mensajes.
+
+### Parámetros (`params_mi`)
+
+| Parámetro | Default | Qué hace |
+|---|---|---|
+| `provider` | obligatorio | `"transformers"` (modelo local) o `"gemini"` (API de Google). |
+| `model` | obligatorio | Id del modelo: de HuggingFace Hub con `"transformers"` (`"google/gemma-3-1b-it"`, `"Qwen/Qwen2.5-1.5B-Instruct"`, `"BSC-LT/salamandra-2b-instruct"`) o de la API con `"gemini"` (`"gemini-2.5-flash-lite"`). |
+| `num_topics` | 20 | Máximo de tópicos finales (K), sin contar "Otros". |
+| `sample_size` | 500 | Mensajes que se leen para descubrir tópicos. |
+| `batch_size` | 20 | Mensajes por pedido, en descubrimiento y asignación. Más grande = menos pedidos (más rápido), pero prompts más largos y más riesgo de que el LLM se saltee mensajes. |
+| `max_chars_per_message` | 500 | Cada mensaje se recorta a este largo dentro del prompt. |
+| `max_new_tokens` | 2048 | Límite de la respuesta. La más larga es la consolidación. |
+| `temperature` | 0.0 | 0 = lo más determinista posible. |
+| `seed` | 42 | Semilla para elegir la muestra de descubrimiento. |
+| `disable_thinking` | true | Sólo `"gemini"`: desactiva el razonamiento (si no, puede gastar los tokens de salida y devolver vacío). |
+| `retries` | 5 | Sólo `"gemini"`: intentos ante errores transitorios (429, 5xx). |
+
+### Costo y tiempo
+
+- **Cantidad de pedidos al LLM:** `sample_size / batch_size` (descubrimiento)
+  \+ 1 (consolidación) + `mensajes / batch_size` (asignación), más los
+  reintentos. Con los defaults y 6000 mensajes: 25 + 1 + 300 ≈ 326 pedidos.
+  Mandar 20 mensajes por pedido, y no uno, es lo que lo hace viable: como
+  referencia, normalizar texto con Gemma 3 1B en CPU, de a un mensaje por
+  pedido, tardó ~8 s por mensaje (run 25).
+- **`"gemini"`:** cada mensaje **sale hacia los servidores de Google**, tiene
+  costo y límites de pedidos por minuto/día. Confirmar con el equipo antes de
+  correrlo sobre el corpus real. Necesita `GEMINI_API_KEY` y salida a
+  internet.
+- **`"transformers"`:** descarga el modelo la primera vez (de cientos de MB a
+  varios GB) y en CPU es lento. Gemma es gated: necesita `HF_TOKEN` de una
+  cuenta que haya aceptado la licencia. Un modelo de 1,5B en float32 ocupa
+  ~6 GB de RAM.
+
+### Dependencias
+
+`numpy` (ya está en `requirements.txt`) y, según el proveedor, `torch` +
+`transformers` o `google-genai`, en `lib/nlp_processor/requirements-llm.txt`.
+La imagen de `orchestrators/processing` las instala con `CON_LLM=1`. Se
+importan adentro de las funciones: `import lib.nlp_processor` funciona sin
+ellas.
+
+### Dónde corre
+
+En el orquestador de `orchestrators/processing` (Docker, contra la base),
+como cualquier modelo. `processing_standalone` (el cluster) hoy sólo
+preprocesa, no corre modelos.
+
+---
+
+## 5. Estructura de Archivos del Módulo
 
 ```
 backend/lib/nlp_processor/
-├── __init__.py                  # Exporta BaseTopicModel y BTMModel
+├── __init__.py                  # Exporta BaseTopicModel, BTMModel y LLMTopicModel
 └── models/
-    ├── __init__.py              # Exporta BaseTopicModel y BTMModel
+    ├── __init__.py              # Exporta BaseTopicModel, BTMModel y LLMTopicModel
     ├── README.md                # Este documento de contexto
     ├── base.py                  # Interfaz abstracta BaseTopicModel
-    └── btm.py                   # Implementación de BTMModel (bitermplus)
+    ├── btm.py                   # Implementación de BTMModel (bitermplus)
+    ├── llm.py                   # LLMTopicModel (estilo TopicGPT)
+    ├── llm_providers.py         # Acceso al LLM: transformers (local) o Gemini (API)
+    └── registro.py              # name_mdl -> clase del modelo
 ```
 
 ---
 
-## 5. Estado Actual
+## 6. Estado Actual
 
 1. **`models/btm.py` Implementado:** Integración completa de `bitermplus.BTMClassifier` con manejo de documentos cortos.
 2. **Conexión en el Orquestador:** Completada en `backend/orchestrators/processing/main.py`. El ciclo de vida de Entrenamiento e Inferencia está operativo, incluyendo la carga y guardado de modelos `.pkl`.
-3. **Persistencia en BD:** Implementadas en `crud.py` las funciones de inserción por lotes para `dynamic_topics`, `message_dt` y `thread_dt`, asegurando consistencia matemática e integridad de la base de datos.
+3. **`models/llm.py` Implementado:** `LLMTopicModel` con proveedores local (`transformers`) y Gemini (API). Probado con un LLM simulado (flujo completo, respuestas malformadas, reintentos, "Otros", guardado y carga); falta una corrida real con Gemma o Gemini.
+4. **Persistencia en BD:** Implementadas en `crud.py` las funciones de inserción por lotes para `dynamic_topics`, `message_dt` y `thread_dt`, asegurando consistencia matemática e integridad de la base de datos.
