@@ -36,11 +36,13 @@ RUN python -c "from autocorrect import Speller; Speller(lang='es')" \
 # LLMTopicModel): torch, transformers y google-genai. Opcionales porque suman
 # más de 1 GB a la imagen: se activan con CON_LLM=1 en el .env (ver
 # docker-compose.yml). torch desde el índice de sólo CPU: el de PyPI para
-# Linux trae CUDA y pesa varios GB más.
+# Linux trae CUDA y pesa varios GB más. `-c` usa el requirements como
+# restricción: fija la versión de torch sin repetirla acá, y el segundo pip
+# ya la encuentra instalada (si no coincidiera, bajaría la de PyPI con CUDA).
 ARG CON_LLM=0
 COPY lib/nlp_processor/requirements-llm.txt lib-nlp-llm-requirements.txt
 RUN if [ "$CON_LLM" = "1" ]; then \
-        pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+        pip install --no-cache-dir torch -c lib-nlp-llm-requirements.txt --index-url https://download.pytorch.org/whl/cpu \
         && pip install --no-cache-dir -r lib-nlp-llm-requirements.txt; \
     fi
 
