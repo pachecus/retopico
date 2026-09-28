@@ -1,7 +1,9 @@
 """
-Orquestador de procesamiento: consume la tabla `run` como cola de trabajo.
+Orquestador de procesamiento: consume las tablas `evaluation` y `run` como
+colas de trabajo.
 
 Dos fases por run: preprocesamiento (siempre) y modelado (si `id_mi IS NOT NULL`).
+Las evaluaciones se atienden antes que los runs (ver `ciclo`).
 Ver README.md para el detalle de cada fase.
 """
 
@@ -14,6 +16,7 @@ from pathlib import Path
 
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
+from lib.evaluation import EvaluationInput, error_result, evaluate, parse_topic_name, requirements
 from lib.joblog import JobLog, nombre_corrida_run
 from lib.nlp_processor.models import obtener_clase
 from lib.preprocessing import apply, from_db_steps
@@ -177,10 +180,78 @@ def ejecutar(run, log: JobLog, session) -> None:
         _ejecutar_modelo(run, log, session)
 
 
+def _load_evaluation_input(run, requires: frozenset[str], session) -> EvaluationInput:
+    """Arma la entrada del método con `crud`, cargando sólo lo que pidió."""
+    data = EvaluationInput(id_r=run.id_r)
+    if "topics" in requires:
+        data.topics = {
+            t.id_dt: parse_topic_name(t.name_dt)
+            for t in crud.topics_of_run(session, run.id_r)
+        }
+    if "assignments" in requires:
+        data.assignments = crud.topic_assignments(session, run.id_r)
+    if "texts" in requires:
+        data.texts = {
+            r.id_m: r.clean_message_mv
+            for r in crud.mensajes_limpios_para_run(session, run).all()
+        }
+    if "source_counts" in requires:
+        data.source_counts = crud.topic_counts_by_source(session, run.id_r)
+    if "embeddings" in requires:
+        # `embedding_mv` existe pero ningún pipeline lo calcula todavía.
+        raise NotImplementedError("Todavía no hay embeddings calculados para evaluar")
+    return data
+
+
+def _evaluation_cycle(ev, session) -> None:
+    """Corre una evaluación de punta a punta: toma, carga, evalúa y cierra.
+
+    Mismo esquema que el de runs: RUNNING hace de lock, y cualquier excepción
+    cierra en ERROR. El motivo queda en el log y también en `results_ev`, para
+    que la página lo muestre sin ir a buscar el log.
+    """
+    key = ev.evaluation_method_1.name_em
+    id_r, id_em = ev.id_r, ev.id_em
+    log = JobLog("processing", f"evaluation_{id_r}_{id_em}",
+                 job=f"evaluation:{id_r}:{id_em}", method=key)
+
+    crud.start_evaluation(session, id_r, id_em)
+    session.commit()
+    log.info("start", run=id_r, method=key)
+
+    try:
+        run = crud.obtener_run(session, id_r)
+        requires = requirements(key)
+        data = _load_evaluation_input(run, requires, session)
+        log.info("input_loaded",
+                 **{campo: len(getattr(data, campo)) for campo in sorted(requires)},
+                 secs=log.segundos)
+        results = evaluate(key, data)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        log.error("fail", error=error, secs=log.segundos)
+        session.rollback()
+        crud.close_evaluation(session, id_r, id_em, "ERROR", error_result(key, error))
+        session.commit()
+        log.info("end", status="ERROR", secs=log.segundos)
+        return
+
+    crud.close_evaluation(session, id_r, id_em, "FINISHED", results)
+    session.commit()
+    log.info("end", status="FINISHED", resultado=results["global"], secs=log.segundos)
+
+
 def ciclo() -> None:
     # Una sesión por ciclo: con REPEATABLE READ, una sesión eterna seguiría viendo
     # la foto del momento en que arrancó y nunca vería los runs nuevos.
     with SessionLocal() as session:
+        # Evaluaciones primero: tardan segundos y del otro lado hay alguien
+        # mirando la página. Detrás de un run de horas quedarían colgadas.
+        ev = crud.next_evaluation(session)
+        if ev is not None:
+            _evaluation_cycle(ev, session)
+            return
+
         run = crud.proximo_run(session)
         if run is None:
             return
@@ -228,11 +299,13 @@ def main() -> None:
     # murió sin avisar. Pesa más acá: una corrida de modelo dura horas.
     with SessionLocal() as session:
         colgados = crud.recuperar_runs_colgados(session)
+        evaluaciones_colgadas = crud.recover_hung_evaluations(session)
         session.commit()
 
     momento = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
     print(f"[{momento}] orquestador de procesamiento arriba"
-          f" ({colgados} corrida(s) colgada(s) marcadas INTERRUPTED)", flush=True)
+          f" ({colgados} corrida(s) y {evaluaciones_colgadas} evaluación(es)"
+          f" colgada(s) marcadas INTERRUPTED)", flush=True)
 
     while True:
         try:
