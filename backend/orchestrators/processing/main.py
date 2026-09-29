@@ -55,6 +55,12 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
     _, pasos_db = crud.obtener_pipeline_con_pasos(session, run.id_pp)
     pasos = from_db_steps(pasos_db)
 
+    # El total no lo necesita el loop, lo necesita quien mira el progreso
+    # (`joblog.summarize_progress`): sin él, la barra sabe cuántos van pero
+    # no cuántos faltan. Contar sobre el corpus entero tarda unos segundos,
+    # una vez por run.
+    log.info("preprocessing_start", pending=crud.mensajes_para_run(session, run).count())
+
     procesados = 0
     while True:
         lote = crud.mensajes_para_run(session, run).limit(TAMAÑO_LOTE).all()

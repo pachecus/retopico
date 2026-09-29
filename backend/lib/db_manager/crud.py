@@ -1626,7 +1626,7 @@ def guardar_idiomas(session: Session, clasificados: list[dict]) -> int:
 
 # --- Lectura ---
 
-def filtros_de_idioma_de_run(run: Run) -> dict:
+def run_language_filters(run: Run) -> dict:
     """Filtro de idioma y confianza guardado en `params_r`, con las mismas
     claves que los endpoints de mensajes: "idiomas" (lista, puede traer
     `IDIOMA_SIN_DETECTAR`), "prob_min" y "prob_max". Todas opcionales.
@@ -1642,11 +1642,11 @@ def filtros_de_idioma_de_run(run: Run) -> dict:
     }
 
 
-def _filtrar_por_idioma_de_run(query, run: Run):
+def _filter_by_run_language(query, run: Run):
     """Aplica a una query sobre `messages` el filtro de idioma del run. Así
     el orquestador local procesa el mismo universo que el CSV que se exporta
     para el cluster."""
-    filtros = filtros_de_idioma_de_run(run)
+    filtros = run_language_filters(run)
     query = _filtrar_por_idioma(query, filtros["idiomas"])
     return _filtrar_por_probabilidad(query, filtros["prob_min"], filtros["prob_max"])
 
@@ -1670,7 +1670,7 @@ def mensajes_para_run(session: Session, run: Run):
     casi todos los mensajes del último día del rango.
 
     `params_r` también puede traer "idiomas" / "prob_min" / "prob_max" (ver
-    `filtros_de_idioma_de_run`): se aplican igual que en `/mensajes/*`.
+    `run_language_filters`): se aplican igual que en `/mensajes/*`.
 
     Excluye por outer join los mensajes que ya tienen una versión para este
     pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
@@ -1705,7 +1705,7 @@ def mensajes_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
-    query = _filtrar_por_idioma_de_run(query, run)
+    query = _filter_by_run_language(query, run)
 
     # order_by determinístico: no es solo prolijidad, hace que paginar con
     # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
@@ -1724,7 +1724,7 @@ def mensajes_limpios_para_run(session: Session, run: Run):
     - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
       mensaje original, con los mismos límites de día que el resto del sistema.
     - Idioma y confianza (`params_r['idiomas'/'prob_min'/'prob_max']`): los
-      de `filtros_de_idioma_de_run`, sobre el mensaje original.
+      de `run_language_filters`, sobre el mensaje original.
     - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
     - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
       sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
@@ -1761,7 +1761,7 @@ def mensajes_limpios_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
-    query = _filtrar_por_idioma_de_run(query, run)
+    query = _filter_by_run_language(query, run)
 
     # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
     # sean consistentes si la query se ejecuta dos veces en el mismo run.
@@ -3111,18 +3111,18 @@ def crear_run(
     desc_r: str | None = None,
     params_r: dict | None = None,
     is_training_r: bool = False,
-    para_cluster: bool = False,
+    for_cluster: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
     `date_r` no se toca: la sella el orquestador al empezar. `status_r` queda
     en el default 'READY', que es lo que hace que el orquestador la levante,
-    salvo con `para_cluster`: ahí nace directo en 'INTERRUPTED' —en el mismo
+    salvo con `for_cluster`: ahí nace directo en 'INTERRUPTED' —en el mismo
     INSERT, sin pasar por READY, así el orquestador no le puede ganar— y
     `params_r` lleva `"cluster": true` para que la vista la distinga de una
     que se cortó. La cierra el import del resultado (`POST /runs/{id}/importar`).
     """
-    if para_cluster:
+    if for_cluster:
         params_r = {**(params_r or {}), "cluster": True}
     nuevo = Run(
         id_pp=id_pp,
@@ -3133,7 +3133,7 @@ def crear_run(
         params_r=params_r,
         is_training_r=is_training_r,
     )
-    if para_cluster:
+    if for_cluster:
         nuevo.status_r = "INTERRUPTED"
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit
@@ -3181,13 +3181,65 @@ def reintentar_run(session: Session, id_r: int) -> Run | None:
     return run
 
 
+def interrupt_run(session: Session, id_r: int) -> bool:
+    """READY -> INTERRUPTED, para sacar un run de la cola sin borrarlo. Vuelve
+    con `reintentar_run`.
+
+    El UPDATE lleva el estado en el WHERE y no se lee antes: entre leer y
+    escribir el orquestador puede tomarlo, y lo que está en RUNNING no se
+    frena desde acá. Devuelve False si no estaba en READY (o no existe).
+    """
+    return bool(
+        session.query(Run)
+        .filter(Run.id_r == id_r, Run.status_r == "READY")
+        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def delete_run(session: Session, id_r: int) -> None:
+    """Borra un run en INTERRUPTED o ERROR. No hace commit.
+
+    Sólo esos dos estados: READY se interrumpe primero, RUNNING lo tiene el
+    orquestador y FINISHED es un resultado. Se rechaza también si tiene
+    tópicos o evaluaciones: esos datos son el resultado de una corrida, no se
+    tiran de rebote.
+
+    Las `message_versions` no se tocan: cuelgan del pipeline (`id_pp`), no
+    del run, y las reusa cualquier otro run con ese pipeline.
+
+    LookupError si no existe, ValueError si no se puede borrar.
+    """
+    run = session.get(Run, id_r)
+    if run is None:
+        raise LookupError(f"Run {id_r} no encontrado")
+    if run.status_r not in ("INTERRUPTED", "ERROR"):
+        raise ValueError(
+            f"El run {id_r} está en '{run.status_r}'; sólo se borra uno en "
+            "INTERRUPTED o ERROR"
+        )
+    if run.dynamic_topics_n or run.evaluation_n:
+        raise ValueError(
+            f"El run {id_r} tiene tópicos o evaluaciones guardados; no se borra"
+        )
+    session.delete(run)
+    session.flush()
+
+
 def cerrar_run(session: Session, id_r: int, estado: str) -> None:
-    """Cierra el run con su resultado."""
+    """Cierra el run con su resultado.
+
+    Al cerrar en FINISHED encola además sus evaluaciones (ver
+    `enqueue_run_evaluations`). Va acá y no en cada llamador porque a
+    FINISHED se llega por dos caminos —el orquestador y el import del
+    cluster— y los dos tienen que disparar lo mismo.
+    """
     (
         session.query(Run)
         .filter(Run.id_r == id_r)
         .update({Run.status_r: estado}, synchronize_session=False)
     )
+    if estado == "FINISHED":
+        enqueue_run_evaluations(session, id_r)
 
 
 # ============================================================
@@ -3346,6 +3398,34 @@ def enqueue_evaluation(session: Session, id_r: int, id_em: int) -> Evaluation:
     existing.results_ev = None
     session.flush()
     return existing
+
+def enqueue_run_evaluations(session: Session, id_r: int) -> int:
+    """Encola todos los métodos del catálogo sobre un run. No hace commit.
+
+    Sólo si el run tiene tópicos guardados: sin tópicos no hay nada que
+    evaluar (un run de preprocesamiento, o uno de modelo que no encontró
+    corpus) y la evaluación terminaría en ERROR. Por eso el criterio es
+    "tiene tópicos" y no "tiene modelo": el día que el import del cluster
+    traiga resultados de modelo, esto le aplica sin cambiar nada.
+
+    Los métodos que ya tienen una evaluación para este run se saltean, en
+    cualquier estado: esto no reintenta, sólo completa lo que falta.
+    Devuelve cuántas encoló.
+    """
+    has_topics = (
+        session.query(DynamicTopic.id_dt).filter(DynamicTopic.id_r == id_r).first()
+        is not None
+    )
+    if not has_topics:
+        return 0
+
+    existing = {ev.id_em for ev in session.query(Evaluation).filter(Evaluation.id_r == id_r)}
+    enqueued = 0
+    for method in list_evaluation_methods(session):
+        if method.id_em not in existing:
+            enqueue_evaluation(session, id_r, method.id_em)
+            enqueued += 1
+    return enqueued
 
 # --- Modificación ---
 

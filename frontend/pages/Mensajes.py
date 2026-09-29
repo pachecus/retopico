@@ -25,13 +25,14 @@ import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.idioma import (
+from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
+from components.tasks import prefill_task
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -335,6 +336,28 @@ with tab_muestreo:
             )
         else:
             st.metric("💬 Mensajes disponibles con este filtro", f"{cantidad_disponible:,}".replace(",", "."))
+
+    # Un run no filtra por red social: crear la tarea sin ese filtro daría un
+    # universo distinto del que se está mirando, así que se pide sacarlo.
+    if st.button(
+        "➕ Crear tarea con estos filtros",
+        disabled=id_sm is not None,
+        help=(
+            "Las tareas no filtran por red social: elegí 'Todas' para crear una."
+            if id_sm is not None else
+            "Abre 'Encolar tarea' con estas fechas, snapshot, idiomas y confianza."
+        ),
+    ):
+        prefill_task(
+            id_ss=id_ss,
+            fecha_inicio=fecha_inicio.isoformat() if fecha_inicio else None,
+            fecha_fin=fecha_fin.isoformat() if fecha_fin else None,
+            idiomas=list(idiomas_sel),
+            **params_de_probabilidad(rango_prob),
+        )
+        st.switch_page("pages/Tareas.py")
+    if id_sm is not None:
+        st.caption("ℹ️ Para crear una tarea con estos filtros, elegí 'Todas' en red social.")
 
     with st.form("form_muestreo"):
         tope = min(300, cantidad_disponible) if cantidad_disponible else 300

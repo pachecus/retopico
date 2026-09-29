@@ -167,7 +167,7 @@ class ModelInstanceUpdate(BaseModel):
 
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva nace en READY, o en
-    INTERRUPTED con `para_cluster` para que el orquestador local no la tome."""
+    INTERRUPTED con `for_cluster` para que el orquestador local no la tome."""
     id_pp: int
     id_mi: Optional[int] = None
     id_ss: Optional[int] = None
@@ -175,7 +175,7 @@ class RunCreate(BaseModel):
     desc_r: Optional[str] = None
     params_r: Optional[dict[str, Any]] = None
     is_training_r: bool = False
-    para_cluster: bool = False
+    for_cluster: bool = False
 
 
 class EvaluationCreate(BaseModel):
@@ -1325,7 +1325,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
             desc_r=payload.desc_r,
             params_r=payload.params_r,
             is_training_r=payload.is_training_r,
-            para_cluster=payload.para_cluster,
+            for_cluster=payload.for_cluster,
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}
@@ -1346,6 +1346,38 @@ def reintentar_run(id_r: int, db: Session = Depends(get_db)):
         return {"id_r": actualizado.id_r, "mensaje": "Run reencolado correctamente"}
     except HTTPException:
         raise
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/runs/{id_r}/interrupt")
+def interrupt_run(id_r: int, db: Session = Depends(get_db)):
+    """Saca de la cola un run en READY: lo pasa a INTERRUPTED. Vuelve con
+    `/reintentar`."""
+    if crud.obtener_run(db, id_r) is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if not crud.interrupt_run(db, id_r):
+        raise HTTPException(
+            status_code=409,
+            detail=f"El run {id_r} ya no está en READY: puede que el orquestador lo haya tomado",
+        )
+    db.commit()
+    return {"id_r": id_r, "mensaje": "Run interrumpido"}
+
+
+@app.delete("/runs/{id_r}")
+def delete_run(id_r: int, db: Session = Depends(get_db)):
+    """Borra un run en INTERRUPTED o ERROR que no tenga resultados."""
+    try:
+        crud.delete_run(db, id_r)
+        db.commit()
+        return {"id_r": id_r, "mensaje": "Run borrado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(e))
@@ -1445,7 +1477,7 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     return StreamingResponse(
         _generar_csv_mensajes(
             fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
-            **crud.filtros_de_idioma_de_run(run),
+            **crud.run_language_filters(run),
         ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
@@ -1482,7 +1514,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     fecha_inicio, fecha_fin = _fechas_de_run(run)
     cobertura = crud.cobertura_preprocesamiento(
         db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
-        **crud.filtros_de_idioma_de_run(run),
+        **crud.run_language_filters(run),
     )
     ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
 
@@ -1781,3 +1813,17 @@ def leer_log_de_run(id_r: int):
             status_code=404,
             detail=f"El run {id_r} todavía no tiene log: no empezó a ejecutarse",
         )
+
+
+@app.get("/runs/{id_r}/progress")
+def run_progress(id_r: int):
+    """Fase, avance y tiempo restante de una corrida, leídos de su log (ver
+    `joblog.summarize_progress`). 404 mientras no arrancó, igual que `/log`."""
+    try:
+        lines = joblog.leer_log("processing", joblog.nombre_corrida_run(id_r))
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=f"El run {id_r} todavía no tiene log: no empezó a ejecutarse",
+        )
+    return joblog.summarize_progress(lines)
