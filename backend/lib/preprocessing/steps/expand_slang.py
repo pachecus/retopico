@@ -41,7 +41,6 @@ _HARDWARE_DIR = Path(__file__).resolve().parent.parent / "hardware"
 # \w+ alcanza para separar palabras de espacios/puntuación sin necesitar un
 # tokenizador de verdad, igual que en delete_stopwords.py.
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-_WHITESPACE_RE = re.compile(r"\s+")
 
 
 @lru_cache(maxsize=None)
@@ -105,9 +104,9 @@ def execute(text: str, params: dict) -> str:
         replacement = slang_dict.get(word.lower())
         return word if replacement is None else _with_same_casing(word, replacement)
 
-    expanded = _TOKEN_RE.sub(_expand_word, text)
-    # Un reemplazo de varias palabras no cambia el espaciado alrededor (no
-    # saca ni agrega tokens, sólo cambia el contenido), así que a diferencia
-    # de delete_stopwords esto no debería dejar espacios dobles; se colapsa
-    # igual por las dudas, si el CSV trae una expansión con espacios extra.
-    return _WHITESPACE_RE.sub(" ", expanded).strip()
+    # Reemplazar un token no cambia el espaciado alrededor (no saca tokens,
+    # sólo cambia su contenido), así que a diferencia de delete_stopwords no
+    # hace falta colapsar espacios: el texto sale con los mismos espacios y
+    # saltos de línea con los que entró. `_load_slang_dict` ya recorta las
+    # expansiones del CSV.
+    return _TOKEN_RE.sub(_expand_word, text)

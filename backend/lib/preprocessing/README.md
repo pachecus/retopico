@@ -60,7 +60,7 @@ implementación si sólo cambió la configuración.
 | `identity` | No transforma el texto. Sirve de plantilla y para probar el encadenado. | Ninguno. |
 | `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis y puntuación; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
 | `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"` o `"english.txt"`. |
-| `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). `distancia` (sólo `"spellchecker"`, 1 o 2, default 2): con 1 es unas 50 veces más rápido. |
+| `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). `distancia` (sólo `"spellchecker"`, 1 o 2, default 2; con `"autocorrect"` se ignora): con 1 es unas 50 veces más rápido. No toca las etiquetas de `clean_noise` (tokens con `_`). |
 | `dictionary_filter` | Placeholder, todavía no implementado (se comporta como `identity`). | Ninguno por ahora. |
 | `lemmatize` | Lleva cada palabra a su forma de diccionario ("corriendo" -> "correr"). No toca las etiquetas de `clean_noise` (tokens con `_`). | `libreria` (obligatorio): `"simplemma"` (la única opción). `idioma` (default `"es"`). |
 | `expand_slang` | "Descomprime" jergas/abreviaturas a su forma estándar ("xq" -> "porque"), con el mismo mecanismo que `delete_stopwords` pero reemplazando en vez de sacando. | `archivo` (obligatorio): nombre de un CSV `jerga,expansion` en `hardware/` (por ahora `"jergas_es.csv"`). |
@@ -76,8 +76,8 @@ implementación si sólo cambió la configuración.
 
 | Parámetro | Valores | Default | Qué hace |
 |---|---|---|---|
-| `quitar_urls` | bool | `true` | Saca URLs (`http(s)://...`, `www...`). |
-| `quitar_menciones` | bool | `true` | Saca menciones `@usuario`. |
+| `quitar_urls` | bool | `true` | Saca URLs (`http(s)://...`, `www...`). Con `false` las protege: salen intactas aunque se saque la puntuación. |
+| `quitar_menciones` | bool | `true` | Saca menciones `@usuario`. Con `false` las protege: conservan el `@` aunque se saque la puntuación. |
 | `quitar_puntuacion` | bool | `true` | Saca signos de puntuación (incluye los propios del español: `¿ ¡ « » " '` etc.). |
 | `minusculas` | bool | `false` | Pasa todo el texto a minúsculas. |
 | `fecha_hora` | `"proteger"` \| `"etiquetar"` \| `"borrar"` \| `null` | `null` (no toca) | "proteger" la deja intacta (protegida de que `quitar_puntuacion` le rompa los separadores); "etiquetar" la reemplaza por `etq_fecha`/`etq_hora`; "borrar" la saca. Reconoce `20/09/2026`, `2026-09-20`, `20 de setiembre (de 2026)` (sólo con nombre de mes: "2 de ellos" no es fecha), `14:30`, `9 pm`, `20 hs`. |

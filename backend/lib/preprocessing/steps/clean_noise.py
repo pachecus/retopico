@@ -67,6 +67,11 @@ mismo mecanismo de placeholder que "proteger": así `quitar_puntuacion` no les
 saca el "_" y, al no ser palabras del español, no se confunden con "fecha" u
 "hora" escritas en el mensaje cuando se aplica `minusculas`.
 
+Con `quitar_urls: false` o `quitar_menciones: false`, las URLs y menciones
+también se protegen: salen intactas (con sus "/", "." y "@", y sin pasar a
+minúsculas) en vez de quedar partidas por `quitar_puntuacion`
+("http sitio com 2026") o con fechas y números etiquetados adentro.
+
 Sin `params` (o con `{}`) sólo corren los booleanos con su default (urls,
 menciones y puntuación se sacan; minúsculas no se aplica) y el bloque de
 emojis con su default ("borrar" con la librería "emoji"); fecha/hora, dígitos
@@ -314,12 +319,17 @@ def execute(text: str, params: dict) -> str:
     protected: list = []
 
     # 1. URLs y menciones primero: contienen dígitos, fechas ("/2026/09/20/")
-    #    y '#' de anclas que los bloques de abajo procesarían por error.
+    #    y '#' de anclas que los bloques de abajo procesarían por error. Si no
+    #    se sacan, se protegen por el mismo motivo (ver docstring del módulo).
     if params.get("quitar_urls", True):
         text = _URL_RE.sub(" ", text)
+    else:
+        text = _URL_RE.sub(lambda match: _protect(match.group(0), protected), text)
 
     if params.get("quitar_menciones", True):
         text = _MENTION_RE.sub(" ", text)
+    else:
+        text = _MENTION_RE.sub(lambda match: _protect(match.group(0), protected), text)
 
     # 2. Fecha y hora: antes que dígitos y puntuación, porque contienen los
     #    dígitos y los separadores ("/", "-", ":") que esos pasos tocarían.
