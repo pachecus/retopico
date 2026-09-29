@@ -1626,6 +1626,31 @@ def guardar_idiomas(session: Session, clasificados: list[dict]) -> int:
 
 # --- Lectura ---
 
+def filtros_de_idioma_de_run(run: Run) -> dict:
+    """Filtro de idioma y confianza guardado en `params_r`, con las mismas
+    claves que los endpoints de mensajes: "idiomas" (lista, puede traer
+    `IDIOMA_SIN_DETECTAR`), "prob_min" y "prob_max". Todas opcionales.
+
+    Devuelve `{'idiomas', 'prob_min', 'prob_max'}` con None en lo que no esté,
+    listo para pasar por nombre a `_query_mensajes_filtrados` y compañía.
+    """
+    params = run.params_r or {}
+    return {
+        "idiomas": params.get("idiomas") or None,
+        "prob_min": params.get("prob_min"),
+        "prob_max": params.get("prob_max"),
+    }
+
+
+def _filtrar_por_idioma_de_run(query, run: Run):
+    """Aplica a una query sobre `messages` el filtro de idioma del run. Así
+    el orquestador local procesa el mismo universo que el CSV que se exporta
+    para el cluster."""
+    filtros = filtros_de_idioma_de_run(run)
+    query = _filtrar_por_idioma(query, filtros["idiomas"])
+    return _filtrar_por_probabilidad(query, filtros["prob_min"], filtros["prob_max"])
+
+
 def mensajes_para_run(session: Session, run: Run):
     """Mensajes que le corresponden a un run de preprocesamiento.
 
@@ -1643,6 +1668,9 @@ def mensajes_para_run(session: Session, run: Run):
     mismo criterio que `_query_mensajes_filtrados`. Sin esto, "fecha_fin"
     comparaba un DATETIME contra la fecha pelada (medianoche) y descartaba
     casi todos los mensajes del último día del rango.
+
+    `params_r` también puede traer "idiomas" / "prob_min" / "prob_max" (ver
+    `filtros_de_idioma_de_run`): se aplican igual que en `/mensajes/*`.
 
     Excluye por outer join los mensajes que ya tienen una versión para este
     pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
@@ -1677,6 +1705,8 @@ def mensajes_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
+    query = _filtrar_por_idioma_de_run(query, run)
+
     # order_by determinístico: no es solo prolijidad, hace que paginar con
     # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
     # índice de la PK en vez de un orden arbitrario que puede cambiar entre
@@ -1693,6 +1723,8 @@ def mensajes_limpios_para_run(session: Session, run: Run):
     - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
     - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
       mensaje original, con los mismos límites de día que el resto del sistema.
+    - Idioma y confianza (`params_r['idiomas'/'prob_min'/'prob_max']`): los
+      de `filtros_de_idioma_de_run`, sobre el mensaje original.
     - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
     - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
       sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
@@ -1729,6 +1761,8 @@ def mensajes_limpios_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
+    query = _filtrar_por_idioma_de_run(query, run)
+
     # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
     # sean consistentes si la query se ejecuta dos veces en el mismo run.
     return query.order_by(MessageVersion.id_m)
@@ -1740,9 +1774,12 @@ def cobertura_preprocesamiento(
     id_ss: int | None = None,
     fecha_inicio=None,
     fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ) -> dict:
-    """Sobre el mismo scope que usaría un run (snapshot + rango de fechas,
-    sin filtro de red social), cuenta cuántos mensajes ya tienen
+    """Sobre el mismo scope que usaría un run (snapshot + rango de fechas +
+    idioma y confianza, sin filtro de red social), cuenta cuántos mensajes ya tienen
     `MessageVersion` para `id_pp` contra el total del scope.
 
     Pensada para reporte (¿ya está todo procesado?), no para fila-por-fila
@@ -1754,7 +1791,10 @@ def cobertura_preprocesamiento(
     export) decide con esto si `preprocesamiento_ya_aplicado` va en `true`
     (M == N, y N > 0) o `false`.
     """
-    base = _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss)
+    base = _query_mensajes_filtrados(
+        session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss,
+        idiomas=idiomas, prob_min=prob_min, prob_max=prob_max,
+    )
     total = base.count()
     ya_procesados = (
         base
@@ -3071,12 +3111,19 @@ def crear_run(
     desc_r: str | None = None,
     params_r: dict | None = None,
     is_training_r: bool = False,
+    para_cluster: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
-    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
-    orquestador la levante, y `date_r` la sella él al empezar.
+    `date_r` no se toca: la sella el orquestador al empezar. `status_r` queda
+    en el default 'READY', que es lo que hace que el orquestador la levante,
+    salvo con `para_cluster`: ahí nace directo en 'INTERRUPTED' —en el mismo
+    INSERT, sin pasar por READY, así el orquestador no le puede ganar— y
+    `params_r` lleva `"cluster": true` para que la vista la distinga de una
+    que se cortó. La cierra el import del resultado (`POST /runs/{id}/importar`).
     """
+    if para_cluster:
+        params_r = {**(params_r or {}), "cluster": True}
     nuevo = Run(
         id_pp=id_pp,
         id_mi=id_mi,
@@ -3086,6 +3133,8 @@ def crear_run(
         params_r=params_r,
         is_training_r=is_training_r,
     )
+    if para_cluster:
+        nuevo.status_r = "INTERRUPTED"
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit
     return nuevo

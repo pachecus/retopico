@@ -166,7 +166,8 @@ class ModelInstanceUpdate(BaseModel):
 
 
 class RunCreate(BaseModel):
-    """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
+    """`status_r` no se acepta: una corrida nueva nace en READY, o en
+    INTERRUPTED con `para_cluster` para que el orquestador local no la tome."""
     id_pp: int
     id_mi: Optional[int] = None
     id_ss: Optional[int] = None
@@ -174,6 +175,7 @@ class RunCreate(BaseModel):
     desc_r: Optional[str] = None
     params_r: Optional[dict[str, Any]] = None
     is_training_r: bool = False
+    para_cluster: bool = False
 
 
 class EvaluationCreate(BaseModel):
@@ -1304,6 +1306,10 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 @app.post("/runs", status_code=201)
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     """Encola una corrida. La API no espera a que termine."""
+    # Afuera del try: el `except Exception` de abajo convertiría el 400 en
+    # otro 400 con el detalle aplanado a string.
+    params = payload.params_r or {}
+    _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
     try:
         if payload.is_training_r and payload.id_mi is not None:
             instancia = db.get(ModelInstance, payload.id_mi)
@@ -1319,6 +1325,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
             desc_r=payload.desc_r,
             params_r=payload.params_r,
             is_training_r=payload.is_training_r,
+            para_cluster=payload.para_cluster,
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}
@@ -1419,8 +1426,8 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
     CSV con el universo de mensajes que le corresponden a esta corrida —
-    scope de `run.id_ss` + el rango de fechas de `run.params_r`, sin filtro
-    de red social — para llevar al cluster junto con
+    scope de `run.id_ss` + el rango de fechas y el filtro de idioma/confianza
+    de `run.params_r`, sin filtro de red social — para llevar al cluster junto con
     `GET /runs/{id_r}/exportar/yaml`.
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
@@ -1436,7 +1443,10 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
 
     nombre_archivo = f"run_{id_r}_mensajes.csv"
     return StreamingResponse(
-        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss),
+        _generar_csv_mensajes(
+            fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
+            **crud.filtros_de_idioma_de_run(run),
+        ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )
@@ -1470,7 +1480,10 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
 
     fecha_inicio, fecha_fin = _fechas_de_run(run)
-    cobertura = crud.cobertura_preprocesamiento(db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin)
+    cobertura = crud.cobertura_preprocesamiento(
+        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
+        **crud.filtros_de_idioma_de_run(run),
+    )
     ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
 
     doc: dict[str, Any] = {

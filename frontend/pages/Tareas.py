@@ -15,6 +15,12 @@ from urllib.parse import urlencode
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, fetch_silencioso, subir_archivo
+from components.idioma import (
+    RANGO_PROB_COMPLETO,
+    aviso_filtro_incompatible,
+    cargar_idiomas,
+    params_de_probabilidad,
+)
 from components.sidebar import render_sidebar
 from components.ui import CSS_COMUN, badge_estado, render_log
 
@@ -111,6 +117,13 @@ with tab_cola:
             instancia = run.get("instancia") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
             ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
+            params = run.get("params_r") or {}
+            idiomas = ", ".join(params.get("idiomas") or []) or "todos"
+            confianza = (
+                f" (confianza {params.get('prob_min', 0.0):.2f}–{params.get('prob_max', 1.0):.2f})"
+                if "prob_min" in params or "prob_max" in params else ""
+            )
+            destino = " &nbsp;|&nbsp; 🖥️ <strong>Cluster</strong>" if params.get("cluster") else ""
             st.markdown(
                 f"""
                 <div class='tarjeta'>
@@ -120,7 +133,8 @@ with tab_cola:
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
                         <strong>Instancia:</strong> {instancia} {f"({modelo})" if modelo else ""} &nbsp;|&nbsp;
                         <strong>Corpus:</strong> {corpus} &nbsp;|&nbsp;
-                        <strong>Ejecutada:</strong> {ejecutada}
+                        <strong>Idiomas:</strong> {idiomas}{confianza} &nbsp;|&nbsp;
+                        <strong>Ejecutada:</strong> {ejecutada}{destino}
                     </p>
                 </div>
                 """,
@@ -130,7 +144,11 @@ with tab_cola:
                 if st.button(
                     "🔁 Reintentar",
                     key=f"reintentar_{run['id_r']}",
-                    help="Vuelve a poner esta tarea en READY para que el orquestador la retome.",
+                    help=(
+                        "Vuelve a poner esta tarea en READY para que el orquestador la retome."
+                        + (" Ojo: es del cluster, así que pasaría a correr en local."
+                           if params.get("cluster") else "")
+                    ),
                 ):
                     _, err = fetch(f"/runs/{run['id_r']}/reintentar", method="POST", payload={})
                     if err:
@@ -281,6 +299,7 @@ with tab_nueva:
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing/pipelines")[0] or []
     instancias = fetch("/model-instances")[0] or []
+    idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
 
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
@@ -313,6 +332,43 @@ with tab_nueva:
         f_inicio = fecha_inicio.date_input("Desde", value=None, key="nueva_tarea_fecha_inicio")
         f_fin = fecha_fin.date_input("Hasta", value=None, key="nueva_tarea_fecha_fin")
 
+    # Idioma y confianza también son scope del run: se guardan en `params_r` y
+    # los respetan el conteo, el CSV para el cluster y el orquestador local.
+    col_idioma, col_prob = st.columns(2)
+    with col_idioma:
+        idiomas_sel = st.multiselect(
+            "Idioma(s)",
+            idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
+            default=[],
+            format_func=lambda i: "sin detectar" if i == IDIOMA_SIN_DETECTAR else i,
+            help=(
+                "Vacío = todos. «sin detectar» son los que todavía no pasaron "
+                "por la detección de idioma."
+            ),
+            key="nueva_tarea_idiomas",
+        )
+    with col_prob:
+        rango_prob = st.slider(
+            "Confianza de la detección",
+            min_value=0.0,
+            max_value=1.0,
+            value=RANGO_PROB_COMPLETO,
+            step=0.05,
+            help=(
+                "Todo el rango = sin filtrar. Apenas se mueve, quedan afuera "
+                "los mensajes sin probabilidad guardada: NULL no entra en "
+                "ningún rango."
+            ),
+            key="nueva_tarea_prob",
+        )
+    aviso_filtro_incompatible(idiomas_sel, IDIOMA_SIN_DETECTAR, rango_prob)
+
+    # Se arma una sola vez: lo usan el conteo y `params_r`, y con dos copias el
+    # número de acá podría dejar de describir al run que se encola.
+    filtros_idioma = params_de_probabilidad(rango_prob)
+    if idiomas_sel:
+        filtros_idioma["idiomas"] = list(idiomas_sel)
+
     if f_inicio and f_fin and f_inicio > f_fin:
         st.error("'Desde' no puede ser posterior a 'Hasta'.")
     else:
@@ -321,18 +377,24 @@ with tab_nueva:
                 "fecha_inicio": f_inicio.isoformat() if f_inicio else None,
                 "fecha_fin": f_fin.isoformat() if f_fin else None,
                 "id_ss": id_ss,
+                **filtros_idioma,
             }.items()
             if v is not None
         }
-        conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params)}")
+        # `doseq`: `idiomas` es una lista y la API la espera repetida
+        # (`?idiomas=es&idiomas=pt`).
+        conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params, doseq=True)}")
         if err:
             st.warning(f"No se pudo calcular el conteo: {err}")
         else:
             alcance = "en el snapshot elegido" if id_ss else "en el corpus completo"
+            filtros = []
             if f_inicio or f_fin:
-                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} dentro de ese rango.")
-            else:
-                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} (sin filtro de fecha).")
+                filtros.append("dentro de ese rango de fechas")
+            if filtros_idioma:
+                filtros.append("con ese filtro de idioma")
+            detalle = " y ".join(filtros) if filtros else "(sin filtros)"
+            st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} {detalle}.")
 
     col_c, col_d = st.columns(2)
     with col_c:
@@ -382,6 +444,16 @@ with tab_nueva:
         if item and item.get("desc_pp"):
             st.caption(f"ℹ️ {item['desc_pp']}")
 
+    para_cluster = st.checkbox(
+        "🖥️ Ejecutar en el cluster",
+        key="nueva_tarea_para_cluster",
+        help=(
+            "La tarea se encola en INTERRUPTED para que el orquestador local no "
+            "la tome. Se exporta desde 'Cluster (exportar / importar)' en la "
+            "cola, y al importar el resultado queda en FINISHED."
+        ),
+    )
+
     encolar = st.button("▶️ Encolar", use_container_width=True)
 
     if encolar:
@@ -395,6 +467,7 @@ with tab_nueva:
                 params_r["fecha_inicio"] = f_inicio.isoformat()
             if f_fin:
                 params_r["fecha_fin"] = f_fin.isoformat()
+            params_r.update(filtros_idioma)
 
             payload = {
                 "id_pp": int(id_pp),
@@ -403,12 +476,19 @@ with tab_nueva:
                 "desc_r": desc_r.strip(),
                 "params_r": params_r or None,
                 "is_training_r": is_training_r,
+                "para_cluster": para_cluster,
             }
             resultado, err = fetch("/runs", method="POST", payload=payload)
             if err:
                 st.error(err)
             else:
-                st.success(
-                    f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
-                    "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
-                )
+                if para_cluster:
+                    st.success(
+                        f"✅ **{desc_r.strip()}** quedó en INTERRUPTED para el cluster. "
+                        "Exportá el CSV y el YAML desde la pestaña 'Cola de tareas'."
+                    )
+                else:
+                    st.success(
+                        f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
+                        "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
+                    )
