@@ -1,5 +1,5 @@
 """Paso que "descomprime" jergas y abreviaturas a su forma estándar
-("xq" -> "porque", "tmb" -> "tambien"), leyendo el diccionario desde
+("xq" -> "porque", "tmb" -> "también"), leyendo el diccionario desde
 `lib/preprocessing/hardware/`.
 
 No hace falta ninguna librería nueva para esto: es exactamente el mismo
@@ -18,10 +18,27 @@ Sólo se acepta el nombre del archivo, no una ruta (`Path(archivo).name`
 descarta cualquier `/` o `..` que venga en `params_p`), igual que en
 `delete_stopwords.py`: la carpeta de donde se lee está fija a `hardware/`.
 
-El diccionario que se entrega en `hardware/jergas_es.csv` es un punto de
-partida chico (jergas y abreviaturas comunes del español rioplatense:
-mensajería, apócopes, lunfardo liviano); crece agregando filas al CSV, sin
-tocar este archivo.
+`hardware/jergas_es.csv` no se versiona (`hardware/` está en `.gitignore`),
+así que el criterio con el que se armó queda acá. Crece agregando filas al
+CSV, sin tocar este archivo:
+
+- Qué entra: abreviaturas de mensajería ("xq", "tmb", "xfa", "msj"),
+  apócopes ("profe", "finde", "presi") y lunfardo con un único equivalente
+  claro ("laburo" -> "trabajo", "guita" -> "dinero"). El lunfardo va con sus
+  formas conjugadas o en plural como filas aparte ("laburando" ->
+  "trabajando"), porque el reemplazo es token por token.
+- Qué no entra: claves ambiguas, aunque sean frecuentes. "pa" es también la
+  exclamación uruguaya ("PA FRIÓ"), "x" es también la red social, "cumple"
+  es también el verbo, "dicta" también es de "dictar"; y lunfardo con más de
+  un sentido según el Diccionario del Español del Uruguay ("fiaca" es sobre
+  todo "hambre", "fulero" es "feo", "peligroso" o "complicado"). Tampoco el
+  lunfardo más coloquial ("botija", "gurí", "bondi"), que es señal propia del
+  corpus.
+- Las expansiones van con tildes ("también", "después"): así coinciden con
+  `spanish.txt` y `delete_stopwords` las saca, y es la forma que mejor
+  entienden los modelos de embeddings.
+- Las claves tienen que ser un único token `\\w+` en minúsculas: sin espacios
+  ni puntuación, que `_TOKEN_RE` nunca las encontraría.
 
 El archivo se lee una sola vez por proceso y se cachea en memoria
 (`_load_slang_dict` con `lru_cache`), mismo motivo que en
@@ -74,7 +91,7 @@ def _load_slang_dict(file_name: str) -> dict[str, str]:
 
 def _with_same_casing(original: str, replacement: str) -> str:
     """Aplica a `replacement` el patrón de mayúsculas de `original`. Sólo
-    tiene sentido para reemplazos de una sola palabra ("tmb" -> "tambien");
+    tiene sentido para reemplazos de una sola palabra ("tmb" -> "también");
     si la expansión tiene varias palabras ("xq" -> "por que") se deja tal
     cual viene del diccionario, ya en minúsculas.
     """

@@ -209,7 +209,7 @@ Ejemplo:
 | Entrada | Salida |
 |---|---|
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `etq_fecha etq_hora jugar peñarol manya` |
-| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha tambien` |
+| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha` |
 
 > Limitaciones conocidas de `simplemma`: algunos nombres propios vuelven con
 > mayúscula aunque el texto ya se haya pasado a minúsculas (`uruguay` →
@@ -254,10 +254,11 @@ Ejemplo:
 | Entrada | Salida |
 |---|---|
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `El 20/09/2026 a las 14:30 juega Peñarol vamos todos Vamos Manya` |
-| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas tambien` |
+| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas también` |
 
-> Limitación conocida de `expand_slang`: expande `pa` a `para` también
-> cuando es la exclamación uruguaya (`PA FRIÓ` → `PARA FRIÓ`).
+> `jergas_es.csv` deja afuera a propósito las abreviaturas ambiguas (`pa`,
+> que también es la exclamación uruguaya, o `x`, que también es la red
+> social): el criterio está en el docstring de `steps/expand_slang.py`.
 
 ### 3. LLM
 
