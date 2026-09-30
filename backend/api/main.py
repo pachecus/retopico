@@ -10,8 +10,11 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 
 import csv
 import io
+import tempfile
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import time, date, datetime
+from pathlib import Path
 from typing import Any, Literal, Optional
 
 import yaml
@@ -27,6 +30,9 @@ from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
 from lib import joblog
+from lib.resultado_modelo import (
+    NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, ErrorDeSalida, leer_salida,
+)
 
 
 @asynccontextmanager
@@ -1549,10 +1555,23 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
             "desc_r": run.desc_r,
             "id_pp": run.id_pp,
             "id_ss": run.id_ss,
+            "id_mi": run.id_mi,
             "preprocesamiento_ya_aplicado": ya_aplicado,
             "exportado_el": datetime.now().isoformat(timespec="seconds"),
         }
     }
+
+    if run.id_mi is not None:
+        # Lo que lee `orchestrators/modeling_standalone`: la instancia tal cual está
+        # en la base, con sus params_mi sin tocar (los separa `separar_config`).
+        mi = run.model_instance_1
+        doc["modelo"] = {
+            "nombre": mi.model_1.name_mdl,
+            "id_mi": run.id_mi,
+            "instancia": mi.name_mi,
+            "entrenar": bool(run.is_training_r),
+            "params": mi.params_mi or {},
+        }
 
     if not ya_aplicado:
         resultado = crud.obtener_pipeline_con_pasos(db, run.id_pp)
@@ -1599,9 +1618,8 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
     `message_versions` contra `run.id_pp` vía
     `crud.guardar_versiones_mensajes`, y cierra la corrida en FINISHED.
 
-    Sólo cubre preprocesamiento: importar resultados de MODELO
-    (`dynamic_topics`/`thread_dt`/`message_dt`/`evaluation`) queda fuera
-    hasta que exista el ejecutor de modelo (ver el informe, Track B).
+    Sólo cubre preprocesamiento: el resultado de un MODELO se importa con
+    `POST /runs/{id_r}/importar/modelo`.
 
     Se decidió cerrar la `run` automáticamente porque, para una corrida de
     sólo preprocesamiento, "importado" y "terminado" son lo mismo — no hay
@@ -1671,6 +1689,185 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         "importados": importados,
         "status_r": "FINISHED",
         "mensaje": f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED.",
+    }
+
+
+@app.get("/runs/{id_r}/exportar/textos")
+def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
+    """
+    CSV `id_m,mensaje_procesado` con los textos que ya limpió el pipeline de la
+    corrida, sobre el mismo scope que usaría el orquestador
+    (`crud.mensajes_limpios_para_run`). Es la entrada de
+    `orchestrators/modeling_standalone` cuando el preprocesamiento ya se hizo en la
+    base y no hace falta repetirlo en el cluster.
+
+    Solo trae lo ya procesado: si el YAML dice `preprocesamiento_ya_aplicado:
+    false`, falta texto y conviene preprocesar primero.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    def generar():
+        # Sesión propia, por el mismo motivo que `_generar_csv_mensajes`.
+        session = next(get_session())
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        try:
+            corrida = crud.obtener_run(session, id_r)
+            writer.writerow(["id_m", "mensaje_procesado"])
+            query = crud.mensajes_limpios_para_run(session, corrida).execution_options(stream_results=True)
+            filas = 0
+            for fila in query.yield_per(2000):
+                writer.writerow([fila.id_m, fila.clean_message_mv])
+                filas += 1
+                if filas % 500 == 0:
+                    yield buffer.getvalue()
+                    buffer.seek(0)
+                    buffer.truncate(0)
+            yield buffer.getvalue()
+        finally:
+            session.close()
+
+    return StreamingResponse(
+        generar(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="run_{id_r}_textos.csv"'},
+    )
+
+
+def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
+    """Saca del .zip los tres archivos del resultado y los deja en `destino`.
+
+    Acepta los archivos en la raíz del zip o dentro de una carpeta (lo que pasa al
+    comprimir la carpeta entera). No extrae nada más: si el zip trae el modelo o
+    los embeddings, se ignoran. Lee por nombre en vez de `extractall`, así un zip
+    con rutas raras no puede escribir fuera de `destino`.
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(contenido))
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="El archivo no es un .zip válido.")
+    with zf:
+        manifiestos = [n for n in zf.namelist() if n.rsplit("/", 1)[-1] == NOMBRE_MANIFIESTO]
+        if len(manifiestos) != 1:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"El zip tiene que traer un solo {NOMBRE_MANIFIESTO} (la carpeta de "
+                    f"resultado de modeling_standalone); trae {len(manifiestos)}."
+                ),
+            )
+        prefijo = manifiestos[0][: -len(NOMBRE_MANIFIESTO)]
+        for nombre in (NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, NOMBRE_ASIGNACIONES):
+            try:
+                (destino / nombre).write_bytes(zf.read(prefijo + nombre))
+            except KeyError:
+                raise HTTPException(status_code=400, detail=f"Al zip le falta {prefijo + nombre}.")
+
+
+@app.post("/runs/{id_r}/importar/modelo")
+def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """
+    Recibe la carpeta de resultado de `orchestrators/modeling_standalone`
+    comprimida en un .zip, la guarda en `dynamic_topics`, `message_dt` y (si la
+    instancia tiene `derivar_hilos`, por defecto sí) `thread_dt`, y cierra la
+    corrida en FINISHED.
+
+    Usa `crud.guardar_resultado_modelo`, la misma función que usa el orquestador
+    local: un resultado importado queda igual que uno corrido acá.
+
+    Se niega (409) si la corrida no es del cluster (`for_cluster`) o no está en
+    INTERRUPTED, que es donde espera una corrida del cluster: una en READY o
+    RUNNING la puede estar corriendo el orquestador local, y los dos resultados se
+    mezclarían. También si el resultado no es de esta corrida: otro modelo, otro
+    tipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida
+    que ya tiene tópicos.
+
+    Es `def` y no `async def`: la inserción puede tardar y así corre en el pool de
+    hilos, sin bloquear el resto de la API mientras tanto.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if run.id_mi is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Esta corrida es de sólo preprocesamiento: su resultado se importa con /runs/{id_r}/importar.",
+        )
+    if not crud.es_run_de_cluster(run):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"La corrida {id_r} no está marcada para el cluster: la ejecuta el orquestador "
+                "local. Para importar un resultado, encolá la tarea con 'Ejecutar en el cluster'."
+            ),
+        )
+    if run.status_r != "INTERRUPTED":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"La corrida {id_r} está en {run.status_r}: una corrida del cluster espera el "
+                "resultado en INTERRUPTED."
+            ),
+        )
+    if crud.contar_topicos_de_run(db, id_r):
+        raise HTTPException(
+            status_code=409,
+            detail=f"La corrida {id_r} ya tiene tópicos guardados. Para otro resultado, encolá otra corrida.",
+        )
+
+    contenido = archivo.file.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        _leer_zip_de_resultado(contenido, Path(tmp))
+        try:
+            salida = leer_salida(tmp)
+        except ErrorDeSalida as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    manifiesto = salida.manifiesto
+    mi = run.model_instance_1
+    modelo = manifiesto.get("modelo") or {}
+    entrena = bool(modelo.get("entrenar", True))
+    problemas = []
+    if str(modelo.get("nombre", "")).strip().lower() != mi.model_1.name_mdl.strip().lower():
+        problemas.append(f"el resultado es de {modelo.get('nombre')!r} y la corrida usa {mi.model_1.name_mdl!r}")
+    if entrena != bool(run.is_training_r):
+        problemas.append(
+            f"el resultado es de {'entrenamiento' if entrena else 'inferencia'} y la corrida "
+            f"es de {'entrenamiento' if run.is_training_r else 'inferencia'}"
+        )
+    id_r_manifiesto = (manifiesto.get("run") or {}).get("id_r")
+    if id_r_manifiesto is not None and id_r_manifiesto != id_r:
+        problemas.append(f"el resultado se exportó para la corrida {id_r_manifiesto}")
+    if problemas:
+        raise HTTPException(status_code=409, detail="No corresponde a esta corrida: " + "; ".join(problemas) + ".")
+
+    # `derivar_hilos` se lee de la instancia en la base, que es la fuente de verdad,
+    # con el mismo default que `separar_config` (verdadero salvo que diga false).
+    derivar_hilos = (mi.params_mi or {}).get("derivar_hilos", True) is not False
+    try:
+        guardados = crud.guardar_resultado_modelo(
+            db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
+        )
+        crud.cerrar_run(db, id_r, "FINISHED")
+        db.commit()
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Error al importar: {type(e).__name__}: {e}")
+
+    return {
+        "id_r": id_r,
+        **guardados,
+        "outliers": manifiesto.get("outliers"),
+        "status_r": "FINISHED",
+        "mensaje": (
+            f"Se importaron {guardados['topicos']} tópicos y {guardados['asig_mensajes']} "
+            f"asignaciones de mensajes ({guardados['asig_hilos']} de hilos); la corrida quedó FINISHED."
+        ),
     }
 
 
