@@ -1023,6 +1023,13 @@ def listar_pipelines(db: Session = Depends(get_db)):
     ]
 
 
+@app.get("/preprocessing/coverage")
+def preprocessing_coverage(db: Session = Depends(get_db)):
+    """Mensajes procesados por cada pipeline, sobre todo el corpus. Sólo
+    aparecen los pipelines que ya procesaron algo."""
+    return [row._asdict() for row in crud.preprocessing_coverage(db)]
+
+
 @app.get("/preprocessing/pipelines/{id_pp}")
 def detalle_pipeline(id_pp: int, db: Session = Depends(get_db)):
     """
@@ -1396,6 +1403,24 @@ def list_evaluation_methods(db: Session = Depends(get_db)):
     return [
         {"id_em": m.id_em, "name_em": m.name_em, "desc_em": m.desc_em}
         for m in crud.list_evaluation_methods(db)
+    ]
+
+
+@app.get("/evaluations")
+def list_all_evaluations(db: Session = Depends(get_db)):
+    """Las evaluaciones de todos los runs, con el resultado global y no el
+    detalle: `source_flow` guarda conteos por tópico y por foro, y la vista
+    de conjunto no los necesita. El detalle sigue en `/runs/{id_r}/evaluations`."""
+    return [
+        {
+            "id_r": ev.id_r,
+            "id_em": ev.id_em,
+            "name_em": ev.evaluation_method_1.name_em,
+            "status_ev": ev.status_ev,
+            "global": (ev.results_ev or {}).get("global"),
+            "error": (ev.results_ev or {}).get("error"),
+        }
+        for ev in crud.list_all_evaluations(db)
     ]
 
 

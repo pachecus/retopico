@@ -1804,6 +1804,30 @@ def cobertura_preprocesamiento(
     return {"total": total, "ya_procesados": ya_procesados}
 
 
+def preprocessing_coverage(session: Session):
+    """Cuántos mensajes tiene procesados cada pipeline, sobre todo el corpus.
+
+    Filas `(id_pp, name_pp, processed)`, sólo de los pipelines que tienen
+    alguna versión guardada. El GROUP BY va sobre `message_versions` y el
+    nombre se trae después con un join a una tabla chica, así no se agrupa
+    arrastrando el texto del pipeline.
+    """
+    counts = (
+        session.query(
+            MessageVersion.id_pp.label("id_pp"),
+            func.count(MessageVersion.id_m).label("processed"),
+        )
+        .group_by(MessageVersion.id_pp)
+        .subquery()
+    )
+    return (
+        session.query(counts.c.id_pp, PreprocessingPipeline.name_pp, counts.c.processed)
+        .join(PreprocessingPipeline, PreprocessingPipeline.id_pp == counts.c.id_pp)
+        .order_by(counts.c.processed.desc())
+        .all()
+    )
+
+
 def _query_mensajes_procesados(
     session: Session,
     id_pp: int,
@@ -3356,6 +3380,18 @@ def list_evaluations(session: Session, id_r: int):
     )
 
 
+def list_all_evaluations(session: Session):
+    """Todas las evaluaciones de todos los runs, con su método cargado. Para
+    las vistas de conjunto (el dashboard): cuántas hay pendientes o en error
+    y la comparación de métricas entre runs."""
+    return (
+        session.query(Evaluation)
+        .options(joinedload(Evaluation.evaluation_method_1))
+        .order_by(Evaluation.id_r, Evaluation.id_em)
+        .all()
+    )
+
+
 def next_evaluation(session: Session):
     """La primera evaluación en READY, o None.
 
@@ -3469,6 +3505,8 @@ def contar_registros(session: Session):
         "thread": session.query(func.count(Thread.id_t)).scalar(),
         "messages": session.query(func.count(Message.id_m)).scalar(),
         "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
+        # Sale del índice `ix_messages_language_m`, no recorre la tabla.
+        "messages_without_language": contar_mensajes_sin_idioma(session),
     }
 
 
