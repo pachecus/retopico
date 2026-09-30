@@ -1972,9 +1972,9 @@ def guardar_versiones_mensajes(
 ) -> None:
     """Guarda en bloque el resultado de correr un pipeline sobre mensajes.
 
-    `versiones` es una lista de `(id_m, clean_message_mv)`. `embedding_mv`
-    no se toca acá: en esta etapa solo se limpia texto, el embedding llega
-    después con `nlp_processor` (ver README) y se actualiza aparte.
+    `versiones` es una lista de `(id_m, clean_message_mv)`. Solo texto: los
+    embeddings no se guardan en la base, viven en archivos asociados al run
+    que los generó.
 
     Es upsert (`INSERT ... ON DUPLICATE KEY UPDATE`) y no un INSERT liso
     porque la PK compuesta es `(id_m, id_pp)`: si el run se reintenta sobre
@@ -2009,32 +2009,70 @@ def guardar_topicos(
     session: Session,
     id_r: int,
     topicos: list[dict],
-) -> list[int]:
-    """Inserta los tópicos de un run y devuelve sus `id_dt` generados.
+) -> dict[int, int]:
+    """Guarda los tópicos de un run y devuelve el mapa `topic_idx -> id_dt`.
 
     `topicos` es la salida de `BaseTopicModel.get_topics()`:
         [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
+    Un modelo puede sumar dos claves opcionales:
+        "name":       nombre legible. Por defecto, las palabras unidas por comas.
+        "is_outlier": True para el tópico que agrupa lo que no cayó en ninguno
+                      (en BERTopic, el -1). Es una marca informativa: no cambia
+                      cómo se guarda ni obliga a nadie a excluirlo después.
 
-    Devuelve la lista de `id_dt` en el mismo orden que `topicos`, para que
-    el llamador pueda construir el mapa `topic_id_local -> id_dt` necesario
-    en `guardar_asignaciones_mensajes`.
+    El mapa que devuelve es lo que necesita quien guarda las asignaciones: asocia
+    el índice que usa el modelo con el `id_dt` de la base. Va por índice y no por
+    posición, así que no importa en qué orden vengan los tópicos ni que el índice
+    no arranque en 0 (el -1 de BERTopic).
 
-    No hace commit: el llamador agrupa estas tres funciones en una sola
-    transacción y hace commit al final.
+    Es upsert por `(id_r, topic_idx_dt)`: guardar dos veces los mismos tópicos de
+    un run los actualiza en vez de duplicarlos, y devuelve los mismos `id_dt`.
+
+    No hace commit: el llamador agrupa esta función con las de las asignaciones
+    en una sola transacción.
     """
-    ids_dt = []
+    if not topicos:
+        return {}
+
+    filas = []
+    vistos: set[int] = set()
     for t in topicos:
-        palabras = [word for word, peso in t.get("words", [])]
-        nombre_concatenado = ", ".join(palabras)
-        
-        if len(nombre_concatenado) > 100:
-            nombre_concatenado = nombre_concatenado[:97] + "..."
-            
-        dt = DynamicTopic(id_r=id_r, name_dt=nombre_concatenado)
-        session.add(dt)
-        session.flush()   # obtiene id_dt sin commit
-        ids_dt.append(dt.id_dt)
-    return ids_dt
+        idx = int(t["topic_id"])
+        if idx in vistos:
+            raise ValueError(f"El tópico {idx} viene repetido en el mismo run.")
+        vistos.add(idx)
+
+        palabras = [(str(w), float(peso)) for w, peso in t.get("words", [])]
+        es_outlier = bool(t.get("is_outlier", False))
+        nombre = (
+            t.get("name")
+            or ", ".join(w for w, _ in palabras)
+            or ("Sin tópico" if es_outlier else f"Tópico {idx}")
+        )
+        if len(nombre) > 100:
+            nombre = nombre[:97] + "..."
+
+        filas.append({
+            "id_r": id_r,
+            "topic_idx_dt": idx,
+            "name_dt": nombre,
+            "keywords_dt": [[w, peso] for w, peso in palabras],
+            "is_outlier_dt": es_outlier,
+        })
+
+    stmt = mysql_insert(DynamicTopic).values(filas)
+    stmt = stmt.on_duplicate_key_update(
+        name_dt=stmt.inserted.name_dt,
+        keywords_dt=stmt.inserted.keywords_dt,
+        is_outlier_dt=stmt.inserted.is_outlier_dt,
+    )
+    session.execute(stmt)
+
+    filas_guardadas = session.execute(
+        select(DynamicTopic.topic_idx_dt, DynamicTopic.id_dt)
+        .where(DynamicTopic.id_r == id_r, DynamicTopic.topic_idx_dt.in_(vistos))
+    ).all()
+    return {idx: id_dt for idx, id_dt in filas_guardadas}
 
 
 def hilos_de_mensajes(session: Session, ids_m: list[int]) -> dict[int, int]:
@@ -2124,6 +2162,82 @@ def guardar_asignaciones_hilos(
             probability_tdt=stmt.inserted.probability_tdt,
         )
         session.execute(stmt)
+
+
+def guardar_resultado_modelo(
+    session: Session,
+    id_r: int,
+    topicos: list[dict],
+    asignaciones: list[tuple[int, int, float]],
+    derivar_hilos: bool = True,
+) -> dict[str, int]:
+    """Guarda el resultado de un modelo de tópicos para un run.
+
+    Es lo que hacen, con el mismo resultado, el orquestador de procesamiento
+    (modelo corrido acá) y el importador de la API (modelo corrido en el cluster).
+
+    - `topicos`: formato de `BaseTopicModel.get_topics()` (ver `guardar_topicos`).
+    - `asignaciones`: `(id_m, topic_idx, score)` por mensaje, donde `topic_idx` es
+      el índice que usa el modelo, no el `id_dt`.
+    - `derivar_hilos`: si además se calcula `thread_dt`. Por hilo se guarda, para
+      cada tópico, la suma de los scores de sus mensajes asignados a ese tópico
+      dividida por la cantidad de mensajes del hilo que tienen asignación.
+
+    Raises:
+        ValueError: Si alguna asignación usa un tópico que no está en `topicos`,
+            o algún `id_m` no existe en esta base (un resultado hecho sobre otra
+            copia del corpus). Se chequea antes de escribir nada.
+
+    No hace commit. Devuelve cuántas filas se guardaron de cada cosa.
+    """
+    declarados = {int(t["topic_id"]) for t in topicos}
+    sin_declarar = sorted({int(idx) for _, idx, _ in asignaciones} - declarados)
+    if sin_declarar:
+        raise ValueError(
+            f"Hay mensajes asignados a los tópicos {sin_declarar}, que no figuran entre "
+            "los tópicos del resultado. Resultado inconsistente."
+        )
+
+    ids_m = [int(id_m) for id_m, _, _ in asignaciones]
+    id_m_a_id_t = hilos_de_mensajes(session, ids_m)
+    faltan = [id_m for id_m in ids_m if id_m not in id_m_a_id_t]
+    if faltan:
+        raise ValueError(
+            f"{len(faltan)} mensajes del resultado no existen en esta base (por ejemplo "
+            f"{faltan[:5]}). ¿El modelo se corrió sobre otra copia del corpus?"
+        )
+
+    mapa_dt = guardar_topicos(session, id_r, topicos)
+
+    asig_mensajes = [
+        (int(id_m), mapa_dt[int(idx)], float(score)) for id_m, idx, score in asignaciones
+    ]
+    guardar_asignaciones_mensajes(session, asig_mensajes)
+
+    asig_hilos: list[tuple[int, int, float]] = []
+    if derivar_hilos:
+        suma: dict[tuple[int, int], float] = {}
+        mensajes_por_hilo: Counter = Counter()
+        for id_m, id_dt, score in asig_mensajes:
+            id_t = id_m_a_id_t[id_m]
+            suma[(id_t, id_dt)] = suma.get((id_t, id_dt), 0.0) + score
+            mensajes_por_hilo[id_t] += 1
+        asig_hilos = [
+            (id_t, id_dt, total / mensajes_por_hilo[id_t])
+            for (id_t, id_dt), total in suma.items()
+        ]
+        guardar_asignaciones_hilos(session, asig_hilos)
+
+    return {
+        "topicos": len(mapa_dt),
+        "asig_mensajes": len(asig_mensajes),
+        "asig_hilos": len(asig_hilos),
+    }
+
+
+def contar_topicos_de_run(session: Session, id_r: int) -> int:
+    """Cuántos tópicos tiene guardados un run."""
+    return session.query(func.count(DynamicTopic.id_dt)).filter(DynamicTopic.id_r == id_r).scalar()
 
 
 # ============================================================
@@ -3114,6 +3228,12 @@ def obtener_run(session: Session, id_r: int):
     return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
 
 
+def es_run_de_cluster(run: Run) -> bool:
+    """Si el run se ejecuta en el cluster y no en el orquestador local: lo marca
+    `crear_run(..., for_cluster=True)` con `params_r["cluster"]`."""
+    return bool((run.params_r or {}).get("cluster"))
+
+
 def proximo_run(session: Session):
     """El primero de la cola, o None. Sin reloj ni franja: un run es de un
     solo uso y se atiende por orden de llegada."""
@@ -3277,10 +3397,10 @@ def cerrar_run(session: Session, id_r: int, estado: str) -> None:
 # --- Lectura: datos de un run para evaluar ---
 
 def topics_of_run(session: Session, id_r: int):
-    """Tópicos de un run, `(id_dt, name_dt)` en el orden en que se guardaron
-    (el del modelo)."""
+    """Tópicos de un run, `(id_dt, name_dt, keywords_dt)` en el orden en que se
+    guardaron (el del modelo)."""
     return (
-        session.query(DynamicTopic.id_dt, DynamicTopic.name_dt)
+        session.query(DynamicTopic.id_dt, DynamicTopic.name_dt, DynamicTopic.keywords_dt)
         .filter(DynamicTopic.id_r == id_r)
         .order_by(DynamicTopic.id_dt)
         .all()

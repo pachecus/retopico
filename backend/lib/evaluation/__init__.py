@@ -5,7 +5,7 @@ El orquestador de procesamiento arma un `EvaluationInput` con `crud`, llama a
 `evaluate` y guarda lo que devuelve en `evaluation.results_ev`. Ver el README.
 """
 
-from .input import EvaluationInput, parse_topic_name
+from .input import EvaluationInput, parse_topic_name, topic_words
 from .manager import InvalidResult, error_result, evaluate, requirements
 from .methods import MethodNotRegistered, available
 
@@ -18,4 +18,5 @@ __all__ = [
     "evaluate",
     "parse_topic_name",
     "requirements",
+    "topic_words",
 ]

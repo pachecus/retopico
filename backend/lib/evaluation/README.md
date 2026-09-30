@@ -54,10 +54,15 @@ con el motivo.
 
 ## De dónde salen las palabras
 
-Hoy `dynamic_topics.name_dt` guarda las palabras concatenadas con `", "` y
-cortadas a 100 caracteres. `parse_topic_name` las separa y descarta la última
-si vino cortada (termina en `...`). Cuando las palabras tengan campo propio, es
-la única función que hay que cambiar.
+De `dynamic_topics.keywords_dt` (`[[palabra, peso], ...]`), que las guarda
+completas: `topic_words` las toma de ahí. Los tópicos guardados antes de que
+existiera esa columna la tienen en NULL, y para esos las palabras siguen saliendo
+de `name_dt` (concatenadas con `", "` y cortadas a 100 caracteres): las separa
+`parse_topic_name`, que descarta la última si vino cortada (termina en `...`).
+
+No se sacan de `name_dt` cuando hay `keywords_dt` porque `name_dt` puede ser un
+nombre legible y no la lista de palabras: el tópico -1 de BERTopic se llama "Sin
+tópico".
 
 ## Alta en el catálogo
 
