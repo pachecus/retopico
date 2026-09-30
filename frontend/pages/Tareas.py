@@ -24,7 +24,7 @@ from components.language import (
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.tasks import prefill_task
+from components.tasks import prefill_task, render_progress
 from components.ui import CSS_COMUN, badge_estado, render_log
 
 st.set_page_config(
@@ -43,47 +43,6 @@ REFRESCO_LOG = "3s"
 ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
 
 
-
-
-def _duration(secs: float) -> str:
-    """`42 s`, `17 min`, `3 h 10 min`: lo que se lee de un vistazo."""
-    secs = int(secs)
-    if secs < 60:
-        return f"{secs} s"
-    if secs < 3600:
-        return f"{secs // 60} min"
-    return f"{secs // 3600} h {secs % 3600 // 60} min"
-
-
-def render_progress(id_r: int) -> None:
-    """Barra de avance de un run en RUNNING, armada con `/runs/{id}/progress`.
-
-    El restante es el de la fase actual: un run de modelo pasa por varias y
-    no todas se pueden medir (el Gibbs de BTM, la consolidación del LLM), así
-    que no hay un total del run entero que no sea inventado.
-    """
-    progress, err = fetch_silencioso(f"/runs/{id_r}/progress")
-    if err:
-        st.caption(f"No se pudo leer el progreso: {err}")
-        return
-    if not progress or not progress.get("phase") or progress.get("finished"):
-        return
-
-    text = f"**{progress['phase']}**"
-    if progress.get("done") is not None:
-        of_total = f" de {progress['total']:,}" if progress.get("total") else ""
-        text += f" · {progress['done']:,}{of_total} {progress.get('unit') or ''}"
-    if progress.get("eta_secs") is not None:
-        text += f" · ~{_duration(progress['eta_secs'])} restantes de esta fase"
-    elif progress.get("phase_elapsed_secs") is not None:
-        text += f" · en esta fase hace {_duration(progress['phase_elapsed_secs'])}"
-    if progress.get("elapsed_secs") is not None:
-        text += f" · total {_duration(progress['elapsed_secs'])}"
-
-    if progress.get("fraction") is not None:
-        st.progress(progress["fraction"], text=text)
-    else:
-        st.caption(f"⏳ {text}")
 
 
 def run_actions(run: dict, params: dict) -> None:
