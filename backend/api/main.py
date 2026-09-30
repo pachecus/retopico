@@ -166,7 +166,8 @@ class ModelInstanceUpdate(BaseModel):
 
 
 class RunCreate(BaseModel):
-    """`status_r` no se acepta: una corrida nueva siempre nace en READY."""
+    """`status_r` no se acepta: una corrida nueva nace en READY, o en
+    INTERRUPTED con `for_cluster` para que el orquestador local no la tome."""
     id_pp: int
     id_mi: Optional[int] = None
     id_ss: Optional[int] = None
@@ -174,6 +175,12 @@ class RunCreate(BaseModel):
     desc_r: Optional[str] = None
     params_r: Optional[dict[str, Any]] = None
     is_training_r: bool = False
+    for_cluster: bool = False
+
+
+class EvaluationCreate(BaseModel):
+    """`status_ev` no se acepta: una evaluación nueva siempre nace en READY."""
+    id_em: int
 
 
 def _run_a_dict(run) -> dict:
@@ -1016,6 +1023,13 @@ def listar_pipelines(db: Session = Depends(get_db)):
     ]
 
 
+@app.get("/preprocessing/coverage")
+def preprocessing_coverage(db: Session = Depends(get_db)):
+    """Mensajes procesados por cada pipeline, sobre todo el corpus. Sólo
+    aparecen los pipelines que ya procesaron algo."""
+    return [row._asdict() for row in crud.preprocessing_coverage(db)]
+
+
 @app.get("/preprocessing/pipelines/{id_pp}")
 def detalle_pipeline(id_pp: int, db: Session = Depends(get_db)):
     """
@@ -1299,6 +1313,10 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 @app.post("/runs", status_code=201)
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     """Encola una corrida. La API no espera a que termine."""
+    # Afuera del try: el `except Exception` de abajo convertiría el 400 en
+    # otro 400 con el detalle aplanado a string.
+    params = payload.params_r or {}
+    _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
     try:
         if payload.is_training_r and payload.id_mi is not None:
             instancia = db.get(ModelInstance, payload.id_mi)
@@ -1314,6 +1332,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
             desc_r=payload.desc_r,
             params_r=payload.params_r,
             is_training_r=payload.is_training_r,
+            for_cluster=payload.for_cluster,
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}
@@ -1342,6 +1361,114 @@ def reintentar_run(id_r: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/runs/{id_r}/interrupt")
+def interrupt_run(id_r: int, db: Session = Depends(get_db)):
+    """Saca de la cola un run en READY: lo pasa a INTERRUPTED. Vuelve con
+    `/reintentar`."""
+    if crud.obtener_run(db, id_r) is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if not crud.interrupt_run(db, id_r):
+        raise HTTPException(
+            status_code=409,
+            detail=f"El run {id_r} ya no está en READY: puede que el orquestador lo haya tomado",
+        )
+    db.commit()
+    return {"id_r": id_r, "mensaje": "Run interrumpido"}
+
+
+@app.delete("/runs/{id_r}")
+def delete_run(id_r: int, db: Session = Depends(get_db)):
+    """Borra un run en INTERRUPTED o ERROR que no tenga resultados."""
+    try:
+        crud.delete_run(db, id_r)
+        db.commit()
+        return {"id_r": id_r, "mensaje": "Run borrado"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ── Endpoints de Evaluación ───────────────────────────────────────────────────
+# La tabla `evaluation` es otra cola del orquestador de procesamiento: acá sólo
+# se encola y se lee. El cálculo lo hace `lib/evaluation` desde el orquestador.
+
+@app.get("/evaluation-methods")
+def list_evaluation_methods(db: Session = Depends(get_db)):
+    """Catálogo de métodos de evaluación."""
+    return [
+        {"id_em": m.id_em, "name_em": m.name_em, "desc_em": m.desc_em}
+        for m in crud.list_evaluation_methods(db)
+    ]
+
+
+@app.get("/evaluations")
+def list_all_evaluations(db: Session = Depends(get_db)):
+    """Las evaluaciones de todos los runs, con el resultado global y no el
+    detalle: `source_flow` guarda conteos por tópico y por foro, y la vista
+    de conjunto no los necesita. El detalle sigue en `/runs/{id_r}/evaluations`."""
+    return [
+        {
+            "id_r": ev.id_r,
+            "id_em": ev.id_em,
+            "name_em": ev.evaluation_method_1.name_em,
+            "status_ev": ev.status_ev,
+            "global": (ev.results_ev or {}).get("global"),
+            "error": (ev.results_ev or {}).get("error"),
+        }
+        for ev in crud.list_all_evaluations(db)
+    ]
+
+
+@app.get("/runs/{id_r}/evaluations")
+def list_run_evaluations(id_r: int, db: Session = Depends(get_db)):
+    """Las evaluaciones de un run, con su estado y su resultado."""
+    if crud.obtener_run(db, id_r) is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    return [
+        {
+            "id_em": ev.id_em,
+            "name_em": ev.evaluation_method_1.name_em,
+            "status_ev": ev.status_ev,
+            "results_ev": ev.results_ev,
+        }
+        for ev in crud.list_evaluations(db, id_r)
+    ]
+
+
+@app.post("/runs/{id_r}/evaluations", status_code=201)
+def enqueue_evaluation(id_r: int, payload: EvaluationCreate, db: Session = Depends(get_db)):
+    """Encola un método sobre un run. La API no espera a que termine.
+
+    Sólo se evalúan runs de modelo terminados: uno de preprocesamiento no
+    tiene tópicos, y uno que sigue corriendo todavía no los guardó.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if crud.get_evaluation_method(db, payload.id_em) is None:
+        raise HTTPException(status_code=404, detail=f"Método de evaluación {payload.id_em} no encontrado")
+    if run.id_mi is None or run.status_r != "FINISHED":
+        raise HTTPException(
+            status_code=400,
+            detail="Sólo se pueden evaluar runs de modelo en estado FINISHED",
+        )
+    try:
+        crud.enqueue_evaluation(db, id_r, payload.id_em)
+        db.commit()
+        return {"id_r": id_r, "id_em": payload.id_em, "mensaje": "Evaluación encolada correctamente"}
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
     """Rango de fechas de un run, leído de `params_r` con las mismas claves
     que ya entiende `crud.mensajes_para_run` ('fecha_inicio' / 'fecha_fin',
@@ -1356,8 +1483,8 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
     CSV con el universo de mensajes que le corresponden a esta corrida —
-    scope de `run.id_ss` + el rango de fechas de `run.params_r`, sin filtro
-    de red social — para llevar al cluster junto con
+    scope de `run.id_ss` + el rango de fechas y el filtro de idioma/confianza
+    de `run.params_r`, sin filtro de red social — para llevar al cluster junto con
     `GET /runs/{id_r}/exportar/yaml`.
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
@@ -1373,7 +1500,10 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
 
     nombre_archivo = f"run_{id_r}_mensajes.csv"
     return StreamingResponse(
-        _generar_csv_mensajes(fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss),
+        _generar_csv_mensajes(
+            fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
+            **crud.run_language_filters(run),
+        ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )
@@ -1407,7 +1537,10 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
 
     fecha_inicio, fecha_fin = _fechas_de_run(run)
-    cobertura = crud.cobertura_preprocesamiento(db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin)
+    cobertura = crud.cobertura_preprocesamiento(
+        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
+        **crud.run_language_filters(run),
+    )
     ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
 
     doc: dict[str, Any] = {
@@ -1705,3 +1838,17 @@ def leer_log_de_run(id_r: int):
             status_code=404,
             detail=f"El run {id_r} todavía no tiene log: no empezó a ejecutarse",
         )
+
+
+@app.get("/runs/{id_r}/progress")
+def run_progress(id_r: int):
+    """Fase, avance y tiempo restante de una corrida, leídos de su log (ver
+    `joblog.summarize_progress`). 404 mientras no arrancó, igual que `/log`."""
+    try:
+        lines = joblog.leer_log("processing", joblog.nombre_corrida_run(id_r))
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=f"El run {id_r} todavía no tiene log: no empezó a ejecutarse",
+        )
+    return joblog.summarize_progress(lines)

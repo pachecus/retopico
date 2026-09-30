@@ -61,6 +61,18 @@ for lote in chunked(crud.mensajes_para_run(session, run).yield_per(1000), 1000):
 `lib/preprocessing/pipeline.py`); `crud` es lo único que la toca. El tamaño
 de lote es una elección del ejecutor, no algo que `mensajes_para_run` fije.
 
+## Evaluaciones
+
+La tabla `evaluation` es una segunda cola: la API inserta `(id_r, id_em)` en
+`READY` y este proceso la levanta. **Se atienden antes que los runs**: tardan
+segundos y hay alguien esperando en la página de Tópicos; detrás de un run de
+horas quedarían colgadas.
+
+Por cada una, `_evaluation_cycle` carga con `crud` sólo lo que el método pide,
+llama a `lib/evaluation` y guarda el resultado en `results_ev`. Si falla, cierra
+en `ERROR` y el motivo queda en el log y en `results_ev.error`. Ver
+`lib/evaluation/README.md`.
+
 ## Estados
 
 Los mismos que en `schedule`, con la misma semántica de lock y de recuperación al

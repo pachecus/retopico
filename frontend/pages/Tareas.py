@@ -8,6 +8,8 @@ después. Por eso la vista se refresca sola con `st.fragment`.
 import os
 import sys
 
+from datetime import date
+
 import streamlit as st
 
 from urllib.parse import urlencode
@@ -15,7 +17,14 @@ from urllib.parse import urlencode
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, fetch_silencioso, subir_archivo
+from components.language import (
+    RANGO_PROB_COMPLETO,
+    aviso_filtro_incompatible,
+    cargar_idiomas,
+    params_de_probabilidad,
+)
 from components.sidebar import render_sidebar
+from components.tasks import prefill_task, render_progress
 from components.ui import CSS_COMUN, badge_estado, render_log
 
 st.set_page_config(
@@ -32,6 +41,118 @@ REFRESCO_LOG = "3s"
 # Estados que todavía requieren atención. Lo que no esté acá se considera
 # "terminado" (completado, cancelado, etc.) y se puede ocultar de la cola.
 ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
+
+
+
+
+def run_actions(run: dict, params: dict) -> None:
+    """Botones de una tarjeta de la cola, según el estado del run."""
+    id_r = run["id_r"]
+    state = run["status_r"]
+    cols = st.columns(4)
+
+    if state == "READY":
+        if cols[0].button(
+            "⏸️ Interrumpir", key=f"interrupt_{id_r}", use_container_width=True,
+            help="La saca de la cola (pasa a INTERRUPTED). Vuelve con 'Reintentar'.",
+        ):
+            _, err = fetch(f"/runs/{id_r}/interrupt", method="POST", payload={})
+            if err:
+                st.error(err)
+            else:
+                st.rerun()
+
+    if state in ("ERROR", "INTERRUPTED"):
+        if cols[0].button(
+            "🔁 Reintentar", key=f"retry_{id_r}", use_container_width=True,
+            help=(
+                "Vuelve a poner esta tarea en READY para que el orquestador la retome."
+                + (" Ojo: es del cluster, así que pasaría a correr en local."
+                   if params.get("cluster") else "")
+            ),
+        ):
+            _, err = fetch(f"/runs/{id_r}/reintentar", method="POST", payload={})
+            if err:
+                st.error(err)
+            else:
+                st.rerun()
+
+        if cols[1].button(
+            "🗑️ Borrar", key=f"delete_{id_r}", use_container_width=True,
+            help="Sólo si no tiene tópicos ni evaluaciones. Los mensajes ya preprocesados quedan.",
+        ):
+            st.session_state[f"confirm_delete_{id_r}"] = True
+
+    if cols[3].button(
+        "📋 Duplicar", key=f"duplicate_{id_r}", use_container_width=True,
+        help="Abre 'Encolar tarea' con las mismas condiciones.",
+    ):
+        prefill_task(
+            **params,
+            id_ss=run.get("id_ss"),
+            id_pp=run.get("id_pp"),
+            id_mi=run.get("id_mi"),
+            desc_r=f"{run.get('desc_r') or f'Tarea {id_r}'} (copia)",
+        )
+        st.rerun()
+
+    # Confirmación en dos pasos: el borrado no se deshace.
+    if st.session_state.get(f"confirm_delete_{id_r}"):
+        st.warning(f"¿Borrar la tarea **{run.get('desc_r') or id_r}**? No se puede deshacer.")
+        yes_col, no_col, _ = st.columns([1, 1, 2])
+        if yes_col.button("Sí, borrar", key=f"delete_yes_{id_r}", type="primary"):
+            st.session_state.pop(f"confirm_delete_{id_r}", None)
+            _, err = fetch(f"/runs/{id_r}", method="DELETE")
+            if err:
+                st.error(err)
+            else:
+                st.rerun()
+        if no_col.button("Cancelar", key=f"delete_no_{id_r}"):
+            st.session_state.pop(f"confirm_delete_{id_r}", None)
+            st.rerun()
+
+
+def apply_prefill(options: dict) -> None:
+    """Pasa la precarga de `prefill_task` a las `key` de los widgets de
+    "Encolar". Se llama antes de dibujarlos.
+
+    Un valor que ya no está entre las opciones (un snapshot o un pipeline
+    borrado, un idioma que dejó de aparecer) se descarta en vez de fallar:
+    el selectbox queda en su default y el resto se precarga igual.
+    `options` trae la lista válida de cada selector.
+    """
+    values = st.session_state.pop("_task_prefill", None)
+    if values is None:
+        return
+
+    def to_date(field):
+        return date.fromisoformat(values[field]) if values.get(field) else None
+
+    state = st.session_state
+
+    def choose(key, value, valid):
+        # `None` es una opción real de estos selectbox ("corpus completo",
+        # "sin modelo"), pero en el estado Streamlit lo lee como "nada
+        # elegido" y muestra el placeholder. Sacando la key vuelve al índice
+        # 0, que es justamente `None`.
+        if value is None:
+            state.pop(key, None)
+        elif value in valid:
+            state[key] = value
+
+    choose("nueva_tarea_id_ss", values.get("id_ss"), options["id_ss"])
+    state["nueva_tarea_fecha_inicio"] = to_date("fecha_inicio")
+    state["nueva_tarea_fecha_fin"] = to_date("fecha_fin")
+    state["nueva_tarea_idiomas"] = [i for i in values.get("idiomas") or [] if i in options["idiomas"]]
+    state["nueva_tarea_prob"] = (
+        float(values.get("prob_min", RANGO_PROB_COMPLETO[0])),
+        float(values.get("prob_max", RANGO_PROB_COMPLETO[1])),
+    )
+    choose("nueva_tarea_id_pp", values.get("id_pp"), options["id_pp"])
+    choose("sb_id_mi_tareas", values.get("id_mi"), options["id_mi"])
+    state["nueva_tarea_desc"] = values.get("desc_r") or ""
+    state["nueva_tarea_cluster"] = bool(values.get("cluster"))
+
 
 st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
@@ -111,6 +232,13 @@ with tab_cola:
             instancia = run.get("instancia") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
             ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
+            params = run.get("params_r") or {}
+            languages = ", ".join(params.get("idiomas") or []) or "todos"
+            confidence = (
+                f" (confianza {params.get('prob_min', 0.0):.2f}–{params.get('prob_max', 1.0):.2f})"
+                if "prob_min" in params or "prob_max" in params else ""
+            )
+            destination = " &nbsp;|&nbsp; 🖥️ <strong>Cluster</strong>" if params.get("cluster") else ""
             st.markdown(
                 f"""
                 <div class='tarjeta'>
@@ -120,23 +248,16 @@ with tab_cola:
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
                         <strong>Instancia:</strong> {instancia} {f"({modelo})" if modelo else ""} &nbsp;|&nbsp;
                         <strong>Corpus:</strong> {corpus} &nbsp;|&nbsp;
-                        <strong>Ejecutada:</strong> {ejecutada}
+                        <strong>Idiomas:</strong> {languages}{confidence} &nbsp;|&nbsp;
+                        <strong>Ejecutada:</strong> {ejecutada}{destination}
                     </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            if run["status_r"] in ("ERROR", "INTERRUPTED"):
-                if st.button(
-                    "🔁 Reintentar",
-                    key=f"reintentar_{run['id_r']}",
-                    help="Vuelve a poner esta tarea en READY para que el orquestador la retome.",
-                ):
-                    _, err = fetch(f"/runs/{run['id_r']}/reintentar", method="POST", payload={})
-                    if err:
-                        st.error(err)
-                    else:
-                        st.rerun()
+            if run["status_r"] == "RUNNING":
+                render_progress(run["id_r"])
+            run_actions(run, params)
 
             with st.expander("📦 Cluster (exportar / importar)"):
                 id_r = run["id_r"]
@@ -281,12 +402,27 @@ with tab_nueva:
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing/pipelines")[0] or []
     instancias = fetch("/model-instances")[0] or []
+    idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
 
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
     etiquetas_snap = {
         s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
     }
+
+    # Precarga (Duplicar, o "Crear tarea" desde Mensajes) antes de dibujar.
+    apply_prefill({
+        "id_ss": [None] + list(etiquetas_snap),
+        "id_pp": list(etiquetas_pp),
+        "id_mi": [None] + list(etiquetas_mi),
+        "idiomas": idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
+    })
+    # Los defaults van por session_state y no por `value=`/`default=`: con los
+    # dos puestos, Streamlit avisa en pantalla cada vez que la precarga pisa uno.
+    st.session_state.setdefault("nueva_tarea_fecha_inicio", None)
+    st.session_state.setdefault("nueva_tarea_fecha_fin", None)
+    st.session_state.setdefault("nueva_tarea_idiomas", [])
+    st.session_state.setdefault("nueva_tarea_prob", RANGO_PROB_COMPLETO)
 
     if not pipelines:
         st.warning(
@@ -308,10 +444,51 @@ with tab_nueva:
             help="Un snapshot fija el corte del corpus para que la tarea sea reproducible.",
             key="nueva_tarea_id_ss",
         )
+        if id_ss is None:
+            st.caption(
+                "⚠️ Sin snapshot la tarea no es reproducible: si el scraper trae "
+                "mensajes nuevos, otra corrida con los mismos filtros no ve el "
+                "mismo corpus. Los snapshots se crean en la página Snapshots."
+            )
     with col_b:
         fecha_inicio, fecha_fin = st.columns(2)
-        f_inicio = fecha_inicio.date_input("Desde", value=None, key="nueva_tarea_fecha_inicio")
-        f_fin = fecha_fin.date_input("Hasta", value=None, key="nueva_tarea_fecha_fin")
+        f_inicio = fecha_inicio.date_input("Desde", key="nueva_tarea_fecha_inicio")
+        f_fin = fecha_fin.date_input("Hasta", key="nueva_tarea_fecha_fin")
+
+    # Idioma y confianza también son scope del run: se guardan en `params_r` y
+    # los respetan el conteo, el CSV para el cluster y el orquestador local.
+    col_language, col_prob = st.columns(2)
+    with col_language:
+        selected_languages = st.multiselect(
+            "Idioma(s)",
+            idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
+            format_func=lambda i: "sin detectar" if i == IDIOMA_SIN_DETECTAR else i,
+            help=(
+                "Vacío = todos. «sin detectar» son los que todavía no pasaron "
+                "por la detección de idioma."
+            ),
+            key="nueva_tarea_idiomas",
+        )
+    with col_prob:
+        prob_range = st.slider(
+            "Confianza de la detección",
+            min_value=0.0,
+            max_value=1.0,
+            step=0.05,
+            help=(
+                "Todo el rango = sin filtrar. Apenas se mueve, quedan afuera "
+                "los mensajes sin probabilidad guardada: NULL no entra en "
+                "ningún rango."
+            ),
+            key="nueva_tarea_prob",
+        )
+    aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
+
+    # Se arma una sola vez: lo usan el conteo y `params_r`, y con dos copias el
+    # número de acá podría dejar de describir al run que se encola.
+    language_filters = params_de_probabilidad(prob_range)
+    if selected_languages:
+        language_filters["idiomas"] = list(selected_languages)
 
     if f_inicio and f_fin and f_inicio > f_fin:
         st.error("'Desde' no puede ser posterior a 'Hasta'.")
@@ -321,18 +498,24 @@ with tab_nueva:
                 "fecha_inicio": f_inicio.isoformat() if f_inicio else None,
                 "fecha_fin": f_fin.isoformat() if f_fin else None,
                 "id_ss": id_ss,
+                **language_filters,
             }.items()
             if v is not None
         }
-        conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params)}")
+        # `doseq`: `idiomas` es una lista y la API la espera repetida
+        # (`?idiomas=es&idiomas=pt`).
+        conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params, doseq=True)}")
         if err:
             st.warning(f"No se pudo calcular el conteo: {err}")
         else:
             alcance = "en el snapshot elegido" if id_ss else "en el corpus completo"
+            filtros = []
             if f_inicio or f_fin:
-                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} dentro de ese rango.")
-            else:
-                st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} (sin filtro de fecha).")
+                filtros.append("dentro de ese rango de fechas")
+            if language_filters:
+                filtros.append("con ese filtro de idioma")
+            detalle = " y ".join(filtros) if filtros else "(sin filtros)"
+            st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} {detalle}.")
 
     col_c, col_d = st.columns(2)
     with col_c:
@@ -341,11 +524,13 @@ with tab_nueva:
             options=list(etiquetas_pp),
             format_func=lambda i: etiquetas_pp.get(i, str(i)),
             help="Con qué receta se limpia el texto. Es obligatorio.",
+            key="nueva_tarea_id_pp",
         )
         desc_r = st.text_input(
             "Nombre de la tarea",
             placeholder="ej. BERTopic sobre el corpus 2020-2026",
             help="Obligatorio: es lo único que identifica a la tarea en la lista.",
+            key="nueva_tarea_desc",
         )
     with col_d:
         options_mi = [None] + list(etiquetas_mi)
@@ -382,6 +567,16 @@ with tab_nueva:
         if item and item.get("desc_pp"):
             st.caption(f"ℹ️ {item['desc_pp']}")
 
+    for_cluster = st.checkbox(
+        "🖥️ Ejecutar en el cluster",
+        key="nueva_tarea_cluster",
+        help=(
+            "La tarea se encola en INTERRUPTED para que el orquestador local no "
+            "la tome. Se exporta desde 'Cluster (exportar / importar)' en la "
+            "cola, y al importar el resultado queda en FINISHED."
+        ),
+    )
+
     encolar = st.button("▶️ Encolar", use_container_width=True)
 
     if encolar:
@@ -395,6 +590,7 @@ with tab_nueva:
                 params_r["fecha_inicio"] = f_inicio.isoformat()
             if f_fin:
                 params_r["fecha_fin"] = f_fin.isoformat()
+            params_r.update(language_filters)
 
             payload = {
                 "id_pp": int(id_pp),
@@ -403,12 +599,19 @@ with tab_nueva:
                 "desc_r": desc_r.strip(),
                 "params_r": params_r or None,
                 "is_training_r": is_training_r,
+                "for_cluster": for_cluster,
             }
             resultado, err = fetch("/runs", method="POST", payload=payload)
             if err:
                 st.error(err)
             else:
-                st.success(
-                    f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
-                    "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
-                )
+                if for_cluster:
+                    st.success(
+                        f"✅ **{desc_r.strip()}** quedó en INTERRUPTED para el cluster. "
+                        "Exportá el CSV y el YAML desde la pestaña 'Cola de tareas'."
+                    )
+                else:
+                    st.success(
+                        f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
+                        "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
+                    )

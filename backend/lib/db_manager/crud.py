@@ -39,7 +39,7 @@ from .models import (
     Config, SocialMedia, Forum, Thread, Message, DynamicTopic,
     MessageVersion, MessageTopic, ThreadTopic, Schedule, Preprocessing,
     PipelineSequence, PreprocessingPipeline, Snapshot, Run, Model,
-    ModelInstance, Evaluation,
+    ModelInstance, Evaluation, EvaluationMethod,
 )
 
 
@@ -1626,6 +1626,31 @@ def guardar_idiomas(session: Session, clasificados: list[dict]) -> int:
 
 # --- Lectura ---
 
+def run_language_filters(run: Run) -> dict:
+    """Filtro de idioma y confianza guardado en `params_r`, con las mismas
+    claves que los endpoints de mensajes: "idiomas" (lista, puede traer
+    `IDIOMA_SIN_DETECTAR`), "prob_min" y "prob_max". Todas opcionales.
+
+    Devuelve `{'idiomas', 'prob_min', 'prob_max'}` con None en lo que no esté,
+    listo para pasar por nombre a `_query_mensajes_filtrados` y compañía.
+    """
+    params = run.params_r or {}
+    return {
+        "idiomas": params.get("idiomas") or None,
+        "prob_min": params.get("prob_min"),
+        "prob_max": params.get("prob_max"),
+    }
+
+
+def _filter_by_run_language(query, run: Run):
+    """Aplica a una query sobre `messages` el filtro de idioma del run. Así
+    el orquestador local procesa el mismo universo que el CSV que se exporta
+    para el cluster."""
+    filtros = run_language_filters(run)
+    query = _filtrar_por_idioma(query, filtros["idiomas"])
+    return _filtrar_por_probabilidad(query, filtros["prob_min"], filtros["prob_max"])
+
+
 def mensajes_para_run(session: Session, run: Run):
     """Mensajes que le corresponden a un run de preprocesamiento.
 
@@ -1643,6 +1668,9 @@ def mensajes_para_run(session: Session, run: Run):
     mismo criterio que `_query_mensajes_filtrados`. Sin esto, "fecha_fin"
     comparaba un DATETIME contra la fecha pelada (medianoche) y descartaba
     casi todos los mensajes del último día del rango.
+
+    `params_r` también puede traer "idiomas" / "prob_min" / "prob_max" (ver
+    `run_language_filters`): se aplican igual que en `/mensajes/*`.
 
     Excluye por outer join los mensajes que ya tienen una versión para este
     pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
@@ -1677,6 +1705,8 @@ def mensajes_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
+    query = _filter_by_run_language(query, run)
+
     # order_by determinístico: no es solo prolijidad, hace que paginar con
     # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
     # índice de la PK en vez de un orden arbitrario que puede cambiar entre
@@ -1693,6 +1723,8 @@ def mensajes_limpios_para_run(session: Session, run: Run):
     - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
     - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
       mensaje original, con los mismos límites de día que el resto del sistema.
+    - Idioma y confianza (`params_r['idiomas'/'prob_min'/'prob_max']`): los
+      de `run_language_filters`, sobre el mensaje original.
     - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
     - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
       sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
@@ -1729,6 +1761,8 @@ def mensajes_limpios_para_run(session: Session, run: Run):
         fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
+    query = _filter_by_run_language(query, run)
+
     # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
     # sean consistentes si la query se ejecuta dos veces en el mismo run.
     return query.order_by(MessageVersion.id_m)
@@ -1740,9 +1774,12 @@ def cobertura_preprocesamiento(
     id_ss: int | None = None,
     fecha_inicio=None,
     fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
 ) -> dict:
-    """Sobre el mismo scope que usaría un run (snapshot + rango de fechas,
-    sin filtro de red social), cuenta cuántos mensajes ya tienen
+    """Sobre el mismo scope que usaría un run (snapshot + rango de fechas +
+    idioma y confianza, sin filtro de red social), cuenta cuántos mensajes ya tienen
     `MessageVersion` para `id_pp` contra el total del scope.
 
     Pensada para reporte (¿ya está todo procesado?), no para fila-por-fila
@@ -1754,7 +1791,10 @@ def cobertura_preprocesamiento(
     export) decide con esto si `preprocesamiento_ya_aplicado` va en `true`
     (M == N, y N > 0) o `false`.
     """
-    base = _query_mensajes_filtrados(session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss)
+    base = _query_mensajes_filtrados(
+        session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss,
+        idiomas=idiomas, prob_min=prob_min, prob_max=prob_max,
+    )
     total = base.count()
     ya_procesados = (
         base
@@ -1762,6 +1802,30 @@ def cobertura_preprocesamiento(
         .count()
     )
     return {"total": total, "ya_procesados": ya_procesados}
+
+
+def preprocessing_coverage(session: Session):
+    """Cuántos mensajes tiene procesados cada pipeline, sobre todo el corpus.
+
+    Filas `(id_pp, name_pp, processed)`, sólo de los pipelines que tienen
+    alguna versión guardada. El GROUP BY va sobre `message_versions` y el
+    nombre se trae después con un join a una tabla chica, así no se agrupa
+    arrastrando el texto del pipeline.
+    """
+    counts = (
+        session.query(
+            MessageVersion.id_pp.label("id_pp"),
+            func.count(MessageVersion.id_m).label("processed"),
+        )
+        .group_by(MessageVersion.id_pp)
+        .subquery()
+    )
+    return (
+        session.query(counts.c.id_pp, PreprocessingPipeline.name_pp, counts.c.processed)
+        .join(PreprocessingPipeline, PreprocessingPipeline.id_pp == counts.c.id_pp)
+        .order_by(counts.c.processed.desc())
+        .all()
+    )
 
 
 def _query_mensajes_procesados(
@@ -3071,12 +3135,19 @@ def crear_run(
     desc_r: str | None = None,
     params_r: dict | None = None,
     is_training_r: bool = False,
+    for_cluster: bool = False,
 ):
     """Encola una corrida. No hace commit.
 
-    `status_r` y `date_r` no se tocan: el default 'READY' es lo que hace que el
-    orquestador la levante, y `date_r` la sella él al empezar.
+    `date_r` no se toca: la sella el orquestador al empezar. `status_r` queda
+    en el default 'READY', que es lo que hace que el orquestador la levante,
+    salvo con `for_cluster`: ahí nace directo en 'INTERRUPTED' —en el mismo
+    INSERT, sin pasar por READY, así el orquestador no le puede ganar— y
+    `params_r` lleva `"cluster": true` para que la vista la distinga de una
+    que se cortó. La cierra el import del resultado (`POST /runs/{id}/importar`).
     """
+    if for_cluster:
+        params_r = {**(params_r or {}), "cluster": True}
     nuevo = Run(
         id_pp=id_pp,
         id_mi=id_mi,
@@ -3086,6 +3157,8 @@ def crear_run(
         params_r=params_r,
         is_training_r=is_training_r,
     )
+    if for_cluster:
+        nuevo.status_r = "INTERRUPTED"
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit
     return nuevo
@@ -3132,12 +3205,292 @@ def reintentar_run(session: Session, id_r: int) -> Run | None:
     return run
 
 
+def interrupt_run(session: Session, id_r: int) -> bool:
+    """READY -> INTERRUPTED, para sacar un run de la cola sin borrarlo. Vuelve
+    con `reintentar_run`.
+
+    El UPDATE lleva el estado en el WHERE y no se lee antes: entre leer y
+    escribir el orquestador puede tomarlo, y lo que está en RUNNING no se
+    frena desde acá. Devuelve False si no estaba en READY (o no existe).
+    """
+    return bool(
+        session.query(Run)
+        .filter(Run.id_r == id_r, Run.status_r == "READY")
+        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def delete_run(session: Session, id_r: int) -> None:
+    """Borra un run en INTERRUPTED o ERROR. No hace commit.
+
+    Sólo esos dos estados: READY se interrumpe primero, RUNNING lo tiene el
+    orquestador y FINISHED es un resultado. Se rechaza también si tiene
+    tópicos o evaluaciones: esos datos son el resultado de una corrida, no se
+    tiran de rebote.
+
+    Las `message_versions` no se tocan: cuelgan del pipeline (`id_pp`), no
+    del run, y las reusa cualquier otro run con ese pipeline.
+
+    LookupError si no existe, ValueError si no se puede borrar.
+    """
+    run = session.get(Run, id_r)
+    if run is None:
+        raise LookupError(f"Run {id_r} no encontrado")
+    if run.status_r not in ("INTERRUPTED", "ERROR"):
+        raise ValueError(
+            f"El run {id_r} está en '{run.status_r}'; sólo se borra uno en "
+            "INTERRUPTED o ERROR"
+        )
+    if run.dynamic_topics_n or run.evaluation_n:
+        raise ValueError(
+            f"El run {id_r} tiene tópicos o evaluaciones guardados; no se borra"
+        )
+    session.delete(run)
+    session.flush()
+
+
 def cerrar_run(session: Session, id_r: int, estado: str) -> None:
-    """Cierra el run con su resultado."""
+    """Cierra el run con su resultado.
+
+    Al cerrar en FINISHED encola además sus evaluaciones (ver
+    `enqueue_run_evaluations`). Va acá y no en cada llamador porque a
+    FINISHED se llega por dos caminos —el orquestador y el import del
+    cluster— y los dos tienen que disparar lo mismo.
+    """
     (
         session.query(Run)
         .filter(Run.id_r == id_r)
         .update({Run.status_r: estado}, synchronize_session=False)
+    )
+    if estado == "FINISHED":
+        enqueue_run_evaluations(session, id_r)
+
+
+# ============================================================
+# EVALUATION
+# ============================================================
+
+# Dos grupos: lo que `lib/evaluation` necesita leer de un run (tópicos,
+# asignaciones, conteos por fuente) y la cola de `evaluation`, que el
+# orquestador de procesamiento consume igual que la de `run`.
+
+# --- Lectura: datos de un run para evaluar ---
+
+def topics_of_run(session: Session, id_r: int):
+    """Tópicos de un run, `(id_dt, name_dt)` en el orden en que se guardaron
+    (el del modelo)."""
+    return (
+        session.query(DynamicTopic.id_dt, DynamicTopic.name_dt)
+        .filter(DynamicTopic.id_r == id_r)
+        .order_by(DynamicTopic.id_dt)
+        .all()
+    )
+
+
+def topic_assignments(session: Session, id_r: int) -> dict[int, int]:
+    """`{id_m: id_dt}` de un run. `message_dt` guarda sólo el tópico
+    dominante, así que es una entrada por mensaje."""
+    rows = (
+        session.query(MessageTopic.id_m, MessageTopic.id_dt)
+        .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
+        .filter(DynamicTopic.id_r == id_r)
+        .all()
+    )
+    return {r.id_m: r.id_dt for r in rows}
+
+
+def _message_counts_by_thread_and_topic(id_r: int):
+    """Subquery `(id_t, id_dt, cnt)`: los mensajes del run agrupados por hilo
+    y tópico ANTES de tocar thread/forum.
+
+    Mismo criterio que `_conteo_mensajes_por_thread`, con el tópico como
+    dimensión extra. El filtro por run entra por `dynamic_topics` (unas
+    decenas de filas) y de ahí a `message_dt` por el índice de `id_dt`, que
+    ya incluye `id_m`. El salto a `messages` es inevitable —es la única que
+    sabe el hilo de cada mensaje— pero es por PK. Lo que sale tiene una fila
+    por (hilo, tópico): miles, no el total de mensajes.
+    """
+    return (
+        select(
+            Message.id_t,
+            MessageTopic.id_dt,
+            func.count(MessageTopic.id_m).label("cnt"),
+        )
+        .select_from(MessageTopic)
+        .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
+        .join(Message, Message.id_m == MessageTopic.id_m)
+        .where(DynamicTopic.id_r == id_r)
+        .group_by(Message.id_t, MessageTopic.id_dt)
+        .subquery()
+    )
+
+
+def topic_counts_by_source(session: Session, id_r: int) -> list[dict]:
+    """Mensajes por (red, foro, tópico) de un run: el insumo del Sankey.
+
+    Una fila por combinación con al menos un mensaje. Cuenta con COUNT y no
+    sumando probabilidades porque `message_dt` guarda sólo el dominante: un
+    mensaje, una fila. Los niveles red→tópico y foro→tópico son sumas sobre
+    estas mismas filas.
+    """
+    conteo_sq = _message_counts_by_thread_and_topic(id_r)
+    rows = (
+        session.query(
+            SocialMedia.id_sm,
+            SocialMedia.name_sm.label("source"),
+            Forum.id_f,
+            Forum.name_f.label("forum"),
+            conteo_sq.c.id_dt,
+            func.sum(conteo_sq.c.cnt).label("messages"),
+        )
+        .select_from(conteo_sq)
+        .join(Thread, Thread.id_t == conteo_sq.c.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .group_by(
+            SocialMedia.id_sm, SocialMedia.name_sm,
+            Forum.id_f, Forum.name_f, conteo_sq.c.id_dt,
+        )
+        .all()
+    )
+    # SUM devuelve Decimal en MariaDB: se pasa a int para que sea serializable.
+    return [{**r._asdict(), "messages": int(r.messages)} for r in rows]
+
+
+# --- Lectura: catálogo y cola ---
+
+def list_evaluation_methods(session: Session):
+    """Catálogo de métodos, por id."""
+    return session.query(EvaluationMethod).order_by(EvaluationMethod.id_em).all()
+
+
+def get_evaluation_method(session: Session, id_em: int):
+    """Un método por su PK. Devuelve None si no existe."""
+    return session.get(EvaluationMethod, id_em)
+
+
+def list_evaluations(session: Session, id_r: int):
+    """Las evaluaciones de un run, con su método cargado."""
+    return (
+        session.query(Evaluation)
+        .options(joinedload(Evaluation.evaluation_method_1))
+        .filter(Evaluation.id_r == id_r)
+        .order_by(Evaluation.id_em)
+        .all()
+    )
+
+
+def list_all_evaluations(session: Session):
+    """Todas las evaluaciones de todos los runs, con su método cargado. Para
+    las vistas de conjunto (el dashboard): cuántas hay pendientes o en error
+    y la comparación de métricas entre runs."""
+    return (
+        session.query(Evaluation)
+        .options(joinedload(Evaluation.evaluation_method_1))
+        .order_by(Evaluation.id_r, Evaluation.id_em)
+        .all()
+    )
+
+
+def next_evaluation(session: Session):
+    """La primera evaluación en READY, o None.
+
+    Orden por (id_r, id_em) y no por llegada: la tabla no guarda cuándo se
+    encoló. Con evaluaciones que tardan segundos no cambia nada en la
+    práctica.
+    """
+    return (
+        session.query(Evaluation)
+        .options(joinedload(Evaluation.evaluation_method_1))
+        .filter(Evaluation.status_ev == "READY")
+        .order_by(Evaluation.id_r, Evaluation.id_em)
+        .first()
+    )
+
+# --- Creación ---
+
+def enqueue_evaluation(session: Session, id_r: int, id_em: int) -> Evaluation:
+    """Encola un método sobre un run. No hace commit.
+
+    La PK `(id_r, id_em)` hace que cada método se aplique una sola vez por
+    run. Si ya hay una evaluación en ERROR o INTERRUPTED, se vuelve a READY
+    (es un reintento) y se borra el resultado del intento anterior. En
+    cualquier otro estado se rechaza con ValueError.
+
+    Que el run exista y sea de modelo lo valida quien llama.
+    """
+    existing = session.get(Evaluation, (id_r, id_em))
+    if existing is None:
+        nueva = Evaluation(id_r=id_r, id_em=id_em, status_ev="READY")
+        session.add(nueva)
+        session.flush()
+        return nueva
+    if existing.status_ev not in ("ERROR", "INTERRUPTED"):
+        raise ValueError(
+            f"El método ya está aplicado a este run (estado '{existing.status_ev}'); "
+            "sólo se puede reintentar uno en ERROR o INTERRUPTED"
+        )
+    existing.status_ev = "READY"
+    existing.results_ev = None
+    session.flush()
+    return existing
+
+def enqueue_run_evaluations(session: Session, id_r: int) -> int:
+    """Encola todos los métodos del catálogo sobre un run. No hace commit.
+
+    Sólo si el run tiene tópicos guardados: sin tópicos no hay nada que
+    evaluar (un run de preprocesamiento, o uno de modelo que no encontró
+    corpus) y la evaluación terminaría en ERROR. Por eso el criterio es
+    "tiene tópicos" y no "tiene modelo": el día que el import del cluster
+    traiga resultados de modelo, esto le aplica sin cambiar nada.
+
+    Los métodos que ya tienen una evaluación para este run se saltean, en
+    cualquier estado: esto no reintenta, sólo completa lo que falta.
+    Devuelve cuántas encoló.
+    """
+    has_topics = (
+        session.query(DynamicTopic.id_dt).filter(DynamicTopic.id_r == id_r).first()
+        is not None
+    )
+    if not has_topics:
+        return 0
+
+    existing = {ev.id_em for ev in session.query(Evaluation).filter(Evaluation.id_r == id_r)}
+    enqueued = 0
+    for method in list_evaluation_methods(session):
+        if method.id_em not in existing:
+            enqueue_evaluation(session, id_r, method.id_em)
+            enqueued += 1
+    return enqueued
+
+# --- Modificación ---
+
+def recover_hung_evaluations(session: Session) -> int:
+    """RUNNING -> INTERRUPTED. Mismo criterio que `recuperar_runs_colgados`."""
+    return (
+        session.query(Evaluation)
+        .filter(Evaluation.status_ev == "RUNNING")
+        .update({Evaluation.status_ev: "INTERRUPTED"}, synchronize_session=False)
+    )
+
+
+def start_evaluation(session: Session, id_r: int, id_em: int) -> None:
+    """Toma la evaluación: RUNNING también funciona como lock."""
+    (
+        session.query(Evaluation)
+        .filter(Evaluation.id_r == id_r, Evaluation.id_em == id_em)
+        .update({Evaluation.status_ev: "RUNNING"}, synchronize_session=False)
+    )
+
+
+def close_evaluation(session: Session, id_r: int, id_em: int,
+                     status: str, results: dict | None) -> None:
+    """Cierra la evaluación con su estado y su resultado (o el error)."""
+    (
+        session.query(Evaluation)
+        .filter(Evaluation.id_r == id_r, Evaluation.id_em == id_em)
+        .update({Evaluation.status_ev: status, Evaluation.results_ev: results},
+                synchronize_session=False)
     )
 
 
@@ -3152,6 +3505,8 @@ def contar_registros(session: Session):
         "thread": session.query(func.count(Thread.id_t)).scalar(),
         "messages": session.query(func.count(Message.id_m)).scalar(),
         "dynamic_topics": session.query(func.count(DynamicTopic.id_dt)).scalar(),
+        # Sale del índice `ix_messages_language_m`, no recorre la tabla.
+        "messages_without_language": contar_mensajes_sin_idioma(session),
     }
 
 

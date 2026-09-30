@@ -16,6 +16,7 @@ from .jsonl import (
     prefijo_schedule,
     ultimo_diagnostico,
 )
+from .progress import summarize_progress
 
 __all__ = [
     "JobLog",
@@ -26,5 +27,6 @@ __all__ = [
     "nombre_corrida_run",
     "nombre_corrida_schedule",
     "prefijo_schedule",
+    "summarize_progress",
     "ultimo_diagnostico",
 ]
