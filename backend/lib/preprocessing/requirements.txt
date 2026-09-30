@@ -1,2 +1,18 @@
+# normalize_orthography
 pyspellchecker==0.8.2
 autocorrect==2.6.1
+
+# clean_noise: emoji_libreria ("emoji" u opcionalmente "demoji")
+emoji==2.16.0
+demoji==2.0.0
+
+# clean_noise: hashtags_libreria "wordninja" ("camelcase" no necesita nada)
+wordninja==2.0.0
+
+# clean_noise: fecha_hora (parseo flexible opcional; la detección en el
+# módulo hoy es con regex, no usa dateparser todavía, pero queda declarado
+# acá para cuando se sume esa opción sin tener que tocar este archivo).
+dateparser==1.4.3
+
+# lemmatize ("libreria": "simplemma", la única opción).
+simplemma==2.0.0

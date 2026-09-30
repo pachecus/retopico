@@ -3,16 +3,27 @@ Lectura del archivo de configuración YAML: el bloque `pipeline:` (que sí
 usa este ejecutor) y el bloque `run:` (que NO usa — ver más abajo).
 """
 
+import hashlib
+import time
 from pathlib import Path
 
 import yaml
 
 from lib.joblog import JobLog
-from lib.preprocessing import from_file_steps
+from lib.preprocessing import apply, from_file_steps
+
+# Texto de la prueba de arranque: toca fecha, número, hashtag, emoji, jerga y
+# puntuación, para que cada paso tenga algo que procesar de verdad.
+_TEXTO_DE_PRUEBA = "Prueba de arranque 20/09/2026 a las 14:30, xq #TodoBien 😀 tmb 3 veces!"
 
 
 class ErrorDeConfiguracion(Exception):
     """Archivo de config inválido o con un paso no reconocido. Exit code 1."""
+
+
+class ErrorAlInicializarPasos(Exception):
+    """Algún paso no pudo correr sobre el texto de prueba (falta un modelo,
+    una librería o una variable de entorno). Exit code 4."""
 
 
 def cargar_config(ruta_config: Path) -> tuple[list[tuple[str, dict]], dict]:
@@ -46,6 +57,39 @@ def cargar_config(ruta_config: Path) -> tuple[list[tuple[str, dict]], dict]:
         return from_file_steps(data), data
     except ValueError as e:
         raise ErrorDeConfiguracion(str(e)) from e
+
+
+def huella_config(pasos: list[tuple[str, dict]]) -> str:
+    """Hash de los pasos resueltos (no del archivo: un comentario o el
+    `exportado_el` del bloque `run:` no cambian el procesamiento). Se guarda
+    en el checkpoint para no reanudar un parcial con otro pipeline.
+    """
+    contenido = yaml.safe_dump([list(paso) for paso in pasos], sort_keys=True, allow_unicode=True)
+    return hashlib.sha256(contenido.encode("utf-8")).hexdigest()
+
+
+def probar_pasos(pasos: list[tuple[str, dict]], log: JobLog) -> float:
+    """Corre el pipeline una vez sobre un texto de prueba, antes de abrir el
+    CSV. Los pasos cargan sus diccionarios en el primer mensaje: si algo
+    falta (un archivo de `hardware/`, el diccionario de autocorrect que no
+    se bajó en el setup), sin esta prueba fallaría CADA
+    mensaje y la corrida recorrería millones de filas produciendo columnas
+    vacías hasta agotar el tiempo del job.
+
+    Devuelve los segundos que tardó (sobre todo carga de modelos).
+    """
+    inicio = time.monotonic()
+    for indice, (modulo, params) in enumerate(pasos):
+        try:
+            apply(_TEXTO_DE_PRUEBA, [(modulo, params)])
+        except Exception as e:
+            raise ErrorAlInicializarPasos(
+                f"El paso #{indice} ('{modulo}') falló sobre el texto de prueba: "
+                f"{type(e).__name__}: {e}"
+            ) from e
+    segundos = round(time.monotonic() - inicio, 1)
+    log.info("prueba_de_arranque_ok", secs_carga=segundos)
+    return segundos
 
 
 def metadata_run(config_data: dict) -> dict:
@@ -83,12 +127,11 @@ def advertir_si_autocorrect(pasos: list[tuple[str, dict]], log: JobLog) -> None:
             log.warning(
                 "aviso_autocorrect",
                 detalle=(
-                    "normalize_orthography con libreria=autocorrect puede necesitar "
-                    "descargar un diccionario desde una URL externa (IPFS/Dropbox) la "
-                    "primera vez que se instancia para el idioma configurado. Si este "
-                    "cluster no tiene salida a internet, esto va a fallar en el primer "
-                    "mensaje que pase por este paso. 'spellchecker' no tiene esta "
-                    "dependencia porque empaqueta sus diccionarios."
+                    "normalize_orthography con libreria=autocorrect necesita el "
+                    "diccionario del idioma, que 'run.sh --setup' descarga dentro del "
+                    "venv. Si esa descarga falló en el setup, lo va a intentar ahora "
+                    "desde una URL externa (IPFS/Dropbox) y, sin salida a internet, la "
+                    "prueba de arranque corta la corrida con código 4."
                 ),
                 idioma=params.get("idioma", "es"),
             )

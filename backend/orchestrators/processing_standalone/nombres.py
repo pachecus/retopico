@@ -3,6 +3,7 @@ Nombre de corrida para JobLog, cuando no hay `id_r` (no hay tabla `run`
 acá — ver README, "Por qué no hay ningún import de lib.db_manager").
 """
 
+import unicodedata
 from datetime import datetime
 
 
@@ -14,5 +15,12 @@ def nombre_corrida_standalone(nombre_pipeline: str | None) -> str:
     libre en el archivo de configuración.
     """
     base = nombre_pipeline or "standalone"
-    base_sanitizada = "".join(c if c.isalnum() or c in "_-" else "_" for c in base)
+    # Primero las tildes a su letra base ("Normalización" -> "Normalizacion"):
+    # `str.isalnum()` da True para "ó", "ñ", etc., que el patrón de JobLog no
+    # acepta, así que además se exige ASCII.
+    base = unicodedata.normalize("NFKD", base)
+    base = "".join(c for c in base if not unicodedata.combining(c))
+    base_sanitizada = "".join(
+        c if (c.isascii() and c.isalnum()) or c in "_-" else "_" for c in base
+    )
     return f"{base_sanitizada}_{datetime.now():%Y%m%d_%H%M%S}"

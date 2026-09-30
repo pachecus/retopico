@@ -67,7 +67,16 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
         if not lote:
             break
 
-        versiones = [(m.id_m, apply(m.message_m, pasos)) for m in lote]
+        versiones = []
+        for m in lote:
+            versiones.append((m.id_m, apply(m.message_m, pasos)))
+            # El progreso sale recién al cerrar un lote de TAMAÑO_LOTE, y con un
+            # paso lento (un LLM en CPU) eso puede tardar horas: sin esta línea
+            # una corrida viva no se distingue de una colgada. Los `secs`
+            # incluyen la carga de modelos, que los pasos hacen en el primer uso.
+            if procesados == 0 and len(versiones) == 1:
+                log.info("primer_mensaje", secs=log.segundos)
+
         crud.guardar_versiones_mensajes(session, run.id_pp, versiones)
         session.commit()  # un commit por lote, no uno por mensaje ni uno solo al final
         procesados += len(versiones)

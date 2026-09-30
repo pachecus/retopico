@@ -113,18 +113,30 @@ services:
     build:
       context: ./backend
       dockerfile: orchestrators/processing/Dockerfile
+      args:
+        # 1 instala torch, transformers y google-genai (el modelo de tópicos
+        # LLM de lib/nlp_processor). Default 0: suma más de 1 GB a la imagen.
+        CON_LLM: ${CON_LLM:-0}
     container_name: processing_orchestrator
     restart: unless-stopped
     volumes:
       - ./backend/orchestrators/processing:/app
       - ./backend/lib:/app/lib
       - logs:/app/logs
+      # Modelos de HuggingFace que baja el modelo de tópicos LLM
+      # (ver HF_HOME en el Dockerfile): así no se re-descargan en cada rebuild.
+      - modelos_cache:/cache
     environment:
       DB_USER: ${DB_USER:?falta DB_USER en el .env}
       DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: sólo las usa el modelo de tópicos LLM (provider "gemini" y
+      # modelos gated como Gemma), que falla solo (con un mensaje claro) si
+      # le falta la suya.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
     depends_on:
       db:
@@ -153,3 +165,6 @@ volumes:
   # servirlos al frontend. Es la única forma que tienen de compartir archivos:
   # son contenedores distintos con filesystems separados.
   logs:
+  # Caché de modelos de HuggingFace (modelo de tópicos LLM). Se puede borrar
+  # sin perder nada: se vuelven a bajar la próxima vez que se usen.
+  modelos_cache:
