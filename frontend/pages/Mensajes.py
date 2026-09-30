@@ -186,6 +186,61 @@ redes_sociales = cargar_redes_sociales()
 idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
 snapshots = cargar_snapshots()
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def cargar_resumen():
+    """Totales del corpus y lo entrado en la última semana.
+
+    TTL de cinco minutos: `/resumen` cuenta la tabla de mensajes entera
+    (alrededor de un segundo) y la página se reejecuta con cada widget que se
+    toca. Para un resumen, cinco minutos de atraso no cambian nada.
+    """
+    totales, err = fetch("/resumen")
+    if err:
+        return None, err
+    desde = date.today() - timedelta(days=6)  # hoy incluido: 7 días
+    semana, _ = fetch("/mensajes/conteo", params={"fecha_inicio": desde.isoformat()})
+    return {**totales, "last_7_days": semana["cantidad"] if semana else None}, None
+
+
+st.subheader("📈 Resumen del corpus")
+resumen, err_resumen = cargar_resumen()
+if err_resumen:
+    st.warning(f"No se pudo cargar el resumen del corpus: {err_resumen}")
+elif resumen:
+    activas = sum(1 for rs in redes_sociales if rs.get("enabled_sm"))
+    total_mensajes = resumen.get("messages") or 0
+    sin_idioma = resumen.get("messages_without_language") or 0
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    c1.metric("💬 Mensajes", f"{total_mensajes:,}")
+    c2.metric("🗂️ Threads", f"{resumen.get('thread', 0):,}")
+    c3.metric("🏛️ Foros", f"{resumen.get('forum', 0):,}")
+    c4.metric(
+        "🌐 Redes activas",
+        f"{activas} / {len(redes_sociales)}",
+        help="Redes sociales habilitadas para scrapear, sobre las registradas.",
+    )
+    c5.metric(
+        "🆕 Últimos 7 días",
+        f"{resumen['last_7_days']:,}" if resumen.get("last_7_days") is not None else "—",
+        help="Mensajes con fecha dentro de la última semana, hoy incluido.",
+    )
+    porcentaje = 100 * (total_mensajes - sin_idioma) / total_mensajes if total_mensajes else None
+    # Con cinco sin detectar entre millones, redondear da 100,00 % y parece
+    # que no falta ninguno.
+    if porcentaje is None:
+        texto_porcentaje = "—"
+    elif sin_idioma and porcentaje > 99.99:
+        texto_porcentaje = "> 99.99 %"
+    else:
+        texto_porcentaje = f"{porcentaje:.2f} %"
+    c6.metric(
+        "🗣️ Con idioma detectado",
+        texto_porcentaje,
+        help=f"{sin_idioma:,} mensajes todavía sin detectar.",
+    )
+st.divider()
+
 tab_muestreo, tab_stats, tab_idioma = st.tabs(
     ["🎲 Muestreo", "📊 Estadísticas", "🌐 Idioma"]
 )
