@@ -49,8 +49,8 @@ from lib.preprocessing import available
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Mismo criterio que TAMAÑO_LOTE en orchestrators/processing/main.py: ni muy
-# chico (overhead de I/O por lote) ni muy grande (memoria) para volúmenes del
-# orden de los 12,5M de mensajes que menciona lib/nlp_processor/README.md.
+# chico (overhead de I/O por lote) ni muy grande (memoria) para un corpus de
+# millones de mensajes.
 TAMAÑO_LOTE_DEFAULT = 1000
 
 

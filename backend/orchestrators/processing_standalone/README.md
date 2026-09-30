@@ -375,8 +375,8 @@ Mismo criterio que `TAMAÑO_LOTE = 1000` en `orchestrators/processing/main.py`
 ese lote al CSV de salida de forma incremental (`writer.writerows` +
 `flush()`) antes de leer el siguiente. No se usa `pandas`: la lectura es
 secuencial, y `csv.DictReader`/`DictWriter` de la librería estándar alcanzan
-sin cargar el archivo entero en memoria — relevante para volúmenes del orden
-de los 12,5M de mensajes que menciona `lib/nlp_processor/README.md`. Por eso
+sin cargar el archivo entero en memoria — relevante con millones de mensajes.
+Por eso
 `requirements.txt` de esta carpeta solo tiene `PyYAML`.
 
 ## Manejo de errores
@@ -411,12 +411,14 @@ si hace falta comparar corridas.
 
 ## No-objetivos
 
-- No implementa corridas de modelo ni embeddings: `lib/nlp_processor` sigue
-  sin existir. Esto es solo la etapa de preprocesamiento de texto.
+- No corre modelos ni calcula embeddings: eso es
+  `orchestrators/modeling_standalone`, que toma como entrada el CSV que deja
+  este ejecutor (la columna `mensaje_procesado`). Esto es solo la etapa de
+  preprocesamiento de texto.
 - No toca la tabla `run`, `crud.py`, ni `orchestrators/processing/main.py`.
 - No cambia la firma ni el comportamiento de `apply()`, `from_db_steps()`, ni
   de ningún paso en `lib/preprocessing/steps/*.py`.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
-  fuera de la base (ver `lib/nlp_processor/README.md`): el archivo de
+  fuera de la base (ver `orchestrators/processing/README.md`): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
   que hace `params_p` hoy.
