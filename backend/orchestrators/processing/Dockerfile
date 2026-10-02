@@ -9,6 +9,7 @@ WORKDIR /app
 COPY lib/db_manager/requirements.txt lib-db-requirements.txt
 COPY lib/preprocessing/requirements.txt lib-prep-requirements.txt
 COPY lib/nlp_processor/requirements.txt lib-nlp-requirements.txt
+COPY lib/evaluation/requirements.txt lib-eval-requirements.txt
 COPY orchestrators/processing/requirements.txt .
 
 # bitermplus (en lib-nlp-requirements.txt) contiene extensiones Cython/C++,
@@ -22,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         -r lib-db-requirements.txt \
         -r lib-prep-requirements.txt \
         -r lib-nlp-requirements.txt \
+        -r lib-eval-requirements.txt \
         -r requirements.txt \
     && apt-get purge -y --auto-remove build-essential \
     && rm -rf /var/lib/apt/lists/*

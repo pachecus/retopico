@@ -20,6 +20,16 @@ methods/*.py                  funciones puras (data, params) -> dict
 |---|---|---|
 | `source_flow` | `topics`, `source_counts` | Mensajes por red y foro en cada tópico, y qué tan repartido está cada tópico entre redes (entropía normalizada). Alimenta el Sankey de la página de Tópicos. |
 | `topic_diversity` | `topics` | Proporción de palabras únicas entre las top 10 de todos los tópicos (Dieng et al., 2020). Baja = los tópicos se pisan. |
+| `coherence_npmi` | `topics`, `texts` | NPMI promedio entre las top 10 palabras de cada tópico, sobre los textos del run (gensim). De -1 a 1; 0 es azar. Alta = las palabras del tópico aparecen juntas. |
+| `coherence_cv` | `topics`, `texts` | Lo mismo con la C_V de Röder et al. (2015), de 0 a 1. Más lenta; sirve para contrastar con la NPMI. |
+| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. |
+
+Coherencia y diversidad se leen juntas: un modelo puede tener buena coherencia
+repitiendo las mismas palabras en todos los tópicos. Ninguna tiene un umbral
+absoluto de "bueno"; sirven para comparar runs sobre el mismo corpus.
+
+Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
+Dockerfile de `orchestrators/processing`.
 
 ## Agregar un método
 
@@ -65,4 +75,9 @@ la única función que hay que cambiar.
 INSERT INTO evaluation_method (name_em, desc_em) VALUES
   ('source_flow', 'Mensajes por red y foro en cada tópico, y su reparto entre redes. Alimenta el Sankey.'),
   ('topic_diversity', 'Proporción de palabras únicas entre las top 10 de todos los tópicos.');
+
+INSERT INTO evaluation_method (name_em, desc_em) VALUES
+  ('coherence_npmi', 'Coherencia NPMI de las top 10 palabras de cada tópico sobre los textos del run. De -1 a 1.'),
+  ('coherence_cv', 'Coherencia C_V de las top 10 palabras de cada tópico sobre los textos del run. De 0 a 1.'),
+  ('assignment_coverage', 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (lift).');
 ```
