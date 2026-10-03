@@ -1,0 +1,124 @@
+# cluster
+
+Lanza en ClusterUY una tarea encolada con "Ejecutar en el cluster": el
+preprocesamiento, el modelo, o los dos encadenados. Es la capa de SLURM y nada
+más. No preprocesa ni modela por su cuenta: arma las rutas de la corrida, pide
+los recursos y llama a los dos ejecutores standalone, que son los que hacen el
+trabajo.
+
+```
+lanzar.sh 26
+ ├─ preprocesar.sbatch 26 ──> processing_standalone/run.sh ──> limpia los textos
+ └─ modelo.sbatch 26 ──────> modeling_standalone/run.sh ───> entrena el modelo
+```
+
+| Archivo | Qué hace |
+|---|---|
+| `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Es lo único que se corre a mano. |
+| `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
+| `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
+
+Ninguno se edita por corrida: todo sale del ID.
+
+## El recorrido de una tarea
+
+1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
+   configuración (`run_<ID>_config.yaml`).
+2. Se suben a `~/proyect/input/` del cluster.
+3. En el login del cluster:
+   ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh <ID>
+   ```
+4. Cuando terminan los jobs, se bajan los resultados de `~/proyect/output/` y se
+   importan desde la misma tarjeta.
+
+`lanzar.sh` decide qué correr según la configuración, que la API arma mirando
+cuánto de la tarea ya está preprocesado en la base:
+
+- **Trae `pipeline:` y `modelo:`**: falta preprocesar. Lanza el preprocesamiento
+  sobre los mensajes crudos y el modelo encadenado
+  (`--dependency=afterok`), que arranca solo cuando el primero termina bien. Si
+  el preprocesamiento falla, SLURM cancela el modelo en vez de dejarlo en cola
+  para siempre.
+- **Trae solo `modelo:`**: el preprocesamiento ya estaba hecho en la base. Lanza
+  solo el modelo, sobre los textos limpios.
+- **Trae solo `pipeline:`**: una tarea de solo preprocesamiento.
+
+Si falta el archivo que corresponde (por ejemplo, se subió el CSV de textos
+cuando hay que preprocesar), frena antes de mandar nada y dice cuál subir.
+
+En una tarea encadenada se importan los dos resultados: el CSV procesado guarda
+los textos limpios en la base, y el `.zip` guarda los tópicos y cierra la tarea.
+El orden da igual.
+
+## Nombres de archivo
+
+Una sola convención por ID de corrida. Las entradas son las que exporta el
+frontend tal cual; las salidas las fija esta carpeta, y así el modelo encuentra
+solo lo que dejó el preprocesamiento.
+
+| Archivo | Dónde | Qué es |
+|---|---|---|
+| `run_<ID>_mensajes.csv` | `~/proyect/input/` | Mensajes crudos, para preprocesar |
+| `run_<ID>_textos.csv` | `~/proyect/input/` | Textos ya limpios en la base, para ir directo al modelo |
+| `run_<ID>_config.yaml` | `~/proyect/input/` | Pipeline y/o modelo de la corrida |
+| `run_<ID>_procesado.csv` | `~/proyect/output/` | Salida del preprocesamiento, y entrada del modelo si van encadenados |
+| `run_<ID>_modelo/` | `~/proyect/output/` | Resultado completo del modelo (incluye el modelo entrenado) |
+| `run_<ID>_modelo.zip` | `~/proyect/output/` | Lo que se importa: `manifest.json`, `topics.json` y `assignments.csv` |
+| `preproc-<ID>-<job>.out`, `modelo-<ID>-<job>.out` | `~/proyect/logs/` | Logs de SLURM |
+
+## Lo que tiene que estar en el cluster
+
+La estructura del [README de processing_standalone](../processing_standalone/README.md#estructura-de-carpetas-esperada),
+con el repo clonado en `~/proyect/uy-social-topic-modeling`:
+
+```
+~/proyect/
+├── input/  output/  logs/
+├── uy-social-topic-modeling/   # el clon del repo
+├── python311.sif               # la imagen de Python de los dos ejecutores
+├── hf_cache/                   # el modelo de embeddings ya bajado
+└── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
+```
+
+Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
+[README de processing_standalone](../processing_standalone/README.md) y el de
+[modeling_standalone](../modeling_standalone/README.md). Los `.sbatch` dan todo
+eso por hecho.
+
+## Relanzar
+
+Relanzar el mismo ID es seguro, y es la forma de seguir después de un corte:
+
+- **El preprocesamiento corre siempre retomando** (`REANUDAR=1`). Sin nada
+  previo arranca de cero; si se cortó (por tiempo, o con `scancel`) sigue desde
+  el último checkpoint; si ya estaba completo no hace nada y el modelo usa esa
+  salida. Si el pipeline cambió desde la corrida anterior, frena en vez de
+  mezclar las dos.
+- **El modelo se rehace entero** (`--sobrescribir`).
+
+Para preprocesar de cero una corrida que ya tiene salida, hay que borrar a mano
+`run_<ID>_procesado.csv` (y su `.parcial` y `.checkpoint.json`, si quedaron).
+
+## Recursos
+
+| Job | CPUs | Memoria | Tiempo |
+|---|---|---|---|
+| Preprocesamiento | 1 | 4 GB | 12 h |
+| Modelo | 8 | 16 GB | 4 h |
+
+Alcanzan para un rango de semanas. Para una corrida más grande no se edita el
+`.sbatch`: se lanza el job a mano con los recursos pisados, por ejemplo
+`sbatch --time=48:00:00 preprocesar.sbatch <ID>`.
+
+## Cuándo usar los ejecutores directo
+
+Esta carpeta cubre el caso normal: una tarea de la base, exportada desde el
+frontend. Los ejecutores siguen sirviendo solos para lo que queda afuera:
+
+- **Armar sus entornos** (`run.sh --setup`), una vez por clon del repo.
+- **Correr algo que no es una tarea**: un CSV propio, en un trabajo interactivo
+  o en cualquier máquina sin base, con `--input`, `--config` y la salida a mano.
+- **Lo que `lanzar.sh` no hace**, como un array de SLURM con varias
+  configuraciones contra el mismo CSV (ver el ejemplo en el README de
+  processing_standalone).
