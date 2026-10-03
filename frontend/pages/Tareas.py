@@ -239,6 +239,7 @@ with tab_cola:
                 if "prob_min" in params or "prob_max" in params else ""
             )
             destination = " &nbsp;|&nbsp; 🖥️ <strong>Cluster</strong>" if params.get("cluster") else ""
+            en_cluster = bool(params.get("cluster"))
             st.markdown(
                 f"""
                 <div class='tarjeta'>
@@ -259,7 +260,11 @@ with tab_cola:
                 render_progress(run["id_r"])
             run_actions(run, params)
 
-            with st.expander("📦 Cluster (exportar / importar)"):
+            es_modelo = run["tipo"] == "modelo"
+            with st.expander(
+                "📦 Cluster (exportar / importar)",
+                expanded=en_cluster and run["status_r"] == "INTERRUPTED",
+            ):
                 id_r = run["id_r"]
                 col_csv, col_yaml, col_import = st.columns(3)
 
@@ -290,6 +295,31 @@ with tab_cola:
                             use_container_width=True,
                         )
 
+                    if es_modelo:
+                        # Para un modelo cuyo preprocesamiento ya se hizo en la base:
+                        # los textos limpios, que es lo que lee modeling_standalone.
+                        if st.button("🧹 Preparar textos procesados", key=f"prep_txt_{id_r}",
+                                     help="id_m y mensaje_procesado, ya limpios con el pipeline de la tarea.",
+                                     use_container_width=True):
+                            with st.spinner("Exportando textos..."):
+                                datos, err = fetch_binario(f"/runs/{id_r}/exportar/textos")
+                            if err:
+                                st.error(err)
+                                st.session_state.pop(f"txt_run_{id_r}", None)
+                            else:
+                                st.session_state[f"txt_run_{id_r}"] = datos
+
+                        txt_bytes = st.session_state.get(f"txt_run_{id_r}")
+                        if txt_bytes:
+                            st.download_button(
+                                "⬇️ Descargar textos",
+                                data=txt_bytes,
+                                file_name=f"run_{id_r}_textos.csv",
+                                mime="text/csv",
+                                key=f"dl_txt_{id_r}",
+                                use_container_width=True,
+                            )
+
                 with col_yaml:
                     if st.button("📝 Preparar YAML", key=f"prep_yaml_{id_r}",
                                  help="Config del pipeline + IDs para reimportar el resultado.",
@@ -314,20 +344,34 @@ with tab_cola:
                         )
 
                 with col_import:
-                    archivo = st.file_uploader(
-                        "CSV procesado por el cluster",
-                        type="csv",
-                        key=f"upload_{id_r}",
-                        help=(
-                            "La salida de orchestrators/processing_standalone: mismas "
-                            "columnas del CSV de entrada + 'mensaje_procesado'."
-                        ),
-                    )
+                    if es_modelo:
+                        archivo = st.file_uploader(
+                            "Resultado del modelo (.zip)",
+                            type="zip",
+                            key=f"upload_{id_r}",
+                            help=(
+                                "La carpeta de salida de orchestrators/modeling_standalone, "
+                                "comprimida. Alcanza con manifest.json, topics.json y "
+                                "assignments.csv: el modelo y los embeddings no hacen falta."
+                            ),
+                        )
+                        endpoint = f"/runs/{id_r}/importar/modelo"
+                    else:
+                        archivo = st.file_uploader(
+                            "CSV procesado por el cluster",
+                            type="csv",
+                            key=f"upload_{id_r}",
+                            help=(
+                                "La salida de orchestrators/processing_standalone: mismas "
+                                "columnas del CSV de entrada + 'mensaje_procesado'."
+                            ),
+                        )
+                        endpoint = f"/runs/{id_r}/importar"
                     if st.button("📥 Importar", key=f"importar_{id_r}",
                                  disabled=archivo is None, use_container_width=True):
                         with st.spinner("Importando y cerrando la corrida..."):
                             resultado, err = subir_archivo(
-                                f"/runs/{id_r}/importar", "archivo", archivo.name, archivo.getvalue()
+                                endpoint, "archivo", archivo.name, archivo.getvalue()
                             )
                         if err:
                             st.error(err)
@@ -335,6 +379,7 @@ with tab_cola:
                             st.success(f"✅ {resultado['mensaje']}")
                             st.session_state.pop(f"csv_run_{id_r}", None)
                             st.session_state.pop(f"yaml_run_{id_r}", None)
+                            st.session_state.pop(f"txt_run_{id_r}", None)
                             st.rerun()
 
     panel_cola()

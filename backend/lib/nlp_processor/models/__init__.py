@@ -11,11 +11,13 @@ Modelos disponibles:
 --------------------
 - `BaseTopicModel`: Interfaz abstracta común.
 - `BTMModel`: Biterm Topic Model.
+- `BERTopicModel`: BERTopic, con embeddings precalculados.
 """
 
 from .base import BaseTopicModel
+from .bertopic_model import BERTopicModel
 from .btm import BTMModel
 from .registro import MODELOS, ModeloNoRegistrado, obtener_clase
 
-__all__ = ["BaseTopicModel", "BTMModel", "MODELOS", "ModeloNoRegistrado", "obtener_clase"]
+__all__ = ["BaseTopicModel", "BERTopicModel", "BTMModel", "MODELOS", "ModeloNoRegistrado", "obtener_clase"]
 

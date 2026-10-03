@@ -21,7 +21,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 
 | Página | Para qué |
 | --- | --- |
-| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. |
+| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | 🖧 Tópicos | Pendiente. |
 | 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
 

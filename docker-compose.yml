@@ -138,6 +138,10 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
+      # El caché de modelos de HuggingFace, dentro de modelos/ (parte del bind-mount
+      # de arriba): el modelo de embeddings se baja una vez y sobrevive a que se
+      # recree el contenedor. Por defecto iría a ~/.cache, que no sobrevive.
+      HF_HOME: /app/modelos/hf_cache
     depends_on:
       db:
         condition: service_healthy

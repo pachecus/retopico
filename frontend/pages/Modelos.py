@@ -295,11 +295,19 @@ with tab_instancias:
                             if st_key not in st.session_state:
                                 if "default" in p_val:
                                     st.session_state[st_key] = (int(p_val["default"]) if p_type == "integer" else float(p_val["default"]))
+                                elif p_val.get("nullable"):
+                                    # Vacío: el modelo usa su propio valor por defecto
+                                    # (por ejemplo alpha = 50/K en BTM), no 0.
+                                    st.session_state[st_key] = None
                                 else:
                                     st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
                                 
                             val = st.number_input(label, **kwargs)
-                            inst_params_payload[p_key] = val
+                            # Un campo vacío no se manda: con la clave ausente, el
+                            # constructor usa su valor por defecto y jsonschema no
+                            # rechaza un null en un campo de tipo número.
+                            if val is not None:
+                                inst_params_payload[p_key] = val
                             
                         elif p_type == "boolean":
                             if "default" in p_val and st_key not in st.session_state:
@@ -460,11 +468,14 @@ with tab_instancias:
                             if st_key not in st.session_state:
                                 if initial_val is not None:
                                     st.session_state[st_key] = (int(initial_val) if p_type == "integer" else float(initial_val))
+                                elif p_val.get("nullable"):
+                                    st.session_state[st_key] = None  # mismo criterio que al crear
                                 else:
                                     st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
                                 
                             val = st.number_input(label, **kwargs)
-                            ie_params_payload[p_key] = val
+                            if val is not None:
+                                ie_params_payload[p_key] = val
                             
                         elif p_type == "boolean":
                             if st_key not in st.session_state:

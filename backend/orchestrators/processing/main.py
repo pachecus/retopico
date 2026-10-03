@@ -10,14 +10,14 @@ Ver README.md para el detalle de cada fase.
 import os
 import sys
 import time
-from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
-from lib.evaluation import EvaluationInput, error_result, evaluate, parse_topic_name, requirements
+from lib.evaluation import EvaluationInput, error_result, evaluate, requirements, topic_words
 from lib.joblog import JobLog, nombre_corrida_run
+from lib.nlp_processor import ejecutar_modelo, ruta_artefacto, separar_config
 from lib.nlp_processor.models import obtener_clase
 from lib.preprocessing import apply, from_db_steps
 
@@ -35,8 +35,10 @@ TAMAÑO_LOTE = 1000
 # Directorio donde se serializan los artefactos de modelos entrenados.
 # Se crea en runtime igual que LOGS_DIR en lib/joblog: el volumen Docker
 # se monta encima de la imagen y se llevaría puesto cualquier mkdir del build.
-# Convención de nombre: modelo_{id_mi}.pkl — un archivo por instancia;
-# el run de entrenamiento pisa el anterior de la misma instancia.
+# Convención de nombre: modelo_{id_mi} más la extensión de la clase (`.pkl`, o
+# un directorio para BERTopic) — uno por instancia; el run de entrenamiento pisa
+# el anterior de la misma instancia. Los embeddings van en
+# `embeddings/run_{id_r}/`, uno por run.
 MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/app/modelos"))
 
 
@@ -90,18 +92,38 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
 
     La rama se decide por `run.is_training_r`:
 
-    - `True`  → fit() sobre los textos limpios del run, serializa el artefacto
-                 a `MODELOS_DIR/modelo_{id_mi}.pkl`, luego transform() y persiste
-                 los resultados en `dynamic_topics`, `message_dt` y `thread_dt`.
-    - `False` → carga el artefacto ya entrenado y solo hace transform().
+    - `True`  → entrena con los textos limpios del run, serializa el artefacto
+                 a `MODELOS_DIR/modelo_{id_mi}` y guarda los resultados en
+                 `dynamic_topics`, `message_dt` y `thread_dt`.
+    - `False` → carga el artefacto ya entrenado y solo infiere.
 
-    El mapa `topic_id_local -> id_dt` se construye a partir del orden de
-    inserción de `guardar_topicos`: el i-ésimo id_dt corresponde al tópico i.
+    Qué le hace el modelo a los textos lo resuelve `ejecutar_modelo`, de
+    `lib.nlp_processor`, que no sabe nada de la base: acá solo se leen los textos
+    y se guarda el resultado.
+
+    Los `params_mi` de la instancia se dividen en hiperparámetros del algoritmo y
+    configuración de ejecución (`separar_config`). Con `derivar_hilos` en falso no
+    se calcula `thread_dt`.
+
+    Las asignaciones se asocian a los tópicos por el índice que usa el modelo, con
+    el mapa que devuelve `guardar_topicos`, no por posición.
     """
     mi = run.model_instance_1
     name_mdl = mi.model_1.name_mdl
-    hiperparams = mi.params_mi or {}
-    ruta_pkl = MODELOS_DIR / f"modelo_{run.id_mi}.pkl"
+    hiperparams, config = separar_config(mi.params_mi)
+    clase = obtener_clase(name_mdl)
+    ruta = ruta_artefacto(MODELOS_DIR, run.id_mi, clase)
+
+    entrenamiento = mi.training_run_1
+    if not run.is_training_r and not ruta.exists() and entrenamiento and crud.es_run_de_cluster(entrenamiento):
+        # El importador del cluster no trae el modelo entrenado (puede pesar mucho y
+        # no va por el frontend): hay que copiarlo a mano.
+        raise FileNotFoundError(
+            f"La instancia {run.id_mi} se entrenó en el cluster (corrida "
+            f"{entrenamiento.id_r}) y su modelo no está acá. Copiá la carpeta del modelo "
+            f"de ese resultado (modelo/ o modelo.pkl en la salida de modeling_standalone) "
+            f"a {ruta}, o corré la inferencia también en el cluster."
+        )
 
     # ── Cargar corpus limpio ─────────────────────────────────────────────────
     rows = crud.mensajes_limpios_para_run(session, run).all()
@@ -114,73 +136,28 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
     texts = [r.clean_message_mv for r in rows]
     log.info("corpus_cargado", documentos=len(texts), nombre_mdl=name_mdl)
 
-    # ── Instanciar y entrenar / cargar ───────────────────────────────────────
-    ModelClass = obtener_clase(name_mdl)
-
-    if run.is_training_r:
-        log.info("entrenamiento_inicio", K=hiperparams.get("num_topics", "default"))
-        modelo = ModelClass(**hiperparams, log=log)
-        modelo.fit(texts, ids=ids)
-        MODELOS_DIR.mkdir(parents=True, exist_ok=True)
-        modelo.save(ruta_pkl)
-        log.info("modelo_guardado", ruta=str(ruta_pkl))
-    else:
-        if not ruta_pkl.exists():
-            raise FileNotFoundError(
-                f"No hay artefacto entrenado para la instancia {run.id_mi} "
-                f"en {ruta_pkl}. Primero hay que correr un run de entrenamiento."
-            )
-        log.info("modelo_cargando", ruta=str(ruta_pkl))
-        modelo = ModelClass.load(ruta_pkl, log=log)
-
-    # ── Inferencia ───────────────────────────────────────────────────────────
-    p_zd = modelo.transform(texts, ids=ids)  # shape: (n_docs, n_topics)
-    topicos = modelo.get_topics()
-    log.info("inferencia_completa",
-             documentos=len(texts), topicos=len(topicos), secs=log.segundos)
+    # ── Entrenar / cargar e inferir ──────────────────────────────────────────
+    resultado = ejecutar_modelo(
+        clase, hiperparams, texts, ids,
+        entrenar=run.is_training_r, ruta_artefacto=ruta, config=config,
+        directorio_embeddings=MODELOS_DIR / "embeddings" / f"run_{run.id_r}", log=log,
+    )
+    asig = resultado.asignaciones
 
     # ── Persistencia ─────────────────────────────────────────────────────────
-    # Siempre guardamos los tópicos bajo el id_r actual (sea entrenamiento o inferencia).
-    # Esto aísla los resultados de esta corrida para que los runs
-    # no pisen sus históricos en message_dt.
-    ids_dt = crud.guardar_topicos(session, run.id_r, topicos)
-
-    if len(ids_dt) != p_zd.shape[1]:
-        raise ValueError(
-            f"Se guardaron {len(ids_dt)} tópicos pero el "
-            f"modelo transformó con {p_zd.shape[1]}. Artefacto inconsistente."
-        )
-
-    # Asignaciones mensaje → tópico: solo el tópico más probable por mensaje
-    # (argmax de cada fila). Guardar toda la matriz sería O(docs × topics) filas.
-    asig_mensajes = [
-        (ids[i], ids_dt[int(p_zd[i].argmax())], float(p_zd[i].max()))
-        for i in range(len(ids))
-    ]
-    crud.guardar_asignaciones_mensajes(session, asig_mensajes)
-
-    # Asignaciones hilo → tópico: promedio de probabilidades de sus mensajes,
-    # calculado acá para que el CRUD solo inserte.
-    # Necesita saber a qué hilo pertenece cada mensaje.
-    id_m_a_id_t = crud.hilos_de_mensajes(session, ids)
-    acum: dict[tuple[int, int], list[float]] = defaultdict(list)
-    mensajes_por_hilo: dict[int, int] = defaultdict(int)
-    for id_m, id_dt, prob in asig_mensajes:
-        id_t = id_m_a_id_t.get(id_m)
-        if id_t is not None:
-            acum[(id_t, id_dt)].append(prob)
-            mensajes_por_hilo[id_t] += 1
-
-    asig_hilos = [
-        (id_t, id_dt, sum(probs) / mensajes_por_hilo[id_t])
-        for (id_t, id_dt), probs in acum.items()
-    ]
-    crud.guardar_asignaciones_hilos(session, asig_hilos)
+    # Siempre bajo el id_r actual (sea entrenamiento o inferencia), para que los
+    # runs no pisen sus históricos en message_dt. Es la misma función que usa el
+    # importador de resultados del cluster.
+    if not config.derivar_hilos:
+        log.info("hilos_omitidos", detalle="derivar_hilos es falso: no se calcula thread_dt.")
+    guardados = crud.guardar_resultado_modelo(
+        session, run.id_r, resultado.topicos,
+        list(zip(asig.ids.tolist(), asig.topic_idx.tolist(), asig.scores.tolist())),
+        derivar_hilos=config.derivar_hilos,
+    )
     session.commit()
 
-    log.info("resultados_guardados",
-             asig_mensajes=len(asig_mensajes), asig_hilos=len(asig_hilos),
-             secs=log.segundos)
+    log.info("resultados_guardados", **guardados, secs=log.segundos)
 
 
 def ejecutar(run, log: JobLog, session) -> None:
@@ -200,7 +177,7 @@ def _load_evaluation_input(run, requires: frozenset[str], session) -> Evaluation
     data = EvaluationInput(id_r=run.id_r)
     if "topics" in requires:
         data.topics = {
-            t.id_dt: parse_topic_name(t.name_dt)
+            t.id_dt: topic_words(t.keywords_dt, t.name_dt)
             for t in crud.topics_of_run(session, run.id_r)
         }
     if "assignments" in requires:
@@ -213,7 +190,9 @@ def _load_evaluation_input(run, requires: frozenset[str], session) -> Evaluation
     if "source_counts" in requires:
         data.source_counts = crud.topic_counts_by_source(session, run.id_r)
     if "embeddings" in requires:
-        # `embedding_mv` existe pero ningún pipeline lo calcula todavía.
+        # Los embeddings no están en la base: quedan en `.npy` por run
+        # (`MODELOS_DIR/embeddings/run_{id_r}`, ver lib/nlp_processor). Cargarlos
+        # para evaluar todavía no está hecho.
         raise NotImplementedError("Todavía no hay embeddings calculados para evaluar")
     return data
 
