@@ -98,6 +98,50 @@ Las palabras no se sacan de `name_dt` cuando hay `keywords_dt` porque `name_dt`
 puede ser un nombre legible y no la lista de palabras: el tópico -1 de BERTopic
 se llama "Sin tópico".
 
+## Compartir un run
+
+Cada uno evalúa en su base, y lo que se le pasa a otro es la **ficha** del run:
+un JSON con qué se hizo y qué dieron sus evaluaciones. No viajan mensajes,
+asignaciones ni el modelo entrenado.
+
+| Para | Endpoint |
+|---|---|
+| Exportar | `GET /runs/{id_r}/exportar/ficha` → `run_<id_r>_ficha.json` |
+| Importar | `POST /runs-importados`, con el archivo |
+| Ver lo importado | `GET /runs-importados` y `GET /runs-importados/{id_ir}/evaluations` |
+| Borrar un importado | `DELETE /runs-importados/{id_ir}` |
+
+Qué lleva la ficha (las claves son los nombres de las columnas de origen):
+
+| Clave | Contenido |
+|---|---|
+| `author` | El autor del run; si no tiene, el `USUARIO` del `.env` de quien exporta. |
+| `run`, `snapshot`, `pipeline` | Los datos del run, su corte del corpus y los pasos de preprocesamiento en orden, con sus parámetros. |
+| `model`, `model_instance` | El modelo y la instancia, con sus parámetros. |
+| `training_run` | Si el run es de inferencia: `run`, `snapshot` y `pipeline` del que entrenó la instancia. |
+| `topics` | Los tópicos del run, con su `id_dt` de origen. |
+| `evaluations` | `name_em` y `results_ev` de las terminadas, sin tocar. |
+| `skipped_evaluations` | Las que no entraron por no estar terminadas. |
+
+Los tópicos viajan porque los resultados los nombran por `id_dt`, y esos ids
+sólo existen en la base de origen: quien lee la ficha los resuelve contra su
+propia lista `topics`.
+
+Lo importado se guarda en `imported_run`, que no tiene claves foráneas: no hace
+falta tener el pipeline, la instancia ni los mensajes del original. Al importar:
+
+- **Los métodos tienen que estar en el catálogo de quien importa**, emparejados
+  por `name_em` (los `id_em` pueden no coincidir). Si falta alguno, la ficha se
+  rechaza entera y el mensaje dice cuáles dar de alta.
+- **Reimportar pisa.** La identidad es autor, `id_r` de origen y fecha del run.
+- **La ficha de un run propio se rechaza**: ya está en la base.
+- **El snapshot se compara por nombre y cantidad de mensajes** y sólo avisa. Sin
+  el mismo corpus, las métricas no son comparables con las propias.
+
+Mismo `name_em` no garantiza mismo cálculo: si el método cambió entre una rama y
+otra, los números no se comparan. Lo que viaja para notarlo son `params` y
+`version` de cada resultado.
+
 ## Alta en el catálogo
 
 ```sql
