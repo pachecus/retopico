@@ -34,6 +34,9 @@ MIN_WORDS = 5
 MARGINAL_SHARE = 0.5
 # NPMI: 0 es lo que daría el azar.
 NPMI_RANDOM = 0.0
+# Parecido a otro: coseno con su tópico más cercano. En los runs 35 a 39 el par
+# más parecido de cada run da entre 0,52 y 0,55, y el resto queda por debajo.
+SIMILARITY_OVERLAP = 0.5
 
 # Clave → (etiqueta, explicación). El orden es el de la tabla.
 ALERTS = {
@@ -44,6 +47,9 @@ ALERTS = {
                  f"≤ {CATCHALL_EXCLUSIVE} palabras propias."),
     "incoherent": ("🧩 Incoherente",
                    f"NPMI < {NPMI_RANDOM:g}: sus palabras aparecen juntas menos que por azar."),
+    "similar": ("👯 Parecido a otro",
+                f"coseno ≥ {SIMILARITY_OVERLAP:g} con su tópico más parecido: comparten las palabras "
+                "que más pesan. Candidatos a fusionar."),
     "template": ("🤖 Plantilla o bot",
                  f"< {TEMPLATE_ZERO_COVERAGE:.0%} de sus mensajes no usa ninguna de sus palabras: "
                  "suelen ser mensajes armados, no un tema."),
@@ -57,10 +63,12 @@ ALERTS = {
 # Clave de la fila → (etiqueta, mejor si es "high" | "low" | None).
 METRICS = {
     "npmi": ("Coherencia NPMI", "high"),
+    "npmi_weighted": ("Coherencia NPMI ponderada", "high"),
     "cv": ("Coherencia C_V", "high"),
     "lift": ("Lift de cobertura", "high"),
     "better_elsewhere": ("Mejor en otro tópico", "low"),
     "exclusive_words": ("Palabras propias", "high"),
+    "similarity": ("Similitud con el más parecido", "low"),
     "source_entropy": ("Reparto entre redes", None),
 }
 
@@ -70,6 +78,8 @@ METHOD_HINTS = {
     "coherence_npmi": "de -1 a 1 · 0 = azar · más es mejor",
     "coherence_cv": "de 0 a 1 · más es mejor",
     "assignment_coverage": "lift · 1 = azar · más es mejor",
+    "topic_similarity": "de 0 a 1 · promedio de todos los pares · menos es mejor",
+    "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
 }
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene
@@ -107,6 +117,8 @@ def topic_alerts(row: dict) -> list[str]:
         alerts.append("catchall")
     if below("npmi", NPMI_RANDOM):
         alerts.append("incoherent")
+    if row.get("similarity") is not None and row["similarity"] >= SIMILARITY_OVERLAP:
+        alerts.append("similar")
     if below("zero_coverage", TEMPLATE_ZERO_COVERAGE):
         alerts.append("template")
     if below("words_evaluated", MIN_WORDS):
@@ -127,8 +139,11 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
     cv = _per_topic(results, "coherence_cv")
     coverage = _per_topic(results, "assignment_coverage")
     diversity = _per_topic(results, "topic_diversity")
+    similarity = _per_topic(results, "topic_similarity")
+    weighted = _per_topic(results, "coherence_npmi_weighted")
 
-    ids = set(flow) | set(npmi) | set(cv) | set(coverage) | set(diversity)
+    ids = (set(flow) | set(npmi) | set(cv) | set(coverage) | set(diversity)
+           | set(similarity) | set(weighted))
     if not ids:
         return []
     numbers = topic_numbers(dict.fromkeys(ids))
@@ -146,7 +161,10 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
     for id_dt in sorted(ids, key=int):
         f, n, c, a, d = (flow.get(id_dt, {}), npmi.get(id_dt, {}), cv.get(id_dt, {}),
                          coverage.get(id_dt, {}), diversity.get(id_dt, {}))
-        words = f.get("words") or n.get("words") or c.get("words") or []
+        s, w = similarity.get(id_dt, {}), weighted.get(id_dt, {})
+        words = f.get("words") or n.get("words") or c.get("words") or w.get("words") or []
+        # `nearest` viene como número y las claves de `per_topic` como texto.
+        nearest = str(s["nearest"]) if s.get("nearest") is not None else None
         # Las palabras que de verdad entraron en la medida: las de la
         # coherencia (dentro del vocabulario) o, si no se calculó, las top-N.
         if "words" in n:
@@ -163,6 +181,7 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
             "messages": messages,
             "share": round(100 * messages / total, 2) if messages is not None and total else None,
             "npmi": n.get("value"),
+            "npmi_weighted": w.get("value"),
             "cv": c.get("value"),
             "lift": a.get("lift"),
             "coverage": a.get("coverage"),
@@ -171,10 +190,35 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
             "exclusive_words": d.get("exclusive_words"),
             "words_evaluated": words_evaluated,
             "source_entropy": f.get("source_entropy"),
+            # Con el tópico que más se le parece: el coseno, cuál es y qué
+            # palabras comparten.
+            "similarity": s.get("value"),
+            "nearest": nearest,
+            "nearest_number": numbers.get(nearest),
+            "nearest_shared": s.get("shared_words") or [],
         }
         row["alerts"] = topic_alerts(row)
         rows.append(row)
     return rows
+
+
+def similar_pairs(results: dict[str, dict], rows: list[dict]) -> list[dict]:
+    """Los pares de tópicos más parecidos del run, del más al menos parecido,
+    con las filas de `topic_rows` de cada uno.
+
+    Salen de `detail.most_similar` de `topic_similarity`, que guarda sólo los
+    primeros y no la matriz entera. Sin esa evaluación, lista vacía.
+    """
+    by_id = {r["id_dt"]: r for r in rows}
+    detail = (results.get("topic_similarity") or {}).get("detail") or {}
+    pairs = []
+    for pair in detail.get("most_similar") or []:
+        a, b = by_id.get(str(pair["a"])), by_id.get(str(pair["b"]))
+        if a is None or b is None:
+            continue
+        pairs.append({"a": a, "b": b, "value": pair["value"],
+                      "shared_words": pair.get("shared_words") or []})
+    return pairs
 
 
 def metric_summary(rows: list[dict], key: str) -> dict | None:
