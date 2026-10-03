@@ -22,6 +22,12 @@ Ninguno se edita por corrida: todo sale del ID.
 
 ## El recorrido de una tarea
 
+No hace falta escribir ningún comando a mano: en la tarjeta de la tarea, dentro
+de "Cluster (exportar / importar)", el botón **Armar comandos** revisa cuánto
+está preprocesado y muestra cada paso con su comando listo para copiar, con tu
+usuario y tu carpeta de descargas (`CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL`
+en el `.env`). Los pasos son:
+
 1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
    configuración (`run_<ID>_config.yaml`).
 2. Se suben a `~/proyect/input/` del cluster.
@@ -46,6 +52,23 @@ cuánto de la tarea ya está preprocesado en la base:
 
 Si falta el archivo que corresponde (por ejemplo, se subió el CSV de textos
 cuando hay que preprocesar), frena antes de mandar nada y dice cuál subir.
+
+### Inferencia
+
+Una instancia que ya se entrenó genera tareas de inferencia: usan el modelo
+entrenado sobre textos nuevos en vez de entrenar otro (`entrenar: false` en la
+configuración). Para eso el job necesita ese modelo, y la configuración dice qué
+tarea lo entrenó (`run_entrenamiento`). `lanzar.sh` lo busca en la salida de esa
+tarea, `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en
+BTM, la carpeta `modelo/` en BERTopic), y frena antes de lanzar nada si:
+
+- la instancia se entrenó en local: su modelo vive en esa PC, no en el cluster.
+  Esa inferencia se corre en local (el panel de comandos ya lo avisa);
+- el modelo ya no está en el cluster, por ejemplo porque se borró la salida de
+  la tarea de entrenamiento.
+
+Por eso la salida de una tarea de entrenamiento no se borra mientras se quiera
+inferir con su instancia.
 
 En una tarea encadenada se importan los dos resultados: el CSV procesado guarda
 los textos limpios en la base, y el `.zip` guarda los tópicos y cierra la tarea.
