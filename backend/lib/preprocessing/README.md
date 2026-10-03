@@ -12,7 +12,7 @@ base (`from_db_steps`) es la única función que sabe leer filas del catálogo.
 ## API pública
 
 | Función | Firma | Uso |
-|---|---|---|
+| --- | --- | --- |
 | `apply` | `apply(text: str, steps: list[tuple[str, dict]]) -> str` | Aplica una lista ya resuelta de pasos, en orden, sobre un texto. |
 | `from_db_steps` | `from_db_steps(db_steps) -> list[tuple[str, dict]]` | Convierte filas de `crud.obtener_pipeline_con_pasos` (ordenadas por `order_ps`) a la lista que espera `apply`. |
 | `available` | `available() -> list[str]` | Claves de pasos registrados en código. Útil para un log o un chequeo de arranque. |
@@ -56,7 +56,7 @@ implementación si sólo cambió la configuración.
 ## Catálogo de pasos disponibles
 
 | Clave (`params_p.modulo`) | Qué hace | Parámetros |
-|---|---|---|
+| --- | --- | --- |
 | `identity` | No transforma el texto. Sirve de plantilla y para probar el encadenado. | Ninguno. |
 | `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis y puntuación; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
 | `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"`, `"english.txt"` o `"spanish_redes.txt"` (ver abajo). |
@@ -75,7 +75,7 @@ implementación si sólo cambió la configuración.
 ### `clean_noise` en detalle
 
 | Parámetro | Valores | Default | Qué hace |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `quitar_urls` | bool | `true` | Saca URLs (`http(s)://...`, `www...`). Con `false` las protege: salen intactas aunque se saque la puntuación. |
 | `quitar_menciones` | bool | `true` | Saca menciones `@usuario`. Con `false` las protege: conservan el `@` aunque se saque la puntuación. |
 | `quitar_puntuacion` | bool | `true` | Saca signos de puntuación (incluye los propios del español: `¿ ¡ « » " '` etc.). |
@@ -161,7 +161,7 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 "sólo en el setup" lo descarga `processing_standalone/run.sh --setup`:
 
 | Paso / opción | Librería (versión probada) | Archivo | Python 3.11 | Internet | Notas para el cluster |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter` | librería estándar | — | ✅ | No | — |
 | `clean_noise` base, `hashtags_libreria: "camelcase"` | librería estándar | — | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
@@ -180,7 +180,7 @@ pipeline. Los tres corrieron en ClusterUY con `processing_standalone` el
 resultados ya están importados en la base.
 
 | Pipeline | `id_pp` | Modelos | Pasos |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1. Bolsa de palabras | 22 | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) |
 | 2. Embeddings | 21 | BERTopic | `clean_noise` → `expand_slang` |
 | 3. LLM | 23 | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
@@ -242,12 +242,14 @@ pipeline:
     archivo: spanish.txt
   - modulo: delete_stopwords
     archivo: english.txt
+  - modulo: delete_words
+    archivo: spanish_redes.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
-|---|---|
+| --- | --- |
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `etq_fecha etq_hora jugar peñarol manya` |
 | `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha` |
 
@@ -287,12 +289,14 @@ pipeline:
     emoji_libreria: emoji
   - modulo: expand_slang
     archivo: jergas_es.csv
+  - modulo: delete_words
+    archivo: spanish_redes.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
-|---|---|
+| --- | --- |
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `El 20/09/2026 a las 14:30 juega Peñarol vamos todos Vamos Manya` |
 | `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas también` |
 
