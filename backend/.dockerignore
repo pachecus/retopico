@@ -9,5 +9,10 @@
 **/.venv/
 **/.venv_*/
 
+# Modelos entrenados y caché de HuggingFace: llegan al contenedor por el
+# bind-mount, no por la imagen. Además el caché tiene symlinks que en Windows
+# rompen el build ("invalid file request").
+orchestrators/processing/modelos/
+
 # Config local: las variables se inyectan desde docker-compose
 .env
