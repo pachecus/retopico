@@ -20,6 +20,9 @@ _COLOR_ESTADO = {
     "FINISHED":    ("#065f46", "#6ee7b7"),
     "INTERRUPTED": ("#7c2d12", "#fdba74"),
     "ERROR":       ("#7f1d1d", "#fca5a5"),
+    # No es un estado de la base: una tarea del cluster esperando su resultado
+    # (INTERRUPTED en la base). Ver components/cluster.py.
+    "EN EL CLUSTER": ("#3b2a5e", "#c4b5fd"),
 }
 
 _COLOR_NIVEL = {

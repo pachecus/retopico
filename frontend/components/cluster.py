@@ -1,7 +1,8 @@
 """
-Componente: los comandos para correr una tarea en ClusterUY, armados para esa
-tarea y para quien usa este frontend, listos para copiar y pegar. El recorrido
-completo está en backend/orchestrators/cluster/README.md.
+Componente: la sección "Correr en el cluster" de una tarea, como un solo
+recorrido en orden. Bajar los archivos, los comandos para subirlos, lanzar y
+traer los resultados, e importarlos, cada paso con su acción adentro. El
+recorrido completo está en backend/orchestrators/cluster/README.md.
 
 El usuario y la carpeta de descargas salen del .env (CLUSTER_USUARIO y
 CLUSTER_CARPETA_LOCAL, ver .env.example) porque son de cada uno. El host, el
@@ -9,11 +10,11 @@ puerto y las rutas del cluster son los mismos para todos.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import streamlit as st
 
-from components.api import fetch
+from components.api import API_PUBLICA, fetch, subir_archivo
 
 HOST_SSH = "login.cluster.uy"
 # El scp entra por otro host y otro puerto que el ssh: así lo pide el cluster.
@@ -28,6 +29,11 @@ LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanza
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
 
+# Etiqueta de estado de una tarea del cluster que espera su resultado. En la base
+# está en INTERRUPTED (así el orquestador local no la toma y el import la acepta),
+# pero en pantalla eso se lee como "se cortó".
+ESTADO_EN_CLUSTER = "EN EL CLUSTER"
+
 
 @dataclass
 class Paso:
@@ -36,6 +42,15 @@ class Paso:
     comando: str | None = None
     lenguaje: str = "bash"
     nota: str | None = None
+    # (nombre del archivo, endpoint de la API que lo exporta)
+    descargas: list[tuple[str, str]] = field(default_factory=list)
+    # (sufijo, etiqueta, extensión, endpoint de la API que lo importa, ayuda)
+    importar: list[tuple[str, str, str, str, str]] = field(default_factory=list)
+
+
+def espera_en_cluster(run: dict) -> bool:
+    """Si la tarea es del cluster y está esperando que se importe su resultado."""
+    return bool((run.get("params_r") or {}).get("cluster")) and run["status_r"] == "INTERRUPTED"
 
 
 def usuario_cluster() -> str:
@@ -43,8 +58,8 @@ def usuario_cluster() -> str:
 
 
 def carpeta_local() -> str:
-    # Sin la barra final: en PowerShell, `"E:\\Descargas\\"` escapa la comilla de
-    # cierre al pasarle el argumento a scp.
+    # Sin la barra final: en PowerShell, una ruta entre comillas que termina en
+    # barra escapa la comilla de cierre al pasarle el argumento a scp.
     return os.getenv("CLUSTER_CARPETA_LOCAL", "").strip().rstrip("\\/")
 
 
@@ -58,7 +73,7 @@ def _local(carpeta: str, archivo: str | None = None) -> str:
 
 
 def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carpeta: str,
-                entrenamiento: int | None = None) -> list[Paso]:
+                entrenamiento: int | None = None, csv_importado: bool = False) -> list[Paso]:
     """Los pasos para correr la tarea en el cluster.
 
     `preprocesa` dice si el cluster tiene que preprocesar (la base no tiene
@@ -68,11 +83,14 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
     tienen que mandarle los archivos que corresponden y traer los que deja.
 
     `entrenamiento` es la tarea que entrenó la instancia, si esta es una
-    inferencia: su modelo tiene que seguir en el cluster.
+    inferencia: su modelo tiene que seguir en el cluster. `csv_importado` saca
+    del último paso el CSV procesado que ya se importó.
     """
-    csv = f"run_{id_r}_mensajes.csv" if preprocesa else f"run_{id_r}_textos.csv"
+    if preprocesa:
+        csv, endpoint_csv = f"run_{id_r}_mensajes.csv", f"/runs/{id_r}/exportar/csv"
+    else:
+        csv, endpoint_csv = f"run_{id_r}_textos.csv", f"/runs/{id_r}/exportar/textos"
     config = f"run_{id_r}_config.yaml"
-    boton_csv = "Preparar CSV" if preprocesa else "Preparar textos procesados"
     destino = f"{usuario}@{HOST_SCP}"
 
     if preprocesa and es_modelo:
@@ -96,13 +114,27 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
     if es_modelo:
         salidas.append(f"run_{id_r}_modelo.zip")
 
-    pasos = [
+    importar = []
+    if preprocesa and not csv_importado:
+        importar.append((
+            "csv", f"run_{id_r}_procesado.csv", "csv", f"/runs/{id_r}/importar",
+            "Guarda los textos limpios en la base."
+            + (" La tarea se cierra con el .zip." if es_modelo else " Cierra la tarea."),
+        ))
+    if es_modelo:
+        importar.append((
+            "modelo", f"run_{id_r}_modelo.zip", "zip", f"/runs/{id_r}/importar/modelo",
+            "Guarda los tópicos y cierra la tarea.",
+        ))
+
+    return [
         Paso(
             "Bajá los archivos de la tarea",
+            descargas=[(csv, endpoint_csv), (config, f"/runs/{id_r}/exportar/yaml")],
             nota=(
-                f"Con **{boton_csv}** y **Preparar YAML**, acá arriba: `{csv}` y `{config}`. "
-                "Si ya tenías alguno con el mismo nombre en la carpeta, borralo antes: el "
-                "navegador guardaría el nuevo como `(1)` y los comandos subirían el viejo."
+                "Van a tu carpeta de descargas. Si ya tenías alguno con el mismo nombre, "
+                "borralo antes: el navegador guardaría el nuevo como `(1)` y los comandos "
+                "subirían el viejo."
             ),
         ),
         Paso(
@@ -118,7 +150,7 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
-            nota=f"{que_lanza} Si te falta un archivo, avisa cuál antes de mandar nada.",
+            nota=f"{que_lanza} Si falta algo, avisa qué antes de mandar nada.",
         ),
         Paso(
             "Mirá cómo va", EN_CLUSTER,
@@ -138,21 +170,72 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             "powershell",
             "Uno por archivo: te pide la contraseña en cada uno.",
         ),
+        Paso(
+            "Importalos",
+            importar=importar,
+            nota="El orden da igual." if len(importar) > 1 else None,
+        ),
     ]
 
-    importar = []
-    if preprocesa:
-        importar.append(f"`run_{id_r}_procesado.csv` en **CSV procesado**")
-    if es_modelo:
-        importar.append(f"`run_{id_r}_modelo.zip` en **Resultado del modelo**")
-    cierre = "El orden da igual: la tarea se cierra con el `.zip`." if preprocesa and es_modelo else ""
-    pasos.append(Paso("Importalos", nota=f"Acá abajo: {' y '.join(importar)}. {cierre}".strip()))
-    return pasos
+
+def mostrar_aviso(clave: str) -> None:
+    """Muestra el aviso guardado en `st.session_state[clave]`, si hay.
+
+    La cola corre adentro de un fragment que se refresca solo cada pocos
+    segundos: un `st.error` suelto dura hasta ese refresco y no se llega a leer.
+    Guardado en sesión, queda hasta la próxima acción. El valor es
+    `(tipo, texto)`, con tipo "error" o "success".
+    """
+    aviso = st.session_state.get(clave)
+    if aviso:
+        tipo, texto = aviso
+        (st.error if tipo == "error" else st.success)(texto)
 
 
-def render_comandos(run: dict) -> None:
-    """Panel de comandos para una tarea marcada para el cluster."""
-    st.markdown("##### 🖥️ Comandos para correrla en el cluster")
+def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoint: str, ayuda: str) -> None:
+    archivo = st.file_uploader(
+        f"Subí `{archivo_esperado}`", type=tipo, key=f"upload_{sufijo}_{id_r}", help=ayuda,
+    )
+    if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
+                 disabled=archivo is None, use_container_width=True):
+        with st.spinner("Importando..."):
+            resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
+        if err:
+            # Sin rerun: el aviso se muestra acá abajo en esta misma pasada.
+            st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("error", err)
+        else:
+            st.session_state.pop(f"aviso_import_{sufijo}_{id_r}", None)
+            if resultado.get("status_r") == "FINISHED":
+                # La tarea deja esta sección (y, con "Ocultar terminadas", la cola):
+                # el aviso va arriba de todo.
+                st.session_state["aviso_cola"] = (
+                    "success", f"✅ Tarea #{id_r}: {resultado['mensaje']}"
+                )
+                st.session_state.pop(f"cobertura_{id_r}", None)
+            else:
+                st.session_state[f"csv_importado_{id_r}"] = True
+                st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
+            st.rerun()
+    mostrar_aviso(f"aviso_import_{sufijo}_{id_r}")
+
+
+def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
+    st.markdown(f"**{numero}. {paso.titulo}**" + (f" &nbsp; {paso.donde}" if paso.donde else ""))
+    if paso.descargas:
+        for col, (nombre, endpoint) in zip(st.columns(len(paso.descargas)), paso.descargas):
+            col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)
+    if paso.comando:
+        st.code(paso.comando, language=paso.lenguaje)
+    if paso.importar:
+        for col, spec in zip(st.columns(len(paso.importar)), paso.importar):
+            with col:
+                _importador(id_r, *spec)
+    if paso.nota:
+        st.caption(paso.nota)
+
+
+def render_cluster(run: dict) -> None:
+    """La sección "Correr en el cluster" de una tarea que espera su resultado."""
     id_r = run["id_r"]
     es_modelo = run["tipo"] == "modelo"
     entrenamiento = run.get("run_entrenamiento")
@@ -162,21 +245,13 @@ def render_comandos(run: dict) -> None:
             "local: ese modelo no está en el cluster, así que no se puede correr allá."
         )
         return
-    usuario = usuario_cluster()
-    if not usuario:
-        st.warning(
-            "Para ver los comandos falta tu usuario del cluster: agregá "
-            "`CLUSTER_USUARIO` (y si querés `CLUSTER_CARPETA_LOCAL`) a tu `.env` y "
-            "recreá el frontend con `docker compose up -d frontend`. Ver `.env.example`."
-        )
-        return
 
     clave = f"cobertura_{id_r}"
     if st.button(
-        "🔍 Armar comandos", key=f"armar_{id_r}",
+        "🗂️ Preparar archivos", key=f"preparar_{id_r}", type="primary",
         help=(
-            "Revisa cuánto de la tarea ya está preprocesado en la base, para saber "
-            "qué mandar al cluster. En rangos grandes tarda unos segundos."
+            "Revisa cuánto de la tarea ya está preprocesado, para saber qué hay que "
+            "mandar al cluster, y arma los pasos. En rangos grandes tarda unos segundos."
         ),
     ):
         with st.spinner("Revisando el preprocesamiento..."):
@@ -204,15 +279,21 @@ def render_comandos(run: dict) -> None:
         resumen += " y después corre el modelo." if es_modelo else "."
     else:
         resumen = f"Los {total} mensajes ya están preprocesados en la base: en el cluster corre solo el modelo."
-    st.caption(resumen)
+    st.markdown(resumen)
 
-    pasos = armar_pasos(id_r, es_modelo, preprocesa, usuario, carpeta_local(), entrenamiento)
+    usuario = usuario_cluster()
+    if not usuario:
+        st.warning(
+            "Falta tu usuario del cluster: los comandos van con `<tu_usuario>`. Para que "
+            "salgan completos, agregá `CLUSTER_USUARIO` a tu `.env` y recreá el frontend "
+            "con `docker compose up -d frontend` (ver `.env.example`)."
+        )
+    pasos = armar_pasos(
+        id_r, es_modelo, preprocesa, usuario or "<tu_usuario>", carpeta_local(), entrenamiento,
+        csv_importado=st.session_state.get(f"csv_importado_{id_r}", False),
+    )
     for numero, paso in enumerate(pasos, 1):
-        st.markdown(f"**{numero}. {paso.titulo}**" + (f" &nbsp; {paso.donde}" if paso.donde else ""))
-        if paso.comando:
-            st.code(paso.comando, language=paso.lenguaje)
-        if paso.nota:
-            st.caption(paso.nota)
+        _render_paso(numero, paso, id_r)
 
     if not carpeta_local():
         st.caption(

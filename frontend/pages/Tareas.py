@@ -16,8 +16,8 @@ from urllib.parse import urlencode
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.api import fetch, fetch_binario, fetch_silencioso, subir_archivo
-from components.cluster import render_comandos
+from components.api import fetch, fetch_silencioso
+from components.cluster import ESTADO_EN_CLUSTER, espera_en_cluster, mostrar_aviso, render_cluster
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -44,53 +44,18 @@ REFRESCO_LOG = "3s"
 ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
 
 
-def mostrar_aviso(clave: str) -> None:
-    """Muestra el aviso guardado en `st.session_state[clave]`, si hay.
-
-    Los botones de la cola corren adentro de un fragment que se refresca solo
-    cada REFRESCO_COLA: un `st.error` suelto dura hasta ese refresco y no se
-    llega a leer. Guardado en sesión, queda hasta que se vuelva a apretar el
-    botón. El valor es `(tipo, texto)`, con tipo "error" o "success".
-    """
-    aviso = st.session_state.get(clave)
-    if aviso:
-        tipo, texto = aviso
-        (st.error if tipo == "error" else st.success)(texto)
-
-
-def importador(id_r: int, sufijo: str, etiqueta: str, tipo: str, endpoint: str, ayuda: str) -> None:
-    """Un archivo para subir a `endpoint` y su botón de importar.
-
-    Si el import cierra la tarea, se olvidan los archivos que se prepararon
-    para exportarla. Una tarea con modelo tiene dos (el CSV procesado no la
-    cierra, el .zip sí): cada uno con su `sufijo` en las claves de sesión.
-    """
-    archivo = st.file_uploader(etiqueta, type=tipo, key=f"upload_{sufijo}_{id_r}", help=ayuda)
-    if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
-                 disabled=archivo is None, use_container_width=True):
-        with st.spinner("Importando..."):
-            resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
-        if err:
-            st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("error", err)
-        else:
-            st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
-            if resultado.get("status_r") == "FINISHED":
-                for clave in ("csv_run", "yaml_run", "txt_run", "cobertura"):
-                    st.session_state.pop(f"{clave}_{id_r}", None)
-            st.rerun()
-    mostrar_aviso(f"aviso_import_{sufijo}_{id_r}")
-
-
-
-
 def run_actions(run: dict, params: dict) -> None:
-    """Botones de una tarjeta de la cola, según el estado del run."""
+    """Botones de una tarjeta de la cola, según el estado del run.
+
+    Se acomodan de izquierda a derecha según cuáles apliquen, así no quedan
+    huecos en la fila.
+    """
     id_r = run["id_r"]
     state = run["status_r"]
-    cols = st.columns(4)
+    cols = iter(st.columns(4))
 
     if state == "READY":
-        if cols[0].button(
+        if next(cols).button(
             "⏸️ Interrumpir", key=f"interrupt_{id_r}", use_container_width=True,
             help="La saca de la cola (pasa a INTERRUPTED). Vuelve con 'Reintentar'.",
         ):
@@ -100,14 +65,12 @@ def run_actions(run: dict, params: dict) -> None:
             else:
                 st.rerun()
 
-    if state in ("ERROR", "INTERRUPTED"):
-        if cols[0].button(
+    # Una tarea del cluster espera su resultado en INTERRUPTED: "reintentarla" la
+    # mandaría a correr en local. Si hace falta, se duplica sin la marca.
+    if state in ("ERROR", "INTERRUPTED") and not params.get("cluster"):
+        if next(cols).button(
             "🔁 Reintentar", key=f"retry_{id_r}", use_container_width=True,
-            help=(
-                "Vuelve a poner esta tarea en READY para que el orquestador la retome."
-                + (" Ojo: es del cluster, así que pasaría a correr en local."
-                   if params.get("cluster") else "")
-            ),
+            help="Vuelve a poner la tarea en la cola para que el orquestador la retome.",
         ):
             _, err = fetch(f"/runs/{id_r}/reintentar", method="POST", payload={})
             if err:
@@ -115,13 +78,14 @@ def run_actions(run: dict, params: dict) -> None:
             else:
                 st.rerun()
 
-        if cols[1].button(
+    if state in ("ERROR", "INTERRUPTED"):
+        if next(cols).button(
             "🗑️ Borrar", key=f"delete_{id_r}", use_container_width=True,
             help="Sólo si no tiene tópicos ni evaluaciones. Los mensajes ya preprocesados quedan.",
         ):
             st.session_state[f"confirm_delete_{id_r}"] = True
 
-    if cols[3].button(
+    if next(cols).button(
         "📋 Duplicar", key=f"duplicate_{id_r}", use_container_width=True,
         help="Abre 'Encolar tarea' con las mismas condiciones.",
     ):
@@ -238,18 +202,18 @@ with tab_cola:
             )
             return
 
-        en_espera = sum(1 for r in runs if r["status_r"] == "READY")
-        con_error = sum(1 for r in runs if r["status_r"] == "ERROR")
-        terminadas = sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS)
-        # "Otro" = activas que no son ni READY ni ERROR (típicamente RUNNING o INTERRUPTED).
-        otro = len(runs) - en_espera - con_error - terminadas
+        mostrar_aviso("aviso_cola")
 
+        en_cluster_n = sum(1 for r in runs if espera_en_cluster(r))
         c1, c2, c3, c4, c5 = st.columns(5)
-        c1.metric("En espera", en_espera)
-        c2.metric("Con error", con_error)
-        c3.metric("Otro", otro)
-        c4.metric("Terminadas", terminadas)
-        c5.metric("Total", len(runs))
+        c1.metric("En espera", sum(1 for r in runs if r["status_r"] == "READY"))
+        c2.metric("Ejecutando", sum(1 for r in runs if r["status_r"] == "RUNNING"))
+        c3.metric("En el cluster", en_cluster_n)
+        c4.metric(
+            "Con error o cortadas",
+            sum(1 for r in runs if r["status_r"] in ("ERROR", "INTERRUPTED")) - en_cluster_n,
+        )
+        c5.metric("Terminadas", sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS))
 
         ocultar_terminadas = st.checkbox(
             "Ocultar tareas terminadas",
@@ -269,7 +233,10 @@ with tab_cola:
             modelo = run.get("modelo") or ""
             instancia = run.get("instancia") or "sin modelo"
             titulo = run.get("desc_r") or f"Tarea {run['id_r']}"
-            ejecutada = str(run.get("date_r") or "").replace("T", " ") or "todavía no"
+            esperando = espera_en_cluster(run)
+            ejecutada = str(run.get("date_r") or "").replace("T", " ") or (
+                "esperando el resultado del cluster" if esperando else "todavía no"
+            )
             params = run.get("params_r") or {}
             languages = ", ".join(params.get("idiomas") or []) or "todos"
             confidence = (
@@ -277,11 +244,10 @@ with tab_cola:
                 if "prob_min" in params or "prob_max" in params else ""
             )
             destination = " &nbsp;|&nbsp; 🖥️ <strong>Cluster</strong>" if params.get("cluster") else ""
-            en_cluster = bool(params.get("cluster"))
             st.markdown(
                 f"""
                 <div class='tarjeta'>
-                    <h4><span class='id-tarea'>#{run['id_r']}</span>{titulo} &nbsp; {badge_estado(run['status_r'])}</h4>
+                    <h4><span class='id-tarea'>#{run['id_r']}</span>{titulo} &nbsp; {badge_estado(ESTADO_EN_CLUSTER if esperando else run['status_r'])}</h4>
                     <p>
                         <strong>Tipo:</strong> {run['tipo']} &nbsp;|&nbsp;
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
@@ -298,124 +264,9 @@ with tab_cola:
                 render_progress(run["id_r"])
             run_actions(run, params)
 
-            es_modelo = run["tipo"] == "modelo"
-            with st.expander(
-                "📦 Cluster (exportar / importar)",
-                expanded=en_cluster and run["status_r"] == "INTERRUPTED",
-            ):
-                id_r = run["id_r"]
-                col_csv, col_yaml, col_import = st.columns(3)
-
-                # Mismo patrón de dos pasos que usa Mensajes.py: un botón
-                # dispara la descarga desde la API y guarda los bytes en
-                # sesión (con clave por run, para no pisar la de otra fila),
-                # recién ahí se puede mostrar el `download_button` real.
-                with col_csv:
-                    if st.button("📄 Preparar CSV", key=f"prep_csv_{id_r}",
-                                 help="Mensajes de esta corrida, listos para el cluster.",
-                                 use_container_width=True):
-                        with st.spinner("Exportando mensajes..."):
-                            datos, err = fetch_binario(f"/runs/{id_r}/exportar/csv")
-                        if err:
-                            st.session_state[f"aviso_csv_{id_r}"] = ("error", err)
-                            st.session_state.pop(f"csv_run_{id_r}", None)
-                        else:
-                            st.session_state.pop(f"aviso_csv_{id_r}", None)
-                            st.session_state[f"csv_run_{id_r}"] = datos
-                    mostrar_aviso(f"aviso_csv_{id_r}")
-
-                    csv_bytes = st.session_state.get(f"csv_run_{id_r}")
-                    if csv_bytes:
-                        st.download_button(
-                            "⬇️ Descargar CSV",
-                            data=csv_bytes,
-                            file_name=f"run_{id_r}_mensajes.csv",
-                            mime="text/csv",
-                            key=f"dl_csv_{id_r}",
-                            use_container_width=True,
-                        )
-
-                    if es_modelo:
-                        # Para un modelo cuyo preprocesamiento ya se hizo en la base:
-                        # los textos limpios, que es lo que lee modeling_standalone.
-                        if st.button("🧹 Preparar textos procesados", key=f"prep_txt_{id_r}",
-                                     help="id_m y mensaje_procesado, ya limpios con el pipeline de la tarea.",
-                                     use_container_width=True):
-                            with st.spinner("Exportando textos..."):
-                                datos, err = fetch_binario(f"/runs/{id_r}/exportar/textos")
-                            if err:
-                                st.session_state[f"aviso_txt_{id_r}"] = ("error", err)
-                                st.session_state.pop(f"txt_run_{id_r}", None)
-                            else:
-                                st.session_state.pop(f"aviso_txt_{id_r}", None)
-                                st.session_state[f"txt_run_{id_r}"] = datos
-                        mostrar_aviso(f"aviso_txt_{id_r}")
-
-                        txt_bytes = st.session_state.get(f"txt_run_{id_r}")
-                        if txt_bytes:
-                            st.download_button(
-                                "⬇️ Descargar textos",
-                                data=txt_bytes,
-                                file_name=f"run_{id_r}_textos.csv",
-                                mime="text/csv",
-                                key=f"dl_txt_{id_r}",
-                                use_container_width=True,
-                            )
-
-                with col_yaml:
-                    if st.button("📝 Preparar YAML", key=f"prep_yaml_{id_r}",
-                                 help="Config del pipeline + IDs para reimportar el resultado.",
-                                 use_container_width=True):
-                        with st.spinner("Armando YAML..."):
-                            datos, err = fetch_binario(f"/runs/{id_r}/exportar/yaml")
-                        if err:
-                            st.session_state[f"aviso_yaml_{id_r}"] = ("error", err)
-                            st.session_state.pop(f"yaml_run_{id_r}", None)
-                        else:
-                            st.session_state.pop(f"aviso_yaml_{id_r}", None)
-                            st.session_state[f"yaml_run_{id_r}"] = datos
-                    mostrar_aviso(f"aviso_yaml_{id_r}")
-
-                    yaml_bytes = st.session_state.get(f"yaml_run_{id_r}")
-                    if yaml_bytes:
-                        st.download_button(
-                            "⬇️ Descargar YAML",
-                            data=yaml_bytes,
-                            file_name=f"run_{id_r}_config.yaml",
-                            mime="application/x-yaml",
-                            key=f"dl_yaml_{id_r}",
-                            use_container_width=True,
-                        )
-
-                ayuda_csv = (
-                    "La salida de orchestrators/processing_standalone "
-                    "(run_<ID>_procesado.csv en el cluster): mismas columnas del CSV "
-                    "de entrada + 'mensaje_procesado'."
-                )
-                with col_import:
-                    if es_modelo:
-                        importador(
-                            id_r, "modelo", "Resultado del modelo (.zip)", "zip",
-                            f"/runs/{id_r}/importar/modelo",
-                            "La carpeta de salida de orchestrators/modeling_standalone, "
-                            "comprimida (run_<ID>_modelo.zip en el cluster). Alcanza con "
-                            "manifest.json, topics.json y assignments.csv. Cierra la tarea.",
-                        )
-                        importador(
-                            id_r, "csv", "CSV procesado (si se preprocesó en el cluster)", "csv",
-                            f"/runs/{id_r}/importar",
-                            ayuda_csv + " Guarda los textos limpios en la base; la tarea "
-                            "se cierra con el .zip.",
-                        )
-                    else:
-                        importador(
-                            id_r, "csv", "CSV procesado por el cluster", "csv",
-                            f"/runs/{id_r}/importar", ayuda_csv + " Cierra la tarea.",
-                        )
-
-                if en_cluster:
-                    st.divider()
-                    render_comandos(run)
+            if esperando:
+                with st.expander("🖥️ Correr en el cluster", expanded=True):
+                    render_cluster(run)
 
     panel_cola()
 
@@ -651,9 +502,9 @@ with tab_nueva:
         "🖥️ Ejecutar en el cluster",
         key="nueva_tarea_cluster",
         help=(
-            "La tarea se encola en INTERRUPTED para que el orquestador local no "
-            "la tome. Se exporta desde 'Cluster (exportar / importar)' en la "
-            "cola, y al importar el resultado queda en FINISHED."
+            "El orquestador local no la toma: queda esperando en la cola, y su "
+            "tarjeta muestra los pasos para correrla en el cluster e importar el "
+            "resultado."
         ),
     )
 
@@ -687,9 +538,9 @@ with tab_nueva:
             else:
                 if for_cluster:
                     st.success(
-                        f"✅ **{desc_r.strip()}** quedó en INTERRUPTED para el cluster, como "
-                        f"tarea #{resultado['id_r']}. En la pestaña 'Cola de tareas', abrí "
-                        "'Cluster (exportar / importar)' en su tarjeta y apretá 'Armar comandos'."
+                        f"✅ **{desc_r.strip()}** quedó lista para el cluster como tarea "
+                        f"#{resultado['id_r']}. En la pestaña 'Cola de tareas', su tarjeta "
+                        "tiene los pasos: empezá por 'Preparar archivos'."
                     )
                 else:
                     st.success(
