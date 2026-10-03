@@ -86,7 +86,15 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
 - **Una corrida del cluster espera en `INTERRUPTED`.** `POST /runs` con
   `for_cluster` la crea así (con `params_r.cluster = true`), el orquestador local
   no la toma, y lo que la cierra en `FINISHED` es importar su resultado. El
-  importador de modelos solo acepta corridas marcadas y en ese estado.
+  importador de modelos solo acepta corridas marcadas y en ese estado. Por eso
+  `POST /runs/{id}/importar` (el CSV del preprocesamiento) solo cierra corridas
+  sin modelo: en una con modelo guarda los textos y deja el estado como está,
+  así el import del modelo la sigue encontrando en `INTERRUPTED`.
+- **Al cluster no se mandan textos a medio preprocesar.** `GET
+  /runs/{id}/exportar/textos` rebota con 409 si a la corrida le faltan mensajes
+  por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
+  mensajes crudos (`/exportar/csv`) y el cluster preprocesa antes del modelo. `GET
+  /runs/{id}/cobertura` dice de antemano cuál de los dos caminos toca.
 
 ## Nada de esto es sincrónico
 

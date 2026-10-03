@@ -1485,6 +1485,43 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
     return fecha_inicio, fecha_fin
 
 
+def _cobertura_de_run(db: Session, run) -> dict:
+    """Cuántos mensajes del scope de la corrida ya tienen versión para su
+    pipeline, con `crud.cobertura_preprocesamiento` sobre el mismo scope que el
+    CSV de export. `completo` exige al menos un mensaje: sobre un scope vacío no
+    hay nada "ya procesado", y tratarlo como completo mandaría al cluster un
+    modelo sin textos."""
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    cobertura = crud.cobertura_preprocesamiento(
+        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
+        **crud.run_language_filters(run),
+    )
+    total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
+    return {
+        "total": total,
+        "ya_procesados": ya_procesados,
+        "faltan": total - ya_procesados,
+        "completo": total > 0 and ya_procesados == total,
+    }
+
+
+@app.get("/runs/{id_r}/cobertura")
+def cobertura_run(id_r: int, db: Session = Depends(get_db)):
+    """
+    Cuántos mensajes de la corrida ya están preprocesados con su pipeline. Lo usa
+    el frontend para saber qué llevar al cluster: con `completo`, los textos
+    limpios (`/exportar/textos`) y directo al modelo; si no, los mensajes crudos
+    (`/exportar/csv`) para preprocesar allá.
+
+    Cuenta sobre todo el scope de la corrida, así que en rangos grandes tarda:
+    conviene pedirlo a demanda y no en cada refresco.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    return {"id_r": id_r, **_cobertura_de_run(db, run)}
+
+
 @app.get("/runs/{id_r}/exportar/csv")
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
@@ -1542,12 +1579,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
 
-    fecha_inicio, fecha_fin = _fechas_de_run(run)
-    cobertura = crud.cobertura_preprocesamiento(
-        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
-        **crud.run_language_filters(run),
-    )
-    ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
+    ya_aplicado = _cobertura_de_run(db, run)["completo"]
 
     doc: dict[str, Any] = {
         "run": {
@@ -1616,14 +1648,18 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
     Recibe el CSV que devuelve `orchestrators/processing_standalone` (mismas
     columnas del CSV de entrada + `mensaje_procesado`), hace upsert en
     `message_versions` contra `run.id_pp` vía
-    `crud.guardar_versiones_mensajes`, y cierra la corrida en FINISHED.
+    `crud.guardar_versiones_mensajes`. Si la corrida es de sólo
+    preprocesamiento, la cierra en FINISHED.
 
     Sólo cubre preprocesamiento: el resultado de un MODELO se importa con
     `POST /runs/{id_r}/importar/modelo`.
 
-    Se decidió cerrar la `run` automáticamente porque, para una corrida de
-    sólo preprocesamiento, "importado" y "terminado" son lo mismo — no hay
-    una evaluación de por medio que dejar pendiente de revisión.
+    Para una corrida de sólo preprocesamiento, "importado" y "terminado" son
+    lo mismo, así que se cierra sola. Una con modelo no: el preprocesamiento es
+    la primera mitad (en el cluster corren encadenados) y quien la cierra es el
+    import del modelo, que además la exige en INTERRUPTED. Cerrarla acá
+    bloquearía ese import. Por eso el estado no se toca, y el orden de los dos
+    imports da igual.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1675,7 +1711,10 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             crud.guardar_versiones_mensajes(db, run.id_pp, lote)
             importados += len(lote)
 
-        crud.cerrar_run(db, id_r, "FINISHED")
+        con_modelo = run.id_mi is not None
+        estado = run.status_r if con_modelo else "FINISHED"
+        if not con_modelo:
+            crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
     except HTTPException:
         db.rollback()
@@ -1684,12 +1723,14 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
 
-    return {
-        "id_r": id_r,
-        "importados": importados,
-        "status_r": "FINISHED",
-        "mensaje": f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED.",
-    }
+    if con_modelo:
+        mensaje = (
+            f"Se importaron {importados} versiones de mensajes. La corrida sigue en "
+            f"{estado}: se cierra al importar el resultado del modelo."
+        )
+    else:
+        mensaje = f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED."
+    return {"id_r": id_r, "importados": importados, "status_r": estado, "mensaje": mensaje}
 
 
 @app.get("/runs/{id_r}/exportar/textos")
@@ -1701,12 +1742,30 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     `orchestrators/modeling_standalone` cuando el preprocesamiento ya se hizo en la
     base y no hace falta repetirlo en el cluster.
 
-    Solo trae lo ya procesado: si el YAML dice `preprocesamiento_ya_aplicado:
-    false`, falta texto y conviene preprocesar primero.
+    Se niega (409) si el preprocesamiento de la corrida no está completo: el
+    modelo correría en silencio sobre una parte de los mensajes. En ese caso
+    va al cluster el CSV de mensajes crudos, y allá corren preprocesamiento y
+    modelo encadenados.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    cobertura = _cobertura_de_run(db, run)
+    if cobertura["total"] == 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"La corrida {id_r} no tiene mensajes en su rango: no hay textos para exportar.",
+        )
+    if not cobertura["completo"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Faltan preprocesar {cobertura['faltan']} de {cobertura['total']} mensajes de "
+                f"la corrida {id_r}. Llevá al cluster el CSV de mensajes y la configuración: "
+                "allá se preprocesa y después corre el modelo."
+            ),
+        )
 
     def generar():
         # Sesión propia, por el mismo motivo que `_generar_csv_mensajes`.
