@@ -10,6 +10,7 @@ Esta librería no toca la base. Quien arma la entrada es el orquestador, con
 `crud`; acá sólo se define la forma.
 """
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,9 +23,8 @@ TRUNCATION_MARK = "..."
 def parse_topic_name(name_dt: str | None) -> list[str]:
     """Las palabras de un tópico a partir de su `name_dt`.
 
-    Hoy las palabras viven concatenadas en el nombre, separadas por ", ",
-    porque todavía no tienen campo propio. Cuando lo tengan, esta es la única
-    función que hay que cambiar.
+    Sólo para los tópicos guardados antes de que existiera `keywords_dt`, que
+    tienen las palabras concatenadas en el nombre, separadas por ", ".
 
     Descarta la última palabra si vino cortada por el límite de 100
     caracteres: una palabra a medias sumaría como "única" en la diversidad sin
@@ -38,18 +38,70 @@ def parse_topic_name(name_dt: str | None) -> list[str]:
     return [w for w in words if w]
 
 
-def topic_words(keywords_dt: list | None, name_dt: str | None) -> list[str]:
-    """Las palabras de un tópico: de `keywords_dt` si las tiene, si no de `name_dt`.
+@dataclass(frozen=True)
+class Topic:
+    """Un tópico de un run, tal como lo recibe un método.
 
-    `keywords_dt` guarda las palabras completas con su peso (`[[palabra, peso],
-    ...]`, de mayor a menor), sin el corte a 100 caracteres, y no depende de que
-    `name_dt` sea la lista de palabras: puede ser un nombre legible (el tópico sin
-    tópico de BERTopic se llama "Sin tópico"). Los tópicos guardados antes de que
-    existiera la columna la tienen en NULL y siguen saliendo de `name_dt`.
+    - `name`: su `name_dt`. Puede ser la lista de palabras o un nombre legible
+      ("Sin tópico", la etiqueta de un LLM): no es de donde salen las palabras.
+    - `words`: sus palabras, de mayor a menor peso.
+    - `weights`: el peso de cada palabra, en paralelo a `words`. Es el que dio
+      el modelo (P(w|z) en BTM, c-TF-IDF en BERTopic): no siempre es una
+      probabilidad ni suma 1, y sólo están los de las palabras guardadas, no
+      la distribución entera. Quien los use tiene que normalizar dentro del
+      tópico. Vacío si el tópico no tiene pesos.
+    - `is_outlier`: es el grupo de mensajes sin tópico (el -1 de BERTopic).
+      Qué hacer con él lo decide cada método.
     """
-    if keywords_dt:
-        return [str(par[0]) for par in keywords_dt if par and str(par[0]).strip()]
-    return parse_topic_name(name_dt)
+    name: str | None = None
+    words: list[str] = field(default_factory=list)
+    weights: list[float] = field(default_factory=list)
+    is_outlier: bool = False
+
+    def top_weights(self, top_n: int) -> dict[str, float]:
+        """`{palabra: peso}` de las top-N. Vacío si el tópico no tiene pesos.
+
+        Si una palabra viene repetida queda su primer peso, que es el mayor.
+        """
+        top: dict[str, float] = {}
+        for word, weight in zip(self.words[:top_n], self.weights[:top_n]):
+            top.setdefault(word, weight)
+        return top
+
+
+def _weight(pair) -> float | None:
+    """El peso de un par `[palabra, peso]`, o None si no trae uno que sirva."""
+    if len(pair) < 2 or isinstance(pair[1], bool) or not isinstance(pair[1], (int, float)):
+        return None
+    return float(pair[1]) if math.isfinite(pair[1]) else None
+
+
+def build_topic(name_dt: str | None, keywords_dt: list | None,
+                is_outlier_dt: bool = False) -> Topic:
+    """El `Topic` de una fila de `dynamic_topics`.
+
+    Las palabras y sus pesos salen de `keywords_dt` (`[[palabra, peso], ...]`,
+    de mayor a menor), que las guarda completas y no depende de que `name_dt`
+    sea la lista de palabras. Los tópicos guardados antes de que existiera la
+    columna la tienen en NULL: sus palabras siguen saliendo de `name_dt` y
+    quedan sin pesos.
+
+    Los pesos van todos o ninguno: si a alguna palabra le falta el suyo, el
+    tópico queda sin pesos en vez de con una lista que no se corresponde con
+    `words`.
+    """
+    is_outlier = bool(is_outlier_dt)
+    if not keywords_dt:
+        return Topic(name=name_dt, words=parse_topic_name(name_dt), is_outlier=is_outlier)
+
+    pairs = [pair for pair in keywords_dt if pair and str(pair[0]).strip()]
+    weights = [_weight(pair) for pair in pairs]
+    return Topic(
+        name=name_dt,
+        words=[str(pair[0]) for pair in pairs],
+        weights=[] if None in weights else weights,
+        is_outlier=is_outlier,
+    )
 
 
 @dataclass
@@ -57,8 +109,7 @@ class EvaluationInput:
     """Datos de un run para evaluar. Los campos que el método no pidió quedan
     vacíos.
 
-    - `topics`: {id_dt: [palabras]}, en el orden del modelo (de más a menos
-      probable).
+    - `topics`: {id_dt: Topic}, con el nombre, las palabras y sus pesos.
     - `assignments`: {id_m: id_dt}, el tópico dominante de cada mensaje.
     - `texts`: {id_m: texto limpio}, con el pipeline del run.
     - `source_counts`: filas {id_sm, source, id_f, forum, id_dt, messages}:
@@ -66,7 +117,7 @@ class EvaluationInput:
     - `embeddings`: {id_m: vector}. Hoy no hay ninguno calculado.
     """
     id_r: int
-    topics: dict[int, list[str]] = field(default_factory=dict)
+    topics: dict[int, Topic] = field(default_factory=dict)
     assignments: dict[int, int] = field(default_factory=dict)
     texts: dict[int, str] = field(default_factory=dict)
     source_counts: list[dict[str, Any]] = field(default_factory=list)

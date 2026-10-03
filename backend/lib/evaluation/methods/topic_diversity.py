@@ -24,7 +24,7 @@ MOST_SHARED = 15
 @method("topic_diversity", requires={"topics"}, params={"top_n": 10})
 def topic_diversity(data: EvaluationInput, params: dict) -> dict:
     top_n = params["top_n"]
-    tops = {id_dt: words[:top_n] for id_dt, words in data.topics.items()}
+    tops = {id_dt: topic.words[:top_n] for id_dt, topic in data.topics.items()}
 
     total_words = sum(len(words) for words in tops.values())
     if total_words == 0:

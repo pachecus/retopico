@@ -42,7 +42,10 @@ def _mean(values: list[float]) -> float:
         params={"top_n": 10})
 def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
     top_n = params["top_n"]
-    tops = {id_dt: set(words[:top_n]) for id_dt, words in data.topics.items() if words}
+    tops = {
+        id_dt: set(topic.words[:top_n])
+        for id_dt, topic in data.topics.items() if topic.words
+    }
     if not tops:
         raise ValueError(f"El run {data.id_r} no tiene palabras de tópicos para evaluar")
 

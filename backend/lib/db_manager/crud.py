@@ -3397,10 +3397,11 @@ def cerrar_run(session: Session, id_r: int, estado: str) -> None:
 # --- Lectura: datos de un run para evaluar ---
 
 def topics_of_run(session: Session, id_r: int):
-    """Tópicos de un run, `(id_dt, name_dt, keywords_dt)` en el orden en que se
-    guardaron (el del modelo)."""
+    """Tópicos de un run, `(id_dt, name_dt, keywords_dt, is_outlier_dt)` en el
+    orden en que se guardaron (el del modelo)."""
     return (
-        session.query(DynamicTopic.id_dt, DynamicTopic.name_dt, DynamicTopic.keywords_dt)
+        session.query(DynamicTopic.id_dt, DynamicTopic.name_dt,
+                      DynamicTopic.keywords_dt, DynamicTopic.is_outlier_dt)
         .filter(DynamicTopic.id_r == id_r)
         .order_by(DynamicTopic.id_dt)
         .all()
