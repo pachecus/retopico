@@ -160,6 +160,10 @@ services:
     environment:
       API_BASE_URL: http://api:8404
       TZ: America/Montevideo
+      # Para armar los comandos del cluster en la tarjeta de cada tarea (ver
+      # .env.example). Sin `:?`: sin el usuario, la tarjeta avisa que falta.
+      CLUSTER_USUARIO: ${CLUSTER_USUARIO:-}
+      CLUSTER_CARPETA_LOCAL: ${CLUSTER_CARPETA_LOCAL:-}
     ports:
       - "8808:8808"
     depends_on:
