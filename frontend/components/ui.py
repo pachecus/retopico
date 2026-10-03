@@ -42,6 +42,8 @@ p, label, span { color: #cbd5e1; }
     margin-bottom:.8rem;
 }
 .tarjeta h4 { color:#60a5fa; margin:0 0 .4rem; }
+/* El ID de la tarea: es el que aparece en los archivos y comandos del cluster. */
+.tarjeta h4 .id-tarea { color:#94a3b8; font-weight:500; margin-right:.4rem; }
 .tarjeta p  { color:#94a3b8; font-size:.85rem; margin:0; }
 
 .log {

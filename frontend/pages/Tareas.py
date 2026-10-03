@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, fetch_silencioso, subir_archivo
+from components.cluster import render_comandos
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -55,6 +56,29 @@ def mostrar_aviso(clave: str) -> None:
     if aviso:
         tipo, texto = aviso
         (st.error if tipo == "error" else st.success)(texto)
+
+
+def importador(id_r: int, sufijo: str, etiqueta: str, tipo: str, endpoint: str, ayuda: str) -> None:
+    """Un archivo para subir a `endpoint` y su botón de importar.
+
+    Si el import cierra la tarea, se olvidan los archivos que se prepararon
+    para exportarla. Una tarea con modelo tiene dos (el CSV procesado no la
+    cierra, el .zip sí): cada uno con su `sufijo` en las claves de sesión.
+    """
+    archivo = st.file_uploader(etiqueta, type=tipo, key=f"upload_{sufijo}_{id_r}", help=ayuda)
+    if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
+                 disabled=archivo is None, use_container_width=True):
+        with st.spinner("Importando..."):
+            resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
+        if err:
+            st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("error", err)
+        else:
+            st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
+            if resultado.get("status_r") == "FINISHED":
+                for clave in ("csv_run", "yaml_run", "txt_run", "cobertura"):
+                    st.session_state.pop(f"{clave}_{id_r}", None)
+            st.rerun()
+    mostrar_aviso(f"aviso_import_{sufijo}_{id_r}")
 
 
 
@@ -257,7 +281,7 @@ with tab_cola:
             st.markdown(
                 f"""
                 <div class='tarjeta'>
-                    <h4>{titulo} &nbsp; {badge_estado(run['status_r'])}</h4>
+                    <h4><span class='id-tarea'>#{run['id_r']}</span>{titulo} &nbsp; {badge_estado(run['status_r'])}</h4>
                     <p>
                         <strong>Tipo:</strong> {run['tipo']} &nbsp;|&nbsp;
                         <strong>Pipeline:</strong> {run.get('pipeline') or '—'} &nbsp;|&nbsp;
@@ -363,45 +387,35 @@ with tab_cola:
                             use_container_width=True,
                         )
 
+                ayuda_csv = (
+                    "La salida de orchestrators/processing_standalone "
+                    "(run_<ID>_procesado.csv en el cluster): mismas columnas del CSV "
+                    "de entrada + 'mensaje_procesado'."
+                )
                 with col_import:
                     if es_modelo:
-                        archivo = st.file_uploader(
-                            "Resultado del modelo (.zip)",
-                            type="zip",
-                            key=f"upload_{id_r}",
-                            help=(
-                                "La carpeta de salida de orchestrators/modeling_standalone, "
-                                "comprimida. Alcanza con manifest.json, topics.json y "
-                                "assignments.csv: el modelo y los embeddings no hacen falta."
-                            ),
+                        importador(
+                            id_r, "modelo", "Resultado del modelo (.zip)", "zip",
+                            f"/runs/{id_r}/importar/modelo",
+                            "La carpeta de salida de orchestrators/modeling_standalone, "
+                            "comprimida (run_<ID>_modelo.zip en el cluster). Alcanza con "
+                            "manifest.json, topics.json y assignments.csv. Cierra la tarea.",
                         )
-                        endpoint = f"/runs/{id_r}/importar/modelo"
+                        importador(
+                            id_r, "csv", "CSV procesado (si se preprocesó en el cluster)", "csv",
+                            f"/runs/{id_r}/importar",
+                            ayuda_csv + " Guarda los textos limpios en la base; la tarea "
+                            "se cierra con el .zip.",
+                        )
                     else:
-                        archivo = st.file_uploader(
-                            "CSV procesado por el cluster",
-                            type="csv",
-                            key=f"upload_{id_r}",
-                            help=(
-                                "La salida de orchestrators/processing_standalone: mismas "
-                                "columnas del CSV de entrada + 'mensaje_procesado'."
-                            ),
+                        importador(
+                            id_r, "csv", "CSV procesado por el cluster", "csv",
+                            f"/runs/{id_r}/importar", ayuda_csv + " Cierra la tarea.",
                         )
-                        endpoint = f"/runs/{id_r}/importar"
-                    if st.button("📥 Importar", key=f"importar_{id_r}",
-                                 disabled=archivo is None, use_container_width=True):
-                        with st.spinner("Importando y cerrando la corrida..."):
-                            resultado, err = subir_archivo(
-                                endpoint, "archivo", archivo.name, archivo.getvalue()
-                            )
-                        if err:
-                            st.session_state[f"aviso_import_{id_r}"] = ("error", err)
-                        else:
-                            st.session_state[f"aviso_import_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
-                            st.session_state.pop(f"csv_run_{id_r}", None)
-                            st.session_state.pop(f"yaml_run_{id_r}", None)
-                            st.session_state.pop(f"txt_run_{id_r}", None)
-                            st.rerun()
-                    mostrar_aviso(f"aviso_import_{id_r}")
+
+                if en_cluster:
+                    st.divider()
+                    render_comandos(run)
 
     panel_cola()
 
@@ -434,7 +448,7 @@ with tab_cola:
         etiquetas_run = {}
         for r in runs_para_log:
             titulo = r.get("desc_r") or f"Tarea {r['id_r']}"
-            etiquetas_run[r["id_r"]] = f"{titulo} — {r['status_r']}"
+            etiquetas_run[r["id_r"]] = f"#{r['id_r']} · {titulo} — {r['status_r']}"
 
         elegido = st.selectbox(
             "Tarea",
@@ -673,11 +687,12 @@ with tab_nueva:
             else:
                 if for_cluster:
                     st.success(
-                        f"✅ **{desc_r.strip()}** quedó en INTERRUPTED para el cluster. "
-                        "Exportá el CSV y el YAML desde la pestaña 'Cola de tareas'."
+                        f"✅ **{desc_r.strip()}** quedó en INTERRUPTED para el cluster, como "
+                        f"tarea #{resultado['id_r']}. En la pestaña 'Cola de tareas', abrí "
+                        "'Cluster (exportar / importar)' en su tarjeta y apretá 'Armar comandos'."
                     )
                 else:
                     st.success(
-                        f"✅ **{desc_r.strip()}** quedó encolada. Mirala en la pestaña "
+                        f"✅ **{desc_r.strip()}** quedó encolada como tarea #{resultado['id_r']}. Mirala en la pestaña "
                         "'Cola de tareas': el orquestador la levanta en su próximo ciclo."
                     )
