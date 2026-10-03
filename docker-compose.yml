@@ -57,6 +57,9 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: es opcional. Con el nombre, cada run nuevo queda a nombre de
+      # quien lo corrió y se puede exportar su ficha; vacío, queda sin autor.
+      USUARIO: ${USUARIO:-}
       TZ: America/Montevideo
     ports:
       - "8404:8404"
