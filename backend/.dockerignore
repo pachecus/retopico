@@ -11,3 +11,13 @@
 
 # Config local: las variables se inyectan desde docker-compose
 .env
+
+# Modelos entrenados, embeddings y cachés que genera el orquestador en runtime:
+# llegan por el bind-mount, no van a la imagen (pesan GB y el caché de
+# HuggingFace trae symlinks que rompen el build).
+**/modelos/
+
+# Datos locales que no son código (dumps de Reddit, exports de corpus): pesan
+# varios GB y `lib/` igual llega por el bind-mount.
+**/dumps/
+**/exports/
