@@ -100,6 +100,12 @@ services:
       # proyecto comparten cupo y no suman nada.
       YT_API_KEY_2: ${YT_API_KEY_2:-}
       YT_API_KEY_3: ${YT_API_KEY_3:-}
+      YT_API_KEY_4: ${YT_API_KEY_4:-}
+      YT_API_KEY_5: ${YT_API_KEY_5:-}
+      YT_API_KEY_6: ${YT_API_KEY_6:-}
+      YT_API_KEY_7: ${YT_API_KEY_7:-}
+      YT_API_KEY_8: ${YT_API_KEY_8:-}
+      YT_API_KEY_9: ${YT_API_KEY_9:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
       # medianoche hora uruguaya.
       TZ: America/Montevideo
@@ -123,8 +129,9 @@ services:
       - ./backend/orchestrators/processing:/app
       - ./backend/lib:/app/lib
       - logs:/app/logs
-      # Modelos de HuggingFace que baja el modelo de tópicos LLM
-      # (ver HF_HOME en el Dockerfile): así no se re-descargan en cada rebuild.
+      # Modelos de HuggingFace que bajan el modelo de tópicos LLM y el de
+      # embeddings de BERTopic (ver HF_HOME en el Dockerfile): así no se
+      # re-descargan en cada rebuild ni al recrear el contenedor.
       - modelos_cache:/cache
     environment:
       DB_USER: ${DB_USER:?falta DB_USER en el .env}
@@ -138,10 +145,6 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
-      # El caché de modelos de HuggingFace, dentro de modelos/ (parte del bind-mount
-      # de arriba): el modelo de embeddings se baja una vez y sobrevive a que se
-      # recree el contenedor. Por defecto iría a ~/.cache, que no sobrevive.
-      HF_HOME: /app/modelos/hf_cache
     depends_on:
       db:
         condition: service_healthy
@@ -169,6 +172,7 @@ volumes:
   # servirlos al frontend. Es la única forma que tienen de compartir archivos:
   # son contenedores distintos con filesystems separados.
   logs:
-  # Caché de modelos de HuggingFace (modelo de tópicos LLM). Se puede borrar
+  # Caché de modelos de HuggingFace (modelo de tópicos LLM y embeddings de
+  # BERTopic). Se puede borrar
   # sin perder nada: se vuelven a bajar la próxima vez que se usen.
   modelos_cache:
