@@ -23,10 +23,11 @@ Ninguno se edita por corrida: todo sale del ID.
 ## El recorrido de una tarea
 
 No hace falta escribir ningún comando a mano: en la tarjeta de la tarea, dentro
-de "Cluster (exportar / importar)", el botón **Armar comandos** revisa cuánto
-está preprocesado y muestra cada paso con su comando listo para copiar, con tu
-usuario y tu carpeta de descargas (`CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL`
-en el `.env`). Los pasos son:
+de "Correr en el cluster", el botón **Preparar archivos** revisa cuánto está
+preprocesado y muestra cada paso con lo que hace falta: los archivos para
+bajar, los comandos listos para copiar (con tu usuario y tu carpeta de
+descargas, `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` en el `.env`) y, al
+final, dónde subir los resultados. Los pasos son:
 
 1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
    configuración (`run_<ID>_config.yaml`).
