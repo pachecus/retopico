@@ -12,6 +12,11 @@ Para un run de modelo terminado muestra:
 
 Nada se calcula acá: todo se lee de `results_ev`.
 
+Junto a los runs propios se listan los importados de otra base (su ficha, ver
+"Compartir un run" en el README de `lib/evaluation`). Se ven igual, porque la
+página sólo necesita los `results_ev`, pero son de sólo lectura: no se pueden
+reevaluar sin los mensajes del original.
+
 Evaluar no es sincrónico: la API encola y el orquestador de procesamiento
 levanta la evaluación en su próximo ciclo. Por eso el panel se refresca solo.
 """
@@ -27,7 +32,7 @@ import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.api import fetch
+from components.api import fetch, fetch_binario, subir_archivo
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
 from components.sidebar import render_sidebar
 from components.topic_quality import (
@@ -110,24 +115,177 @@ def _topic_name(row: dict, words: int = 3) -> str:
     return f"T{row['number']} · {', '.join(row['words'][:words])}"
 
 
+def _imported_label(run: dict) -> str:
+    description = run.get("desc_ir") or "sin descripción"
+    return (f"📥 {run['author_ir']} · #{run['origin_id_r_ir']} · "
+            f"{run.get('model_ir') or '—'} · {description}")
+
+
+def _evaluations_endpoint(selection: tuple[bool, int]) -> str:
+    """De dónde salen las evaluaciones del run elegido. Las dos rutas
+    devuelven la misma forma."""
+    imported, run_id = selection
+    return f"/runs-importados/{run_id}/evaluations" if imported else f"/runs/{run_id}/evaluations"
+
+
+def share_panel(selection: tuple[bool, int] | None):
+    """Exportar la ficha del run propio elegido e importar la de otra persona."""
+    with st.expander("🔁 Compartir un run (exportar o importar su ficha)"):
+        c_export, c_import = st.columns(2)
+
+        with c_export:
+            st.markdown("**Exportar**")
+            if selection is None or selection[0]:
+                st.caption("Elegí un run propio para exportar su ficha.")
+            else:
+                id_r = selection[1]
+                # Dos pasos, como en Tareas: un botón trae los bytes de la API
+                # y recién ahí se puede mostrar el `download_button`.
+                if st.button(
+                    "📝 Preparar ficha", key=f"prep_ficha_{id_r}", use_container_width=True,
+                    help="Con qué se hizo el run y el resultado de sus evaluaciones "
+                         "terminadas. No lleva mensajes ni el modelo entrenado.",
+                ):
+                    data, err = fetch_binario(f"/runs/{id_r}/exportar/ficha")
+                    if err:
+                        st.error(err)
+                        st.session_state.pop(f"ficha_run_{id_r}", None)
+                    else:
+                        st.session_state[f"ficha_run_{id_r}"] = data
+
+                ficha = st.session_state.get(f"ficha_run_{id_r}")
+                if ficha:
+                    st.download_button(
+                        "⬇️ Descargar ficha",
+                        data=ficha,
+                        file_name=f"run_{id_r}_ficha.json",
+                        mime="application/json",
+                        key=f"dl_ficha_{id_r}",
+                        use_container_width=True,
+                    )
+
+        with c_import:
+            st.markdown("**Importar**")
+            uploaded = st.file_uploader(
+                "Ficha de un run (.json)",
+                type="json",
+                key="upload_ficha",
+                help="El archivo que descarga «Preparar ficha» en la base de otra persona. "
+                     "Tu catálogo tiene que tener los mismos métodos de evaluación.",
+            )
+            if st.button("📥 Importar", key="importar_ficha",
+                         disabled=uploaded is None, use_container_width=True):
+                result, err = subir_archivo(
+                    "/runs-importados", "archivo", uploaded.name, uploaded.getvalue()
+                )
+                if err:
+                    st.error(err)
+                else:
+                    verb = "importado" if result["creado"] else "actualizado"
+                    # Los avisos se muestran después del rerun, que es el que
+                    # deja elegido el run nuevo.
+                    st.session_state["_topicos_notices"] = [
+                        ("success", f"Run de **{result['author_ir']}** {verb}."),
+                        *(("warning", notice) for notice in result["avisos"]),
+                    ]
+                    st.session_state["_topicos_run_next"] = (True, result["id_ir"])
+                    st.rerun()
+
+
+def imported_header(id_ir: int):
+    """De quién es el run importado, con qué se hizo y el botón para quitarlo."""
+    data, err = fetch(f"/runs-importados/{id_ir}")
+    if err:
+        st.error(err)
+        st.stop()
+
+    c_info, c_delete = st.columns([5, 1])
+    origin_date = str(data["origin_date_ir"]).replace("T", " ")
+    c_info.info(
+        f"Run importado de **{data['author_ir']}**: su run #{data['origin_id_r_ir']} del "
+        f"{origin_date}. Es de sólo lectura: sus mensajes no están en esta base, así que "
+        "acá no se puede reevaluar.",
+        icon="📥",
+    )
+    if c_delete.button("🗑️ Quitar", key=f"delete_imported_{id_ir}", use_container_width=True,
+                       help="Borra esta copia. El original sigue en la base de su autor."):
+        st.session_state[f"confirm_delete_imported_{id_ir}"] = True
+
+    # Confirmación en dos pasos, como al borrar una tarea.
+    if st.session_state.get(f"confirm_delete_imported_{id_ir}"):
+        st.warning("¿Quitar este run importado? Se puede volver a importar desde su archivo.")
+        yes_col, no_col, _ = st.columns([1, 1, 4])
+        if yes_col.button("Sí, quitar", key=f"delete_imported_yes_{id_ir}", type="primary"):
+            st.session_state.pop(f"confirm_delete_imported_{id_ir}", None)
+            _, err = fetch(f"/runs-importados/{id_ir}", method="DELETE")
+            if err:
+                st.error(err)
+            else:
+                st.rerun()
+        if no_col.button("Cancelar", key=f"delete_imported_no_{id_ir}"):
+            st.session_state.pop(f"confirm_delete_imported_{id_ir}", None)
+            st.rerun()
+
+    with st.expander("🧾 Con qué se hizo"):
+        # Tópicos y resultados ya se ven abajo; acá va el resto de la ficha.
+        st.json(
+            {k: v for k, v in data["ficha_ir"].items() if k not in ("topics", "evaluations")},
+            expanded=2,
+        )
+
+
 # ── Run ───────────────────────────────────────────────────────────────────────
 runs, err = fetch("/runs")
 if err:
     st.error(err)
     st.stop()
 
+# Una base que todavía no corrió la migración de `imported_run` sigue viendo
+# sus propios runs.
+imported_runs, err_imported = fetch("/runs-importados")
+if err_imported:
+    st.warning(f"No se pudieron leer los runs importados: {err_imported}")
+
 model_runs = [r for r in (runs or []) if r["tipo"] == "modelo" and r["status_r"] == "FINISHED"]
-if not model_runs:
-    st.info("Todavía no hay runs de modelo terminados. Encolá uno desde **⚙️ Tareas**.", icon="📭")
+# La selección es `(importado, id)`: un `id_r` propio y un `id_ir` importado
+# pueden coincidir.
+run_labels = {(False, r["id_r"]): _run_label(r) for r in model_runs}
+run_labels.update({(True, r["id_ir"]): _imported_label(r) for r in imported_runs or []})
+
+# El run recién importado queda elegido. Se aplica acá y no al importar: el
+# valor de un widget no se puede tocar después de dibujarlo.
+if (pending := st.session_state.pop("_topicos_run_next", None)) in run_labels:
+    st.session_state["topicos_run"] = pending
+# Una selección que ya no está (un importado que se quitó) rompería el selectbox.
+if st.session_state.get("topicos_run") not in run_labels:
+    st.session_state.pop("topicos_run", None)
+
+if run_labels:
+    selection = st.selectbox(
+        "Run",
+        options=list(run_labels),
+        format_func=run_labels.get,
+        key="topicos_run",
+    )
+else:
+    selection = None
+    st.info(
+        "Todavía no hay runs de modelo terminados. Encolá uno desde **⚙️ Tareas**, "
+        "o importá la ficha de un run de otra persona.",
+        icon="📭",
+    )
+
+for kind, message in st.session_state.pop("_topicos_notices", []):
+    getattr(st, kind)(message)
+share_panel(selection)
+if selection is None:
     st.stop()
 
-run_labels = {r["id_r"]: _run_label(r) for r in model_runs}
-id_r = st.selectbox(
-    "Run",
-    options=list(run_labels),
-    format_func=lambda i: run_labels.get(i, f"#{i}"),
-    key="topicos_run",
-)
+imported, run_id = selection
+# Para las `key` de los widgets que dependen del run.
+run_key = f"imp{run_id}" if imported else str(run_id)
+if imported:
+    imported_header(run_id)
 
 
 # ── Evaluaciones ──────────────────────────────────────────────────────────────
@@ -138,9 +296,12 @@ st.subheader("📏 Evaluaciones del run")
 def evaluations_panel():
     # Se lee de session_state y no de la variable de afuera: cuando el fragment
     # se reejecuta solo, el script de afuera no corre.
-    current_run = st.session_state.get("topicos_run")
+    current = st.session_state.get("topicos_run")
+    if current is None:
+        return
+    imported, current_run = current
     methods, err_m = fetch("/evaluation-methods")
-    evaluations, err_e = fetch(f"/runs/{current_run}/evaluations")
+    evaluations, err_e = fetch(_evaluations_endpoint(current))
     if err_m or err_e:
         st.error(err_m or err_e)
         return
@@ -164,8 +325,9 @@ def evaluations_panel():
                           unsafe_allow_html=True)
 
         # Aplicar dos veces el mismo método no tiene sentido: sólo se ofrece
-        # si nunca corrió o si hay que reintentarlo.
-        if status is None or status in ESTADOS_REACTIVABLES:
+        # si nunca corrió o si hay que reintentarlo. Y nunca sobre un run
+        # importado: sus mensajes no están en esta base.
+        if not imported and (status is None or status in ESTADOS_REACTIVABLES):
             label = "▶️ Calcular" if status is None else "🔁 Reintentar"
             if c_action.button(label, key=f"eval_{current_run}_{m['id_em']}",
                                use_container_width=True):
@@ -183,7 +345,7 @@ def evaluations_panel():
     # Cuando termina algo que estaba pendiente, el Sankey de abajo (que está
     # fuera del fragment) tiene que enterarse: se reejecuta la página entera.
     pending = {ev["id_em"] for ev in evaluations if ev["status_ev"] in ("READY", "RUNNING")}
-    key_pending = f"_pending_{current_run}"
+    key_pending = f"_pending_{current}"
     before = st.session_state.get(key_pending, set())
     st.session_state[key_pending] = pending
     if before - pending:
@@ -194,7 +356,7 @@ evaluations_panel()
 st.divider()
 
 
-evaluations, err = fetch(f"/runs/{id_r}/evaluations")
+evaluations, err = fetch(_evaluations_endpoint(selection))
 if err:
     st.error(err)
     st.stop()
@@ -406,7 +568,7 @@ picked_networks = c_networks.multiselect(
     options=network_ids,
     default=network_ids,
     format_func=networks.get,
-    key=f"topicos_redes_{id_r}",
+    key=f"topicos_redes_{run_key}",
 )
 color_by = c_color.selectbox(
     "Colorear tópicos por",
@@ -425,7 +587,7 @@ elif topic_filter == TOPICS_PICK:
         "Tópicos a mostrar",
         options=[r["id_dt"] for r in rows],
         format_func=lambda i: _topic_name(rows_by_id[i]),
-        key=f"topicos_elegidos_{id_r}",
+        key=f"topicos_elegidos_{run_key}",
     ))
 filtered_networks = len(picked_networks) < len(network_ids)
 
