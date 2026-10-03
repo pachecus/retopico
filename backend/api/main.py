@@ -189,6 +189,16 @@ class EvaluationCreate(BaseModel):
     id_em: int
 
 
+def _entrenamiento_de_inferencia(run, mi) -> dict:
+    """`run_entrenamiento` y `entrenamiento_en_cluster` de una corrida de
+    inferencia; None en las demás."""
+    entrenamiento = mi.training_run_1 if mi is not None and not run.is_training_r else None
+    return {
+        "run_entrenamiento": entrenamiento.id_r if entrenamiento else None,
+        "entrenamiento_en_cluster": crud.es_run_de_cluster(entrenamiento) if entrenamiento else None,
+    }
+
+
 def _run_a_dict(run) -> dict:
     """Una corrida como la ve el frontend: ids para los combos, nombres para
     mostrar. Un `id_pp: 1` no le dice nada a nadie."""
@@ -211,6 +221,9 @@ def _run_a_dict(run) -> dict:
         "params_r": run.params_r,
         "status_r": run.status_r,
         "is_training_r": run.is_training_r,
+        # Para una inferencia: qué corrida entrenó la instancia y si fue en el
+        # cluster, que es donde el panel de comandos va a buscar su modelo.
+        **_entrenamiento_de_inferencia(run, mi),
         # Implícito: sin instancia, es sólo preprocesamiento.
         "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
     }
@@ -1604,6 +1617,20 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
             "entrenar": bool(run.is_training_r),
             "params": mi.params_mi or {},
         }
+        if not run.is_training_r:
+            # Para inferir hace falta el modelo que dejó la corrida que entrenó la
+            # instancia: `cluster/lanzar.sh` lo busca en la salida de esa corrida.
+            entrenamiento = mi.training_run_1
+            if entrenamiento is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"La corrida {id_r} es de inferencia, pero la instancia "
+                        f"'{mi.name_mi}' no tiene ninguna corrida de entrenamiento."
+                    ),
+                )
+            doc["modelo"]["run_entrenamiento"] = entrenamiento.id_r
+            doc["modelo"]["entrenamiento_en_cluster"] = crud.es_run_de_cluster(entrenamiento)
 
     if not ya_aplicado:
         resultado = crud.obtener_pipeline_con_pasos(db, run.id_pp)
@@ -1714,6 +1741,9 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         con_modelo = run.id_mi is not None
         estado = run.status_r if con_modelo else "FINISHED"
         if not con_modelo:
+            # El CSV no dice cuándo corrió: queda la hora del import. En una
+            # corrida con modelo la fecha la pone el import del .zip.
+            crud.registrar_ejecucion_cluster(db, id_r)
             crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
     except HTTPException:
@@ -1793,6 +1823,16 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="run_{id_r}_textos.csv"'},
     )
+
+
+def _inicio_del_manifiesto(manifiesto: dict) -> Optional[datetime]:
+    """Cuándo arrancó el modelo en el cluster, según el manifiesto (`inicio`,
+    ISO). None si no está o no se entiende: un dato de trazabilidad roto no
+    tiene por qué frenar el import."""
+    try:
+        return datetime.fromisoformat(manifiesto["inicio"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
@@ -1909,6 +1949,7 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
         )
+        crud.registrar_ejecucion_cluster(db, id_r, _inicio_del_manifiesto(manifiesto))
         crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
     except ValueError as e:

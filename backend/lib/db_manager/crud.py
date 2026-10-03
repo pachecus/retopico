@@ -3304,6 +3304,20 @@ def iniciar_run(session: Session, id_r: int) -> None:
     )
 
 
+def registrar_ejecucion_cluster(session: Session, id_r: int, fecha: datetime | None = None) -> None:
+    """`date_r` de una corrida del cluster, que nunca pasa por `iniciar_run`: la
+    sella el import de su resultado. `fecha` es cuándo arrancó allá, si el
+    resultado lo dice (el manifiesto de un modelo); si no, la hora del import.
+
+    Solo completa un `date_r` vacío: el de una corrida que sí empezó el
+    orquestador local no se pisa."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r, Run.date_r.is_(None))
+        .update({Run.date_r: fecha or func.now()}, synchronize_session=False)
+    )
+
+
 def reintentar_run(session: Session, id_r: int) -> Run | None:
     """Reencola un run que terminó en ERROR: lo manda de vuelta a READY para
     que el orquestador lo levante en su próximo ciclo.
