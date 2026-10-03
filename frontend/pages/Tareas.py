@@ -43,6 +43,20 @@ REFRESCO_LOG = "3s"
 ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
 
 
+def mostrar_aviso(clave: str) -> None:
+    """Muestra el aviso guardado en `st.session_state[clave]`, si hay.
+
+    Los botones de la cola corren adentro de un fragment que se refresca solo
+    cada REFRESCO_COLA: un `st.error` suelto dura hasta ese refresco y no se
+    llega a leer. Guardado en sesión, queda hasta que se vuelva a apretar el
+    botón. El valor es `(tipo, texto)`, con tipo "error" o "success".
+    """
+    aviso = st.session_state.get(clave)
+    if aviso:
+        tipo, texto = aviso
+        (st.error if tipo == "error" else st.success)(texto)
+
+
 
 
 def run_actions(run: dict, params: dict) -> None:
@@ -279,10 +293,12 @@ with tab_cola:
                         with st.spinner("Exportando mensajes..."):
                             datos, err = fetch_binario(f"/runs/{id_r}/exportar/csv")
                         if err:
-                            st.error(err)
+                            st.session_state[f"aviso_csv_{id_r}"] = ("error", err)
                             st.session_state.pop(f"csv_run_{id_r}", None)
                         else:
+                            st.session_state.pop(f"aviso_csv_{id_r}", None)
                             st.session_state[f"csv_run_{id_r}"] = datos
+                    mostrar_aviso(f"aviso_csv_{id_r}")
 
                     csv_bytes = st.session_state.get(f"csv_run_{id_r}")
                     if csv_bytes:
@@ -304,10 +320,12 @@ with tab_cola:
                             with st.spinner("Exportando textos..."):
                                 datos, err = fetch_binario(f"/runs/{id_r}/exportar/textos")
                             if err:
-                                st.error(err)
+                                st.session_state[f"aviso_txt_{id_r}"] = ("error", err)
                                 st.session_state.pop(f"txt_run_{id_r}", None)
                             else:
+                                st.session_state.pop(f"aviso_txt_{id_r}", None)
                                 st.session_state[f"txt_run_{id_r}"] = datos
+                        mostrar_aviso(f"aviso_txt_{id_r}")
 
                         txt_bytes = st.session_state.get(f"txt_run_{id_r}")
                         if txt_bytes:
@@ -327,10 +345,12 @@ with tab_cola:
                         with st.spinner("Armando YAML..."):
                             datos, err = fetch_binario(f"/runs/{id_r}/exportar/yaml")
                         if err:
-                            st.error(err)
+                            st.session_state[f"aviso_yaml_{id_r}"] = ("error", err)
                             st.session_state.pop(f"yaml_run_{id_r}", None)
                         else:
+                            st.session_state.pop(f"aviso_yaml_{id_r}", None)
                             st.session_state[f"yaml_run_{id_r}"] = datos
+                    mostrar_aviso(f"aviso_yaml_{id_r}")
 
                     yaml_bytes = st.session_state.get(f"yaml_run_{id_r}")
                     if yaml_bytes:
@@ -374,13 +394,14 @@ with tab_cola:
                                 endpoint, "archivo", archivo.name, archivo.getvalue()
                             )
                         if err:
-                            st.error(err)
+                            st.session_state[f"aviso_import_{id_r}"] = ("error", err)
                         else:
-                            st.success(f"✅ {resultado['mensaje']}")
+                            st.session_state[f"aviso_import_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
                             st.session_state.pop(f"csv_run_{id_r}", None)
                             st.session_state.pop(f"yaml_run_{id_r}", None)
                             st.session_state.pop(f"txt_run_{id_r}", None)
                             st.rerun()
+                    mostrar_aviso(f"aviso_import_{id_r}")
 
     panel_cola()
 
