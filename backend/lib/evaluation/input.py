@@ -38,6 +38,20 @@ def parse_topic_name(name_dt: str | None) -> list[str]:
     return [w for w in words if w]
 
 
+def topic_words(keywords_dt: list | None, name_dt: str | None) -> list[str]:
+    """Las palabras de un tópico: de `keywords_dt` si las tiene, si no de `name_dt`.
+
+    `keywords_dt` guarda las palabras completas con su peso (`[[palabra, peso],
+    ...]`, de mayor a menor), sin el corte a 100 caracteres, y no depende de que
+    `name_dt` sea la lista de palabras: puede ser un nombre legible (el tópico sin
+    tópico de BERTopic se llama "Sin tópico"). Los tópicos guardados antes de que
+    existiera la columna la tienen en NULL y siguen saliendo de `name_dt`.
+    """
+    if keywords_dt:
+        return [str(par[0]) for par in keywords_dt if par and str(par[0]).strip()]
+    return parse_topic_name(name_dt)
+
+
 @dataclass
 class EvaluationInput:
     """Datos de un run para evaluar. Los campos que el método no pidió quedan

@@ -6,6 +6,7 @@ y crear su clase en un módulo aparte; no hay que tocar el orquestador.
 """
 
 from .base import BaseTopicModel
+from .bertopic_model import BERTopicModel
 from .btm import BTMModel
 
 
@@ -18,6 +19,7 @@ class ModeloNoRegistrado(Exception):
 # algo que nunca corrió.
 MODELOS: dict[str, type[BaseTopicModel]] = {
     "btm": BTMModel,
+    "bertopic": BERTopicModel,
 }
 
 

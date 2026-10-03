@@ -3,8 +3,9 @@
 API pública vía FastAPI. Es lo único que el frontend consume — nadie más
 expone puertos hacia afuera.
 
-Importa `lib/db_manager` (y a futuro `lib/nlp_processor`) en su propio proceso:
-no hay HTTP entre la API y la base. Por eso el build context del Dockerfile es
+Importa `lib/db_manager` y `lib/resultado_modelo` (para leer los resultados que
+vuelven del cluster) en su propio proceso: no hay HTTP entre la API y la base. No
+importa `lib/nlp_processor`: su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
 `backend/` y no esta carpeta, así la imagen puede copiar `lib/` adentro.
 
 | | |
@@ -75,6 +76,17 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   `/scheduler/logs/huerfanos` es el camino a los de un job que ya no está — los
   otros dos endpoints de logs cuelgan de `/scheduler/jobs/{id}/`, que deja de
   existir en la pantalla.
+- **Un resultado del cluster se importa una sola vez y solo en su corrida.**
+  `POST /runs/{id}/importar/modelo` rebota con 409 si el `.zip` es de otro modelo,
+  de otro tipo (entrenamiento o inferencia), trae otro `id_r` en el manifiesto, o
+  la corrida ya tiene tópicos: importar encima mezclaría dos resultados sin que
+  nada lo avise. Y con 400 si algún `id_m` no existe en esta base (un resultado
+  hecho sobre otra copia del corpus), antes de escribir nada. Guarda con
+  `crud.guardar_resultado_modelo`, la misma función que usa el orquestador local.
+- **Una corrida del cluster espera en `INTERRUPTED`.** `POST /runs` con
+  `for_cluster` la crea así (con `params_r.cluster = true`), el orquestador local
+  no la toma, y lo que la cierra en `FINISHED` es importar su resultado. El
+  importador de modelos solo acepta corridas marcadas y en ese estado.
 
 ## Nada de esto es sincrónico
 

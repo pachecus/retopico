@@ -1,8 +1,8 @@
 # lib/preprocessing
 
-Procesamiento de lenguaje natural: limpieza, embeddings y tópicos. Esta
-librería arranca por la limpieza de texto (embeddings y generación de
-tópicos todavía no tienen módulo propio).
+Limpieza de texto: los pasos de un pipeline de preprocesamiento. Los embeddings
+y los modelos de tópicos no viven acá sino en `lib/nlp_processor`: son parte de
+la ejecución de un modelo, no del preprocesamiento.
 
 No depende de la base de datos ni de sesiones de SQLAlchemy: los pasos son
 funciones puras `(text: str, params: dict) -> str`, así se pueden testear
