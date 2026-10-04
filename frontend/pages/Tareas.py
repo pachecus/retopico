@@ -17,7 +17,14 @@ from urllib.parse import urlencode
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
-from components.cluster import ESTADO_EN_CLUSTER, espera_en_cluster, mostrar_aviso, render_cluster
+from components.cluster import (
+    ESTADO_EN_CLUSTER,
+    espera_en_cluster,
+    mostrar_aviso,
+    necesita_traer_modelo,
+    render_cluster,
+    render_traer_modelo,
+)
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -267,6 +274,9 @@ with tab_cola:
             if esperando:
                 with st.expander("🖥️ Correr en el cluster", expanded=True):
                     render_cluster(run)
+            elif necesita_traer_modelo(run):
+                with st.expander("🧠 Traer el modelo entrenado a tu PC"):
+                    render_traer_modelo(run)
 
     panel_cola()
 
@@ -490,6 +500,19 @@ with tab_nueva:
                     is_training_r = True
                 else:
                     st.info("💡 Esta instancia ya fue entrenada. Se generará un Run de Inferencia.")
+                    # Dónde está su modelo: define qué paso extra hace falta según
+                    # dónde se corra la inferencia.
+                    entreno = inst_obj.get("run_entrenamiento")
+                    if inst_obj.get("modelo_en_pc"):
+                        st.caption(
+                            f"El modelo (de la tarea #{entreno}) está en tu PC. Si la corrés en "
+                            "el cluster, los pasos incluyen subirlo."
+                        )
+                    elif inst_obj.get("entrenada_en_cluster"):
+                        st.caption(
+                            f"El modelo (de la tarea #{entreno}) está en el cluster. Para correrla "
+                            f"en tu PC, primero traelo desde la tarjeta de la tarea #{entreno}."
+                        )
                     is_training_r = False
 
     # Remove the tuple for id_mdl logic

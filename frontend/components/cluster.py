@@ -73,7 +73,8 @@ def _local(carpeta: str, archivo: str | None = None) -> str:
 
 
 def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carpeta: str,
-                entrenamiento: int | None = None, csv_importado: bool = False) -> list[Paso]:
+                entrenamiento: int | None = None, csv_importado: bool = False,
+                modelo_a_subir: tuple[str, int] | None = None) -> list[Paso]:
     """Los pasos para correr la tarea en el cluster.
 
     `preprocesa` dice si el cluster tiene que preprocesar (la base no tiene
@@ -83,8 +84,10 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
     tienen que mandarle los archivos que corresponden y traer los que deja.
 
     `entrenamiento` es la tarea que entrenó la instancia, si esta es una
-    inferencia: su modelo tiene que seguir en el cluster. `csv_importado` saca
-    del último paso el CSV procesado que ya se importó.
+    inferencia. Si se entrenó en el cluster, su modelo sigue allá; si se entrenó
+    en esta PC, `modelo_a_subir` es `(archivo, id_mi)`: el modelo se baja con los
+    otros archivos y se sube a input/, donde lo busca `lanzar.sh`.
+    `csv_importado` saca del último paso el CSV procesado que ya se importó.
     """
     if preprocesa:
         csv, endpoint_csv = f"run_{id_r}_mensajes.csv", f"/runs/{id_r}/exportar/csv"
@@ -102,7 +105,12 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
         que_lanza = "Lanza el job de preprocesamiento."
     else:
         que_lanza = "Lanza el job del modelo."
-    if entrenamiento is not None:
+    if modelo_a_subir is not None:
+        que_lanza += (
+            f" Infiere con el modelo que entrenó la tarea #{entrenamiento} en tu PC, "
+            "el que subiste recién."
+        )
+    elif entrenamiento is not None:
         que_lanza += (
             f" Infiere con el modelo que entrenó la tarea #{entrenamiento}: lo busca en "
             f"`~/proyect/output/run_{entrenamiento}_modelo/`."
@@ -127,10 +135,22 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             "Guarda los tópicos y cierra la tarea.",
         ))
 
+    descargas = [(csv, endpoint_csv), (config, f"/runs/{id_r}/exportar/yaml")]
+    subir_modelo = []
+    if modelo_a_subir is not None:
+        archivo_modelo, id_mi = modelo_a_subir
+        descargas.append((archivo_modelo, f"/model-instances/{id_mi}/modelo-entrenado"))
+        subir_modelo.append(Paso(
+            "Subí el modelo entrenado", EN_PC,
+            f"scp -P {PUERTO_SCP} {_local(carpeta, archivo_modelo)} {destino}:{REMOTO_INPUT}",
+            "powershell",
+            f"El que entrenó la tarea #{entrenamiento} en tu PC. Te pide la contraseña.",
+        ))
+
     return [
         Paso(
             "Bajá los archivos de la tarea",
-            descargas=[(csv, endpoint_csv), (config, f"/runs/{id_r}/exportar/yaml")],
+            descargas=descargas,
             nota=(
                 "Van a tu carpeta de descargas. Si ya tenías alguno con el mismo nombre, "
                 "borralo antes: el navegador guardaría el nuevo como `(1)` y los comandos "
@@ -147,6 +167,7 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             f"scp -P {PUERTO_SCP} {_local(carpeta, config)} {destino}:{REMOTO_INPUT}",
             "powershell", "Te pide la contraseña de nuevo.",
         ),
+        *subir_modelo,
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
@@ -239,12 +260,16 @@ def render_cluster(run: dict) -> None:
     id_r = run["id_r"]
     es_modelo = run["tipo"] == "modelo"
     entrenamiento = run.get("run_entrenamiento")
+    modelo_a_subir = None
     if entrenamiento is not None and not run.get("entrenamiento_en_cluster"):
-        st.warning(
-            f"Esta tarea infiere con el modelo que entrenó la tarea #{entrenamiento} en "
-            "local: ese modelo no está en el cluster, así que no se puede correr allá."
-        )
-        return
+        if not run.get("modelo_en_pc"):
+            st.warning(
+                f"Esta tarea infiere con el modelo que entrenó la tarea #{entrenamiento} en "
+                "una PC, pero no está en esta: no hay qué llevar al cluster. Tiene que "
+                "estar en la carpeta `modelos/` del orquestador de procesamiento."
+            )
+            return
+        modelo_a_subir = (run["modelo_en_pc"], run["id_mi"])
 
     clave = f"cobertura_{id_r}"
     if st.button(
@@ -291,6 +316,7 @@ def render_cluster(run: dict) -> None:
     pasos = armar_pasos(
         id_r, es_modelo, preprocesa, usuario or "<tu_usuario>", carpeta_local(), entrenamiento,
         csv_importado=st.session_state.get(f"csv_importado_{id_r}", False),
+        modelo_a_subir=modelo_a_subir,
     )
     for numero, paso in enumerate(pasos, 1):
         _render_paso(numero, paso, id_r)
@@ -300,3 +326,37 @@ def render_cluster(run: dict) -> None:
             "Los comandos de tu PC van sin ruta: corrélos parado en la carpeta donde bajaste "
             "los archivos, o configurá `CLUSTER_CARPETA_LOCAL` en tu `.env`."
         )
+
+
+def necesita_traer_modelo(run: dict) -> bool:
+    """Una tarea de entrenamiento que corrió en el cluster y cuyo modelo no está
+    en esta PC: para inferir acá con su instancia, hay que traerlo."""
+    return (
+        bool((run.get("params_r") or {}).get("cluster"))
+        and run["tipo"] == "modelo"
+        and bool(run.get("is_training_r"))
+        and run["status_r"] == "FINISHED"
+        and not run.get("modelo_en_pc")
+    )
+
+
+def render_traer_modelo(run: dict) -> None:
+    """Cómo traer a esta PC el modelo que entrenó la tarea en el cluster."""
+    id_r = run["id_r"]
+    archivo = f"run_{id_r}_modelo_entrenado.zip"
+    st.caption(
+        "Hace falta solo si vas a inferir con esta instancia en tu PC: el modelo "
+        "quedó en el cluster."
+    )
+    st.markdown(f"**1. Bajalo del cluster** &nbsp; {EN_PC}")
+    st.code(
+        f"scp -P {PUERTO_SCP} {usuario_cluster() or '<tu_usuario>'}@{HOST_SCP}:"
+        f"{REMOTO_OUTPUT}{archivo} {_local(carpeta_local())}",
+        language="powershell",
+    )
+    st.caption("Te pide la contraseña.")
+    st.markdown("**2. Importalo**")
+    _importador(
+        id_r, "entrenado", archivo, "zip", f"/runs/{id_r}/importar/modelo-entrenado",
+        "Deja el modelo donde lo busca el orquestador local.",
+    )
