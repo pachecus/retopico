@@ -24,6 +24,12 @@ Son dos jobs encadenados: el preprocesamiento no sabe nada de modelos y este
 ejecutor no preprocesa. Si el texto ya está preprocesado (exportado de la base), se
 salta el primero.
 
+Para una **tarea del sistema** ese encadenado ya está armado: `../cluster/lanzar.sh`
+decide qué jobs hacen falta, los lanza con la dependencia y, en una inferencia,
+busca el modelo entrenado. La tarjeta de la tarea da los comandos. Ver el
+[README de cluster](../cluster/README.md). "Mandar una corrida", más abajo, es para
+correr este ejecutor a mano.
+
 ## Entrada
 
 **CSV**: `id_m` más una columna de texto, por defecto `mensaje_procesado` (la que
@@ -136,6 +142,10 @@ singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
 
 ## Mandar una corrida
 
+Una tarea del sistema se lanza con `../cluster/lanzar.sh`, que usa
+`../cluster/modelo.sbatch`. A mano (un CSV propio, otros recursos), un `.sbatch`
+como este, con los mismos nombres de archivo que usa ese flujo:
+
 ```bash
 #!/bin/bash
 #SBATCH --job-name=bertopic
@@ -159,9 +169,9 @@ export LOGS_DIR="${PROYECTO}/logs"
 # Ojo: /scratch es de cada nodo. Para retomar un job cortado en otro nodo, los
 # embeddings a medias no están: se recalculan (o usar una carpeta del HOME).
 bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standalone/run.sh" \
-    --input "${PROYECTO}/output/procesado_run_12.csv" \
-    --config "${PROYECTO}/input/modelo_run_12.yaml" \
-    --salida "${PROYECTO}/output/modelo_run_12" \
+    --input "${PROYECTO}/output/run_12_procesado.csv" \
+    --config "${PROYECTO}/input/run_12_config.yaml" \
+    --salida "${PROYECTO}/output/run_12_modelo" \
     --embeddings "/scratch/${USER}/emb_run_12"
 ```
 

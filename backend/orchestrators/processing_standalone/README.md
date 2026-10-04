@@ -13,6 +13,14 @@ catálogo) y los mensajes (CSV en vez de la tabla `message`).
 
 ## Flujo de trabajo en el cluster
 
+> [!NOTE]
+> Para correr una **tarea del sistema** (encolada con "Ejecutar en el
+> cluster") no hace falta nada de esta sección: la tarjeta de la tarea arma
+> los comandos, y `../cluster/lanzar.sh` lanza este ejecutor, solo o
+> encadenado con el modelo. Ver el [README de cluster](../cluster/README.md).
+> Lo que sigue es para correrlo a mano: un CSV propio, o varias
+> configuraciones contra el mismo CSV con un array de SLURM.
+
 Asumiendo que el setup inicial (más abajo) ya se hizo una vez y `.venv/` ya
 existe, el ciclo normal de una corrida es: subir el CSV de entrada, mandar
 el batch, esperar, bajar el CSV de salida.
@@ -71,7 +79,7 @@ ID_R="${SLURM_ARRAY_TASK_ID}"
 
 INPUT_CSV="${PROYECTO_DIR}/input/input_mensajes.csv"
 CONFIG_FILE="${PROYECTO_DIR}/input/run_${ID_R}_config.yaml"
-OUTPUT_CSV="${PROYECTO_DIR}/output/procesado_run_${ID_R}.csv"
+OUTPUT_CSV="${PROYECTO_DIR}/output/run_${ID_R}_procesado.csv"
 
 # Misma imagen que usaste en "run.sh --setup"
 SINGULARITY_IMAGE="${PROYECTO_DIR}/python311.sif"
@@ -252,6 +260,14 @@ interactivo -gn
 Esto da una sesión interactiva por 30 minutos en la partición `normal`.
 Hay que esperar a que asigne el nodo (el prompt cambia al hostname del nodo
 de cómputo, no el del login).
+
+El setup de este ejecutor entra en esos 30 minutos, pero si en la misma sesión
+también armás el de `modeling_standalone` (que instala torch y tarda más), SLURM
+la corta a la mitad. Para tener más tiempo, pedí la sesión con `srun`:
+
+```bash
+srun --partition=normal --qos=normal --time=02:00:00 --mem=4G --pty bash -l
+```
 
 **2) Bajar la imagen de Python (una sola vez)**
 
