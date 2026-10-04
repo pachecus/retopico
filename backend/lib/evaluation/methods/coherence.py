@@ -18,6 +18,11 @@ variantes:
   palabras que más lo definen. Guarda también el promedio sin pesos sobre los
   mismos tópicos, para ver cuánto cambia.
 
+Textos y palabras se comparan en minúsculas (ver `tokenize`). El grupo de
+mensajes sin tópico (el -1 de BERTopic) no es un tema: en `coherence_npmi` y
+`coherence_cv` se mide igual, para poder mirarlo, pero no entra en el valor
+global; `coherence_npmi_weighted` lo saltea.
+
 Mide la calidad de los tópicos, no de la asignación de mensajes: para eso está
 `assignment_coverage`. Se lee junto con `topic_diversity`, porque un modelo
 puede sacar buena coherencia repitiendo las mismas palabras en todos los
@@ -30,7 +35,7 @@ corpus (otro K, otro pipeline, otro modelo).
 import math
 from itertools import combinations
 
-from ..input import EvaluationInput
+from ..input import EvaluationInput, tokenize
 from . import method
 
 # Cuántos tópicos se listan en `detail` como los peores: alcanza para saber
@@ -57,9 +62,7 @@ def coherence(data: EvaluationInput, params: dict) -> dict:
 
     measure, top_n = params["measure"], params["top_n"]
 
-    # Los textos ya vienen limpios con el pipeline del run, así que partir por
-    # espacios da los mismos tokens que vio el modelo.
-    texts = [tokens for tokens in (t.split() for t in data.texts.values()) if tokens]
+    texts = [tokens for tokens in (tokenize(t) for t in data.texts.values()) if tokens]
     if not texts:
         raise ValueError(f"El run {data.id_r} no tiene textos para medir coherencia")
     dictionary = Dictionary(texts)
@@ -71,8 +74,9 @@ def coherence(data: EvaluationInput, params: dict) -> dict:
     evaluable: dict[int, list[str]] = {}
     out_of_vocabulary: dict[str, list[str]] = {}
     skipped: list[int] = []
+    outliers = {id_dt for id_dt, topic in data.topics.items() if topic.is_outlier}
     for id_dt, topic in data.topics.items():
-        top = topic.words[:top_n]
+        top = topic.top_words(top_n)
         known = [w for w in top if w in dictionary.token2id]
         missing = [w for w in top if w not in dictionary.token2id]
         if missing:
@@ -101,7 +105,12 @@ def coherence(data: EvaluationInput, params: dict) -> dict:
     )
     scores = {id_dt: _round(s) for id_dt, s in zip(ids, model.get_coherence_per_topic())}
 
-    valid = [s for s in scores.values() if s is not None]
+    # El grupo sin tópico queda con su valor en `per_topic`, pero afuera del
+    # global y de los peores: no es un tema, y sus palabras son las de los
+    # mensajes que el modelo no pudo agrupar.
+    of_topics = {id_dt: s for id_dt, s in scores.items()
+                 if s is not None and id_dt not in outliers}
+    valid = list(of_topics.values())
     if not valid:
         raise ValueError(f"gensim no devolvió ningún valor finito de {measure} para el run {data.id_r}")
 
@@ -109,7 +118,7 @@ def coherence(data: EvaluationInput, params: dict) -> dict:
         id_dt: {"value": scores.get(id_dt), "words": evaluable.get(id_dt, [])}
         for id_dt in data.topics
     }
-    worst = sorted((s, id_dt) for id_dt, s in scores.items() if s is not None)[:WORST]
+    worst = sorted((s, id_dt) for id_dt, s in of_topics.items())[:WORST]
 
     return {
         "global": {
@@ -118,13 +127,14 @@ def coherence(data: EvaluationInput, params: dict) -> dict:
             "min": min(valid),
             "max": max(valid),
             "topics": len(valid),
-            "topics_skipped": len(data.topics) - len(valid),
+            "topics_skipped": len(data.topics) - len(outliers) - len(valid),
             "documents": len(texts),
         },
         "per_topic": per_topic,
         "detail": {
             "worst": [{"id_dt": id_dt, "value": s} for s, id_dt in worst],
             "skipped": sorted(skipped),
+            "outliers": sorted(outliers),
             "out_of_vocabulary": out_of_vocabulary,
         },
     }
@@ -138,7 +148,7 @@ def weighted_coherence(data: EvaluationInput, params: dict) -> dict:
 
     measure, top_n = params["measure"], params["top_n"]
 
-    texts = [tokens for tokens in (t.split() for t in data.texts.values()) if tokens]
+    texts = [tokens for tokens in (tokenize(t) for t in data.texts.values()) if tokens]
     if not texts:
         raise ValueError(f"El run {data.id_r} no tiene textos para medir coherencia")
     dictionary = Dictionary(texts)

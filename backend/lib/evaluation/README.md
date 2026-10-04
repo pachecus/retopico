@@ -30,11 +30,33 @@ Coherencia y diversidad se leen juntas: un modelo puede tener buena coherencia
 repitiendo las mismas palabras en todos los tópicos. Ninguna tiene un umbral
 absoluto de "bueno"; sirven para comparar runs sobre el mismo corpus.
 
-Los dos métodos que usan los pesos saltean el tópico de mensajes sin tópico
-(`is_outlier`) y los que no tienen pesos, y los listan en `detail.skipped`. Si
-el run no tiene ningún tópico con pesos (los guardados antes de `keywords_dt`),
-la evaluación cierra en ERROR con ese motivo. Los otros métodos no distinguen
-al tópico sin tópico: lo evalúan como uno más.
+**Minúsculas.** Los textos y las palabras de los tópicos se comparan en
+minúsculas (`tokenize` y `Topic.top_words`, en `input.py`). El pipeline de
+embeddings conserva las mayúsculas y BERTopic guarda sus palabras clave en
+minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes del run 47
+cuando aparece en 72, y la coherencia y la cobertura de BERTopic daban más
+bajas de lo que son.
+
+**El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
+tema, así que no entra en el valor global de ningún método de calidad:
+
+- `coherence_npmi`, `coherence_cv`, `assignment_coverage` y `topic_diversity`
+  lo miden igual y lo dejan en `per_topic`, para poder ver cuánto cambia un
+  promedio con él y sin él (la página de Tópicos tiene un checkbox para eso),
+  y lo listan en `detail.outliers`. En la cobertura tampoco compite como "otro
+  tópico" de `better_elsewhere`.
+- `topic_similarity` y `coherence_npmi_weighted` lo saltean, igual que a los
+  tópicos sin pesos, y los listan en `detail.skipped`. Si el run no tiene
+  ningún tópico con pesos (los guardados antes de `keywords_dt`), la
+  evaluación cierra en ERROR con ese motivo.
+- `source_flow` lo cuenta como uno más: ahí importa cuántos mensajes quedaron
+  sin tópico.
+
+**Recalcular.** Cada método se aplica una vez por run. Cuando cambia el
+criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
+queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
+de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
+2 es la de las minúsculas y el grupo sin tópico fuera del global.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
 Dockerfile de `orchestrators/processing`.
@@ -57,7 +79,7 @@ código. Se pueden apilar decoradores sobre la misma función.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "method": "topic_diversity",
   "params": {"top_n": 10},
   "date": "2026-09-25T14:30:00-03:00",
@@ -82,7 +104,9 @@ partir de su fila de `dynamic_topics`:
 | `weights` | Los pesos de `keywords_dt`, en paralelo a `words`. Vacío si no hay. |
 | `is_outlier` | `is_outlier_dt`: el grupo de mensajes sin tópico (el -1 de BERTopic). |
 
-`topic.top_weights(n)` devuelve `{palabra: peso}` de las top-N.
+`topic.top_words(n)` devuelve las top-N palabras en minúsculas y sin repetir, y
+`topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras. Los métodos
+usan estas dos y no `words` directo, para comparar siempre en minúsculas.
 
 **Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
 en BTM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las palabras

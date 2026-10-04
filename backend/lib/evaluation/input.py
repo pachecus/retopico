@@ -20,6 +20,19 @@ from typing import Any
 TRUNCATION_MARK = "..."
 
 
+def tokenize(text: str | None) -> list[str]:
+    """Los tokens de un texto limpio, en minúsculas.
+
+    Los textos ya vienen limpios con el pipeline del run, así que partir por
+    espacios da los mismos tokens que vio el modelo. Las minúsculas son para
+    que coincidan con las palabras de los tópicos: el pipeline de embeddings
+    conserva las mayúsculas ("Uruguay") y BERTopic guarda sus palabras clave
+    en minúsculas ("uruguay"). Sin esto, "uruguay" se contaba en 6 mensajes
+    del run 47 cuando aparece en 72.
+    """
+    return (text or "").lower().split()
+
+
 def parse_topic_name(name_dt: str | None) -> list[str]:
     """Las palabras de un tópico a partir de su `name_dt`.
 
@@ -58,14 +71,25 @@ class Topic:
     weights: list[float] = field(default_factory=list)
     is_outlier: bool = False
 
+    def top_words(self, top_n: int) -> list[str]:
+        """Las top-N palabras en minúsculas y sin repetir, en el mismo orden.
+
+        En minúsculas para compararlas con los textos de `tokenize`. Pueden
+        quedar menos de N: `lemmatize` deja algunos nombres propios con
+        mayúscula y un tópico de BTM puede traer "Uruguay" y "uruguay", que
+        acá son la misma palabra.
+        """
+        return list(dict.fromkeys(word.lower() for word in self.words[:top_n]))
+
     def top_weights(self, top_n: int) -> dict[str, float]:
-        """`{palabra: peso}` de las top-N. Vacío si el tópico no tiene pesos.
+        """`{palabra: peso}` de las top-N, con las palabras como en
+        `top_words`. Vacío si el tópico no tiene pesos.
 
         Si una palabra viene repetida queda su primer peso, que es el mayor.
         """
         top: dict[str, float] = {}
         for word, weight in zip(self.words[:top_n], self.weights[:top_n]):
-            top.setdefault(word, weight)
+            top.setdefault(word.lower(), weight)
         return top
 
 
