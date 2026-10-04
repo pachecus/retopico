@@ -6,6 +6,10 @@ Es la definición de Dieng et al. (2020): palabras únicas entre las top-N de
 todos los tópicos, sobre el total de palabras consideradas. Va de 1/K (todos
 los tópicos son iguales) a 1 (ningún tópico comparte palabras con otro).
 
+Las palabras se comparan en minúsculas. El grupo de mensajes sin tópico (el
+-1 de BERTopic) no es un tema y no entra en la cuenta: en `per_topic` queda
+con cuáles de sus palabras están en el top de algún tópico.
+
 Un valor bajo dice que los tópicos se pisan: en los primeros runs de BTM
 "gente", "años" y "mas" aparecen en casi todos. Es barata (sólo necesita las
 palabras) y sirve para comparar el mismo modelo con dos pipelines distintos.
@@ -24,20 +28,25 @@ MOST_SHARED = 15
 @method("topic_diversity", requires={"topics"}, params={"top_n": 10})
 def topic_diversity(data: EvaluationInput, params: dict) -> dict:
     top_n = params["top_n"]
-    tops = {id_dt: words[:top_n] for id_dt, words in data.topics.items()}
+    tops = {id_dt: topic.top_words(top_n) for id_dt, topic in data.topics.items()}
+    outliers = {id_dt for id_dt, topic in data.topics.items() if topic.is_outlier}
+    real = {id_dt: words for id_dt, words in tops.items() if id_dt not in outliers}
 
-    total_words = sum(len(words) for words in tops.values())
+    total_words = sum(len(words) for words in real.values())
     if total_words == 0:
         raise ValueError(f"El run {data.id_r} no tiene palabras de tópicos para evaluar")
 
-    # En cuántos tópicos aparece cada palabra. `set` por tópico: una palabra
-    # repetida dentro del mismo tópico no lo vuelve "compartido".
-    topics_per_word = Counter(w for words in tops.values() for w in set(words))
+    # En cuántos tópicos aparece cada palabra (`top_words` ya no las repite
+    # dentro de un mismo tópico).
+    topics_per_word = Counter(w for words in real.values() for w in words)
     unique_words = len(topics_per_word)
 
     per_topic = {}
     for id_dt, words in tops.items():
-        shared = [w for w in words if topics_per_word[w] > 1]
+        # Para un tópico, compartida es la que está en algún otro; para el
+        # grupo sin tópico, la que está en el top de alguno.
+        others = 0 if id_dt in outliers else 1
+        shared = [w for w in words if topics_per_word[w] > others]
         per_topic[id_dt] = {
             "exclusive_words": len(words) - len(shared),
             "shared_words": shared,
@@ -54,8 +63,8 @@ def topic_diversity(data: EvaluationInput, params: dict) -> dict:
             "value": round(unique_words / total_words, 4),
             "unique_words": unique_words,
             "total_words": total_words,
-            "topics": len(tops),
+            "topics": len(real),
         },
         "per_topic": per_topic,
-        "detail": {"most_shared": most_shared},
+        "detail": {"most_shared": most_shared, "outliers": sorted(outliers)},
     }

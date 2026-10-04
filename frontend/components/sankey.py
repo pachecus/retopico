@@ -43,12 +43,25 @@ def topic_label(number: int, words: list[str]) -> str:
     return f"T{number} · {', '.join(words[:LABEL_WORDS])}"
 
 
-def build_sankey(results: dict, level: str, top_forums: int | None = None) -> dict:
+def build_sankey(results: dict, level: str, top_forums: int | None = None,
+                 topics: set[str] | None = None, networks: set[str] | None = None,
+                 topic_colors: dict[str, str] | None = None,
+                 topic_extra_hover: dict[str, str] | None = None) -> dict:
     """Nodos y flujos para `go.Sankey` a partir de `results_ev` de `source_flow`.
 
     `top_forums` deja los N foros con más mensajes y junta el resto en
     "Otros (red)", uno por red. Sin tope, con muchos foros el gráfico no se
-    lee. Sólo aplica a los niveles que muestran foros.
+    lee. Sólo aplica a los niveles que muestran foros, y cuenta sólo lo que
+    queda después de los filtros.
+
+    `topics` (`id_dt`) y `networks` (`id_sm`) dejan sólo esos tópicos y esas
+    redes; None es todos. El porcentaje del hover de cada flujo se sigue
+    calculando sobre todo lo que sale de su origen, sin filtrar: "12 % de
+    Reddit" quiere decir de todo Reddit, no de lo que quedó visible.
+
+    `topic_colors` y `topic_extra_hover` (`{id_dt: ...}`) cambian el color del
+    nodo de cada tópico y suman una línea a su hover, para mostrar una
+    métrica de calidad en el mismo gráfico.
 
     Devuelve un dict con `labels`, `node_colors`, `node_hover`, `source`,
     `target`, `value`, `link_colors` y `link_hover`, listos para el gráfico.
@@ -59,12 +72,21 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None) -> di
     per_topic = results["per_topic"]
     sources = results["detail"]["sources"]
     forums = results["detail"]["forums"]
+    topic_colors = topic_colors or {}
+    topic_extra_hover = topic_extra_hover or {}
 
     source_color = {sm: PALETTE[i % len(PALETTE)] for i, sm in enumerate(sorted(sources, key=int))}
 
+    def visible(id_dt: str, id_sm: str) -> bool:
+        return ((topics is None or id_dt in topics)
+                and (networks is None or id_sm in networks))
+
     forum_totals: Counter = Counter()
-    for topic in per_topic.values():
-        forum_totals.update(topic["per_forum"])
+    for id_dt, topic in per_topic.items():
+        forum_totals.update({
+            id_f: n for id_f, n in topic["per_forum"].items()
+            if visible(id_dt, forums[id_f]["id_sm"])
+        })
     kept = (
         {f for f, _ in forum_totals.most_common(top_forums)}
         if top_forums is not None else set(forum_totals)
@@ -77,18 +99,29 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None) -> di
 
     numbers = topic_numbers(per_topic)
     links: Counter = Counter()
+    # Lo que sale de cada nodo de origen sin filtrar, para el porcentaje del
+    # hover. Se arma en la misma pasada que `links`.
+    outflow: Counter = Counter()
+
+    def add_link(src: tuple, dst: tuple, n: int, keep: bool) -> None:
+        outflow[src] += n
+        if keep:
+            links[(src, dst)] += n
+
     for id_dt in sorted(per_topic, key=int):
         topic = per_topic[id_dt]
         target = ("topic", id_dt)
         if level == LEVEL_SOURCE:
             for sm, n in topic["per_source"].items():
-                links[(("source", sm), target)] += n
+                add_link(("source", sm), target, n, visible(id_dt, sm))
         else:
             for id_f, n in topic["per_forum"].items():
+                sm = forums[id_f]["id_sm"]
+                keep = visible(id_dt, sm)
                 node = forum_node(id_f)
-                links[(node, target)] += n
+                add_link(node, target, n, keep)
                 if level == LEVEL_SOURCE_FORUM:
-                    links[(("source", forums[id_f]["id_sm"]), node)] += n
+                    add_link(("source", sm), node, n, keep)
 
     # Los nodos se crean en el orden en que aparecen: primero los de la
     # izquierda, después los tópicos, que es como los ubica plotly.
@@ -111,11 +144,14 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None) -> di
             hover = f"Foros de {sources[key]} fuera del top"
         else:
             topic = per_topic[key]
-            label, color = topic_label(numbers[key], topic["words"]), TOPIC_COLOR
+            label = topic_label(numbers[key], topic["words"])
+            color = topic_colors.get(key, TOPIC_COLOR)
             entropy = topic.get("source_entropy")
             hover = f"T{numbers[key]}: {', '.join(topic['words'])}"
             if entropy is not None:
                 hover += f"<br>Reparto entre redes: {entropy:.2f} (0 = una sola red, 1 = parejo)"
+            if key in topic_extra_hover:
+                hover += f"<br>{topic_extra_hover[key]}"
         node_index[node] = len(labels)
         labels.append(label)
         node_colors.append(color)
@@ -127,10 +163,6 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None) -> di
             for node in (src, dst):
                 if node[0] == kind_order:
                     add_node(node)
-
-    outflow: Counter = Counter()
-    for (src, _), n in links.items():
-        outflow[src] += n
 
     source_idx, target_idx, values, link_colors, link_hover = [], [], [], [], []
     for (src, dst), n in links.items():

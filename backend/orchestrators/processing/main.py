@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
-from lib.evaluation import EvaluationInput, error_result, evaluate, requirements, topic_words
+from lib.evaluation import EvaluationInput, build_topic, error_result, evaluate, requirements
 from lib.joblog import JobLog, nombre_corrida_run
 from lib.nlp_processor import ejecutar_modelo, ruta_artefacto, separar_config
 from lib.nlp_processor.models import obtener_clase
@@ -177,7 +177,7 @@ def _load_evaluation_input(run, requires: frozenset[str], session) -> Evaluation
     data = EvaluationInput(id_r=run.id_r)
     if "topics" in requires:
         data.topics = {
-            t.id_dt: topic_words(t.keywords_dt, t.name_dt)
+            t.id_dt: build_topic(t.name_dt, t.keywords_dt, t.is_outlier_dt)
             for t in crud.topics_of_run(session, run.id_r)
         }
     if "assignments" in requires:
