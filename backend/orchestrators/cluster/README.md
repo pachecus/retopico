@@ -59,17 +59,24 @@ cuando hay que preprocesar), frena antes de mandar nada y dice cuál subir.
 Una instancia que ya se entrenó genera tareas de inferencia: usan el modelo
 entrenado sobre textos nuevos en vez de entrenar otro (`entrenar: false` en la
 configuración). Para eso el job necesita ese modelo, y la configuración dice qué
-tarea lo entrenó (`run_entrenamiento`). `lanzar.sh` lo busca en la salida de esa
-tarea, `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en
-BTM, la carpeta `modelo/` en BERTopic), y frena antes de lanzar nada si:
+tarea lo entrenó (`run_entrenamiento`). El modelo puede ir y venir entre tu PC y
+el cluster:
 
-- la instancia se entrenó en local: su modelo vive en esa PC, no en el cluster.
-  Esa inferencia se corre en local (el panel de comandos ya lo avisa);
-- el modelo ya no está en el cluster, por ejemplo porque se borró la salida de
-  la tarea de entrenamiento.
+- **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
+  `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
+  la carpeta `modelo/` en BERTopic).
+- **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
+  `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
+  `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta de
+  BERTopic, que el job descomprime antes de usar.
+- **Para inferir en tu PC con un modelo entrenado en el cluster:** cada
+  entrenamiento deja además `run_<ID>_modelo_entrenado.zip`, y la tarjeta de esa
+  tarea (ya terminada) tiene "Traer el modelo entrenado a tu PC": el `scp` para
+  bajarlo y dónde importarlo. Queda donde lo busca el orquestador local.
 
-Por eso la salida de una tarea de entrenamiento no se borra mientras se quiera
-inferir con su instancia.
+Si el modelo no está en ninguno de esos lugares (por ejemplo, porque se borró la
+salida de la tarea de entrenamiento y no se había traído a la PC), `lanzar.sh`
+frena antes de lanzar nada y dice dónde subirlo.
 
 En una tarea encadenada se importan los dos resultados: el CSV procesado guarda
 los textos limpios en la base, y el `.zip` guarda los tópicos y cierra la tarea.

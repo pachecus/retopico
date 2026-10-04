@@ -11,7 +11,8 @@
 #     modelo, sobre run_<ID>_textos.csv.
 #
 # Si el modelo es una inferencia (`entrenar: false`), usa el modelo que dejó en
-# ~/proyect/output la corrida que entrenó la instancia (`run_entrenamiento`).
+# ~/proyect/output la corrida que entrenó la instancia (`run_entrenamiento`), o
+# el que se subió a ~/proyect/input desde una PC (modelo_<instancia>.pkl/.zip).
 #
 # Todo se valida antes de lanzar el primer job: si falta algo, no se gasta un
 # preprocesamiento para que después el modelo no pueda arrancar.
@@ -70,18 +71,29 @@ fi
 MODELO_ENTRENADO=""
 if [[ ${MODELA} -eq 1 && "$(de_modelo entrenar)" == "false" ]]; then
     ENTRENO="$(de_modelo run_entrenamiento)"
-    [[ -n "${ENTRENO}" ]] || fail "la corrida es de inferencia, pero la configuración no dice qué corrida entrenó la instancia. Volvé a bajar el YAML desde el frontend."
-    [[ "$(de_modelo entrenamiento_en_cluster)" == "true" ]] \
-        || fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO} en local: ese modelo no está en el cluster. Corré esta inferencia en local."
-    # BTM deja modelo.pkl; BERTopic, una carpeta modelo/.
-    for candidato in "${PROYECTO}/output/run_${ENTRENO}_modelo/modelo.pkl" "${PROYECTO}/output/run_${ENTRENO}_modelo/modelo"; do
+    ID_MI="$(de_modelo id_mi)"
+    [[ -n "${ENTRENO}" && -n "${ID_MI}" ]] || fail "la corrida es de inferencia, pero la configuración no dice qué corrida entrenó la instancia. Volvé a bajar el YAML desde el frontend."
+    # Dónde puede estar el modelo (BTM deja modelo.pkl; BERTopic, una carpeta):
+    # en la salida de la corrida que lo entrenó, si fue acá, y si no en input/,
+    # donde lo deja el scp del frontend cuando se entrenó en una PC (la carpeta de
+    # BERTopic, comprimida).
+    CANDIDATOS=()
+    if [[ "$(de_modelo entrenamiento_en_cluster)" == "true" ]]; then
+        CANDIDATOS+=("${PROYECTO}/output/run_${ENTRENO}_modelo/modelo.pkl" "${PROYECTO}/output/run_${ENTRENO}_modelo/modelo")
+    fi
+    CANDIDATOS+=("${PROYECTO}/input/modelo_${ID_MI}.pkl" "${PROYECTO}/input/modelo_${ID_MI}.zip")
+    for candidato in "${CANDIDATOS[@]}"; do
         if [[ -e "${candidato}" ]]; then
             MODELO_ENTRENADO="${candidato}"
             break
         fi
     done
-    [[ -n "${MODELO_ENTRENADO}" ]] \
-        || fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO}, pero no está en ${PROYECTO}/output/run_${ENTRENO}_modelo/ (¿se borró?)."
+    if [[ -z "${MODELO_ENTRENADO}" ]]; then
+        if [[ "$(de_modelo entrenamiento_en_cluster)" == "true" ]]; then
+            fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO}, pero no está en ${PROYECTO}/output/run_${ENTRENO}_modelo/ (¿se borró?). Si lo trajiste a tu PC, subilo a ${PROYECTO}/input/ como modelo_${ID_MI}.pkl (o modelo_${ID_MI}.zip si es BERTopic)."
+        fi
+        fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO} en una PC, y no está en ${PROYECTO}/input/: subilo con el comando que da el frontend (modelo_${ID_MI}.pkl, o modelo_${ID_MI}.zip si es BERTopic)."
+    fi
 fi
 
 # ── Lanzar ───────────────────────────────────────────────────────────────────
