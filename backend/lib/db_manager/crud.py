@@ -3571,13 +3571,18 @@ def next_evaluation(session: Session):
 
 # --- Creación ---
 
-def enqueue_evaluation(session: Session, id_r: int, id_em: int) -> Evaluation:
+def enqueue_evaluation(session: Session, id_r: int, id_em: int,
+                       force: bool = False) -> Evaluation:
     """Encola un método sobre un run. No hace commit.
 
     La PK `(id_r, id_em)` hace que cada método se aplique una sola vez por
     run. Si ya hay una evaluación en ERROR o INTERRUPTED, se vuelve a READY
     (es un reintento) y se borra el resultado del intento anterior. En
     cualquier otro estado se rechaza con ValueError.
+
+    Con `force` también se vuelve a READY una FINISHED, para recalcularla
+    cuando cambió el método: su resultado anterior se pierde. Una READY o
+    RUNNING se rechaza igual, porque ya está en curso.
 
     Que el run exista y sea de modelo lo valida quien llama.
     """
@@ -3587,10 +3592,11 @@ def enqueue_evaluation(session: Session, id_r: int, id_em: int) -> Evaluation:
         session.add(nueva)
         session.flush()
         return nueva
-    if existing.status_ev not in ("ERROR", "INTERRUPTED"):
+    retryable = ("ERROR", "INTERRUPTED", "FINISHED") if force else ("ERROR", "INTERRUPTED")
+    if existing.status_ev not in retryable:
         raise ValueError(
             f"El método ya está aplicado a este run (estado '{existing.status_ev}'); "
-            "sólo se puede reintentar uno en ERROR o INTERRUPTED"
+            "sólo se puede reintentar uno en ERROR o INTERRUPTED, o recalcular uno FINISHED"
         )
     existing.status_ev = "READY"
     existing.results_ev = None

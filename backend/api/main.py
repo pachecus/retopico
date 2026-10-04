@@ -186,8 +186,10 @@ class RunCreate(BaseModel):
 
 
 class EvaluationCreate(BaseModel):
-    """`status_ev` no se acepta: una evaluación nueva siempre nace en READY."""
+    """`status_ev` no se acepta: una evaluación nueva siempre nace en READY.
+    `force` recalcula una que ya terminó y pisa su resultado."""
     id_em: int
+    force: bool = False
 
 
 def _run_a_dict(run) -> dict:
@@ -1453,6 +1455,9 @@ def enqueue_evaluation(id_r: int, payload: EvaluationCreate, db: Session = Depen
 
     Sólo se evalúan runs de modelo terminados: uno de preprocesamiento no
     tiene tópicos, y uno que sigue corriendo todavía no los guardó.
+
+    Un método ya aplicado se rechaza (409), salvo que esté en ERROR o
+    INTERRUPTED (reintento) o que venga `force` y esté FINISHED (recalcular).
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1465,7 +1470,7 @@ def enqueue_evaluation(id_r: int, payload: EvaluationCreate, db: Session = Depen
             detail="Sólo se pueden evaluar runs de modelo en estado FINISHED",
         )
     try:
-        crud.enqueue_evaluation(db, id_r, payload.id_em)
+        crud.enqueue_evaluation(db, id_r, payload.id_em, force=payload.force)
         db.commit()
         return {"id_r": id_r, "id_em": payload.id_em, "mensaje": "Evaluación encolada correctamente"}
     except ValueError as e:
