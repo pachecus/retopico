@@ -242,7 +242,7 @@ pipeline:
     archivo: spanish.txt
   - modulo: delete_stopwords
     archivo: english.txt
-  - modulo: delete_words
+  - modulo: delete_stopwords
     archivo: spanish_redes.txt
 ```
 
@@ -289,7 +289,7 @@ pipeline:
     emoji_libreria: emoji
   - modulo: expand_slang
     archivo: jergas_es.csv
-  - modulo: delete_words
+  - modulo: delete_stopwords
     archivo: spanish_redes.txt
 ```
 
