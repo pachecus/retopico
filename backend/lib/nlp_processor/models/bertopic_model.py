@@ -18,6 +18,9 @@ Decisiones:
   para poder retomarlos y reutilizarlos entre corridas.
 - **HDBSCAN con `prediction_data=True`**: sin eso, un modelo cargado no puede
   asignar documentos nuevos.
+- **Por defecto se entrena sin textos repetidos** (`sin_duplicados`): unos pocos
+  mensajes idénticos (spam, bots) forman un grupo tan denso que HDBSCAN deja todo lo
+  demás en una sola masa. Cada copia recibe el tópico y el score de su ejemplar.
 - **El score es la fuerza de pertenencia al grupo que da HDBSCAN** para los
   documentos con los que se entrenó (0 para los outliers). No es una distribución
   sobre tópicos como en BTM.
@@ -109,6 +112,8 @@ class BERTopicModel(BaseTopicModel):
         min_df: int = 1,
         stopwords_archivo: str | None = None,
         seed: int | None = 42,
+        cluster_selection_method: str = "eom",
+        sin_duplicados: bool = True,
         log: JobLog | None = None,
     ) -> None:
         """Inicializa los hiperparámetros.
@@ -123,13 +128,18 @@ class BERTopicModel(BaseTopicModel):
             nr_topics: Reducir a esta cantidad de tópicos después de agrupar, o
                 `"auto"`. `None` o `0` no reduce.
             top_n_words: Palabras que describen cada tópico.
-            min_df: Frecuencia mínima de una palabra para entrar al vocabulario de
-                las palabras clave.
+            min_df: En cuántos tópicos (no mensajes) tiene que aparecer una palabra
+                para ser palabra clave. Va en 1: más alto saca las palabras propias
+                de cada tópico, y falla si salen menos tópicos que el valor.
             stopwords_archivo: Lista de stopwords (nombre de archivo en
                 `DIRECTORIO_STOPWORDS`) que se sacan **solo de las palabras clave**,
                 no del texto que se embebe. `None` o `""` no saca ninguna.
             seed: Semilla de UMAP. `None` no la fija (UMAP corre más rápido en
                 paralelo, pero no es reproducible).
+            cluster_selection_method: `"eom"` (los grupos más estables) o `"leaf"`
+                (más tópicos y más chicos, con más mensajes sin tópico). `""` vale
+                `"eom"`.
+            sin_duplicados: Entrenar con un ejemplar de cada texto repetido.
             log: `JobLog` del orquestador.
 
         Raises:
@@ -142,6 +152,11 @@ class BERTopicModel(BaseTopicModel):
         min_samples = min_samples or None
         nr_topics = nr_topics or None
         stopwords_archivo = stopwords_archivo or None
+        cluster_selection_method = cluster_selection_method or "eom"
+        if cluster_selection_method not in ("eom", "leaf"):
+            raise ValueError(
+                f"cluster_selection_method tiene que ser 'eom' o 'leaf', recibió {cluster_selection_method!r}."
+            )
         for nombre, valor, minimo in (
             ("n_neighbors", n_neighbors, 2), ("n_components", n_components, 1),
             ("min_cluster_size", min_cluster_size, 2), ("top_n_words", top_n_words, 1),
@@ -167,6 +182,8 @@ class BERTopicModel(BaseTopicModel):
         # Se lee acá y no al entrenar: si el archivo no está, que falle al arrancar.
         self._stopwords = leer_stopwords(stopwords_archivo) if stopwords_archivo else None
         self.seed = seed
+        self.cluster_selection_method = cluster_selection_method
+        self.sin_duplicados = bool(sin_duplicados)
         self._log: JobLog | _SinLog = log or _SinLog()
 
         self.model = None
@@ -185,7 +202,8 @@ class BERTopicModel(BaseTopicModel):
             "min_cluster_size": self.min_cluster_size, "min_samples": self.min_samples,
             "nr_topics": self.nr_topics, "top_n_words": self.top_n_words,
             "min_df": self.min_df, "stopwords_archivo": self.stopwords_archivo,
-            "seed": self.seed,
+            "seed": self.seed, "cluster_selection_method": self.cluster_selection_method,
+            "sin_duplicados": self.sin_duplicados,
         }
 
     @staticmethod
@@ -207,6 +225,21 @@ class BERTopicModel(BaseTopicModel):
             raise ValueError(f"Hay {len(texts)} documentos y {len(ids_arr)} ids.")
         return emb, ids_arr
 
+    @staticmethod
+    def _sin_duplicados(texts: list[str]) -> tuple[np.ndarray, np.ndarray]:
+        """`(unicos, ejemplar)`: el primer índice de cada texto distinto y, por
+        documento, cuál de ellos es el suyo. No distingue mayúsculas ni espacios."""
+        posicion: dict[str, int] = {}
+        unicos: list[int] = []
+        ejemplar = np.empty(len(texts), dtype=np.int64)
+        for i, texto in enumerate(texts):
+            clave = " ".join(texto.lower().split())
+            if clave not in posicion:
+                posicion[clave] = len(unicos)
+                unicos.append(i)
+            ejemplar[i] = posicion[clave]
+        return np.asarray(unicos, dtype=np.int64), ejemplar
+
     def _ensure_fitted(self) -> None:
         if self.model is None:
             raise RuntimeError("El modelo no ha sido entrenado. Llame a fit() primero.")
@@ -224,7 +257,7 @@ class BERTopicModel(BaseTopicModel):
             ),
             hdbscan_model=HDBSCAN(
                 min_cluster_size=self.min_cluster_size, min_samples=self.min_samples,
-                metric="euclidean", cluster_selection_method="eom",
+                metric="euclidean", cluster_selection_method=self.cluster_selection_method,
                 prediction_data=True,
             ),
             vectorizer_model=CountVectorizer(stop_words=self._stopwords, min_df=self.min_df),
@@ -247,15 +280,33 @@ class BERTopicModel(BaseTopicModel):
         texts_list = list(texts)
         emb, ids_arr = self._validar(texts_list, ids, kwargs.get("embeddings"))
 
-        if len(texts_list) <= self.n_neighbors:
+        if self.sin_duplicados:
+            unicos, ejemplar = self._sin_duplicados(texts_list)
+        else:
+            unicos = ejemplar = np.arange(len(texts_list), dtype=np.int64)
+        if len(unicos) <= self.n_neighbors:
             raise ValueError(
-                f"Hay {len(texts_list)} documentos y n_neighbors es {self.n_neighbors}: "
+                f"Hay {len(unicos)} textos distintos y n_neighbors es {self.n_neighbors}: "
                 "UMAP necesita más documentos que vecinos."
             )
+        if len(unicos) < len(texts_list):
+            copias = np.bincount(ejemplar)
+            mayor = int(copias.argmax())
+            self._log.info(
+                "bertopic_duplicados",
+                documentos=len(texts_list), distintos=len(unicos),
+                copias=len(texts_list) - len(unicos),
+                grupo_mas_grande=int(copias[mayor]), ejemplo=texts_list[unicos[mayor]][:80],
+            )
 
-        self._log.info("bertopic_fit_inicio", documentos=len(texts_list), dim=emb.shape[1], **self.hiperparametros())
+        self._log.info("bertopic_fit_inicio", documentos=len(texts_list), distintos=len(unicos),
+                       dim=emb.shape[1], **self.hiperparametros())
         self.model = self._crear_bertopic()
-        topicos, scores = self.model.fit_transform(texts_list, embeddings=emb)
+        topicos_unicos, scores_unicos = self.model.fit_transform(
+            [texts_list[i] for i in unicos], embeddings=emb[unicos],
+        )
+        topicos = np.asarray(topicos_unicos)[ejemplar]
+        scores = np.asarray(scores_unicos, dtype=np.float64).reshape(-1)[ejemplar]
 
         self._ids_fit = ids_arr
         self._asignaciones_fit = Asignaciones(
