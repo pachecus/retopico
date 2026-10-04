@@ -47,6 +47,10 @@ services:
       - ./backend/lib:/app/lib
       # Sólo lectura: la API sirve los logs al frontend, no los escribe.
       - logs:/app/logs:ro
+      # Los modelos entrenados del orquestador de procesamiento: la API sirve los
+      # de acá para llevarlos al cluster, y guarda los que se traen de allá. En
+      # /modelos y no adentro de /app, que es el bind-mount de backend/api.
+      - ./backend/orchestrators/processing/modelos:/modelos
     container_name: api
     restart: unless-stopped
     environment:
@@ -58,6 +62,7 @@ services:
       DB_PORT: "3306"
       DB_NAME: social_media_db
       TZ: America/Montevideo
+      MODELOS_DIR: /modelos
     ports:
       - "8404:8404"
     depends_on:

@@ -10,6 +10,9 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 
 import csv
 import io
+import json
+import os
+import shutil
 import tempfile
 import zipfile
 from contextlib import asynccontextmanager
@@ -19,7 +22,7 @@ from typing import Any, Literal, Optional
 
 import yaml
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Query
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -189,6 +192,32 @@ class EvaluationCreate(BaseModel):
     id_em: int
 
 
+# Los modelos entrenados del orquestador de procesamiento (montados desde su
+# carpeta modelos/, ver docker-compose.yml).
+MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
+
+
+def _modelo_en_pc(id_mi: int) -> Optional[Path]:
+    """El modelo entrenado de una instancia en esta PC, donde lo deja el
+    orquestador local (`ruta_artefacto` de lib.nlp_processor): `modelo_{id_mi}.pkl`,
+    o la carpeta `modelo_{id_mi}` en BERTopic. Se buscan las dos formas en vez de
+    preguntarle la extensión a la clase: esta imagen no tiene las dependencias de
+    los modelos."""
+    for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
+        if ruta.exists():
+            return ruta
+    return None
+
+
+def _archivo_modelo_en_pc(id_mi: Optional[int]) -> Optional[str]:
+    """Con qué nombre se baja el modelo de la instancia (una carpeta va
+    comprimida), o None si no está en esta PC."""
+    ruta = _modelo_en_pc(id_mi) if id_mi is not None else None
+    if ruta is None:
+        return None
+    return ruta.name if ruta.is_file() else f"{ruta.name}.zip"
+
+
 def _entrenamiento_de_inferencia(run, mi) -> dict:
     """`run_entrenamiento` y `entrenamiento_en_cluster` de una corrida de
     inferencia; None en las demás."""
@@ -224,6 +253,9 @@ def _run_a_dict(run) -> dict:
         # Para una inferencia: qué corrida entrenó la instancia y si fue en el
         # cluster, que es donde el panel de comandos va a buscar su modelo.
         **_entrenamiento_de_inferencia(run, mi),
+        # El modelo entrenado de la instancia, si está en esta PC: para llevarlo al
+        # cluster, o para saber que no hace falta traerlo de allá.
+        "modelo_en_pc": _archivo_modelo_en_pc(run.id_mi),
         # Implícito: sin instancia, es sólo preprocesamiento.
         "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
     }
@@ -426,9 +458,42 @@ def listar_model_instances(db: Session = Depends(get_db)):
             "trainable_mdl": i.model_1.trainable_mdl,
             "params_mdl": i.model_1.params_mdl,
             "has_training_run": bool(i.training_run_1),
+            "run_entrenamiento": i.training_run_1.id_r if i.training_run_1 else None,
+            "entrenada_en_cluster": bool(i.training_run_1 and crud.es_run_de_cluster(i.training_run_1)),
+            "modelo_en_pc": _archivo_modelo_en_pc(i.id_mi),
         }
         for i in instancias
     ]
+
+
+@app.get("/model-instances/{id_mi}/modelo-entrenado")
+def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
+    """
+    El modelo entrenado de una instancia que está en esta PC, para llevarlo al
+    cluster e inferir allá (`cluster/lanzar.sh` lo busca en `~/proyect/input/`).
+    El `.pkl` va tal cual; la carpeta de BERTopic, comprimida.
+    """
+    if db.get(ModelInstance, id_mi) is None:
+        raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
+    ruta = _modelo_en_pc(id_mi)
+    if ruta is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"La instancia {id_mi} no tiene un modelo entrenado en esta PC.",
+        )
+    if ruta.is_file():
+        return FileResponse(ruta, filename=ruta.name, media_type="application/octet-stream")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for archivo in sorted(ruta.rglob("*")):
+            if archivo.is_file():
+                zf.write(archivo, f"{ruta.name}/{archivo.relative_to(ruta).as_posix()}")
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{ruta.name}.zip"'},
+    )
 
 @app.post("/model-instances", status_code=201)
 def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
@@ -1863,6 +1928,99 @@ def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
                 (destino / nombre).write_bytes(zf.read(prefijo + nombre))
             except KeyError:
                 raise HTTPException(status_code=400, detail=f"Al zip le falta {prefijo + nombre}.")
+
+
+@app.post("/runs/{id_r}/importar/modelo-entrenado")
+def importar_modelo_entrenado(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """
+    Trae a esta PC el modelo que entrenó en el cluster una corrida de
+    entrenamiento: el `run_<ID>_modelo_entrenado.zip` que deja
+    `cluster/modelo.sbatch` (el manifiesto más `modelo.pkl` o la carpeta
+    `modelo/`). Lo guarda donde lo busca el orquestador local
+    (`modelo_{id_mi}.pkl` o `modelo_{id_mi}/`), así las inferencias de la
+    instancia pueden correr acá. Si ya había uno, lo reemplaza.
+
+    Es `def` y no `async def`: copiar un modelo grande no tiene por qué frenar
+    al resto de la API.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if run.id_mi is None or not run.is_training_r:
+        raise HTTPException(
+            status_code=409,
+            detail=f"La corrida {id_r} no es de entrenamiento: no dejó un modelo entrenado.",
+        )
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(archivo.file.read()))
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="El archivo no es un .zip válido.")
+    with zf, tempfile.TemporaryDirectory() as tmp:
+        nombres = zf.namelist()
+        if NOMBRE_MANIFIESTO not in nombres:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Al zip le falta {NOMBRE_MANIFIESTO}: tiene que ser el "
+                    "run_<ID>_modelo_entrenado.zip del cluster."
+                ),
+            )
+        manifiesto = json.loads(zf.read(NOMBRE_MANIFIESTO))
+        modelo = manifiesto.get("modelo") or {}
+        id_r_manifiesto = (manifiesto.get("run") or {}).get("id_r")
+        nombre_mdl = run.model_instance_1.model_1.name_mdl
+        if id_r_manifiesto != id_r or str(modelo.get("nombre", "")).lower() != nombre_mdl.lower():
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"No corresponde a esta corrida: el modelo es de {modelo.get('nombre')!r}, "
+                    f"entrenado por la corrida {id_r_manifiesto}."
+                ),
+            )
+
+        if "modelo.pkl" in nombres:
+            temporal = Path(tmp) / "modelo.pkl"
+            temporal.write_bytes(zf.read("modelo.pkl"))
+            destino = MODELOS_DIR / f"modelo_{run.id_mi}.pkl"
+        else:
+            internos = [n for n in nombres if n.startswith("modelo/") and not n.endswith("/")]
+            if not internos:
+                raise HTTPException(status_code=400, detail="El zip no trae modelo.pkl ni una carpeta modelo/.")
+            temporal = Path(tmp) / "modelo"
+            for nombre in internos:
+                relativo = Path(nombre).relative_to("modelo")
+                # Nada que se salga de la carpeta (rutas con .. o absolutas).
+                if relativo.is_absolute() or ".." in relativo.parts:
+                    raise HTTPException(status_code=400, detail=f"Ruta inválida en el zip: {nombre}")
+                (temporal / relativo).parent.mkdir(parents=True, exist_ok=True)
+                (temporal / relativo).write_bytes(zf.read(nombre))
+            destino = MODELOS_DIR / f"modelo_{run.id_mi}"
+
+        # Primero se arma entero al lado y después se reemplaza: un import cortado
+        # a la mitad no deja un modelo roto donde lo busca el orquestador.
+        MODELOS_DIR.mkdir(parents=True, exist_ok=True)
+        nuevo = destino.with_name(destino.name + ".nuevo")
+        if nuevo.is_dir():
+            shutil.rmtree(nuevo)
+        elif nuevo.exists():
+            nuevo.unlink()
+        shutil.move(str(temporal), str(nuevo))
+        if destino.is_dir():
+            shutil.rmtree(destino)
+        elif destino.exists():
+            destino.unlink()
+        nuevo.rename(destino)
+
+    return {
+        "id_r": id_r,
+        "id_mi": run.id_mi,
+        "status_r": run.status_r,
+        "mensaje": (
+            f"El modelo de la instancia '{run.model_instance_1.name_mi}' quedó en esta PC: "
+            "sus inferencias ya pueden correr acá."
+        ),
+    }
 
 
 @app.post("/runs/{id_r}/importar/modelo")
