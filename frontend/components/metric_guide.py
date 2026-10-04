@@ -63,9 +63,10 @@ GUIDE = {
                 "bajos y cercanos a 0: importa la diferencia entre runs y qué tópicos quedan por "
                 "debajo de 0, más que el número suelto.",
         "limits": "Las palabras que no están en el vocabulario de los textos se descartan (quedan "
-                  "listadas en el detalle) y un tópico con menos de dos palabras no se evalúa. Se "
-                  "puede inflar repitiendo las mismas palabras en todos los tópicos: leela con la "
-                  "diversidad.",
+                  "listadas en el detalle) y un tópico con menos de dos palabras no se evalúa. El "
+                  "grupo de mensajes sin tópico (el -1 de BERTopic) se mide pero no entra en el "
+                  "valor global. Se puede inflar repitiendo las mismas palabras en todos los "
+                  "tópicos: leela con la diversidad.",
         "reference": "Bouma (2009), «Normalized (Pointwise) Mutual Information in Collocation "
                      "Extraction»; Aletras y Stevenson (2013), «Evaluating Topic Coherence Using "
                      "Distributional Semantics».",
@@ -113,7 +114,8 @@ GUIDE = {
         "read": "Baja = los tópicos comparten vocabulario. Es barata (sólo necesita las palabras) "
                 "y sirve para comparar el mismo modelo con dos pipelines distintos.",
         "limits": "Cuenta palabras repetidas, no cuánto pesan: compartir la primera palabra vale "
-                  "lo mismo que compartir la décima. Para eso está `topic_similarity`.",
+                  "lo mismo que compartir la décima. Para eso está `topic_similarity`. El grupo de "
+                  "mensajes sin tópico no entra en la cuenta.",
         "reference": "Dieng, Ruiz y Blei (2020), «Topic Modeling in Embedding Spaces».",
     },
     "topic_similarity": {
@@ -149,7 +151,9 @@ GUIDE = {
                 "tópicos de emojis o fórmulas disparan el promedio: conviene mirar la mediana.",
         "limits": "Es una medida sobre las mismas palabras del modelo, no un juicio externo: dice "
                   "si la asignación es consistente con los tópicos, no si los tópicos tienen "
-                  "sentido. Para eso está la coherencia.",
+                  "sentido. Para eso está la coherencia. El grupo de mensajes sin tópico (el -1 "
+                  "de BERTopic) se mide pero no entra en el valor global ni cuenta como «otro "
+                  "tópico».",
         "reference": "Medida propia del proyecto.",
     },
     "source_flow": {

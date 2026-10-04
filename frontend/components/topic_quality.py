@@ -105,10 +105,13 @@ def _per_topic(results: dict[str, dict], method: str) -> dict:
 
 def topic_alerts(row: dict) -> list[str]:
     """Las claves de `ALERTS` que aplican a una fila. Una métrica que falta
-    (método sin calcular) no dispara nada."""
+    (método sin calcular) no dispara nada, y el grupo sin tópico tampoco: no
+    es un tema, así que no hay nada que revisar en él."""
     def below(key, threshold):
         return row.get(key) is not None and row[key] < threshold
 
+    if row.get("is_outlier"):
+        return []
     alerts = []
     if below("lift", LIFT_RANDOM):
         alerts.append("random")
@@ -128,11 +131,45 @@ def topic_alerts(row: dict) -> list[str]:
     return alerts
 
 
-def topic_rows(results: dict[str, dict]) -> list[dict]:
+def _ficha_topics(topics: list[dict] | None) -> dict[str, dict]:
+    """`{id_dt: {"words", "is_outlier"}}` a partir de los `topics` de la ficha
+    del run, con el `id_dt` como texto, igual que las claves de `per_topic`."""
+    by_id = {}
+    for topic in topics or []:
+        keywords = topic.get("keywords_dt")
+        if keywords:
+            words = [str(pair[0]) for pair in keywords if pair]
+        else:
+            # Los guardados antes de `keywords_dt` tienen las palabras en el nombre.
+            words = [w for w in (topic.get("name_dt") or "").split(", ") if w]
+        by_id[str(topic["id_dt"])] = {"words": words,
+                                      "is_outlier": bool(topic.get("is_outlier_dt"))}
+    return by_id
+
+
+def _outlier_ids(results: dict[str, dict]) -> set[str]:
+    """Los `id_dt` que algún método marcó como el grupo sin tópico. Es el
+    respaldo de la ficha: cada método los lista en su `detail`."""
+    ids = set()
+    for result in results.values():
+        detail = result.get("detail") or {}
+        skipped = detail.get("skipped")
+        listed = (detail.get("outliers") or []) + (
+            skipped.get("outliers") or [] if isinstance(skipped, dict) else [])
+        ids.update(str(i) for i in listed)
+    return ids
+
+
+def topic_rows(results: dict[str, dict], topics: list[dict] | None = None) -> list[dict]:
     """Una fila por tópico con lo que dice cada método sobre él.
 
     Las columnas de un método sin calcular quedan en None. El número de
     tópico (`T3`) es el mismo que usa el Sankey.
+
+    `topics` son los tópicos de la ficha del run. De ahí salen las palabras
+    cuando ningún método calculado las guarda (`assignment_coverage`,
+    `topic_diversity` y `topic_similarity` no lo hacen) y la marca del grupo
+    sin tópico (`is_outlier`).
     """
     flow = _per_topic(results, "source_flow")
     npmi = _per_topic(results, "coherence_npmi")
@@ -147,6 +184,8 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
     if not ids:
         return []
     numbers = topic_numbers(dict.fromkeys(ids))
+    from_ficha = _ficha_topics(topics)
+    outliers = _outlier_ids(results)
 
     def messages_of(id_dt):
         # source_flow cuenta todos los mensajes asignados; assignment_coverage
@@ -162,13 +201,17 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
         f, n, c, a, d = (flow.get(id_dt, {}), npmi.get(id_dt, {}), cv.get(id_dt, {}),
                          coverage.get(id_dt, {}), diversity.get(id_dt, {}))
         s, w = similarity.get(id_dt, {}), weighted.get(id_dt, {})
-        words = f.get("words") or n.get("words") or c.get("words") or w.get("words") or []
+        t = from_ficha.get(id_dt, {})
+        words = (f.get("words") or n.get("words") or c.get("words") or w.get("words")
+                 or t.get("words") or [])
         # `nearest` viene como número y las claves de `per_topic` como texto.
         nearest = str(s["nearest"]) if s.get("nearest") is not None else None
-        # Las palabras que de verdad entraron en la medida: las de la
-        # coherencia (dentro del vocabulario) o, si no se calculó, las top-N.
-        if "words" in n:
-            words_evaluated = len(n["words"])
+        # Las palabras que de verdad entraron en la medida: las de alguna
+        # coherencia (dentro del vocabulario) o, si no se calculó ninguna, las
+        # top-N.
+        measured = next((m["words"] for m in (n, c, w) if "words" in m), None)
+        if measured is not None:
+            words_evaluated = len(measured)
         elif d:
             words_evaluated = d["exclusive_words"] + len(d["shared_words"])
         else:
@@ -178,6 +221,7 @@ def topic_rows(results: dict[str, dict]) -> list[dict]:
             "id_dt": id_dt,
             "number": numbers[id_dt],
             "words": words,
+            "is_outlier": bool(t.get("is_outlier")) or id_dt in outliers,
             "messages": messages,
             "share": round(100 * messages / total, 2) if messages is not None and total else None,
             "npmi": n.get("value"),

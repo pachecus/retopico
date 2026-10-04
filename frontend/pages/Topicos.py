@@ -4,7 +4,7 @@ Página: Explorador de Tópicos.
 Para un run de modelo terminado muestra, en una pestaña cada cosa:
 - Calidad: los números globales del run y sus evaluaciones (qué métodos se
   aplicaron, en qué estado están y su resultado), con un botón para encolar
-  los que faltan.
+  los que faltan o recalcular los que ya terminaron.
 - Gráficos: coherencia contra lift, y el flujo de redes y foros a tópicos
   (Sankey), que sale de la evaluación `source_flow`, filtrable por red y por
   tópico y coloreable por una métrica.
@@ -121,6 +121,8 @@ def _summary(name_em: str, results: dict | None) -> str:
 
 
 def _topic_name(row: dict, words: int = 3) -> str:
+    if row.get("is_outlier"):
+        return f"T{row['number']} · sin tópico"
     return f"T{row['number']} · {', '.join(row['words'][:words])}"
 
 
@@ -301,7 +303,20 @@ if err:
     st.stop()
 
 results = finished_results(evaluations)
-rows = topic_rows(results)
+rows = topic_rows(results, (ficha or {}).get("topics"))
+
+# El grupo de mensajes sin tópico (el -1 de BERTopic) no es un tema: por
+# defecto queda afuera de los promedios, del gráfico de calidad y de la tabla.
+# El Sankey lo muestra siempre, porque ahí se ve cuántos mensajes le tocaron.
+quality_rows = [r for r in rows if not r["is_outlier"]]
+if len(quality_rows) < len(rows) and st.checkbox(
+    "Incluir el grupo de mensajes sin tópico",
+    key=f"topicos_outlier_{run_key}",
+    help="Lo suma a la media, la mediana y la media ponderada del resumen, al gráfico "
+         "de coherencia contra lift y a la tabla de tópicos, para ver cuánto cambian. "
+         "El valor global de cada evaluación no lo cuenta nunca.",
+):
+    quality_rows = rows
 
 
 # ── Calidad ───────────────────────────────────────────────────────────────────
@@ -380,15 +395,20 @@ def evaluations_panel():
         c_result.markdown(_summary(m["name_em"], ev["results_ev"] if ev else None),
                           unsafe_allow_html=True)
 
-        # Aplicar dos veces el mismo método no tiene sentido: sólo se ofrece
-        # si nunca corrió o si hay que reintentarlo. Y nunca sobre un run
-        # importado: sus mensajes no están en esta base.
-        if not imported and (status is None or status in ESTADOS_REACTIVABLES):
-            label = "▶️ Calcular" if status is None else "🔁 Reintentar"
+        # Se ofrece si nunca corrió, si hay que reintentarlo o si ya terminó
+        # (recalcular: cuando cambió el método, el resultado guardado queda
+        # viejo). Nunca sobre un run importado: sus mensajes no están en esta
+        # base.
+        recalculate = status == "FINISHED"
+        if not imported and (status is None or status in ESTADOS_REACTIVABLES or recalculate):
+            label = ("▶️ Calcular" if status is None
+                     else "♻️ Recalcular" if recalculate else "🔁 Reintentar")
             if c_action.button(label, key=f"eval_{current_run}_{m['id_em']}",
-                               use_container_width=True):
+                               use_container_width=True,
+                               help="Vuelve a correr el método y pisa este resultado."
+                               if recalculate else None):
                 _, err_post = fetch(f"/runs/{current_run}/evaluations", method="POST",
-                                    payload={"id_em": m["id_em"]})
+                                    payload={"id_em": m["id_em"], "force": recalculate})
                 if err_post:
                     st.error(err_post)
                 else:
@@ -607,7 +627,7 @@ def _quality_table(rows: list[dict]):
         r["npmi"] if r["npmi"] is not None else float("inf"),
     ))
     table = pd.DataFrame([{
-        "Tópico": f"T{r['number']}",
+        "Tópico": f"T{r['number']}" + (" · sin tópico" if r["is_outlier"] else ""),
         "Palabras": ", ".join(r["words"]),
         "Alertas": ", ".join(ALERTS[a][0] for a in r["alerts"]),
         "Mensajes": r["messages"],
@@ -698,12 +718,19 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
         )
 
     st.subheader("👯 Pares de tópicos más parecidos")
-    pairs = similar_pairs(results, rows)
-    if not pairs:
+    if "topic_similarity" not in results:
         st.info(
             "Salen de la evaluación **topic_similarity**. Calculala en la pestaña "
             "Calidad y aparecen acá cuando termine.",
             icon="⏳",
+        )
+        return
+    pairs = similar_pairs(results, rows)
+    if not pairs:
+        st.info(
+            "Ningún par de tópicos comparte palabras entre sus top 10: no hay tópicos "
+            "que se pisen.",
+            icon="✅",
         )
         return
     st.dataframe(
@@ -794,6 +821,10 @@ def _left_out(results: dict) -> str:
                  else len(skipped))
     if n_skipped:
         notes.append(f"{n_skipped} tópico(s) salteados")
+    # El grupo sin tópico, cuando el método lo mide pero no lo cuenta en el
+    # global (los que lo saltean ya lo listan en `skipped`).
+    if detail.get("outliers"):
+        notes.append("el grupo sin tópico, fuera del global")
     n_words = sum(len(words) for words in (detail.get("out_of_vocabulary") or {}).values())
     if n_words:
         notes.append(f"{n_words} palabra(s) fuera del vocabulario")
@@ -869,8 +900,8 @@ def setup_section(ficha: dict | None, err_ficha: str | None, run: dict | None,
         column_config={
             "Versión": st.column_config.NumberColumn(
                 width="small",
-                help="Versión del formato del resultado. Si difiere entre dos runs, sus "
-                     "números pueden no ser comparables."),
+                help="Versión del formato y del criterio del resultado. Si difiere entre dos "
+                     "runs, sus números pueden no ser comparables: recalculá el más viejo."),
             "Quedó afuera": st.column_config.Column(
                 help="Tópicos, palabras o mensajes que el método no pudo medir. El detalle "
                      "está en cada evaluación, en la pestaña Calidad."),
@@ -915,17 +946,17 @@ tab_quality, tab_charts, tab_topics, tab_setup, tab_guide, tab_compare = st.tabs
 
 with tab_quality:
     st.subheader("🌐 Resumen del run")
-    quality_summary(rows, results)
+    quality_summary(quality_rows, results)
     st.subheader("📏 Evaluaciones del run")
     evaluations_panel()
 
 with tab_charts:
-    scatter_section(rows)
+    scatter_section(quality_rows)
     st.divider()
     flow_section(evaluations, rows, run_key)
 
 with tab_topics:
-    topics_section(rows, results)
+    topics_section(quality_rows, results)
 
 with tab_setup:
     own_run = None if imported else next((r for r in model_runs if r["id_r"] == run_id), None)
