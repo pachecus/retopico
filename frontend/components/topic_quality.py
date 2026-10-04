@@ -317,6 +317,30 @@ def metric_colors(rows: list[dict], key: str) -> dict[str, str]:
     return colors
 
 
+def metric_legend(rows: list[dict], key: str) -> dict | None:
+    """Lo que hace falta para dibujar la leyenda de `metric_colors`: la escala
+    y qué valor de la métrica quedó en cada punta. None si ningún tópico
+    tiene valor.
+
+    Las puntas son los valores del primero y del último del ranking: el color
+    sale del puesto, así que entre medio no hay una escala lineal que marcar.
+    """
+    label, better = METRICS[key]
+    values = sorted(r[key] for r in rows if r.get(key) is not None)
+    if not values:
+        return None
+    if better == "low":
+        values.reverse()
+    return {
+        "label": label,
+        "colors": _SCALE_NEUTRAL if better is None else _SCALE_GOOD,
+        "ends": ("más bajo", "más alto") if better is None else ("peor", "mejor"),
+        "values": (values[0], values[-1]),
+        "missing": sum(1 for r in rows if r.get(key) is None),
+        "missing_color": TOPIC_COLOR,
+    }
+
+
 def _fmt(value, digits: int = 2) -> str:
     return "—" if value is None else f"{value:.{digits}f}"
 

@@ -45,7 +45,7 @@ from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
 from components.sidebar import render_sidebar
 from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
-    metric_colors, metric_summary, similar_pairs, topic_hover, topic_rows,
+    metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
 from components.ui import CSS_COMUN, ESTADOS_REACTIVABLES, badge_estado
 
@@ -490,6 +490,30 @@ def scatter_section(rows: list[dict]):
     )
 
 
+def _color_legend(legend: dict) -> str:
+    """La leyenda del color de los tópicos del Sankey: la escala como una
+    barra, con el valor de la métrica en cada punta."""
+    (start, end), (first, last) = legend["ends"], legend["values"]
+    swatch = "display:inline-block;height:10px;border-radius:5px;vertical-align:middle"
+    missing = ""
+    if legend["missing"]:
+        missing = (f'<span style="{swatch};width:10px;background:{legend["missing_color"]}"></span>'
+                   f'<span>sin dato ({legend["missing"]})</span>')
+    return (
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;'
+        'font-size:.85rem;color:#cbd5e1;margin:.25rem 0 .5rem">'
+        f'<span>Color de los tópicos: <b>{legend["label"]}</b></span>'
+        f'<span>{start} ({first:.3g})</span>'
+        f'<span style="{swatch};width:200px;'
+        f'background:linear-gradient(to right, {", ".join(legend["colors"])})"></span>'
+        f'<span>{end} ({last:.3g})</span>'
+        f'{missing}'
+        '<span style="color:#94a3b8">· según el puesto de cada tópico en el ranking, '
+        'no su valor</span>'
+        '</div>'
+    )
+
+
 def flow_section(evaluations: list[dict], rows: list[dict], run_key: str):
     st.subheader("🔀 Flujo de redes y foros a tópicos")
 
@@ -575,6 +599,16 @@ def flow_section(evaluations: list[dict], rows: list[dict], run_key: str):
         st.info("Con estos filtros no queda ningún flujo para mostrar.", icon="🔍")
         return
 
+    # Arriba del gráfico: con muchos tópicos el Sankey es alto, y una leyenda
+    # abajo no se ve sin bajar.
+    if color_by != NO_COLOR:
+        legend = metric_legend(rows, color_by)
+        if legend is None:
+            st.caption(f"Ningún tópico tiene {METRICS[color_by][0]}: quedan todos en gris. "
+                       "Calculá su evaluación en la pestaña Calidad.")
+        else:
+            st.markdown(_color_legend(legend), unsafe_allow_html=True)
+
     fig = go.Figure(go.Sankey(
         arrangement="snap",
         node=dict(
@@ -610,11 +644,6 @@ def flow_section(evaluations: list[dict], rows: list[dict], run_key: str):
     if topics is not None or filtered_networks:
         notes.append("Con filtros, el % del hover de cada flujo sigue siendo sobre todo lo que "
                      "sale de su origen, no sólo sobre lo visible.")
-    if color_by != NO_COLOR:
-        label, better = METRICS[color_by]
-        scale = ("naranja = más bajo, azul = más alto" if better is None
-                 else "rojo = peor, verde = mejor")
-        notes.append(f"Color según el puesto del tópico en {label} ({scale}; gris = sin dato).")
     st.caption(" ".join(notes))
 
 
