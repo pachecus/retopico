@@ -16,6 +16,7 @@ Las siguientes ramas están exentas de este formato:
 - `master`
 - `develop`
 - `experimentation`
+
 ### Tipos permitidos
  
 | Tipo | Uso |
