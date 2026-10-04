@@ -12,7 +12,7 @@ base (`from_db_steps`) es la única función que sabe leer filas del catálogo.
 ## API pública
 
 | Función | Firma | Uso |
-|---|---|---|
+| --- | --- | --- |
 | `apply` | `apply(text: str, steps: list[tuple[str, dict]]) -> str` | Aplica una lista ya resuelta de pasos, en orden, sobre un texto. |
 | `from_db_steps` | `from_db_steps(db_steps) -> list[tuple[str, dict]]` | Convierte filas de `crud.obtener_pipeline_con_pasos` (ordenadas por `order_ps`) a la lista que espera `apply`. |
 | `available` | `available() -> list[str]` | Claves de pasos registrados en código. Útil para un log o un chequeo de arranque. |
@@ -56,10 +56,10 @@ implementación si sólo cambió la configuración.
 ## Catálogo de pasos disponibles
 
 | Clave (`params_p.modulo`) | Qué hace | Parámetros |
-|---|---|---|
+| --- | --- | --- |
 | `identity` | No transforma el texto. Sirve de plantilla y para probar el encadenado. | Ninguno. |
 | `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis y puntuación; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
-| `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"` o `"english.txt"`. |
+| `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"`, `"english.txt"` o `"spanish_redes.txt"` (ver abajo). |
 | `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). `distancia` (sólo `"spellchecker"`, 1 o 2, default 2; con `"autocorrect"` se ignora): con 1 es unas 50 veces más rápido. No toca las etiquetas de `clean_noise` (tokens con `_`). |
 | `dictionary_filter` | Placeholder, todavía no implementado (se comporta como `identity`). | Ninguno por ahora. |
 | `lemmatize` | Lleva cada palabra a su forma de diccionario ("corriendo" -> "correr"). No toca las etiquetas de `clean_noise` (tokens con `_`). | `libreria` (obligatorio): `"simplemma"` (la única opción). `idioma` (default `"es"`). |
@@ -75,7 +75,7 @@ implementación si sólo cambió la configuración.
 ### `clean_noise` en detalle
 
 | Parámetro | Valores | Default | Qué hace |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `quitar_urls` | bool | `true` | Saca URLs (`http(s)://...`, `www...`). Con `false` las protege: salen intactas aunque se saque la puntuación. |
 | `quitar_menciones` | bool | `true` | Saca menciones `@usuario`. Con `false` las protege: conservan el `@` aunque se saque la puntuación. |
 | `quitar_puntuacion` | bool | `true` | Saca signos de puntuación (incluye los propios del español: `¿ ¡ « » " '` etc.). |
@@ -92,6 +92,45 @@ palabras del español a propósito: con `minusculas`, una etiqueta `FECHA`
 pasaba a ser `fecha` y se mezclaba con la palabra "fecha" escrita en el
 mensaje. Tampoco las modifican `quitar_puntuacion`, `minusculas` ni
 `lemmatize`.
+
+### `spanish_redes.txt`: stopwords propias de redes
+
+Complementa a `spanish.txt`, no lo reemplaza: va como un paso
+`delete_stopwords` más, después del de `spanish.txt`. Es un archivo aparte
+para no cambiar lo que ya hace el pipeline de bolsa de palabras: con la misma
+lista editada, los mensajes ya procesados quedarían con la vieja y los nuevos
+con la nueva, y no habría con qué comparar.
+
+Sale de las evaluaciones de los runs de BTM 31 a 34, donde estas palabras
+aparecían en el top de casi todos los tópicos sin decir nada de ninguno
+(`etq_num` en 46 de 50):
+
+- `etq_num`: la etiqueta de `clean_noise` para los números. Se etiqueta igual
+  (en vez de borrar los números en `clean_noise`) para que el pipeline de
+  bolsa de palabras siga siendo el mismo hasta este paso.
+- `mas` y `querer`: "mas" no estaba porque `spanish.txt` sólo tiene "más", y
+  "querer" porque `lemmatize` lleva "quiero", "quieren", etc. a esa forma.
+- La versión sin tilde de las palabras de `spanish.txt` que la tienen
+  ("tambien", "ahi", "despues", "segun"…): en redes casi no se escriben las
+  tildes. Se generan automáticamente, salvo "seria" y "expreso", que sin tilde
+  son otra palabra con significado ("una persona seria", "un expreso"), y
+  "aestarian", que sale de una errata de `spanish.txt` ("áestarían").
+
+Para regenerarla (desde `hardware/`):
+
+```python
+import unicodedata
+
+def sin_tilde(w):
+    sin = "".join(c for c in unicodedata.normalize("NFD", w)
+                  if unicodedata.category(c) != "Mn" or c == "̃")  # conserva la ñ
+    return unicodedata.normalize("NFC", sin)
+
+base = {l.strip() for l in open("spanish.txt", encoding="utf-8") if l.strip()}
+variantes = {sin_tilde(w) for w in base if " " not in w} - base
+palabras = sorted((variantes | {"etq_num", "mas", "querer"}) - {"seria", "expreso", "aestarian"})
+open("spanish_redes.txt", "w", encoding="utf-8").write("\n".join(palabras) + "\n")
+```
 
 > **Nota sobre `normalize_orthography` con `autocorrect`:** para idiomas que
 > no trae embebidos, esta librería descarga el diccionario la primera vez
@@ -122,7 +161,7 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 "sólo en el setup" lo descarga `processing_standalone/run.sh --setup`:
 
 | Paso / opción | Librería (versión probada) | Archivo | Python 3.11 | Internet | Notas para el cluster |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter` | librería estándar | — | ✅ | No | — |
 | `clean_noise` base, `hashtags_libreria: "camelcase"` | librería estándar | — | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
@@ -141,7 +180,7 @@ pipeline. Los tres corrieron en ClusterUY con `processing_standalone` el
 resultados ya están importados en la base.
 
 | Pipeline | `id_pp` | Modelos | Pasos |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1. Bolsa de palabras | 22 | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) |
 | 2. Embeddings | 21 | BERTopic | `clean_noise` → `expand_slang` |
 | 3. LLM | 23 | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
@@ -154,8 +193,9 @@ otros.
 - Cada bloque YAML de abajo sirve tal cual como `--config` de `run.sh` (la
   sección `run:` que agrega el export de la API es opcional: son metadatos).
 - **Los archivos de `hardware/` no viajan con `git pull`** (`.gitignore`
-  excluye esa carpeta): hay que subir a mano `jergas_es.csv`, `spanish.txt` y
-  `english.txt` al clon del cluster, por el puerto 10022. Sin ellos, los
+  excluye esa carpeta): hay que subir a mano `jergas_es.csv`, `spanish.txt`,
+  `english.txt` y `spanish_redes.txt` (si se usa) al clon del cluster, por el
+  puerto 10022. Sin ellos, los
   pipelines 1 y 2 cortan en la prueba de arranque (código 4) con
   `FileNotFoundError`.
 - Ninguno necesita internet, GPU ni las dependencias de LLM: alcanza con el
@@ -202,12 +242,14 @@ pipeline:
     archivo: spanish.txt
   - modulo: delete_stopwords
     archivo: english.txt
+  - modulo: delete_stopwords
+    archivo: spanish_redes.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
-|---|---|
+| --- | --- |
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `etq_fecha etq_hora jugar peñarol manya` |
 | `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha` |
 
@@ -247,12 +289,14 @@ pipeline:
     emoji_libreria: emoji
   - modulo: expand_slang
     archivo: jergas_es.csv
+  - modulo: delete_stopwords
+    archivo: spanish_redes.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
-|---|---|
+| --- | --- |
 | `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `El 20/09/2026 a las 14:30 juega Peñarol vamos todos Vamos Manya` |
 | `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas también` |
 
@@ -364,6 +408,17 @@ VALUES (
     'Saca stopwords en inglés según la lista de hardware/english.txt.',
     '1.0.0',
     '{"modulo": "delete_stopwords", "archivo": "english.txt"}'
+);
+
+-- delete_stopwords: stopwords propias de redes, usando
+-- hardware/spanish_redes.txt. Va después de la de español.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Eliminación de stopwords (redes)',
+    CURRENT_TIMESTAMP,
+    'Saca etq_num, mas, querer y la versión sin tilde de las stopwords en español, según hardware/spanish_redes.txt.',
+    '1.0.0',
+    '{"modulo": "delete_stopwords", "archivo": "spanish_redes.txt"}'
 );
 
 -- normalize_orthography: variante con pyspellchecker (sin dependencias externas).

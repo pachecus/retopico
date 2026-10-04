@@ -60,7 +60,7 @@ def source_flow(data: EvaluationInput, params: dict) -> dict:
     per_topic = {}
     for id_dt, topic in by_topic.items():
         per_topic[id_dt] = {
-            "words": data.topics.get(id_dt, []),
+            "words": data.topics[id_dt].words if id_dt in data.topics else [],
             "messages": sum(topic["sources"].values()),
             "per_source": dict(topic["sources"]),
             "per_forum": dict(topic["forums"]),

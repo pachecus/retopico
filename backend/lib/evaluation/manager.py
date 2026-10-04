@@ -4,10 +4,10 @@ Gestor de evaluaciones: busca el método, lo corre y le da forma al resultado.
 Es lo único que el orquestador llama de esta librería. No toca la base: recibe
 un `EvaluationInput` ya armado y devuelve el dict que va a `results_ev`.
 
-Forma de `results_ev` (versión 1):
+Forma de `results_ev` (versión 2):
 
     {
-      "version": 1,
+      "version": 2,
       "method": "topic_diversity",
       "params": {"top_n": 10},
       "date": "2026-09-25T14:30:00-03:00",
@@ -27,8 +27,13 @@ from datetime import datetime
 from .input import EvaluationInput
 from .methods import get
 
-# Se sube cuando cambie la forma del sobre, para poder leer lo ya guardado.
-RESULTS_VERSION = 1
+# Se sube cuando cambia la forma del sobre o el criterio con que se calcula,
+# para poder leer lo ya guardado y saber qué resultados son comparables.
+# 2: textos y palabras se comparan en minúsculas, y el grupo sin tópico queda
+#    afuera de los valores globales. Un resultado en versión 1 de un run con
+#    mayúsculas en sus textos (BERTopic) o con grupo sin tópico no es
+#    comparable con uno en versión 2: hay que recalcularlo.
+RESULTS_VERSION = 2
 
 
 class InvalidResult(ValueError):

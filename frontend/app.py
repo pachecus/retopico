@@ -254,6 +254,9 @@ else:
             "fecha": str(run.get("date_r") or "").replace("T", " ")[:16],
             "tópicos": diversity.get("topics") or run.get("topic_qtty_r"),
             "diversidad": diversity.get("value"),
+            "npmi": results.get("coherence_npmi", {}).get("value"),
+            "c_v": results.get("coherence_cv", {}).get("value"),
+            "lift": results.get("assignment_coverage", {}).get("value"),
             "mensajes": flow.get("messages"),
         })
     df = pd.DataFrame(rows).sort_values("id_r", ascending=False)
@@ -276,6 +279,14 @@ else:
         column_config={
             "id_r": st.column_config.NumberColumn("#", width="small"),
             "diversidad": st.column_config.NumberColumn(format="%.3f"),
+            "npmi": st.column_config.NumberColumn(
+                "NPMI", format="%.3f",
+                help="coherence_npmi: de -1 a 1, 0 = azar. Se lee junto con la diversidad."),
+            "c_v": st.column_config.NumberColumn(
+                "C_V", format="%.3f", help="coherence_cv: de 0 a 1."),
+            "lift": st.column_config.NumberColumn(
+                "lift", format="%.2f",
+                help="assignment_coverage: cobertura de los mensajes por su tópico contra el azar (1)."),
             "mensajes": st.column_config.NumberColumn(format="%d"),
             "tópicos": st.column_config.NumberColumn(format="%d"),
         },
