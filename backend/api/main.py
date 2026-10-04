@@ -192,17 +192,14 @@ class EvaluationCreate(BaseModel):
     id_em: int
 
 
-# Los modelos entrenados del orquestador de procesamiento (montados desde su
-# carpeta modelos/, ver docker-compose.yml).
+# La carpeta modelos/ del orquestador (ver docker-compose.yml).
 MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
 
 
 def _modelo_en_pc(id_mi: int) -> Optional[Path]:
-    """El modelo entrenado de una instancia en esta PC, donde lo deja el
-    orquestador local (`ruta_artefacto` de lib.nlp_processor): `modelo_{id_mi}.pkl`,
-    o la carpeta `modelo_{id_mi}` en BERTopic. Se buscan las dos formas en vez de
-    preguntarle la extensión a la clase: esta imagen no tiene las dependencias de
-    los modelos."""
+    """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
+    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
+    dependencias de los modelos para preguntarle la extensión a la clase."""
     for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
         if ruta.exists():
             return ruta
@@ -210,8 +207,7 @@ def _modelo_en_pc(id_mi: int) -> Optional[Path]:
 
 
 def _archivo_modelo_en_pc(id_mi: Optional[int]) -> Optional[str]:
-    """Con qué nombre se baja el modelo de la instancia (una carpeta va
-    comprimida), o None si no está en esta PC."""
+    """Con qué nombre se baja (una carpeta va comprimida); None si no está."""
     ruta = _modelo_en_pc(id_mi) if id_mi is not None else None
     if ruta is None:
         return None
@@ -219,8 +215,7 @@ def _archivo_modelo_en_pc(id_mi: Optional[int]) -> Optional[str]:
 
 
 def _entrenamiento_de_inferencia(run, mi) -> dict:
-    """`run_entrenamiento` y `entrenamiento_en_cluster` de una corrida de
-    inferencia; None en las demás."""
+    """Qué corrida entrenó la instancia y si fue en el cluster; None si no es inferencia."""
     entrenamiento = mi.training_run_1 if mi is not None and not run.is_training_r else None
     return {
         "run_entrenamiento": entrenamiento.id_r if entrenamiento else None,
@@ -250,11 +245,7 @@ def _run_a_dict(run) -> dict:
         "params_r": run.params_r,
         "status_r": run.status_r,
         "is_training_r": run.is_training_r,
-        # Para una inferencia: qué corrida entrenó la instancia y si fue en el
-        # cluster, que es donde el panel de comandos va a buscar su modelo.
         **_entrenamiento_de_inferencia(run, mi),
-        # El modelo entrenado de la instancia, si está en esta PC: para llevarlo al
-        # cluster, o para saber que no hace falta traerlo de allá.
         "modelo_en_pc": _archivo_modelo_en_pc(run.id_mi),
         # Implícito: sin instancia, es sólo preprocesamiento.
         "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
@@ -468,11 +459,8 @@ def listar_model_instances(db: Session = Depends(get_db)):
 
 @app.get("/model-instances/{id_mi}/modelo-entrenado")
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
-    """
-    El modelo entrenado de una instancia que está en esta PC, para llevarlo al
-    cluster e inferir allá (`cluster/lanzar.sh` lo busca en `~/proyect/input/`).
-    El `.pkl` va tal cual; la carpeta de BERTopic, comprimida.
-    """
+    """El modelo entrenado de la instancia, para inferir con él en el cluster. La
+    carpeta de BERTopic va comprimida."""
     if db.get(ModelInstance, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)
@@ -1564,11 +1552,8 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
 
 
 def _cobertura_de_run(db: Session, run) -> dict:
-    """Cuántos mensajes del scope de la corrida ya tienen versión para su
-    pipeline, con `crud.cobertura_preprocesamiento` sobre el mismo scope que el
-    CSV de export. `completo` exige al menos un mensaje: sobre un scope vacío no
-    hay nada "ya procesado", y tratarlo como completo mandaría al cluster un
-    modelo sin textos."""
+    """Cuántos mensajes de la corrida ya están preprocesados con su pipeline.
+    `completo` exige al menos uno: si no, iría al cluster un modelo sin textos."""
     fecha_inicio, fecha_fin = _fechas_de_run(run)
     cobertura = crud.cobertura_preprocesamiento(
         db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
@@ -1586,13 +1571,9 @@ def _cobertura_de_run(db: Session, run) -> dict:
 @app.get("/runs/{id_r}/cobertura")
 def cobertura_run(id_r: int, db: Session = Depends(get_db)):
     """
-    Cuántos mensajes de la corrida ya están preprocesados con su pipeline. Lo usa
-    el frontend para saber qué llevar al cluster: con `completo`, los textos
-    limpios (`/exportar/textos`) y directo al modelo; si no, los mensajes crudos
-    (`/exportar/csv`) para preprocesar allá.
-
-    Cuenta sobre todo el scope de la corrida, así que en rangos grandes tarda:
-    conviene pedirlo a demanda y no en cada refresco.
+    Para saber qué llevar al cluster: con `completo`, los textos limpios; si no,
+    los mensajes crudos para preprocesar allá. En rangos grandes tarda: pedirlo a
+    demanda, no en cada refresco.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1683,8 +1664,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
             "params": mi.params_mi or {},
         }
         if not run.is_training_r:
-            # Para inferir hace falta el modelo que dejó la corrida que entrenó la
-            # instancia: `cluster/lanzar.sh` lo busca en la salida de esa corrida.
+            # Para que `cluster/lanzar.sh` encuentre el modelo con el que se infiere.
             entrenamiento = mi.training_run_1
             if entrenamiento is None:
                 raise HTTPException(
@@ -1737,21 +1717,12 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 @app.post("/runs/{id_r}/importar")
 async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
-    Recibe el CSV que devuelve `orchestrators/processing_standalone` (mismas
-    columnas del CSV de entrada + `mensaje_procesado`), hace upsert en
-    `message_versions` contra `run.id_pp` vía
-    `crud.guardar_versiones_mensajes`. Si la corrida es de sólo
-    preprocesamiento, la cierra en FINISHED.
+    Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y
+    `mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.
 
-    Sólo cubre preprocesamiento: el resultado de un MODELO se importa con
-    `POST /runs/{id_r}/importar/modelo`.
-
-    Para una corrida de sólo preprocesamiento, "importado" y "terminado" son
-    lo mismo, así que se cierra sola. Una con modelo no: el preprocesamiento es
-    la primera mitad (en el cluster corren encadenados) y quien la cierra es el
-    import del modelo, que además la exige en INTERRUPTED. Cerrarla acá
-    bloquearía ese import. Por eso el estado no se toca, y el orden de los dos
-    imports da igual.
+    Solo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el
+    import del .zip, que la exige en INTERRUPTED: por eso acá no se toca, y el
+    orden de los dos imports da igual.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1806,8 +1777,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         con_modelo = run.id_mi is not None
         estado = run.status_r if con_modelo else "FINISHED"
         if not con_modelo:
-            # El CSV no dice cuándo corrió: queda la hora del import. En una
-            # corrida con modelo la fecha la pone el import del .zip.
+            # El CSV no dice cuándo corrió: queda la hora del import.
             crud.registrar_ejecucion_cluster(db, id_r)
             crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
@@ -1831,16 +1801,11 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 @app.get("/runs/{id_r}/exportar/textos")
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
-    CSV `id_m,mensaje_procesado` con los textos que ya limpió el pipeline de la
-    corrida, sobre el mismo scope que usaría el orquestador
-    (`crud.mensajes_limpios_para_run`). Es la entrada de
-    `orchestrators/modeling_standalone` cuando el preprocesamiento ya se hizo en la
-    base y no hace falta repetirlo en el cluster.
+    CSV `id_m,mensaje_procesado` con los textos ya limpios de la corrida: la
+    entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
 
-    Se niega (409) si el preprocesamiento de la corrida no está completo: el
-    modelo correría en silencio sobre una parte de los mensajes. En ese caso
-    va al cluster el CSV de mensajes crudos, y allá corren preprocesamiento y
-    modelo encadenados.
+    409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
+    de los mensajes. Ahí va el CSV crudo y el cluster preprocesa.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1891,9 +1856,8 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
 
 
 def _inicio_del_manifiesto(manifiesto: dict) -> Optional[datetime]:
-    """Cuándo arrancó el modelo en el cluster, según el manifiesto (`inicio`,
-    ISO). None si no está o no se entiende: un dato de trazabilidad roto no
-    tiene por qué frenar el import."""
+    """Cuándo arrancó el modelo en el cluster. None si el manifiesto no lo dice: no
+    frena el import."""
     try:
         return datetime.fromisoformat(manifiesto["inicio"])
     except (KeyError, TypeError, ValueError):
@@ -1933,15 +1897,11 @@ def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
 @app.post("/runs/{id_r}/importar/modelo-entrenado")
 def importar_modelo_entrenado(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
-    Trae a esta PC el modelo que entrenó en el cluster una corrida de
-    entrenamiento: el `run_<ID>_modelo_entrenado.zip` que deja
-    `cluster/modelo.sbatch` (el manifiesto más `modelo.pkl` o la carpeta
-    `modelo/`). Lo guarda donde lo busca el orquestador local
-    (`modelo_{id_mi}.pkl` o `modelo_{id_mi}/`), así las inferencias de la
-    instancia pueden correr acá. Si ya había uno, lo reemplaza.
+    Trae a esta PC el modelo que entrenó la corrida en el cluster
+    (`run_<ID>_modelo_entrenado.zip`) y lo deja donde lo busca el orquestador
+    local, reemplazando el que hubiera.
 
-    Es `def` y no `async def`: copiar un modelo grande no tiene por qué frenar
-    al resto de la API.
+    `def` y no `async def`: copiar un modelo grande no frena al resto de la API.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1990,15 +1950,15 @@ def importar_modelo_entrenado(id_r: int, archivo: UploadFile = File(...), db: Se
             temporal = Path(tmp) / "modelo"
             for nombre in internos:
                 relativo = Path(nombre).relative_to("modelo")
-                # Nada que se salga de la carpeta (rutas con .. o absolutas).
+                # Que nada se escriba fuera de la carpeta.
                 if relativo.is_absolute() or ".." in relativo.parts:
                     raise HTTPException(status_code=400, detail=f"Ruta inválida en el zip: {nombre}")
                 (temporal / relativo).parent.mkdir(parents=True, exist_ok=True)
                 (temporal / relativo).write_bytes(zf.read(nombre))
             destino = MODELOS_DIR / f"modelo_{run.id_mi}"
 
-        # Primero se arma entero al lado y después se reemplaza: un import cortado
-        # a la mitad no deja un modelo roto donde lo busca el orquestador.
+        # Se arma al lado y después se reemplaza: un import cortado no deja un
+        # modelo roto donde lo busca el orquestador.
         MODELOS_DIR.mkdir(parents=True, exist_ok=True)
         nuevo = destino.with_name(destino.name + ".nuevo")
         if nuevo.is_dir():

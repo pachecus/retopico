@@ -1,22 +1,9 @@
 #!/bin/bash
-# Corre el modelo de tópicos (BTM o BERTopic) de una corrida exportada desde el
-# frontend, con modeling_standalone, y deja el .zip para importar. Normalmente
-# lo lanza lanzar.sh; a mano:
-#   sbatch modelo.sbatch <ID> [CSV de entrada] [modelo entrenado]
-#
-#   Entrada: ~/proyect/input/run_<ID>_textos.csv (o el CSV que se pase, como la
-#            salida del preprocesamiento cuando van encadenados; vacío = el de
-#            textos) y run_<ID>_config.yaml. En una inferencia, además, el
-#            modelo que se usa: lo busca lanzar.sh en la salida de la corrida
-#            que entrenó la instancia, o en input/ si se subió desde una PC
-#            (comprimido, si es una carpeta de BERTopic).
-#   Salida:  ~/proyect/output/run_<ID>_modelo/ y run_<ID>_modelo.zip, el que se
-#            importa. En un entrenamiento, además, run_<ID>_modelo_entrenado.zip:
-#            el modelo, para traerlo a una PC e inferir allá.
-#
-# Los recursos alcanzan para un rango de semanas. Para una corrida más grande
-# se pisan al lanzar, sin editar esto:
-#   sbatch --time=12:00:00 --mem=32768 modelo.sbatch <ID>
+# Corre el modelo de una corrida exportada desde el frontend. Lo lanza lanzar.sh.
+#   sbatch modelo.sbatch <ID> [CSV de entrada] [modelo entrenado, si infiere]
+#   Salida: ~/proyect/output/run_<ID>_modelo.zip, para importar, y si entrena,
+#           run_<ID>_modelo_entrenado.zip, para llevar el modelo a una PC.
+# Para más recursos, sin editar esto: sbatch --time=12:00:00 --mem=32768 modelo.sbatch <ID>
 #SBATCH --job-name=modelo
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -31,7 +18,7 @@ source /etc/profile.d/modules.sh
 
 ID="${1:?falta el ID de la corrida: sbatch modelo.sbatch <ID> [CSV de entrada] [modelo entrenado]}"
 PROYECTO="${HOME}/proyect"
-# Ver el mismo comentario en preprocesar.sbatch.
+# Ver preprocesar.sbatch.
 REPO="${REPO_DIR:-${PROYECTO}/uy-social-topic-modeling}"
 
 ENTRADA="${2:-${PROYECTO}/input/run_${ID}_textos.csv}"
@@ -45,8 +32,7 @@ export SINGULARITY_IMAGE="${PROYECTO}/python311.sif"
 INFERENCIA=()
 if [[ -n "${MODELO_ENTRENADO}" ]]; then
     if [[ "${MODELO_ENTRENADO}" == *.zip ]]; then
-        # Una carpeta de BERTopic subida desde una PC viene comprimida, con la
-        # carpeta adentro (modelo_<instancia>/): se descomprime al lado.
+        # Una carpeta de BERTopic subida desde una PC llega comprimida.
         rm -rf "${MODELO_ENTRENADO%.zip}"
         singularity exec "${SINGULARITY_IMAGE}" python3 -m zipfile \
             -e "${MODELO_ENTRENADO}" "$(dirname "${MODELO_ENTRENADO}")"
@@ -54,16 +40,13 @@ if [[ -n "${MODELO_ENTRENADO}" ]]; then
     fi
     INFERENCIA=(--modelo-entrenado "${MODELO_ENTRENADO}")
 fi
-# El modelo de embeddings ya está bajado en el caché: los nodos no siempre
-# tienen salida a internet.
+# Los nodos no siempre tienen red: el modelo de embeddings ya está en el caché.
 export HF_HOME="${PROYECTO}/hf_cache" HF_HUB_OFFLINE=1
 export LOGS_DIR="${PROYECTO}/logs"
 
 echo "=== corrida ${ID}: modelo sobre ${ENTRADA} | nodo $(hostname)"
-# Embeddings en /scratch, el disco local del nodo. --sobrescribir porque
-# relanzar el mismo ID es rehacer el modelo, no sumarle a uno anterior.
-# ${a[@]+"${a[@]}"} y no "${a[@]}": con set -u, el bash 4.2 del cluster trata
-# un array vacío como variable sin definir.
+# --sobrescribir: relanzar rehace el modelo. ${a[@]+"${a[@]}"} porque con set -u
+# el bash 4.2 del cluster falla con un array vacío.
 bash "${REPO}/backend/orchestrators/modeling_standalone/run.sh" \
     --input "${ENTRADA}" \
     --config "${PROYECTO}/input/run_${ID}_config.yaml" \
@@ -72,17 +55,14 @@ bash "${REPO}/backend/orchestrators/modeling_standalone/run.sh" \
     --sobrescribir \
     ${INFERENCIA[@]+"${INFERENCIA[@]}"}
 
-# Solo los tres archivos que lee el importador: el modelo entrenado y los
-# embeddings pesan y no hacen falta para importar.
+# Solo lo que lee el importador: el modelo y los embeddings pesan.
 rm -f "${ZIP}"
 cd "${SALIDA}"
 singularity exec "${SINGULARITY_IMAGE}" python3 -m zipfile \
     -c "${ZIP}" manifest.json topics.json assignments.csv
 echo "=== listo para importar: ${ZIP}"
 
-# Un entrenamiento deja además el modelo aparte (modelo.pkl, o la carpeta modelo/
-# de BERTopic), con el manifiesto para que la API sepa de qué corrida es: solo
-# hace falta si se va a inferir con esta instancia en una PC.
+# Si entrenó, el modelo aparte (con el manifiesto, que dice de qué corrida es).
 if [[ -z "${MODELO_ENTRENADO}" ]]; then
     ENTRENADO="modelo.pkl"
     [[ -d modelo ]] && ENTRENADO="modelo"

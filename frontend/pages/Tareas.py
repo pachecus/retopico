@@ -52,11 +52,8 @@ ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
 
 
 def run_actions(run: dict, params: dict) -> None:
-    """Botones de una tarjeta de la cola, según el estado del run.
-
-    Se acomodan de izquierda a derecha según cuáles apliquen, así no quedan
-    huecos en la fila.
-    """
+    """Botones de una tarjeta de la cola, según el estado del run. Se acomodan de
+    izquierda a derecha, sin huecos."""
     id_r = run["id_r"]
     state = run["status_r"]
     cols = iter(st.columns(4))
@@ -72,8 +69,8 @@ def run_actions(run: dict, params: dict) -> None:
             else:
                 st.rerun()
 
-    # Una tarea del cluster espera su resultado en INTERRUPTED: "reintentarla" la
-    # mandaría a correr en local. Si hace falta, se duplica sin la marca.
+    # En una del cluster, INTERRUPTED es "esperando el resultado": reintentarla la
+    # mandaría a correr en local.
     if state in ("ERROR", "INTERRUPTED") and not params.get("cluster"):
         if next(cols).button(
             "🔁 Reintentar", key=f"retry_{id_r}", use_container_width=True,
@@ -500,8 +497,6 @@ with tab_nueva:
                     is_training_r = True
                 else:
                     st.info("💡 Esta instancia ya fue entrenada. Se generará un Run de Inferencia.")
-                    # Dónde está su modelo: define qué paso extra hace falta según
-                    # dónde se corra la inferencia.
                     entreno = inst_obj.get("run_entrenamiento")
                     if inst_obj.get("modelo_en_pc"):
                         st.caption(

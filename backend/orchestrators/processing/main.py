@@ -116,8 +116,7 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
 
     entrenamiento = mi.training_run_1
     if not run.is_training_r and not ruta.exists() and entrenamiento and crud.es_run_de_cluster(entrenamiento):
-        # El import del resultado no trae el modelo entrenado (pesa y no hace falta
-        # para los tópicos): se trae aparte, desde la tarjeta de esa tarea.
+        # El import del resultado no trae el modelo: se trae aparte.
         raise FileNotFoundError(
             f"La instancia {run.id_mi} se entrenó en el cluster (tarea "
             f"{entrenamiento.id_r}) y su modelo no está acá. Traelo desde la tarjeta de "

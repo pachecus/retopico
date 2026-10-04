@@ -20,8 +20,7 @@ _COLOR_ESTADO = {
     "FINISHED":    ("#065f46", "#6ee7b7"),
     "INTERRUPTED": ("#7c2d12", "#fdba74"),
     "ERROR":       ("#7f1d1d", "#fca5a5"),
-    # No es un estado de la base: una tarea del cluster esperando su resultado
-    # (INTERRUPTED en la base). Ver components/cluster.py.
+    # No es un estado de la base: ver ESTADO_EN_CLUSTER en components/cluster.py.
     "EN EL CLUSTER": ("#3b2a5e", "#c4b5fd"),
 }
 
@@ -45,7 +44,7 @@ p, label, span { color: #cbd5e1; }
     margin-bottom:.8rem;
 }
 .tarjeta h4 { color:#60a5fa; margin:0 0 .4rem; }
-/* El ID de la tarea: es el que aparece en los archivos y comandos del cluster. */
+/* El ID que usan los archivos y comandos del cluster. */
 .tarjeta h4 .id-tarea { color:#94a3b8; font-weight:500; margin-right:.4rem; }
 .tarjeta p  { color:#94a3b8; font-size:.85rem; margin:0; }
 

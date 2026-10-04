@@ -1,12 +1,8 @@
 """
-Componente: la sección "Correr en el cluster" de una tarea, como un solo
-recorrido en orden. Bajar los archivos, los comandos para subirlos, lanzar y
-traer los resultados, e importarlos, cada paso con su acción adentro. El
-recorrido completo está en backend/orchestrators/cluster/README.md.
+Componente: la sección "Correr en el cluster" de una tarea, paso a paso y con la
+acción de cada uno adentro. Ver backend/orchestrators/cluster/README.md.
 
-El usuario y la carpeta de descargas salen del .env (CLUSTER_USUARIO y
-CLUSTER_CARPETA_LOCAL, ver .env.example) porque son de cada uno. El host, el
-puerto y las rutas del cluster son los mismos para todos.
+El usuario y la carpeta de descargas salen del .env; el resto es igual para todos.
 """
 
 import os
@@ -17,11 +13,10 @@ import streamlit as st
 from components.api import API_PUBLICA, fetch, subir_archivo
 
 HOST_SSH = "login.cluster.uy"
-# El scp entra por otro host y otro puerto que el ssh: así lo pide el cluster.
+# El scp usa otro host y otro puerto que el ssh.
 HOST_SCP = "cluster.uy"
 PUERTO_SCP = 10022
-# Las rutas del estándar (ver el README de processing_standalone): relativas al
-# HOME, que es donde arranca scp del lado del cluster.
+# Relativas al HOME del cluster.
 REMOTO_INPUT = "proyect/input/"
 REMOTO_OUTPUT = "proyect/output/"
 LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh"
@@ -29,27 +24,26 @@ LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanza
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
 
-# Etiqueta de estado de una tarea del cluster que espera su resultado. En la base
-# está en INTERRUPTED (así el orquestador local no la toma y el import la acepta),
-# pero en pantalla eso se lee como "se cortó".
+# Una tarea del cluster esperando su resultado: en la base es INTERRUPTED, que en
+# pantalla se lee como "se cortó".
 ESTADO_EN_CLUSTER = "EN EL CLUSTER"
 
 
 @dataclass
 class Paso:
     titulo: str
-    donde: str | None = None  # EN_PC, EN_CLUSTER o None si no es un comando
+    donde: str | None = None  # EN_PC o EN_CLUSTER
     comando: str | None = None
     lenguaje: str = "bash"
     nota: str | None = None
-    # (nombre del archivo, endpoint de la API que lo exporta)
+    # (archivo, endpoint que lo exporta)
     descargas: list[tuple[str, str]] = field(default_factory=list)
-    # (sufijo, etiqueta, extensión, endpoint de la API que lo importa, ayuda)
+    # (sufijo, archivo, extensión, endpoint que lo importa, ayuda)
     importar: list[tuple[str, str, str, str, str]] = field(default_factory=list)
 
 
 def espera_en_cluster(run: dict) -> bool:
-    """Si la tarea es del cluster y está esperando que se importe su resultado."""
+    """Tarea del cluster esperando que se importe su resultado."""
     return bool((run.get("params_r") or {}).get("cluster")) and run["status_r"] == "INTERRUPTED"
 
 
@@ -58,15 +52,13 @@ def usuario_cluster() -> str:
 
 
 def carpeta_local() -> str:
-    # Sin la barra final: en PowerShell, una ruta entre comillas que termina en
-    # barra escapa la comilla de cierre al pasarle el argumento a scp.
+    # Sin barra final: en PowerShell, una barra antes de la comilla la escapa.
     return os.getenv("CLUSTER_CARPETA_LOCAL", "").strip().rstrip("\\/")
 
 
 def _local(carpeta: str, archivo: str | None = None) -> str:
-    """Una ruta de tu PC para scp. Entre comillas, por si la carpeta tiene
-    espacios. Sin carpeta configurada, el archivo a secas (o `.` como destino):
-    el comando se corre parado en la carpeta de descargas."""
+    """Ruta local para scp, entre comillas por si hay espacios. Sin carpeta, el
+    nombre a secas: se corre parado en la carpeta de descargas."""
     if not carpeta:
         return archivo or "."
     return f'"{carpeta}\\{archivo}"' if archivo else f'"{carpeta}"'
@@ -75,19 +67,13 @@ def _local(carpeta: str, archivo: str | None = None) -> str:
 def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carpeta: str,
                 entrenamiento: int | None = None, csv_importado: bool = False,
                 modelo_a_subir: tuple[str, int] | None = None) -> list[Paso]:
-    """Los pasos para correr la tarea en el cluster.
+    """Los pasos de la tarea. Qué jobs se lanzan lo decide `lanzar.sh`: acá solo
+    importa qué archivos van y vuelven.
 
-    `preprocesa` dice si el cluster tiene que preprocesar (la base no tiene
-    todo preprocesado): ahí va el CSV de mensajes crudos y vuelve el procesado.
-    Si no, va el de textos limpios y corre solo el modelo. El que decide qué
-    jobs lanzar es `lanzar.sh`, mirando la configuración; estos pasos solo
-    tienen que mandarle los archivos que corresponden y traer los que deja.
-
-    `entrenamiento` es la tarea que entrenó la instancia, si esta es una
-    inferencia. Si se entrenó en el cluster, su modelo sigue allá; si se entrenó
-    en esta PC, `modelo_a_subir` es `(archivo, id_mi)`: el modelo se baja con los
-    otros archivos y se sube a input/, donde lo busca `lanzar.sh`.
-    `csv_importado` saca del último paso el CSV procesado que ya se importó.
+    - `preprocesa`: va el CSV crudo y vuelve el procesado; si no, va el de textos.
+    - `entrenamiento`: la tarea que entrenó la instancia, si es una inferencia.
+    - `modelo_a_subir`: `(archivo, id_mi)`, si ese modelo está en esta PC.
+    - `csv_importado`: saca del último paso el CSV que ya se importó.
     """
     if preprocesa:
         csv, endpoint_csv = f"run_{id_r}_mensajes.csv", f"/runs/{id_r}/exportar/csv"
@@ -200,13 +186,8 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
 
 
 def mostrar_aviso(clave: str) -> None:
-    """Muestra el aviso guardado en `st.session_state[clave]`, si hay.
-
-    La cola corre adentro de un fragment que se refresca solo cada pocos
-    segundos: un `st.error` suelto dura hasta ese refresco y no se llega a leer.
-    Guardado en sesión, queda hasta la próxima acción. El valor es
-    `(tipo, texto)`, con tipo "error" o "success".
-    """
+    """Muestra el aviso `(tipo, texto)` guardado en la sesión. Va guardado porque la
+    cola se refresca sola y borraría un `st.error` suelto antes de leerlo."""
     aviso = st.session_state.get(clave)
     if aviso:
         tipo, texto = aviso
@@ -222,13 +203,12 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
         with st.spinner("Importando..."):
             resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
         if err:
-            # Sin rerun: el aviso se muestra acá abajo en esta misma pasada.
+            # Sin rerun, así el aviso se ve ya.
             st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("error", err)
         else:
             st.session_state.pop(f"aviso_import_{sufijo}_{id_r}", None)
             if resultado.get("status_r") == "FINISHED":
-                # La tarea deja esta sección (y, con "Ocultar terminadas", la cola):
-                # el aviso va arriba de todo.
+                # La tarea sale de esta sección, y quizás de la cola: el aviso va arriba.
                 st.session_state["aviso_cola"] = (
                     "success", f"✅ Tarea #{id_r}: {resultado['mensaje']}"
                 )
@@ -329,8 +309,7 @@ def render_cluster(run: dict) -> None:
 
 
 def necesita_traer_modelo(run: dict) -> bool:
-    """Una tarea de entrenamiento que corrió en el cluster y cuyo modelo no está
-    en esta PC: para inferir acá con su instancia, hay que traerlo."""
+    """Entrenamiento hecho en el cluster cuyo modelo no está en esta PC."""
     return (
         bool((run.get("params_r") or {}).get("cluster"))
         and run["tipo"] == "modelo"
@@ -341,7 +320,6 @@ def necesita_traer_modelo(run: dict) -> bool:
 
 
 def render_traer_modelo(run: dict) -> None:
-    """Cómo traer a esta PC el modelo que entrenó la tarea en el cluster."""
     id_r = run["id_r"]
     archivo = f"run_{id_r}_modelo_entrenado.zip"
     st.caption(

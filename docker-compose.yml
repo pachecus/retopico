@@ -47,9 +47,8 @@ services:
       - ./backend/lib:/app/lib
       # Sólo lectura: la API sirve los logs al frontend, no los escribe.
       - logs:/app/logs:ro
-      # Los modelos entrenados del orquestador de procesamiento: la API sirve los
-      # de acá para llevarlos al cluster, y guarda los que se traen de allá. En
-      # /modelos y no adentro de /app, que es el bind-mount de backend/api.
+      # Los modelos entrenados del orquestador, para llevarlos al cluster y guardar
+      # los que vienen de allá. Fuera de /app, que es el bind-mount de backend/api.
       - ./backend/orchestrators/processing/modelos:/modelos
     container_name: api
     restart: unless-stopped
@@ -134,9 +133,8 @@ services:
       - ./backend/orchestrators/processing:/app
       - ./backend/lib:/app/lib
       - logs:/app/logs
-      # Modelos de HuggingFace que bajan el modelo de tópicos LLM y el de
-      # embeddings de BERTopic (ver HF_HOME en el Dockerfile): así no se
-      # re-descargan en cada rebuild ni al recrear el contenedor.
+      # Modelos de HuggingFace (el LLM y los embeddings de BERTopic, ver HF_HOME en
+      # el Dockerfile), para no bajarlos de nuevo en cada rebuild.
       - modelos_cache:/cache
     environment:
       DB_USER: ${DB_USER:?falta DB_USER en el .env}
@@ -165,8 +163,7 @@ services:
     environment:
       API_BASE_URL: http://api:8404
       TZ: America/Montevideo
-      # Para armar los comandos del cluster en la tarjeta de cada tarea (ver
-      # .env.example). Sin `:?`: sin el usuario, la tarjeta avisa que falta.
+      # Para los comandos del cluster (ver .env.example). Opcionales.
       CLUSTER_USUARIO: ${CLUSTER_USUARIO:-}
       CLUSTER_CARPETA_LOCAL: ${CLUSTER_CARPETA_LOCAL:-}
     ports:
@@ -181,7 +178,6 @@ volumes:
   # servirlos al frontend. Es la única forma que tienen de compartir archivos:
   # son contenedores distintos con filesystems separados.
   logs:
-  # Caché de modelos de HuggingFace (modelo de tópicos LLM y embeddings de
-  # BERTopic). Se puede borrar
+  # Caché de modelos de HuggingFace (LLM y embeddings de BERTopic). Se puede borrar
   # sin perder nada: se vuelven a bajar la próxima vez que se usen.
   modelos_cache:
