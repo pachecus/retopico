@@ -130,6 +130,10 @@ Si SLURM corta el job (tiempo límite o `scancel`), `run.sh` atrapa el
 143 antes de que SLURM lo mate del todo. Todo esto es best effort: si el nodo
 no puede mandar correo, queda un aviso en el log de SLURM y la corrida sigue.
 
+El envío (armar el mensaje, `sendmail`, el log de SLURM adjunto) está en
+`../cluster/correo.sh`, compartido con el ejecutor de modelos: `run.sh` lo carga
+y arma el cuerpo de cada correo.
+
 > **Por qué `sendmail` y no `mail`:** el `mail` del cluster (heirloom mailx
 > 12.5) le pasa el mensaje a `sendmail` y vuelve sin esperar la entrega. Con
 > el correo de fin, el job terminaba en ese mismo segundo, SLURM mataba los
