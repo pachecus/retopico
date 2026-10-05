@@ -22,7 +22,9 @@ from components.cluster import (
     espera_en_cluster,
     mostrar_aviso,
     necesita_traer_modelo,
+    puede_faltar_preprocesamiento,
     render_cluster,
+    render_rescate_preprocesamiento,
     render_traer_modelo,
 )
 from components.language import (
@@ -274,6 +276,9 @@ with tab_cola:
             elif necesita_traer_modelo(run):
                 with st.expander("🧠 Traer el modelo entrenado a tu PC"):
                     render_traer_modelo(run)
+            if puede_faltar_preprocesamiento(run):
+                with st.expander("📝 Importar el preprocesamiento"):
+                    render_rescate_preprocesamiento(run)
 
     panel_cola()
 

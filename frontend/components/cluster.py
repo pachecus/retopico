@@ -38,8 +38,8 @@ class Paso:
     nota: str | None = None
     # (archivo, endpoint que lo exporta)
     descargas: list[tuple[str, str]] = field(default_factory=list)
-    # (sufijo, archivo, extensión, endpoint que lo importa, ayuda)
-    importar: list[tuple[str, str, str, str, str]] = field(default_factory=list)
+    # (sufijo, archivo, extensión, endpoint que lo importa, ayuda, por qué está bloqueado o None)
+    importar: list[tuple[str, str, str, str, str, str | None]] = field(default_factory=list)
 
 
 def espera_en_cluster(run: dict) -> bool:
@@ -73,7 +73,8 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
     - `preprocesa`: va el CSV crudo y vuelve el procesado; si no, va el de textos.
     - `entrenamiento`: la tarea que entrenó la instancia, si es una inferencia.
     - `modelo_a_subir`: `(archivo, id_mi)`, si ese modelo está en esta PC.
-    - `csv_importado`: saca del último paso el CSV que ya se importó.
+    - `csv_importado`: saca del último paso el CSV que ya se importó y desbloquea el
+      `.zip`, que va después porque cierra la tarea.
     """
     if preprocesa:
         csv, endpoint_csv = f"run_{id_r}_mensajes.csv", f"/runs/{id_r}/exportar/csv"
@@ -114,11 +115,13 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             "csv", f"run_{id_r}_procesado.csv", "csv", f"/runs/{id_r}/importar",
             "Guarda los textos limpios en la base."
             + (" La tarea se cierra con el .zip." if es_modelo else " Cierra la tarea."),
+            None,
         ))
     if es_modelo:
         importar.append((
             "modelo", f"run_{id_r}_modelo.zip", "zip", f"/runs/{id_r}/importar/modelo",
             "Guarda los tópicos y cierra la tarea.",
+            "Primero importá el CSV procesado." if preprocesa and not csv_importado else None,
         ))
 
     descargas = [(csv, endpoint_csv), (config, f"/runs/{id_r}/exportar/yaml")]
@@ -180,7 +183,7 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
         Paso(
             "Importalos",
             importar=importar,
-            nota="El orden da igual." if len(importar) > 1 else None,
+            nota="Primero el CSV procesado: el `.zip` cierra la tarea." if len(importar) > 1 else None,
         ),
     ]
 
@@ -194,12 +197,16 @@ def mostrar_aviso(clave: str) -> None:
         (st.error if tipo == "error" else st.success)(texto)
 
 
-def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoint: str, ayuda: str) -> None:
+def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoint: str, ayuda: str,
+                bloqueado: str | None = None) -> None:
     archivo = st.file_uploader(
-        f"Subí `{archivo_esperado}`", type=tipo, key=f"upload_{sufijo}_{id_r}", help=ayuda,
+        f"Subí `{archivo_esperado}`", type=tipo, key=f"upload_{sufijo}_{id_r}",
+        help=bloqueado or ayuda, disabled=bloqueado is not None,
     )
+    if bloqueado:
+        st.caption(bloqueado)
     if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
-                 disabled=archivo is None, use_container_width=True):
+                 disabled=archivo is None or bloqueado is not None, use_container_width=True):
         with st.spinner("Importando..."):
             resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
         if err:
@@ -338,3 +345,48 @@ def render_traer_modelo(run: dict) -> None:
         id_r, "entrenado", archivo, "zip", f"/runs/{id_r}/importar/modelo-entrenado",
         "Deja el modelo donde lo busca el orquestador local.",
     )
+
+
+def puede_faltar_preprocesamiento(run: dict) -> bool:
+    """Tarea de modelo del cluster ya cerrada. Si se importó el `.zip` antes que el
+    CSV procesado, quedó con tópicos pero sin textos, y el paso a paso ya no se ve."""
+    return (
+        bool((run.get("params_r") or {}).get("cluster"))
+        and run["tipo"] == "modelo"
+        and run["status_r"] == "FINISHED"
+    )
+
+
+def render_rescate_preprocesamiento(run: dict) -> None:
+    id_r = run["id_r"]
+    clave = f"cobertura_{id_r}"
+    if st.button(
+        "🔍 Revisar el preprocesamiento", key=f"rescate_{id_r}",
+        help="Revisa si a la tarea le faltan textos preprocesados. En rangos grandes tarda unos segundos.",
+    ):
+        with st.spinner("Revisando el preprocesamiento..."):
+            datos, err = fetch(f"/runs/{id_r}/cobertura", timeout=120)
+        st.session_state[clave] = ("error", err) if err else ("ok", datos)
+
+    estado = st.session_state.get(clave)
+    if not estado:
+        return
+    tipo, datos = estado
+    if tipo == "error":
+        st.error(datos)
+        return
+    if not datos["faltan"]:
+        st.success(f"Los {datos['total']} mensajes de la tarea están preprocesados: no falta nada.")
+        return
+
+    archivo = f"run_{id_r}_procesado.csv"
+    st.markdown(f"Faltan {datos['faltan']} de {datos['total']} mensajes preprocesados.")
+    st.markdown(f"**1. Bajá el CSV procesado del cluster** &nbsp; {EN_PC}")
+    st.code(
+        f"scp -P {PUERTO_SCP} {usuario_cluster() or '<tu_usuario>'}@{HOST_SCP}:"
+        f"{REMOTO_OUTPUT}{archivo} {_local(carpeta_local())}",
+        language="powershell",
+    )
+    st.caption("Te pide la contraseña.")
+    st.markdown("**2. Importalo**")
+    _importador(id_r, "csv", archivo, "csv", f"/runs/{id_r}/importar", "Guarda los textos limpios en la base.")
