@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -1837,6 +1838,11 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
     Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y
     `mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.
 
+    El CSV no dice de qué corrida es, y sus textos se guardan como versiones del
+    pipeline de esta: uno ajeno corrompe datos sin aviso. Antes de escribir se
+    rechaza (409) si el nombre es `run_<ID>_...` de otra corrida, o si algún
+    `id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).
+
     Solo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el
     import del .zip, que la exige en INTERRUPTED: por eso acá no se toca, y el
     orden de los dos imports da igual.
@@ -1844,6 +1850,18 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
     run = crud.obtener_run(db, id_r)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    # Ataja lo que el chequeo del alcance no ve: otra corrida con las mismas
+    # fechas y otro pipeline. Un archivo renombrado no se puede juzgar.
+    del_nombre = re.match(r"run_(\d+)_", Path(archivo.filename or "").name)
+    if del_nombre and int(del_nombre.group(1)) != id_r:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"El archivo '{archivo.filename}' es de la corrida {del_nombre.group(1)}, "
+                f"no de la {id_r}."
+            ),
+        )
 
     contenido = await archivo.read()
     try:
@@ -1863,31 +1881,45 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             ),
         )
 
+    filas: list[tuple[int, str]] = []
+    for fila_num, fila in enumerate(lector, start=2):  # la 1 es el encabezado
+        id_m_crudo = fila.get("id_m")
+        if not id_m_crudo:
+            continue
+        try:
+            id_m = int(id_m_crudo)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"id_m inválido en la fila {fila_num}: {id_m_crudo!r}",
+            )
+        filas.append((id_m, fila.get("mensaje_procesado") or ""))
+
     TAMANO_LOTE = 2000
-    lote: list[tuple[int, str]] = []
+    ids = sorted({id_m for id_m, _ in filas})
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    en_alcance = sum(
+        crud.contar_ids_en_alcance(
+            db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
+            **crud.run_language_filters(run),
+        )
+        for i in range(0, len(ids), TAMANO_LOTE)
+    )
+    if en_alcance < len(ids):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{len(ids) - en_alcance} de los {len(ids)} mensajes del CSV no son de "
+                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot o idioma, o no "
+                "están en esta base). "
+                "¿Es el CSV de otra corrida? No se importó nada."
+            ),
+        )
+
     importados = 0
-    fila_num = 1  # 1 = primera fila de datos (después del encabezado)
-
     try:
-        for fila in lector:
-            fila_num += 1
-            id_m_crudo = fila.get("id_m")
-            if not id_m_crudo:
-                continue
-            try:
-                id_m = int(id_m_crudo)
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"id_m inválido en la fila {fila_num}: {id_m_crudo!r}",
-                )
-            lote.append((id_m, fila.get("mensaje_procesado") or ""))
-            if len(lote) >= TAMANO_LOTE:
-                crud.guardar_versiones_mensajes(db, run.id_pp, lote)
-                importados += len(lote)
-                lote = []
-
-        if lote:
+        for i in range(0, len(filas), TAMANO_LOTE):
+            lote = filas[i:i + TAMANO_LOTE]
             crud.guardar_versiones_mensajes(db, run.id_pp, lote)
             importados += len(lote)
 
