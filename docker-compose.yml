@@ -60,6 +60,9 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: es opcional. Con el nombre, cada run nuevo queda a nombre de
+      # quien lo corrió y se puede exportar su ficha; vacío, queda sin autor.
+      USUARIO: ${USUARIO:-}
       TZ: America/Montevideo
       MODELOS_DIR: /modelos
     ports:
@@ -148,6 +151,10 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
+      # 1 prohíbe bajar modelos de HuggingFace: sólo se usan los que ya están
+      # en el caché, y pedir uno que no está falla con un mensaje claro en vez
+      # de bajar varios GB. Default 0: se baja la primera vez que se usa.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
     depends_on:
       db:
         condition: service_healthy

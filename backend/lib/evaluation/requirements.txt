@@ -1,0 +1,7 @@
+# Las de los métodos de evaluación. Versiones fijas, mismo criterio que el
+# resto: un build dentro de seis meses tiene que dar lo mismo.
+#
+# gensim: CoherenceModel, para las coherencias. Tiene que convivir con lo que
+# fija lib/nlp_processor: numpy==1.26.4 y scipy==1.17.1. La 4.3.3 pide
+# scipy<1.14 y pip no puede resolverla junto a BERTopic; la 4.4.0 acepta las dos.
+gensim==4.4.0
