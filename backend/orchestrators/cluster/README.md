@@ -80,7 +80,10 @@ frena antes de lanzar nada y dice dónde subirlo.
 
 En una tarea encadenada se importan los dos resultados: el CSV procesado guarda
 los textos limpios en la base, y el `.zip` guarda los tópicos y cierra la tarea.
-El orden da igual.
+**Primero el CSV**: la API rechaza el `.zip` mientras falte preprocesamiento,
+porque una tarea cerrada ya no muestra el importador del CSV y quedaría con
+tópicos pero sin sus textos. Si una quedó así de antes, su tarjeta tiene la
+sección "Importar el preprocesamiento", que revisa qué falta y ofrece el import.
 
 ## Nombres de archivo
 
