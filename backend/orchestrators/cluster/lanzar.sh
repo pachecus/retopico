@@ -99,3 +99,8 @@ else
 fi
 
 echo "Para ver cómo va: squeue -u ${USER}   (logs en ${PROYECTO}/logs)"
+if [[ -n "${NOTIFICAR_A:-}" ]]; then
+    echo "Correos de inicio y fin de cada job a: ${NOTIFICAR_A}"
+else
+    echo "Sin correos: para recibirlos, agregá 'export NOTIFICAR_A=tu@correo' a ~/.bashrc"
+fi

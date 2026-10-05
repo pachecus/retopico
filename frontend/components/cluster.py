@@ -23,6 +23,7 @@ LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanza
 
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
+UNA_VEZ = ":violet-background[solo la primera vez]"
 
 # Una tarea del cluster esperando su resultado: en la base es INTERRUPTED, que en
 # pantalla se lee como "se cortó".
@@ -40,6 +41,7 @@ class Paso:
     descargas: list[tuple[str, str]] = field(default_factory=list)
     # (sufijo, archivo, extensión, endpoint que lo importa, ayuda, por qué está bloqueado o None)
     importar: list[tuple[str, str, str, str, str, str | None]] = field(default_factory=list)
+    una_vez: bool = False  # configuración que queda hecha: las próximas veces se saltea
 
 
 def espera_en_cluster(run: dict) -> bool:
@@ -159,8 +161,22 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
         *subir_modelo,
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
+            "Configurá tu correo (opcional)", EN_CLUSTER,
+            "echo 'export NOTIFICAR_A=tu@correo' >> ~/.bashrc && source ~/.bashrc",
+            una_vez=True,
+            nota=(
+                "Cambiá `tu@correo` por el tuyo. Queda guardado en tu cuenta del cluster y "
+                "desde ahí cada job te avisa al arrancar y al terminar, con el resultado "
+                "adjunto: las próximas tareas salteá este paso. Para ver si ya lo hiciste, "
+                "`echo $NOTIFICAR_A` muestra tu correo."
+            ),
+        ),
+        Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
-            nota=f"{que_lanza} Si falta algo, avisa qué antes de mandar nada.",
+            nota=(
+                f"{que_lanza} Si falta algo, avisa qué antes de mandar nada. Al final dice "
+                "a qué correo van los avisos."
+            ),
         ),
         Paso(
             "Mirá cómo va", EN_CLUSTER,
@@ -228,7 +244,11 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
 
 
 def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
-    st.markdown(f"**{numero}. {paso.titulo}**" + (f" &nbsp; {paso.donde}" if paso.donde else ""))
+    st.markdown(
+        f"**{numero}. {paso.titulo}**"
+        + (f" &nbsp; {paso.donde}" if paso.donde else "")
+        + (f" &nbsp; {UNA_VEZ}" if paso.una_vez else "")
+    )
     if paso.descargas:
         for col, (nombre, endpoint) in zip(st.columns(len(paso.descargas)), paso.descargas):
             col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)

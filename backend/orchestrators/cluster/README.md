@@ -17,6 +17,7 @@ lanzar.sh 26
 | `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Es lo único que se corre a mano. |
 | `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
 | `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
+| `correo.sh` | Los correos de inicio y fin que mandan los dos ejecutores. No se corre: lo cargan sus `run.sh`. |
 
 Ninguno se edita por corrida: todo sale del ID.
 
@@ -101,6 +102,20 @@ solo lo que dejó el preprocesamiento.
 | `run_<ID>_modelo.zip` | `~/proyect/output/` | Lo que se importa: `manifest.json`, `topics.json` y `assignments.csv` |
 | `preproc-<ID>-<job>.out`, `modelo-<ID>-<job>.out` | `~/proyect/logs/` | Logs de SLURM |
 
+## Correos
+
+Con `NOTIFICAR_A` exportada en el cluster (ver "Lo que tiene que estar en el
+cluster"), cada job avisa al arrancar y al terminar: `lanzar.sh` la hereda de la
+sesión, `sbatch` se la pasa a los jobs y los dos ejecutores la leen. Al lanzar,
+`lanzar.sh` dice a qué dirección van, o que no hay ninguna. Para una corrida
+puntual a otra dirección, `NOTIFICAR_A=otro@... bash lanzar.sh <ID>`. El de fin
+trae el log de SLURM y, si terminó bien y no pesa más de `ADJUNTO_MAX_MB` (10 por
+defecto), el resultado: el CSV procesado comprimido o el `run_<ID>_modelo.zip`,
+que se puede importar directo desde el correo sin bajarlo con `scp`. El
+mecanismo es `correo.sh`; lo que trae cada correo está en el README de
+[processing_standalone](../processing_standalone/README.md#correos-de-inicio-y-fin)
+y en el de [modeling_standalone](../modeling_standalone/README.md#correos).
+
 ## Lo que tiene que estar en el cluster
 
 La estructura del [README de processing_standalone](../processing_standalone/README.md#estructura-de-carpetas-esperada),
@@ -114,6 +129,16 @@ con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 ├── hf_cache/                   # el modelo de embeddings ya bajado
 └── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
 ```
+
+Para los correos de los jobs, tu dirección exportada una vez en el `~/.bashrc`
+del cluster (opcional; cada uno pone la suya en su cuenta):
+
+```bash
+echo 'export NOTIFICAR_A=tu@fing.edu.uy' >> ~/.bashrc && source ~/.bashrc
+```
+
+El panel lo muestra como un paso marcado "solo la primera vez", antes de lanzar.
+`echo $NOTIFICAR_A` confirma que ya está.
 
 Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
 [README de processing_standalone](../processing_standalone/README.md) y el de
