@@ -1844,8 +1844,9 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
     `id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).
 
     Solo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el
-    import del .zip, que la exige en INTERRUPTED: por eso acá no se toca, y el
-    orden de los dos imports da igual.
+    import del .zip, que la exige en INTERRUPTED y con el preprocesamiento
+    completo: por eso el CSV va primero y acá el estado no se toca. En una con
+    modelo ya terminada también se acepta, para completar una que se cerró sin él.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
@@ -1937,11 +1938,13 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
 
-    if con_modelo:
+    if con_modelo and estado == "INTERRUPTED":
         mensaje = (
-            f"Se importaron {importados} versiones de mensajes. La corrida sigue en "
-            f"{estado}: se cierra al importar el resultado del modelo."
+            f"Se importaron {importados} versiones de mensajes. Ahora importá el .zip "
+            "del modelo: cierra la corrida."
         )
+    elif con_modelo:
+        mensaje = f"Se importaron {importados} versiones de mensajes."
     else:
         mensaje = f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED."
     return {"id_r": id_r, "importados": importados, "status_r": estado, "mensaje": mensaje}
@@ -2148,7 +2151,8 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
     RUNNING la puede estar corriendo el orquestador local, y los dos resultados se
     mezclarían. También si el resultado no es de esta corrida: otro modelo, otro
     tipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida
-    que ya tiene tópicos.
+    que ya tiene tópicos. Y si a la corrida le falta preprocesamiento: cerrarla
+    escondería el import del CSV y la dejaría con tópicos pero sin sus textos.
 
     Es `def` y no `async def`: la inserción puede tardar y así corre en el pool de
     hilos, sin bloquear el resto de la API mientras tanto.
@@ -2181,6 +2185,15 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(
             status_code=409,
             detail=f"La corrida {id_r} ya tiene tópicos guardados. Para otro resultado, encolá otra corrida.",
+        )
+    cobertura = _cobertura_de_run(db, run)
+    if cobertura["faltan"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Importá primero el CSV procesado: a la corrida le faltan "
+                f"{cobertura['faltan']} de {cobertura['total']} mensajes preprocesados."
+            ),
         )
 
     contenido = archivo.file.read()

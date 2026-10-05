@@ -97,7 +97,9 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   importador de modelos solo acepta corridas marcadas y en ese estado. Por eso
   `POST /runs/{id}/importar` (el CSV del preprocesamiento) solo cierra corridas
   sin modelo: en una con modelo guarda los textos y deja el estado como está,
-  así el import del modelo la sigue encontrando en `INTERRUPTED`.
+  así el import del modelo la sigue encontrando en `INTERRUPTED`. El CSV va
+  primero: `/importar/modelo` rebota con 409 si a la corrida le falta
+  preprocesamiento, porque cerrada ya no se ofrece el import del CSV.
 - **Al cluster no se mandan textos a medio preprocesar.** `GET
   /runs/{id}/exportar/textos` rebota con 409 si a la corrida le faltan mensajes
   por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
