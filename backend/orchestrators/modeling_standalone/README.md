@@ -185,6 +185,25 @@ bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standa
   explicación todavía: si la primera línea de progreso es baja, conviene saberlo
   temprano.
 
+## Correos
+
+Con `NOTIFICAR_A` seteada, `run.sh` avisa al arrancar y al terminar, con el mismo
+mecanismo que `processing_standalone` (`../cluster/correo.sh`: `sendmail`, o
+`mail` sin adjuntos; best effort, un correo que no sale no frena la corrida):
+
+- **Inicio**, `[modelo] inicio: <modelo>, instancia <nombre> (<entrenamiento o inferencia>)`:
+  los datos del job de SLURM, los archivos y el YAML.
+- **Fin**, `[modelo] OK: ...` o `[modelo] ERROR <código>: ...`: el código de
+  salida explicado, cuántos tópicos y documentos salieron (y cuántos sin tópico),
+  el tiempo, las palabras de cada tópico, `sacct`, los datos de SLURM y el YAML.
+  Adjunta el log de SLURM y, si terminó bien, el resultado comprimido con el
+  nombre de la carpeta de salida (`run_<ID>_modelo.zip` en el flujo del
+  cluster), el mismo `.zip` que se importa. Solo si pesa hasta
+  `ADJUNTO_MAX_MB` (default 10; `0` para no adjuntarlo nunca).
+
+Si SLURM corta el job (tiempo límite, `scancel`), el correo de fin sale con
+código 143.
+
 ## Códigos de salida
 
 | Código | Motivo |
