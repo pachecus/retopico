@@ -33,9 +33,10 @@ Diferencias con BTM que hay que tener en cuenta:
 - Las palabras clave de `get_topics` las escribe el LLM y no tienen pesos
   (todas valen 1.0). No salen de contar palabras del corpus, así que alguna
   puede no aparecer textualmente en los mensajes.
-- No es determinista del todo: aun con `temperature=0` una API puede variar
-  entre corridas. Lo entrenado (la lista de tópicos) sí queda fijo en el
-  `.pkl`, y la inferencia posterior usa esa misma lista.
+- No es determinista del todo: aun con `temperature=0` la salida puede
+  variar entre máquinas o versiones de librerías. Lo entrenado (la lista de
+  tópicos) sí queda fijo en el `.pkl`, y la inferencia posterior usa esa
+  misma lista.
 
 Referencias:
 ------------
@@ -56,7 +57,7 @@ from numpy.typing import NDArray
 
 from .base import BaseTopicModel
 from .btm import _null_log
-from .llm_providers import PROVIDERS, build_generator
+from .llm_hf import build_generator
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
@@ -111,7 +112,6 @@ class LLMTopicModel(BaseTopicModel):
 
     def __init__(
         self,
-        provider: str,
         model: str,
         num_topics: int = 20,
         sample_size: int = 500,
@@ -120,17 +120,13 @@ class LLMTopicModel(BaseTopicModel):
         max_new_tokens: int = 2048,
         temperature: float = 0.0,
         seed: int | None = 42,
-        disable_thinking: bool = True,
-        retries: int = 5,
         log: JobLog | None = None,
     ) -> None:
         """Inicializa la configuración del modelo. No carga el LLM todavía.
 
         Args:
-            provider: ``"transformers"`` (modelo local) o ``"gemini"`` (API).
-            model: Id del modelo: de HuggingFace Hub con ``"transformers"``
-                (ej. ``"google/gemma-3-1b-it"``) o de la API con ``"gemini"``
-                (ej. ``"gemini-2.5-flash-lite"``).
+            model: Id del modelo en HuggingFace Hub (ej.
+                ``"Qwen/Qwen2.5-1.5B-Instruct"``).
             num_topics: Máximo de tópicos finales (K), sin contar "Otros".
             sample_size: Mensajes que se leen en la fase de descubrimiento.
             batch_size: Mensajes por pedido al LLM, en descubrimiento y en
@@ -143,17 +139,13 @@ class LLMTopicModel(BaseTopicModel):
                 palabras clave).
             temperature: 0.0 = lo más determinista posible.
             seed: Semilla para elegir la muestra de descubrimiento.
-            disable_thinking: Sólo ``"gemini"``: desactiva el razonamiento.
-            retries: Sólo ``"gemini"``: intentos ante errores transitorios.
             log: :class:`~lib.joblog.JobLog` del orquestador (opcional).
 
         Raises:
             ValueError: Si algún parámetro es inválido.
         """
-        if provider not in PROVIDERS:
-            raise ValueError(f"provider debe ser uno de {PROVIDERS}, recibió {provider!r}.")
         if not model:
-            raise ValueError("model es obligatorio (id del modelo del proveedor).")
+            raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub).")
         for name, value in (
             ("num_topics", num_topics),
             ("sample_size", sample_size),
@@ -164,7 +156,6 @@ class LLMTopicModel(BaseTopicModel):
             if value < 1:
                 raise ValueError(f"{name} debe ser >= 1, recibió {value}.")
 
-        self.provider = provider
         self.model = model
         self.num_topics = num_topics
         self.sample_size = sample_size
@@ -173,8 +164,6 @@ class LLMTopicModel(BaseTopicModel):
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
         self.seed = seed
-        self.disable_thinking = disable_thinking
-        self.retries = retries
         self._log: JobLog | Any = log or _null_log
 
         self._generate: Callable[[str], str] | None = None
@@ -184,7 +173,6 @@ class LLMTopicModel(BaseTopicModel):
 
         self._log.info(
             "llm_init",
-            provider=provider,
             model=model,
             K=num_topics,
             sample_size=sample_size,
@@ -198,7 +186,6 @@ class LLMTopicModel(BaseTopicModel):
     def _config(self) -> dict[str, Any]:
         """Hiperparámetros del constructor, para serializar y restaurar."""
         return {
-            "provider": self.provider,
             "model": self.model,
             "num_topics": self.num_topics,
             "sample_size": self.sample_size,
@@ -207,32 +194,22 @@ class LLMTopicModel(BaseTopicModel):
             "max_new_tokens": self.max_new_tokens,
             "temperature": self.temperature,
             "seed": self.seed,
-            "disable_thinking": self.disable_thinking,
-            "retries": self.retries,
         }
 
     def _ask_json(self, prompt: str) -> Any | None:
         """Le pasa el prompt al LLM y devuelve la respuesta ya parseada como
         JSON, o None si no se pudo parsear (se registra un warning).
 
-        Los errores de carga del modelo, de API key o de red (agotados los
-        reintentos) no se atrapan: cortan el run, porque no se arreglan
-        solos en el lote siguiente.
+        Los errores de carga del modelo no se atrapan: cortan el run, porque
+        no se arreglan solos en el lote siguiente.
         """
         if self._generate is None:
-            self._generate = build_generator(
-                self.provider,
-                self.model,
-                self.max_new_tokens,
-                self.temperature,
-                self.disable_thinking,
-                self.retries,
-            )
+            self._generate = build_generator(self.model, self.max_new_tokens, self.temperature)
         try:
             raw = self._generate(prompt)
             return self._parse_json(raw)
         except ValueError as error:
-            # Incluye json.JSONDecodeError y la respuesta vacía de Gemini.
+            # Incluye json.JSONDecodeError.
             self._log.warning("llm_invalid_response", error=str(error)[:300])
             return None
 
@@ -560,7 +537,7 @@ class LLMTopicModel(BaseTopicModel):
 
     def save(self, path: str | Path) -> None:
         """Guarda la configuración y los tópicos aprendidos. No guarda el LLM:
-        se vuelve a cargar (o a conectar) en el primer pedido después de `load`.
+        se vuelve a cargar en el primer pedido después de `load`.
 
         Raises:
             RuntimeError: Si el modelo no ha sido entrenado.

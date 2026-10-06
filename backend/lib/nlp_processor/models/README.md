@@ -188,7 +188,7 @@ backend/lib/nlp_processor/
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
     ├── llm.py                   # LLMTopicModel (estilo TopicGPT)
-    ├── llm_providers.py         # Acceso al LLM: transformers (local) o Gemini (API)
+    ├── llm_hf.py                # Carga y generación con un modelo de HuggingFace
     └── registro.py              # name_mdl -> clase
 ```
 
