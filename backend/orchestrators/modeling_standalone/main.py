@@ -24,6 +24,7 @@ import platform
 import socket
 import sys
 from argparse import ArgumentParser, Namespace
+from dataclasses import replace
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path
@@ -67,8 +68,8 @@ def _versiones() -> dict[str, str | None]:
 
 
 def _hilos(argumento: int | None) -> int | None:
-    """Hilos para calcular embeddings: el argumento, o los núcleos que SLURM le dio
-    al job. Más hilos que núcleos asignados solo los hace competir entre sí."""
+    """Hilos de torch (embeddings y LLM): el argumento, o los núcleos que SLURM le
+    dio al job. Más hilos que núcleos asignados solo los hace competir entre sí."""
     if argumento is not None:
         return argumento
     slurm = os.environ.get("SLURM_CPUS_PER_TASK")
@@ -137,10 +138,16 @@ def procesar(args: Namespace) -> Path:
             batch_size=cfg.batch_size, hilos=hilos,
         )
 
+    # Los hilos de la máquina mandan sobre los que traiga la instancia: en el
+    # cluster tienen que coincidir con los núcleos pedidos a SLURM.
+    ejecucion = config.ejecucion
+    if hilos is not None:
+        ejecucion = replace(ejecucion, carga=replace(ejecucion.carga, hilos=hilos))
+
     args.salida.mkdir(parents=True, exist_ok=True)
     resultado = ejecutar_modelo(
         config.clase, config.hiperparametros, corpus.textos, corpus.ids,
-        entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=config.ejecucion,
+        entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=ejecucion,
         directorio_embeddings=directorio_embeddings, crear_encoder=crear_encoder, log=log,
     )
 
@@ -186,7 +193,8 @@ def _parse_args(argv: list[str]) -> Namespace:
     parser.add_argument("--modelo-entrenado", type=Path, default=None,
                         help="Modelo a usar cuando 'modelo.entrenar' es false.")
     parser.add_argument("--hilos", type=int, default=None,
-                        help="Hilos para los embeddings (por defecto SLURM_CPUS_PER_TASK).")
+                        help="Hilos de torch para los embeddings y el LLM (por defecto "
+                             "SLURM_CPUS_PER_TASK).")
     parser.add_argument("--sobrescribir", action="store_true",
                         help="Reemplazar un resultado completo que ya esté en --salida.")
     return parser.parse_args(argv)

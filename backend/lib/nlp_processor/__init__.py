@@ -16,8 +16,8 @@ Diseño y desacoplamiento:
 """
 
 from .ejecucion import (
-    ConfigEjecucion, ConfigEmbeddings, ResultadoModelo, ejecutar_modelo, ruta_artefacto,
-    separar_config,
+    ConfigCarga, ConfigEjecucion, ConfigEmbeddings, ResultadoModelo, ejecutar_modelo,
+    ruta_artefacto, separar_config,
 )
 from .embeddings import (
     Embeddings, ErrorDeEmbeddings, SentenceTransformerEncoder, cargar_embeddings,
@@ -30,7 +30,8 @@ from .models import (
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
-    "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
+    "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigCarga",
+    "ConfigEjecucion",
     "ConfigEmbeddings", "Embeddings",
     "ErrorDeEmbeddings", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",

@@ -25,6 +25,10 @@ Formatos de prompt:
   traen plantilla de chat aunque no estén entrenados para usarla; con esos hay
   que forzar ``"completion"``.
 
+Dónde y cómo se carga (dispositivo, precisión, `trust_remote_code`, hilos) es
+configuración de ejecución (`ConfigCarga`, en `ejecucion.py`), no del modelo:
+CPU y float32 salvo que se pida otra cosa.
+
 Las dependencias (`torch`, `transformers`) se importan adentro de las
 funciones: importar `nlp_processor` no las exige, sólo usar este modelo.
 """
@@ -34,7 +38,10 @@ from __future__ import annotations
 import re
 import time
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..ejecucion import ConfigCarga
 
 PROMPT_FORMATS = ("auto", "chat", "completion")
 
@@ -44,22 +51,20 @@ _THINK_BLOCK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL)
 
 
 @lru_cache(maxsize=None)
-def _load_local_model(model_id: str):
-    """Carga tokenizer + modelo una sola vez por `model_id` y los deja en
-    memoria: lo caro es la carga, no cada pedido.
+def _load_local_model(model_id: str, device: str, dtype: str, trust_remote_code: bool):
+    """Carga tokenizer + modelo una sola vez por combinación de argumentos y los
+    deja en memoria: lo caro es la carga, no cada pedido.
     """
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     try:
-        tokenizer = AutoTokenizer.from_pretrained(model_id)
-        # Sin GPU (el caso del proyecto) se carga en CPU y en float32: bfloat16
-        # en CPU es mucho más lento o directamente no está soportado.
+        tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=trust_remote_code)
         model = AutoModelForCausalLM.from_pretrained(
             model_id,
-            dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
-            device_map="auto" if torch.cuda.is_available() else None,
-        )
+            dtype=getattr(torch, dtype),
+            trust_remote_code=trust_remote_code,
+        ).to(device)
     except OSError as error:
         # `from_pretrained` levanta OSError tanto si el modelo no está
         # descargado (sin red) como si es gated y falta el token.
@@ -147,6 +152,8 @@ class HFGenerator:
             docstring del módulo).
         log: :class:`~lib.joblog.JobLog`, o cualquier objeto con ``info`` y
             ``warning``.
+        carga: Dispositivo, precisión, ``trust_remote_code`` e hilos. ``None``
+            usa los valores por defecto de `ConfigCarga`.
     """
 
     def __init__(
@@ -156,6 +163,7 @@ class HFGenerator:
         temperature: float,
         prompt_format: str,
         log: Any,
+        carga: ConfigCarga | None = None,
     ) -> None:
         if prompt_format not in PROMPT_FORMATS:
             raise ValueError(f"prompt_format debe ser uno de {PROMPT_FORMATS}, recibió {prompt_format!r}.")
@@ -164,6 +172,10 @@ class HFGenerator:
         self.temperature = temperature
         self.requested_format = prompt_format
         self._log = log
+        if carga is None:
+            from ..ejecucion import ConfigCarga
+            carga = ConfigCarga()
+        self.carga = carga
         self._tokenizer = None
         self._model = None
         self.prompt_format: str | None = None  # el efectivo, resuelto al cargar
@@ -175,12 +187,26 @@ class HFGenerator:
 
         Raises:
             OSError: Si el modelo no se puede bajar o cargar.
-            ValueError: Si se pidió ``"chat"`` y el modelo no tiene plantilla.
+            ValueError: Si se pidió ``"chat"`` y el modelo no tiene plantilla,
+                o ``"cuda"`` y torch no ve una GPU.
         """
         if self._model is not None:
             return
+        import torch
+
+        if self.carga.dispositivo == "cuda" and not torch.cuda.is_available():
+            raise ValueError(
+                "Se pidió dispositivo 'cuda' pero torch no ve ninguna GPU. Las "
+                "instalaciones del proyecto (imagen de processing y cluster) traen "
+                "torch sólo para CPU: usar 'cpu', o instalar torch con CUDA y correr "
+                "en una máquina con GPU."
+            )
+        if self.carga.hilos is not None:
+            torch.set_num_threads(self.carga.hilos)
         start = time.monotonic()
-        tokenizer, model = _load_local_model(self.model_id)
+        tokenizer, model = _load_local_model(
+            self.model_id, self.carga.dispositivo, self.carga.precision, self.carga.trust_remote_code,
+        )
         has_template = bool(getattr(tokenizer, "chat_template", None))
 
         if self.requested_format == "chat" and not has_template:
@@ -202,6 +228,10 @@ class HFGenerator:
             prompt_format=self.prompt_format,
             requested_format=self.requested_format,
             context_window=self.context_window,
+            dispositivo=self.carga.dispositivo,
+            precision=self.carga.precision,
+            trust_remote_code=self.carga.trust_remote_code,
+            hilos=torch.get_num_threads(),
             secs=round(time.monotonic() - start, 1),
         )
 

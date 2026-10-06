@@ -72,6 +72,8 @@ from .llm_hf import PROMPT_FORMATS, HFGenerator
 if TYPE_CHECKING:
     from lib.joblog import JobLog
 
+    from ..ejecucion import ConfigCarga
+
 
 OTHER_TOPIC_NAME = "Otros"
 
@@ -111,6 +113,9 @@ def _topics_from(data: Any) -> list | None:
 class LLMTopicModel(BaseTopicModel):
     """Modelo de tópicos basado en un LLM (descubrimiento + asignación)."""
 
+    # `ejecutar_modelo` le pasa `carga=` (dispositivo, precisión, hilos...).
+    ACEPTA_CONFIG_CARGA = True
+
     def __init__(
         self,
         model: str,
@@ -124,6 +129,7 @@ class LLMTopicModel(BaseTopicModel):
         seed: int | None = 42,
         prompt_format: str = "auto",
         log: JobLog | None = None,
+        carga: ConfigCarga | None = None,
     ) -> None:
         """Inicializa la configuración del modelo. No carga el LLM todavía.
 
@@ -151,6 +157,8 @@ class LLMTopicModel(BaseTopicModel):
                 usa ``"chat"`` si el modelo tiene plantilla de chat. Ver
                 `llm_hf.py`.
             log: :class:`~lib.joblog.JobLog` del orquestador (opcional).
+            carga: Dónde y cómo cargar el LLM (ver `ConfigCarga`). Es de la
+                máquina donde corre, no del modelo: no se guarda en el ``.pkl``.
 
         Raises:
             ValueError: Si algún parámetro es inválido (incluido un prompt
@@ -186,6 +194,7 @@ class LLMTopicModel(BaseTopicModel):
         else:
             self.prompt = prompts_llm.leer(prompt)
         self._log: JobLog | Any = log or _null_log
+        self._carga = carga
 
         self._generate: HFGenerator | None = None
         # Estado aprendido en fit(): se guarda en el .pkl.
@@ -238,6 +247,7 @@ class LLMTopicModel(BaseTopicModel):
         if self._generate is None:
             self._generate = HFGenerator(
                 self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
+                carga=self._carga,
             )
         # Fuera del try: un error de configuración (ej. "chat" en un modelo sin
         # plantilla) también es ValueError y no tiene que pasar por respuesta
@@ -648,15 +658,20 @@ class LLMTopicModel(BaseTopicModel):
         self._log.info("llm_model_saved", path=str(path))
 
     @classmethod
-    def load(cls, path: str | Path, log: JobLog | None = None) -> LLMTopicModel:
+    def load(
+        cls, path: str | Path, log: JobLog | None = None, carga: ConfigCarga | None = None,
+    ) -> LLMTopicModel:
         """Restaura un modelo guardado con `save`, listo para `transform`.
+
+        `carga` es la de la máquina donde se infiere, que puede no ser la del
+        entrenamiento.
 
         Raises:
             FileNotFoundError: Si el archivo no existe.
         """
         with open(Path(path), "rb") as f:
             state = pickle.load(f)  # noqa: S301
-        instance = cls(**state["config"], log=log)
+        instance = cls(**state["config"], log=log, carga=carga)
         instance.topics_ = state["topics_"]
         instance.candidates_ = state["candidates_"]
         instance._log.info("llm_model_loaded", path=str(path))

@@ -85,7 +85,8 @@ def cargar_config(ruta_config: Path) -> tuple[ConfigModelo, dict]:
         # rango tiene que aparecer al arrancar y como error de configuración.
         try:
             clase(**hiperparametros)
-        except (TypeError, ValueError, FileNotFoundError) as e:
+        # LookupError: el id de un prompt del modelo LLM que no está en el catálogo.
+        except (TypeError, ValueError, FileNotFoundError, LookupError) as e:
             raise ErrorDeConfiguracion(f"Hiperparámetros inválidos para {nombre}: {e}") from e
 
     return ConfigModelo(
