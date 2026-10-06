@@ -115,6 +115,7 @@ backend/
 └── orchestrators/
     ├── scraping/              # Dispara por reloj, lee `schedule`
     ├── processing/            # Consume la cola de `run`
+    ├── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
     ├── processing_standalone/ # Preprocesamiento en el cluster: CSV y YAML, sin base
     └── modeling_standalone/   # Modelos en el cluster: CSV y YAML, sin base
 frontend/                 # Streamlit. Solo habla con api/
@@ -148,9 +149,10 @@ del job y tiene portados los de **YouTube**, **GameOver Uruguay**, **Reddit** y
 modelos de `lib/nlp_processor/` (BTM y BERTopic).
 
 Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
-la corrida fuera del orquestador local; se exporta, se corre con los ejecutores
-`*_standalone` y se importa el resultado desde el frontend. Ver el
-[README de modeling_standalone](backend/orchestrators/modeling_standalone/README.md).
+la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
+(que encadena preprocesamiento y modelo si hacen falta los dos) y se importa el
+resultado desde el frontend. Ver el
+[README de cluster](backend/orchestrators/cluster/README.md).
 
 ### Estados de un job
 

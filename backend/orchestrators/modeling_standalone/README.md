@@ -24,6 +24,12 @@ Son dos jobs encadenados: el preprocesamiento no sabe nada de modelos y este
 ejecutor no preprocesa. Si el texto ya está preprocesado (exportado de la base), se
 salta el primero.
 
+Para una **tarea del sistema** ese encadenado ya está armado: `../cluster/lanzar.sh`
+decide qué jobs hacen falta, los lanza con la dependencia y, en una inferencia,
+busca el modelo entrenado. La tarjeta de la tarea da los comandos. Ver el
+[README de cluster](../cluster/README.md). "Mandar una corrida", más abajo, es para
+correr este ejecutor a mano.
+
 ## Entrada
 
 **CSV**: `id_m` más una columna de texto, por defecto `mensaje_procesado` (la que
@@ -136,6 +142,10 @@ singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
 
 ## Mandar una corrida
 
+Una tarea del sistema se lanza con `../cluster/lanzar.sh`, que usa
+`../cluster/modelo.sbatch`. A mano (un CSV propio, otros recursos), un `.sbatch`
+como este, con los mismos nombres de archivo que usa ese flujo:
+
 ```bash
 #!/bin/bash
 #SBATCH --job-name=bertopic
@@ -159,9 +169,9 @@ export LOGS_DIR="${PROYECTO}/logs"
 # Ojo: /scratch es de cada nodo. Para retomar un job cortado en otro nodo, los
 # embeddings a medias no están: se recalculan (o usar una carpeta del HOME).
 bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standalone/run.sh" \
-    --input "${PROYECTO}/output/procesado_run_12.csv" \
-    --config "${PROYECTO}/input/modelo_run_12.yaml" \
-    --salida "${PROYECTO}/output/modelo_run_12" \
+    --input "${PROYECTO}/output/run_12_procesado.csv" \
+    --config "${PROYECTO}/input/run_12_config.yaml" \
+    --salida "${PROYECTO}/output/run_12_modelo" \
     --embeddings "/scratch/${USER}/emb_run_12"
 ```
 
@@ -174,6 +184,25 @@ bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standa
   el mismo cálculo dio ~300 por segundo en un nodo y ~42 en otro (`node25`), sin
   explicación todavía: si la primera línea de progreso es baja, conviene saberlo
   temprano.
+
+## Correos
+
+Con `NOTIFICAR_A` seteada, `run.sh` avisa al arrancar y al terminar, con el mismo
+mecanismo que `processing_standalone` (`../cluster/correo.sh`: `sendmail`, o
+`mail` sin adjuntos; best effort, un correo que no sale no frena la corrida):
+
+- **Inicio**, `[modelo] inicio: <modelo>, instancia <nombre> (<entrenamiento o inferencia>)`:
+  los datos del job de SLURM, los archivos y el YAML.
+- **Fin**, `[modelo] OK: ...` o `[modelo] ERROR <código>: ...`: el código de
+  salida explicado, cuántos tópicos y documentos salieron (y cuántos sin tópico),
+  el tiempo, las palabras de cada tópico, `sacct`, los datos de SLURM y el YAML.
+  Adjunta el log de SLURM y, si terminó bien, el resultado comprimido con el
+  nombre de la carpeta de salida (`run_<ID>_modelo.zip` en el flujo del
+  cluster), el mismo `.zip` que se importa. Solo si pesa hasta
+  `ADJUNTO_MAX_MB` (default 10; `0` para no adjuntarlo nunca).
+
+Si SLURM corta el job (tiempo límite, `scancel`), el correo de fin sale con
+código 143.
 
 ## Códigos de salida
 

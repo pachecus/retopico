@@ -329,7 +329,15 @@ with tab_instancias:
                                 st.session_state[st_key] = bool(p_val["default"])
                             val = st.toggle(label, help=p_desc, key=st_key)
                             inst_params_payload[p_key] = val
-                            
+
+                        elif "enum" in p_val:
+                            # Opciones cerradas: un desplegable en vez de texto libre.
+                            opciones = list(p_val["enum"])
+                            if st.session_state.get(st_key) not in opciones:
+                                st.session_state[st_key] = p_val.get("default", opciones[0])
+                            val = st.selectbox(label, opciones, help=p_desc, key=st_key)
+                            inst_params_payload[p_key] = val
+
                         else: # string
                             if "default" in p_val and st_key not in st.session_state:
                                 st.session_state[st_key] = str(p_val["default"])
@@ -533,7 +541,14 @@ with tab_instancias:
                                 st.session_state[st_key] = bool(initial_val) if initial_val is not None else False
                             val = st.toggle(label, help=p_desc, key=st_key)
                             ie_params_payload[p_key] = val
-                            
+
+                        elif "enum" in p_val:
+                            opciones = list(p_val["enum"])
+                            if st.session_state.get(st_key) not in opciones:
+                                st.session_state[st_key] = initial_val if initial_val in opciones else opciones[0]
+                            val = st.selectbox(label, opciones, help=p_desc, key=st_key)
+                            ie_params_payload[p_key] = val
+
                         else: # string
                             if st_key not in st.session_state:
                                 st.session_state[st_key] = str(initial_val) if initial_val is not None else ""

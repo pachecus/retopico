@@ -1805,6 +1805,28 @@ def cobertura_preprocesamiento(
     return {"total": total, "ya_procesados": ya_procesados}
 
 
+def contar_ids_en_alcance(
+    session: Session,
+    ids_m: list[int],
+    id_ss: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+    idiomas: list[str] | None = None,
+    prob_min: float | None = None,
+    prob_max: float | None = None,
+) -> int:
+    """Cuántos de `ids_m` (sin repetidos) entran en el scope de un run, el mismo
+    que exporta el CSV. Quien llama pasa lotes chicos: va en un `IN`."""
+    return (
+        _query_mensajes_filtrados(
+            session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss,
+            idiomas=idiomas, prob_min=prob_min, prob_max=prob_max,
+        )
+        .filter(Message.id_m.in_(ids_m))
+        .count()
+    )
+
+
 def preprocessing_coverage(session: Session):
     """Cuántos mensajes tiene procesados cada pipeline, sobre todo el corpus.
 
@@ -3342,6 +3364,16 @@ def iniciar_run(session: Session, id_r: int) -> None:
         .filter(Run.id_r == id_r)
         .update({Run.status_r: "RUNNING", Run.date_r: func.now()},
                 synchronize_session=False)
+    )
+
+
+def registrar_ejecucion_cluster(session: Session, id_r: int, fecha: datetime | None = None) -> None:
+    """El `date_r` de una corrida del cluster, al importar su resultado: `fecha`
+    (cuándo arrancó allá) o la hora actual. No pisa una fecha que ya tenga."""
+    (
+        session.query(Run)
+        .filter(Run.id_r == id_r, Run.date_r.is_(None))
+        .update({Run.date_r: fecha or func.now()}, synchronize_session=False)
     )
 
 
