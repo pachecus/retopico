@@ -10,22 +10,26 @@ los borra. Lo usan la API (que los crea y borra), el modelo (que los lee) y el
 ejecutor del cluster (que los recibe completos dentro de la configuración).
 
     catalogo/
-        <id>.yaml     un prompt: las consignas de las tres fases y sus ejemplos
+        <id>.yaml     un prompt: su estrategia, y las consignas y ejemplos de cada fase
 
 El catálogo no se versiona en git: arranca vacío y los prompts se comparten por
 fuera del repo. Para sumar uno, alcanza con copiar su `.yaml` a `catalogo/` o
 importarlo (`importar`, que usa el front).
 
-Un prompt es un juego de tres fases (descubrimiento, consolidación,
-asignación), porque están acopladas: la consolidación espera lo que produce el
-descubrimiento. Cada fase tiene:
+Un prompt es para una **estrategia** (`ESTRATEGIAS`): la forma del proceso, que
+define qué pedidos se le hacen al LLM y en qué orden. El prompt trae una fase
+por cada pedido distinto de su estrategia, y se elige como un juego porque las
+fases están acopladas (en TopicGPT, la consolidación espera lo que produce el
+descubrimiento). Cada fase tiene:
 
 - `consigna`: el texto que se le pasa al LLM, con variables entre llaves que
-  se reemplazan con los datos (ver `VARIABLES`). Sólo se reemplazan esas, así
-  que un JSON de ejemplo dentro de la consigna se escribe tal cual.
-- `ejemplo_entrada` y `ejemplo_respuesta`: un caso resuelto, que sólo se usa
-  con modelos base (`prompt_format="completion"`). La respuesta tiene que ser
-  JSON válido.
+  se reemplazan con los datos (las de la fase en `ESTRATEGIAS`). Sólo se
+  reemplazan esas, así que un JSON de ejemplo dentro de la consigna se escribe
+  tal cual.
+- `ejemplos`: de 0 a N casos resueltos, cada uno con `entrada` y `respuesta`
+  (texto libre; la respuesta tiene que ser JSON válido). Sin ejemplos es
+  zero-shot; con uno, one-shot; con más, few-shot. Se le muestran al LLM
+  después de la consigna, con cualquier modelo.
 
 Los prompts son inmutables: no se editan. "Modificar" uno es crear otro, que
 guarda en `basado_en` de cuál salió. Así un run siempre se puede rastrear al
@@ -49,16 +53,17 @@ import yaml
 
 CATALOGO = Path(__file__).resolve().parent / "catalogo"
 
-FASES = ("descubrimiento", "consolidacion", "asignacion")
-
-# Variables que cada consigna tiene que tener, y que se reemplazan al usarla.
-VARIABLES: dict[str, tuple[str, ...]] = {
-    "descubrimiento": ("topicos", "mensajes"),
-    "consolidacion": ("candidatos", "k"),
-    "asignacion": ("topicos", "otros", "mensajes"),
+# El contrato de cada estrategia: sus fases, en orden, y las variables que la
+# consigna de cada una tiene que tener (se reemplazan al usarla). La lógica de
+# cada estrategia está en lib/nlp_processor/models/llm.py; acá sólo lo que hace
+# falta para validar un prompt sin importar el modelo (la API no tiene torch).
+ESTRATEGIAS: dict[str, dict[str, tuple[str, ...]]] = {
+    "topicgpt": {
+        "descubrimiento": ("topicos", "mensajes"),
+        "consolidacion": ("candidatos", "k"),
+        "asignacion": ("topicos", "otros", "mensajes"),
+    },
 }
-
-_CAMPOS_FASE = ("consigna", "ejemplo_entrada", "ejemplo_respuesta")
 _ID_VALIDO = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -89,7 +94,8 @@ def id_desde_nombre(nombre: str) -> str:
 
 
 def validar(prompt: Any) -> None:
-    """Chequea el formato completo de un prompt.
+    """Chequea el formato completo de un prompt, contra el contrato de su
+    estrategia.
 
     Raises:
         PromptInvalido: Con todos los errores encontrados, no sólo el primero.
@@ -103,35 +109,51 @@ def validar(prompt: Any) -> None:
     if "id" in prompt and not (isinstance(prompt["id"], str) and _ID_VALIDO.match(prompt["id"])):
         errores.append(f"'id' inválido: {prompt['id']!r} (minúsculas, números y guiones)")
 
+    estrategia = prompt.get("estrategia")
+    if estrategia not in ESTRATEGIAS:
+        raise PromptInvalido(errores + [
+            f"'estrategia' tiene que ser una de {', '.join(ESTRATEGIAS)}, no {estrategia!r}"
+        ])
     fases = prompt.get("fases")
     if not isinstance(fases, dict):
         raise PromptInvalido(errores + ["falta 'fases'"])
 
-    for fase in FASES:
+    for fase, variables in ESTRATEGIAS[estrategia].items():
         datos = fases.get(fase)
         if not isinstance(datos, dict):
             errores.append(f"falta la fase '{fase}'")
             continue
-        for campo in _CAMPOS_FASE:
-            if not isinstance(datos.get(campo), str) or not datos[campo].strip():
-                errores.append(f"{fase}: falta '{campo}'")
         consigna = datos.get("consigna")
-        if isinstance(consigna, str):
-            faltan = [v for v in VARIABLES[fase] if "{" + v + "}" not in consigna]
+        if not isinstance(consigna, str) or not consigna.strip():
+            errores.append(f"{fase}: falta 'consigna'")
+        else:
+            faltan = [v for v in variables if "{" + v + "}" not in consigna]
             if faltan:
                 errores.append(
                     f"{fase}: a la consigna le faltan las variables "
                     + ", ".join("{" + v + "}" for v in faltan)
                 )
-        respuesta = datos.get("ejemplo_respuesta")
-        if isinstance(respuesta, str) and respuesta.strip():
-            try:
-                json.loads(respuesta)
-            except json.JSONDecodeError as e:
-                errores.append(f"{fase}: 'ejemplo_respuesta' no es JSON válido ({e.msg})")
-    extra = sorted(set(fases) - set(FASES))
+        ejemplos = datos.get("ejemplos")
+        if not isinstance(ejemplos, list):
+            errores.append(f"{fase}: 'ejemplos' tiene que ser una lista (vacía para zero-shot)")
+            continue
+        for n, ejemplo in enumerate(ejemplos, start=1):
+            if not isinstance(ejemplo, dict):
+                errores.append(f"{fase}, ejemplo {n}: tiene que tener 'entrada' y 'respuesta'")
+                continue
+            if not isinstance(ejemplo.get("entrada"), str) or not ejemplo["entrada"].strip():
+                errores.append(f"{fase}, ejemplo {n}: falta 'entrada'")
+            respuesta = ejemplo.get("respuesta")
+            if not isinstance(respuesta, str) or not respuesta.strip():
+                errores.append(f"{fase}, ejemplo {n}: falta 'respuesta'")
+            else:
+                try:
+                    json.loads(respuesta)
+                except json.JSONDecodeError as e:
+                    errores.append(f"{fase}, ejemplo {n}: la respuesta no es JSON válido ({e.msg})")
+    extra = sorted(set(fases) - set(ESTRATEGIAS[estrategia]))
     if extra:
-        errores.append("fases desconocidas: " + ", ".join(extra))
+        errores.append(f"fases que la estrategia {estrategia} no usa: " + ", ".join(extra))
 
     if errores:
         raise PromptInvalido(errores)
@@ -160,7 +182,8 @@ def listar(directorio: str | Path | None = None) -> list[dict[str, Any]]:
         resumen: dict[str, Any] = {"id": archivo.stem}
         try:
             prompt = leer(archivo.stem, carpeta)
-            resumen.update({k: prompt.get(k) for k in ("nombre", "descripcion", "basado_en", "creado")})
+            resumen.update({k: prompt.get(k) for k in ("nombre", "descripcion", "basado_en", "creado", "estrategia")})
+            resumen["ejemplos"] = {f: len(d.get("ejemplos", [])) for f, d in prompt["fases"].items()}
         except (PromptInvalido, PromptNoEncontrado, yaml.YAMLError) as e:
             # PromptNoEncontrado: un nombre de archivo que no es un id válido
             # (ej. "Mi prompt.yaml" copiado a mano).
@@ -194,6 +217,7 @@ def leer(id_prompt: str, directorio: str | Path | None = None) -> dict[str, Any]
 
 def crear(
     nombre: str,
+    estrategia: str,
     fases: dict[str, Any],
     descripcion: str = "",
     basado_en: str | None = None,
@@ -215,13 +239,8 @@ def crear(
         "descripcion": (descripcion or "").strip(),
         "basado_en": basado_en,
         "creado": datetime.now().isoformat(timespec="seconds"),
-        # Sólo los campos conocidos, y en un orden fijo en el archivo. Una fase
-        # que no vino se deja afuera, para que `validar` diga "falta la fase".
-        "fases": {
-            fase: {campo: fases[fase].get(campo) for campo in _CAMPOS_FASE}
-            if isinstance(fases[fase], dict) else fases[fase]
-            for fase in FASES if fase in fases
-        } if isinstance(fases, dict) else fases,
+        "estrategia": estrategia,
+        "fases": _ordenar_fases(estrategia, fases),
     }
     if not prompt["id"]:
         raise PromptInvalido(["el nombre tiene que tener al menos una letra o número"])
@@ -239,6 +258,33 @@ def crear(
             "usá otro nombre."
         ) from e
     return prompt
+
+
+def _ordenar_fases(estrategia: str, fases: Any) -> Any:
+    """Las fases con sólo los campos conocidos y en un orden fijo en el archivo.
+    Una fase que no vino se deja afuera, para que `validar` diga "falta la fase";
+    una que la estrategia no usa queda, para que `validar` la marque."""
+    if not isinstance(fases, dict):
+        return fases
+    orden = list(ESTRATEGIAS.get(estrategia, {})) + [f for f in fases if f not in ESTRATEGIAS.get(estrategia, {})]
+    resultado = {}
+    for fase in orden:
+        if fase not in fases:
+            continue
+        datos = fases[fase]
+        if not isinstance(datos, dict):
+            resultado[fase] = datos
+            continue
+        ejemplos = datos.get("ejemplos")
+        if ejemplos is None:
+            ejemplos = []  # Sin la clave es zero-shot, igual que con la lista vacía.
+        if isinstance(ejemplos, list):
+            ejemplos = [
+                {"entrada": e.get("entrada"), "respuesta": e.get("respuesta")} if isinstance(e, dict) else e
+                for e in ejemplos
+            ]
+        resultado[fase] = {"consigna": datos.get("consigna"), "ejemplos": ejemplos}
+    return resultado
 
 
 def a_yaml(prompt: dict[str, Any]) -> str:
@@ -263,7 +309,7 @@ def importar(texto: str, directorio: str | Path | None = None) -> dict[str, Any]
     if not isinstance(datos, dict):
         raise PromptInvalido(["el archivo no tiene el formato de un prompt"])
     return crear(
-        datos.get("nombre") or "", datos.get("fases"),
+        datos.get("nombre") or "", datos.get("estrategia"), datos.get("fases"),
         descripcion=datos.get("descripcion") or "", directorio=directorio,
     )
 

@@ -193,6 +193,11 @@ class LLMTopicModel(BaseTopicModel):
             self.prompt = prompt
         else:
             self.prompt = prompts_llm.leer(prompt)
+        if self.prompt["estrategia"] != "topicgpt":
+            raise ValueError(
+                f"El prompt '{self.prompt.get('id')}' es para la estrategia "
+                f"{self.prompt['estrategia']!r}, que este modelo todavía no implementa."
+            )
         self._log: JobLog | Any = log or _null_log
         self._carga = carga
 
@@ -232,14 +237,14 @@ class LLMTopicModel(BaseTopicModel):
             "prompt_format": self.prompt_format,
         }
 
-    def _ask_json(self, prompt: str, example: tuple[str, str]) -> Any | None:
+    def _ask_json(self, prompt: str, examples: list[tuple[str, str]]) -> Any | None:
         """Le pasa el prompt al LLM y devuelve la respuesta ya parseada como
         JSON, o None si no se pudo parsear (se registra un warning).
 
         Args:
             prompt: La consigna, con los datos.
-            example: ``(entrada, respuesta)`` de un caso resuelto de la misma
-                fase; sólo se usa con modelos base.
+            examples: ``(entrada, respuesta)`` de los casos resueltos de la
+                fase, de 0 a N.
 
         Los errores de carga del modelo no se atrapan: cortan el run, porque
         no se arreglan solos en el lote siguiente.
@@ -254,11 +259,13 @@ class LLMTopicModel(BaseTopicModel):
         # inválida.
         self._generate.load()
         try:
-            raw = self._generate(prompt, example)
+            raw = self._generate(prompt, examples)
             self._reject_echo(raw, prompt)
             data = self._parse_json(raw)
-            if self._generate.prompt_format == "completion" and data == json.loads(example[1]):
-                raise ValueError("la respuesta es la del ejemplo resuelto, copiada")
+            # Un modelo chico a veces copia la respuesta de un ejemplo en vez de
+            # resolver el caso real.
+            if any(data == json.loads(respuesta) for _, respuesta in examples):
+                raise ValueError("la respuesta es la de un ejemplo resuelto, copiada")
             return data
         except ValueError as error:
             # Incluye json.JSONDecodeError.
@@ -316,10 +323,10 @@ class LLMTopicModel(BaseTopicModel):
             return _merge_objects(values)
         return values[0]
 
-    def _phase(self, name: str) -> tuple[str, tuple[str, str]]:
-        """La consigna de una fase y su ejemplo resuelto ``(entrada, respuesta)``."""
+    def _phase(self, name: str) -> tuple[str, list[tuple[str, str]]]:
+        """La consigna de una fase y sus ejemplos ``(entrada, respuesta)``."""
         phase = self.prompt["fases"][name]
-        return phase["consigna"], (phase["ejemplo_entrada"], phase["ejemplo_respuesta"])
+        return phase["consigna"], [(e["entrada"], e["respuesta"]) for e in phase["ejemplos"]]
 
     def _format_messages(self, texts: Sequence[str]) -> str:
         """Mensajes numerados desde 1, en una línea cada uno y recortados."""
@@ -337,7 +344,7 @@ class LLMTopicModel(BaseTopicModel):
 
     def _discover(self, sample: list[str]) -> list[dict[str, Any]]:
         """Fase 1: tópicos candidatos, ordenados de más a menos frecuentes."""
-        instruction, example = self._phase("descubrimiento")
+        instruction, examples = self._phase("descubrimiento")
         candidates: dict[str, dict[str, Any]] = {}
         failed_batches = 0
         batches = self._batches(sample)
@@ -351,7 +358,7 @@ class LLMTopicModel(BaseTopicModel):
 
             data = self._ask_json(prompts_llm.renderizar(
                 instruction, topicos=topics_text, mensajes=self._format_messages(batch),
-            ), example)
+            ), examples)
             topics = _topics_from(data)
             if not isinstance(topics, list):
                 failed_batches += 1
@@ -391,7 +398,7 @@ class LLMTopicModel(BaseTopicModel):
 
     def _consolidate(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Fase 2: reduce los candidatos a como máximo `num_topics` tópicos."""
-        instruction, example = self._phase("consolidacion")
+        instruction, examples = self._phase("consolidacion")
         prompt = prompts_llm.renderizar(
             instruction,
             candidatos="\n".join(
@@ -402,7 +409,7 @@ class LLMTopicModel(BaseTopicModel):
 
         # Un reintento: es un único pedido y sin él no hay modelo.
         for _attempt in range(2):
-            data = self._ask_json(prompt, example)
+            data = self._ask_json(prompt, examples)
             topics = _topics_from(data)
             if not isinstance(topics, list):
                 continue
@@ -447,11 +454,11 @@ class LLMTopicModel(BaseTopicModel):
         topics_text = "\n".join(
             f"{i}. {t['name']}: {t['description']}" for i, t in enumerate(self.topics_, start=1)
         )
-        instruction, example = self._phase("asignacion")
+        instruction, examples = self._phase("asignacion")
         data = self._ask_json(prompts_llm.renderizar(
             instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
             mensajes=self._format_messages(texts),
-        ), example)
+        ), examples)
         if not isinstance(data, dict):
             return {}
         # Algunos modelos lo envuelven: {"asignaciones": {"1": 3, ...}}.

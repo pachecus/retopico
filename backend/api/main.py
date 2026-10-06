@@ -176,9 +176,10 @@ class ModelInstanceUpdate(BaseModel):
 
 class PromptCreate(BaseModel):
     """Payload para crear un prompt del modelo LLM. El id sale del nombre. `fases`
-    no se tipa acá a propósito: la valida `lib.prompts_llm`, que devuelve todos los
-    errores juntos y no solo el primero."""
+    no se tipa acá a propósito: la valida `lib.prompts_llm` contra el contrato de
+    la estrategia, y devuelve todos los errores juntos y no solo el primero."""
     nombre: str
+    estrategia: str
     descripcion: Optional[str] = None
     basado_en: Optional[str] = None
     fases: dict[str, Any]
@@ -644,7 +645,7 @@ def crear_prompt(payload: PromptCreate):
     existente: con un nombre repetido devuelve 409."""
     try:
         prompt = prompts_llm.crear(
-            payload.nombre, payload.fases,
+            payload.nombre, payload.estrategia, payload.fases,
             descripcion=payload.descripcion or "", basado_en=payload.basado_en,
         )
     except prompts_llm.PromptInvalido as e:
@@ -659,9 +660,10 @@ def crear_prompt(payload: PromptCreate):
 
 @app.get("/prompt-variables")
 def variables_de_prompt():
-    """Las fases de un prompt y las variables que tiene que tener la consigna de
-    cada una. Viajan desde acá para que el frontend no repita la lista."""
-    return {"fases": list(prompts_llm.FASES), "variables": prompts_llm.VARIABLES}
+    """Las estrategias, con sus fases en orden y las variables que tiene que tener
+    la consigna de cada una. Viajan desde acá para que el frontend no repita la
+    lista."""
+    return {"estrategias": prompts_llm.ESTRATEGIAS}
 
 
 @app.get("/prompts/{id_prompt}/yaml")

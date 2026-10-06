@@ -21,8 +21,12 @@ completo dentro de los parámetros de la instancia, en lugar del id.
 
 ## Formato
 
-Un prompt es un juego de tres fases, porque están acopladas: la consolidación
-espera lo que produce el descubrimiento.
+Un prompt es para una **estrategia**: la forma del proceso, que define qué
+pedidos se le hacen al LLM y en qué orden. Trae una fase por cada pedido distinto
+de su estrategia, y se elige como un juego porque las fases están acopladas (en
+TopicGPT, la consolidación espera lo que produce el descubrimiento). El contrato
+de cada estrategia (sus fases y variables) está en `ESTRATEGIAS`, en
+`__init__.py`.
 
 ```yaml
 id: topicgpt-en-espanol        # sale del nombre; es también el nombre del archivo
@@ -30,18 +34,20 @@ nombre: TopicGPT en español
 descripcion: ...
 basado_en: null                # id del prompt del que salió, si se creó a partir de otro
 creado: '2026-10-06T17:16:10'
+estrategia: topicgpt
 fases:
   descubrimiento:
     consigna: |-
       ... {topicos} ... {mensajes} ...
-    ejemplo_entrada: |-
-      ...
-    ejemplo_respuesta: '{"topics": [...]}'
-  consolidacion:   { consigna, ejemplo_entrada, ejemplo_respuesta }
-  asignacion:      { consigna, ejemplo_entrada, ejemplo_respuesta }
+    ejemplos:                  # de 0 a N; [] es zero-shot
+    - entrada: |-
+        ...
+      respuesta: '{"topics": [...]}'
+  consolidacion:   { consigna, ejemplos }
+  asignacion:      { consigna, ejemplos }
 ```
 
-### Variables de cada consigna
+### Variables de cada consigna (estrategia `topicgpt`)
 
 | Fase | Variables obligatorias | Qué se pone |
 |---|---|---|
@@ -65,13 +71,19 @@ Si una consigna pide otra forma, el modelo no la entiende y todo termina en
 
 ### Ejemplos
 
-`ejemplo_entrada` y `ejemplo_respuesta` son un caso resuelto que se le muestra al
-LLM **solo con modelos base** (`prompt_format: completion`), que siguen mucho mejor
-un ejemplo que una consigna. La respuesta tiene que ser JSON válido.
+Cada fase lleva de 0 a N casos resueltos, en texto libre: `entrada` y
+`respuesta` (JSON válido). Sin ejemplos es zero-shot, con uno one-shot, con más
+few-shot: cuántos conviene es parte de lo que se experimenta. Se le muestran al
+LLM después de la consigna, en un bloque "Ejemplo 1 / Entrada / Respuesta", con
+**cualquier modelo**. Un modelo base (`prompt_format: completion`) los necesita
+más que uno instruct: sigue mucho mejor un ejemplo que una consigna.
 
-Conviene que el ejemplo no se parezca a los datos reales (otros temas, otra
-cantidad de mensajes). Un modelo base a veces copia la respuesta del ejemplo tal
-cual: esa respuesta se descarta y queda en el log como `llm_invalid_response`.
+Cada ejemplo alarga todos los pedidos de su fase, y en CPU eso es tiempo.
+
+Conviene que los ejemplos no se parezcan a los datos reales (otros temas, otra
+cantidad de mensajes). Un modelo chico a veces copia la respuesta de un ejemplo
+tal cual: esa respuesta se descarta y queda en el log como
+`llm_invalid_response`.
 
 ## Inmutables
 

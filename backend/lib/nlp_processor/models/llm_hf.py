@@ -4,9 +4,13 @@ LLM de HuggingFace para `LLMTopicModel`
 Propósito:
 ----------
 Aísla "cómo se le pide texto a un LLM" de la lógica de tópicos de `llm.py`.
-`llm.py` sólo ve un objeto que se llama con la consigna y un ejemplo resuelto
-y devuelve el texto de la respuesta; no sabe cómo se carga el modelo, qué
-formato de prompt usa ni dónde corre.
+`llm.py` sólo ve un objeto que se llama con la consigna y sus ejemplos
+resueltos y devuelve el texto de la respuesta; no sabe cómo se carga el
+modelo, qué formato de prompt usa ni dónde corre.
+
+Los ejemplos (de 0 a N, texto libre) van en un bloque después de la consigna,
+con el mismo texto en los dos formatos: sin ejemplos es zero-shot, con uno
+one-shot, con más few-shot.
 
 El LLM corre local con `transformers`: cualquier modelo de generación de texto
 de HuggingFace Hub (Gemma, Qwen, Llama, Salamandra...). Se descarga la primera
@@ -14,12 +18,14 @@ vez; los modelos gated (Gemma, Llama) necesitan `HF_TOKEN`.
 
 Formatos de prompt:
 -------------------
-- ``"chat"``: para modelos instruct (``-it``, ``-Instruct``). La consigna va
-  como mensaje del usuario dentro de la plantilla de chat del tokenizer.
+- ``"chat"``: para modelos instruct (``-it``, ``-Instruct``). La consigna y
+  los ejemplos van como mensaje del usuario dentro de la plantilla de chat del
+  tokenizer.
 - ``"completion"``: para modelos base, que sólo saben continuar texto. Va la
-  consigna, un ejemplo resuelto y al final ``Respuesta:`` seguido de ``{``,
-  así el modelo arranca escribiendo el JSON. La generación se corta cuando el
-  objeto JSON se cierra.
+  consigna con los ejemplos y al final ``Respuesta:`` seguido de ``{``, así el
+  modelo arranca escribiendo el JSON. La generación se corta cuando el objeto
+  JSON se cierra. Un modelo base sigue mucho mejor un ejemplo que una
+  consigna: sin ejemplos, hay que esperar muchas respuestas inválidas.
 - ``"auto"``: ``"chat"`` si el tokenizer tiene plantilla de chat,
   ``"completion"`` si no. Ojo: algunos modelos base (ej. ``Qwen/Qwen2.5-1.5B``)
   traen plantilla de chat aunque no estén entrenados para usarla; con esos hay
@@ -127,15 +133,20 @@ def _json_closed(text: str, depth: int) -> bool:
     return False
 
 
-def _completion_text(instruction: str, example: tuple[str, str]) -> str:
-    example_input, example_output = example
-    return (
-        f"{instruction}\n\n"
-        "Ejemplo de entrada y respuesta, con otros datos:\n"
-        f"{example_input}\n"
-        f"Respuesta:\n{example_output}\n\n"
-        "Respuesta para los datos de esta consigna:\n{"
+def _with_examples(instruction: str, examples: list[tuple[str, str]]) -> str:
+    """La consigna seguida del bloque de ejemplos, si hay."""
+    if not examples:
+        return instruction
+    block = "\n\n".join(
+        f"Ejemplo {n}\nEntrada:\n{entrada}\nRespuesta:\n{respuesta}"
+        for n, (entrada, respuesta) in enumerate(examples, start=1)
     )
+    return f"{instruction}\n\nEjemplos de entrada y respuesta, con otros datos:\n\n{block}"
+
+
+def _completion_text(instruction: str, examples: list[tuple[str, str]]) -> str:
+    final = "Respuesta para los datos de esta consigna:" if examples else "Respuesta:"
+    return f"{_with_examples(instruction, examples)}\n\n{final}\n{{"
 
 
 class HFGenerator:
@@ -235,44 +246,43 @@ class HFGenerator:
             secs=round(time.monotonic() - start, 1),
         )
 
-    def _encode(self, instruction: str, example: tuple[str, str]):
+    def _encode(self, instruction: str, examples: list[tuple[str, str]]):
         if self.prompt_format == "chat":
             # `return_dict=True` explícito: según la versión de `transformers`,
             # `apply_chat_template` devuelve un tensor o un dict.
             # `enable_thinking=False` apaga el razonamiento en los modelos que
             # lo soportan (Qwen3); las plantillas que no lo usan lo ignoran.
             return self._tokenizer.apply_chat_template(
-                [{"role": "user", "content": instruction}],
+                [{"role": "user", "content": _with_examples(instruction, examples)}],
                 add_generation_prompt=True,
                 enable_thinking=False,
                 return_tensors="pt",
                 return_dict=True,
             )
-        return self._tokenizer(_completion_text(instruction, example), return_tensors="pt")
+        return self._tokenizer(_completion_text(instruction, examples), return_tensors="pt")
 
     def _warn_if_too_long(self, prompt_tokens: int) -> None:
         if self.context_window and prompt_tokens + self.max_new_tokens > self.context_window:
             self._log.warning(
                 "llm_prompt_too_long",
                 detail="El prompt más la respuesta no entran en el contexto del modelo: "
-                "bajar batch_size o max_chars_per_message.",
+                "bajar el tamaño del lote, max_chars_per_message o la cantidad de ejemplos.",
                 prompt_tokens=prompt_tokens,
                 max_new_tokens=self.max_new_tokens,
                 context_window=self.context_window,
             )
 
-    def __call__(self, instruction: str, example: tuple[str, str]) -> str:
+    def __call__(self, instruction: str, examples: list[tuple[str, str]]) -> str:
         """Devuelve la respuesta del modelo, sin el bloque de razonamiento.
 
         Args:
             instruction: La consigna completa, con los datos.
-            example: ``(entrada, respuesta)`` de un caso resuelto. Sólo se usa
-                en formato ``"completion"``.
+            examples: ``(entrada, respuesta)`` de cada caso resuelto, de 0 a N.
         """
         import torch
 
         self.load()
-        inputs = self._encode(instruction, example).to(self._model.device)
+        inputs = self._encode(instruction, examples).to(self._model.device)
         prompt_tokens = inputs["input_ids"].shape[-1]
         self._warn_if_too_long(prompt_tokens)
 

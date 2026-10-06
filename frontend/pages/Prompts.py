@@ -58,7 +58,8 @@ TITULOS_FASE = {
     "consolidacion": ("2. Consolidación", "Une los tópicos candidatos en como máximo K finales."),
     "asignacion": ("3. Asignación", "Clasifica cada mensaje en un tópico final o en «Otros»."),
 }
-CAMPOS = ("consigna", "ejemplo_entrada", "ejemplo_respuesta")
+# Hasta que el formulario permita elegirla, los prompts nuevos son de TopicGPT.
+ESTRATEGIA = "topicgpt"
 
 st.title("📝 Prompts del modelo LLM")
 st.markdown(
@@ -81,6 +82,7 @@ if err_formato or err_prompts:
 
 validos = [p for p in prompts if "error" not in p]
 nombres = {p["id"]: p["nombre"] for p in validos}
+FASES = formato["estrategias"][ESTRATEGIA]  # {fase: variables}, en orden
 
 
 def _texto(contenido: str) -> None:
@@ -100,10 +102,12 @@ def _cargar_en_formulario(id_base: str | None) -> None:
             return
     st.session_state["pr_nombre"] = ""
     st.session_state["pr_descripcion"] = base.get("descripcion") or ""
-    for fase in formato["fases"]:
+    for fase in FASES:
         datos = (base.get("fases") or {}).get(fase) or {}
-        for campo in CAMPOS:
-            st.session_state[f"pr_{fase}_{campo}"] = datos.get(campo) or ""
+        ejemplo = (datos.get("ejemplos") or [{}])[0]
+        st.session_state[f"pr_{fase}_consigna"] = datos.get("consigna") or ""
+        st.session_state[f"pr_{fase}_entrada"] = ejemplo.get("entrada") or ""
+        st.session_state[f"pr_{fase}_respuesta"] = ejemplo.get("respuesta") or ""
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -127,7 +131,11 @@ for p in prompts:
         st.markdown(f"**{p['nombre']}** &nbsp; `{p['id']}`")
         if p.get("descripcion"):
             st.caption(p["descripcion"])
-        datos = [f"Creado: {(p.get('creado') or '')[:16].replace('T', ' ')}"]
+        datos = [
+            f"Estrategia: {p.get('estrategia')}",
+            "ejemplos por fase: " + " / ".join(str(n) for n in (p.get("ejemplos") or {}).values()),
+            f"Creado: {(p.get('creado') or '')[:16].replace('T', ' ')}",
+        ]
         if p.get("basado_en"):
             datos.append(f"basado en {nombres.get(p['basado_en'], p['basado_en'])}")
         datos.append(
@@ -165,17 +173,19 @@ for p in prompts:
             if err:
                 st.error(err)
             else:
-                for fase in formato["fases"]:
+                for fase, datos_fase in completo["fases"].items():
                     titulo, _ = TITULOS_FASE.get(fase, (fase, ""))
-                    datos_fase = completo["fases"][fase]
                     st.markdown(f"**{titulo}**")
                     _texto(datos_fase["consigna"])
-                    st.caption("Ejemplo (solo con modelos base): entrada y respuesta")
-                    col_e, col_r = st.columns(2)
-                    with col_e:
-                        _texto(datos_fase["ejemplo_entrada"])
-                    with col_r:
-                        _texto(datos_fase["ejemplo_respuesta"])
+                    if not datos_fase["ejemplos"]:
+                        st.caption("Sin ejemplos (zero-shot).")
+                    for n, ejemplo in enumerate(datos_fase["ejemplos"], start=1):
+                        st.caption(f"Ejemplo {n}: entrada y respuesta")
+                        col_e, col_r = st.columns(2)
+                        with col_e:
+                            _texto(ejemplo["entrada"])
+                        with col_r:
+                            _texto(ejemplo["respuesta"])
 
 st.divider()
 
@@ -216,9 +226,9 @@ nombre = col_n.text_input(
 )
 descripcion = col_d.text_input("Descripción", key="pr_descripcion")
 
-for fase in formato["fases"]:
+for fase, variables_fase in FASES.items():
     titulo, explicacion = TITULOS_FASE.get(fase, (fase, ""))
-    variables = ", ".join("{" + v + "}" for v in formato["variables"][fase])
+    variables = ", ".join("{" + v + "}" for v in variables_fase)
     st.markdown(f"**{titulo}** — {explicacion}")
     st.text_area(
         "Consigna *", key=f"pr_{fase}_consigna", height=260,
@@ -227,23 +237,32 @@ for fase in formato["fases"]:
     st.caption(f"Variables obligatorias: `{variables}`")
     col_e, col_r = st.columns(2)
     col_e.text_area(
-        "Ejemplo: entrada *", key=f"pr_{fase}_ejemplo_entrada", height=150,
-        help="Un caso resuelto. Solo se le muestra a los modelos base (prompt_format: completion).",
+        "Ejemplo: entrada", key=f"pr_{fase}_entrada", height=150,
+        help="Opcional: un caso resuelto que se le muestra al LLM después de la consigna. "
+             "Vacío es zero-shot.",
     )
     col_r.text_area(
-        "Ejemplo: respuesta (JSON) *", key=f"pr_{fase}_ejemplo_respuesta", height=150,
+        "Ejemplo: respuesta (JSON)", key=f"pr_{fase}_respuesta", height=150,
         help="La respuesta correcta al ejemplo. Tiene que ser JSON válido.",
     )
 
 if st.button("💾 Guardar prompt", type="primary", use_container_width=True):
+    fases = {}
+    for fase in FASES:
+        entrada = st.session_state.get(f"pr_{fase}_entrada", "")
+        respuesta = st.session_state.get(f"pr_{fase}_respuesta", "")
+        fases[fase] = {
+            "consigna": st.session_state.get(f"pr_{fase}_consigna", ""),
+            # Con uno de los dos campos completo va igual, para que la validación
+            # avise qué falta en vez de descartarlo callado.
+            "ejemplos": [{"entrada": entrada, "respuesta": respuesta}] if entrada.strip() or respuesta.strip() else [],
+        }
     payload = {
         "nombre": nombre,
+        "estrategia": ESTRATEGIA,
         "descripcion": descripcion,
         "basado_en": st.session_state.get("pr_base"),
-        "fases": {
-            fase: {campo: st.session_state.get(f"pr_{fase}_{campo}", "") for campo in CAMPOS}
-            for fase in formato["fases"]
-        },
+        "fases": fases,
     }
     with st.spinner("Guardando..."):
         creado, err = fetch("/prompts", method="POST", payload=payload)
