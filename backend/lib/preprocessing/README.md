@@ -513,9 +513,9 @@ VALUES (
 ## Dependencias
 
 Todo está en `requirements.txt`: son librerías livianas y ninguna necesita
-GPU. Las dependencias pesadas (torch, transformers, google-genai) ya no son
-de este paquete: las usa el modelo de tópicos LLM y están en
-`lib/nlp_processor/requirements-llm.txt`.
+GPU. Las dependencias pesadas (torch, transformers) ya no son de este
+paquete: las usa el modelo de tópicos LLM y están en
+`lib/nlp_processor/requirements-bertopic.txt`.
 
 Cada paso importa sus librerías de forma perezosa
 (adentro de la función, no al tope del archivo), así que no hace falta tener

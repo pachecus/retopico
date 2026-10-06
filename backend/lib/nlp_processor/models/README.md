@@ -159,11 +159,12 @@ mensajes.
 
 ### Dependencias
 
-`numpy` (ya está en `requirements.txt`) y, según el proveedor, `torch` +
-`transformers` o `google-genai`, en `lib/nlp_processor/requirements-llm.txt`.
-La imagen de `orchestrators/processing` las instala con `CON_LLM=1`. Se
-importan adentro de las funciones: `import lib.nlp_processor` funciona sin
-ellas.
+`numpy` (ya está en `requirements.txt`), `torch` y `transformers`. Las dos
+últimas son las mismas que usa BERTopic y están en
+`lib/nlp_processor/requirements-bertopic.txt`, que se instala siempre en la
+imagen de `orchestrators/processing` y en el cluster
+(`modeling_standalone/run.sh --setup`). Se importan adentro de las funciones:
+`import lib.nlp_processor` funciona sin ellas.
 
 ### Dónde corre
 

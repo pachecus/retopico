@@ -126,10 +126,6 @@ services:
     build:
       context: ./backend
       dockerfile: orchestrators/processing/Dockerfile
-      args:
-        # 1 instala torch, transformers y google-genai (el modelo de tópicos
-        # LLM de lib/nlp_processor). Default 0: suma más de 1 GB a la imagen.
-        CON_LLM: ${CON_LLM:-0}
     container_name: processing_orchestrator
     restart: unless-stopped
     volumes:
