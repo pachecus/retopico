@@ -193,9 +193,20 @@ def generar_embeddings(
     if len(np.unique(ids_arr)) != n:
         raise ValueError("Los ids se repiten: cada documento necesita un id único.")
 
+    huella = huella_de_textos(textos)
+
+    # Reutilizar sin cargar el modelo, que `describir` sí carga.
+    sin_cargar = getattr(encoder, "identidad_sin_cargar", None)
+    if sin_cargar is not None and directorio.is_dir():
+        meta = _leer_json(directorio / NOMBRE_META)
+        if meta is not None and meta.get("completo"):
+            identidad = {**_identidad(meta.get("encoder", {})), **sin_cargar()}
+            if _por_que_no_coincide(directorio, meta, identidad, ids_arr, huella) is None:
+                log.info("embeddings_reutilizados", directorio=str(directorio), n=n)
+                return cargar_embeddings(directorio)
+
     descripcion = dict(encoder.describir())
     identidad = _identidad(descripcion)
-    huella = huella_de_textos(textos)
 
     directorio.mkdir(parents=True, exist_ok=True)
     meta = _leer_json(directorio / NOMBRE_META)

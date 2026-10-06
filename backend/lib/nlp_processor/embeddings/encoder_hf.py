@@ -7,8 +7,9 @@ Calcula embeddings de oraciones con `sentence-transformers`, que también envuel
 un modelo común de HuggingFace agregándole un pooling. Cualquier modelo del Hub
 sirve, en el idioma que sea: es un parámetro del run y no algo fijo.
 
-`torch` y `sentence-transformers` se importan recién al crear el encoder, así que
-importar `lib.nlp_processor` no obliga a tenerlos instalados (BTM no los necesita).
+El modelo se carga recién al calcular o al pedir `dim`: reutilizar embeddings ya
+guardados no paga esa carga, que con el caché frío son minutos. Por eso `torch` y
+`sentence-transformers` se importan recién ahí (BTM no los necesita).
 
 Solo CPU por defecto. En el cluster, `hilos` tiene que coincidir con los núcleos
 pedidos a SLURM (`--cpus-per-task`): pedir menos hilos que núcleos desperdicia
@@ -46,25 +47,46 @@ class SentenceTransformerEncoder:
         dispositivo: str = "cpu",
         hilos: int | None = None,
     ) -> None:
-        import torch
-        from sentence_transformers import SentenceTransformer
-
-        if hilos is not None:
-            torch.set_num_threads(hilos)
-
-        self._modelo = SentenceTransformer(nombre_modelo, device=dispositivo)
-        if max_seq_length is not None:
-            self._modelo.max_seq_length = max_seq_length
-
         self.nombre = nombre_modelo
         self.normalizar = normalizar
         self.batch_size = batch_size
-        # Se mide en lugar de preguntarle al modelo: el nombre del método que la
-        # informa cambió entre versiones de sentence-transformers.
-        self.dim = int(self._modelo.encode(["prueba"], show_progress_bar=False).shape[1])
+        self._max_seq_length = max_seq_length
+        self._dispositivo = dispositivo
+        self._hilos = hilos
+        self._cargado = None
+        self._dim: int | None = None
+
+    def _modelo(self):
+        if self._cargado is None:
+            import torch
+            from sentence_transformers import SentenceTransformer
+
+            if self._hilos is not None:
+                torch.set_num_threads(self._hilos)
+            modelo = SentenceTransformer(self.nombre, device=self._dispositivo)
+            if self._max_seq_length is not None:
+                modelo.max_seq_length = self._max_seq_length
+            # Se mide en lugar de preguntarle al modelo: el nombre del método que la
+            # informa cambió entre versiones de sentence-transformers.
+            self._dim = int(modelo.encode(["prueba"], show_progress_bar=False).shape[1])
+            self._cargado = modelo
+        return self._cargado
+
+    @property
+    def dim(self) -> int:
+        self._modelo()
+        return self._dim
+
+    def identidad_sin_cargar(self) -> dict[str, Any]:
+        """La identidad del cálculo sin cargar el modelo: el mismo modelo da siempre
+        la misma `dim` y el mismo `max_seq_length` por defecto."""
+        identidad: dict[str, Any] = {"nombre": self.nombre, "normalizar": self.normalizar}
+        if self._max_seq_length is not None:
+            identidad["max_seq_length"] = self._max_seq_length
+        return identidad
 
     def encode(self, textos: Sequence[str]) -> np.ndarray:
-        return self._modelo.encode(
+        return self._modelo().encode(
             list(textos),
             batch_size=self.batch_size,
             normalize_embeddings=self.normalizar,
@@ -82,7 +104,7 @@ class SentenceTransformerEncoder:
             "nombre": self.nombre,
             "dim": self.dim,
             "normalizar": self.normalizar,
-            "max_seq_length": self._modelo.max_seq_length,
+            "max_seq_length": self._modelo().max_seq_length,
             "versiones": {
                 "sentence_transformers": sentence_transformers.__version__,
                 "transformers": transformers.__version__,
