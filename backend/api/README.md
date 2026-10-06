@@ -105,6 +105,17 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
   mensajes crudos (`/exportar/csv`) y el cluster preprocesa antes del modelo. `GET
   /runs/{id}/cobertura` dice de antemano cuál de los dos caminos toca.
+- **Los prompts del modelo LLM son archivos, no filas, y no se editan.** `/prompts`
+  lee y escribe los YAML de `lib/prompts_llm/catalogo` (fuera de git, ver su
+  README). No hay `PUT`: "modificar" uno es `POST` con `basado_en`, y un nombre
+  repetido rebota con 409 en vez de pisar el archivo, así un run siempre se puede
+  rastrear al texto con el que corrió. Un prompt inválido rebota con 422 y la
+  lista de **todos** los motivos, no solo el primero. `DELETE` rebota con 409 si
+  alguna instancia lo usa (una instancia que apunta a un prompt borrado no se puede
+  volver a entrenar), y crear o editar una instancia con un `prompt` que no está
+  en el catálogo rebota con 400. Al exportar una corrida para el cluster,
+  `/exportar/yaml` reemplaza el id por el prompt completo, porque el cluster no
+  tiene el catálogo.
 
 ## Nada de esto es sincrónico
 
