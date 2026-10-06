@@ -11,3 +11,11 @@
 
 # Config local: las variables se inyectan desde docker-compose
 .env
+
+# Lo que genera el orquestador al correr: llega por el bind-mount, y el caché de
+# HuggingFace trae symlinks que rompen el build.
+**/modelos/
+
+# Datos locales de varios GB.
+**/dumps/
+**/exports/

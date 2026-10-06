@@ -24,6 +24,10 @@
 #   HF_HOME            Caché de modelos de HuggingFace. Default: ~/proyect/hf_cache.
 #                      Con el modelo ya bajado, exportar HF_HUB_OFFLINE=1.
 #   LOGS_DIR           Dónde van los .jsonl. Default: <esta carpeta>/logs.
+#   NOTIFICAR_A        Correo al que avisar al arrancar y al terminar (ver README,
+#                      "Correos"). Sin ella no se manda nada.
+#   ADJUNTO_MAX_MB     Tamaño máximo del resultado (.zip) adjunto al correo de fin.
+#                      Default 10; 0 = no adjuntarlo nunca.
 #   INPUT_CSV, CONFIG_FILE, SALIDA_DIR, EMBEDDINGS_DIR, MODELO_ENTRENADO, HILOS
 #                      Equivalentes a los flags (un flag pisa a su variable).
 
@@ -55,6 +59,9 @@ fail() {
     log "error: $1"
     exit 1
 }
+
+# shellcheck source=../cluster/correo.sh
+source "${SCRIPT_DIR}/../cluster/correo.sh"
 
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
@@ -118,6 +125,146 @@ run_setup() {
     log "comprobando que todo importa"
     PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
     log "setup terminado. Recordá usar la misma SINGULARITY_IMAGE en las corridas."
+}
+
+# ── Correos de inicio y fin ──────────────────────────────────────────────────
+# Lo genérico está en ../cluster/correo.sh; acá, lo que es de esta corrida.
+
+# Un valor del bloque `modelo:` del YAML, sin Python: las claves van con dos
+# espacios, como las escribe la API.
+de_modelo() {
+    awk -v c="  $1: " '/^modelo:/ { b = 1; next } /^[^ ]/ { b = 0 }
+        b && index($0, c) == 1 { print substr($0, length(c) + 1); exit }' "${CONFIG_FILE}" | tr -d "\"'\r"
+}
+
+describir_modelo() {
+    local nombre instancia tipo="entrenamiento"
+    nombre="$(de_modelo nombre)"
+    instancia="$(de_modelo instancia)"
+    [[ "$(de_modelo entrenar)" == "false" ]] && tipo="inferencia"
+    printf '%s%s (%s)' "${nombre:-$(basename "${CONFIG_FILE}")}" "${instancia:+, instancia ${instancia}}" "${tipo}"
+}
+
+bloque_archivos() {
+    echo "== Archivos =="
+    echo "Entrada:            ${INPUT_CSV} ($(du -h "${INPUT_CSV}" 2>/dev/null | cut -f1))"
+    echo "Config:             ${CONFIG_FILE}"
+    echo "Salida:             ${SALIDA_DIR}"
+    echo "Embeddings:         ${EMBEDDINGS_DIR:-<salida>/embeddings}"
+    if [[ -n "${MODELO_ENTRENADO}" ]]; then
+        echo "Modelo entrenado:   ${MODELO_ENTRENADO}"
+    fi
+    echo "Logs:               ${LOGS_DIR}"
+}
+
+bloque_config() {
+    echo "== Configuración (${CONFIG_FILE}) =="
+    tr -d '\r' < "${CONFIG_FILE}"
+}
+
+describir_codigo() {
+    case "$1" in
+        0) echo "corrida terminada" ;;
+        1) echo "configuración o argumentos inválidos" ;;
+        2) echo "CSV de entrada inexistente o sin las columnas requeridas" ;;
+        3) echo "error inesperado durante el modelo" ;;
+        143) echo "cortada por SLURM (tiempo límite o scancel)" ;;
+        *) echo "código no documentado" ;;
+    esac
+}
+
+# Tópicos, documentos y tiempo, leídos de la salida. Solo librería estándar.
+RESUMEN_PY='
+import csv, json, sys
+from pathlib import Path
+
+d = Path(sys.argv[1])
+m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+topicos = json.loads((d / "topics.json").read_text(encoding="utf-8"))
+outliers = {t["topic_idx"] for t in topicos if t["is_outlier"]}
+with (d / "assignments.csv").open(encoding="utf-8") as f:
+    sin_topico = sum(1 for fila in csv.DictReader(f) if int(fila["topic_idx"]) in outliers)
+docs = m.get("documentos") or 0
+print(f"Tópicos:      {len(topicos) - len(outliers)}" + (" (más el grupo sin tópico)" if outliers else ""))
+print(f"Documentos:   {docs}" + (f", {sin_topico} sin tópico ({100 * sin_topico / docs:.1f} %)" if docs and outliers else ""))
+segundos, host = m.get("segundos", "?"), m.get("host", "?")
+print(f"Tiempo:       {segundos} s en {host}")
+print()
+for t in topicos:
+    if not t["is_outlier"]:
+        print(str(t["topic_idx"]).rjust(4) + "  " + ", ".join(w for w, _ in t["keywords"][:6]))
+'
+
+resumen_salida() {
+    run_python -c "${RESUMEN_PY}" "${SALIDA_DIR}" 2>/dev/null \
+        || echo "(no se pudo leer la salida en ${SALIDA_DIR})"
+}
+
+correo_inicio() {
+    [[ -n "${NOTIFICAR_A}" ]] || return 0
+    local cuerpo="${LOGS_DIR}/correo_modelo_inicio_$(id_job).txt"
+    {
+        echo "Arrancó la corrida del modelo: $(describir_modelo)."
+        echo
+        bloque_slurm
+        echo
+        bloque_archivos
+        echo
+        bloque_config
+    } > "${cuerpo}"
+    enviar_correo "[modelo] inicio: $(describir_modelo) (job $(id_job))" "${cuerpo}"
+}
+
+# El mismo .zip que arma cluster/modelo.sbatch para importar, con el nombre de la
+# carpeta de salida (run_<ID>_modelo.zip): se importa directo desde el correo.
+adjuntar_resultado() {
+    local codigo="$1"
+    if [[ ${codigo} -ne 0 ]]; then
+        NOTAS_ADJUNTOS+=("Resultado: no se adjunta (la corrida no terminó OK)")
+        return 0
+    fi
+    local destino="${DIR_ADJUNTOS}/$(basename "${SALIDA_DIR}").zip"
+    if ! ( cd "${SALIDA_DIR}" && run_python -m zipfile -c "${destino}" manifest.json topics.json assignments.csv ); then
+        NOTAS_ADJUNTOS+=("Resultado: no se adjunta (no se pudo comprimir ${SALIDA_DIR})")
+        return 0
+    fi
+    adjuntar_si_entra "${destino}" "Resultado para importar" "${SALIDA_DIR}"
+}
+
+correo_fin() {
+    [[ -n "${NOTIFICAR_A}" ]] || return 0
+    local codigo="$1"
+    local cuerpo="${LOGS_DIR}/correo_modelo_fin_$(id_job).txt"
+    local estado="OK"
+    [[ ${codigo} -eq 0 ]] || estado="ERROR ${codigo}"
+
+    ADJUNTOS=()
+    NOTAS_ADJUNTOS=()
+    DIR_ADJUNTOS="$(mktemp -d)"
+    adjuntar_log_slurm
+    adjuntar_resultado "${codigo}"
+
+    {
+        echo "Terminó la corrida del modelo: $(describir_modelo)."
+        echo "Resultado: ${estado} — $(describir_codigo "${codigo}")"
+        echo
+        echo "== Adjuntos =="
+        printf '%s\n' ${NOTAS_ADJUNTOS[@]+"${NOTAS_ADJUNTOS[@]}"}
+        if [[ ${codigo} -eq 0 ]]; then
+            echo
+            echo "== Resumen =="
+            resumen_salida
+        fi
+        echo
+        bloque_slurm
+        bloque_sacct
+        echo
+        bloque_archivos
+        echo
+        bloque_config
+    } > "${cuerpo}"
+    enviar_correo "[modelo] ${estado}: $(describir_modelo) (job $(id_job))" "${cuerpo}" ${ADJUNTOS[@]+"${ADJUNTOS[@]}"}
+    rm -rf "${DIR_ADJUNTOS}"
 }
 
 INPUT_CSV="${INPUT_CSV:-}"
@@ -184,6 +331,12 @@ if [[ -n "${SLURM_CPUS_PER_TASK:-}" ]]; then
 fi
 export PYTHONPATH="${BACKEND_DIR}" LOGS_DIR HF_HOME TOKENIZERS_PARALLELISM=false
 
+correo_inicio || true
+
+# Con SIGTERM (tiempo límite, scancel) SLURM espera unos segundos antes del
+# SIGKILL: con el trap, bash espera a Python y llega a mandar el correo de fin.
+trap 'log "SLURM pidió cortar el job (SIGTERM)"' TERM
+
 set +e
 run_python "${SCRIPT_DIR}/main.py" "${PYTHON_ARGS[@]}"
 EXIT_CODE=$?
@@ -192,6 +345,8 @@ set -e
 if [[ ${EXIT_CODE} -eq 0 ]]; then
     log "corrida terminada OK"
 else
-    log "corrida terminada con error (exit code ${EXIT_CODE})"
+    log "corrida terminada con error (exit code ${EXIT_CODE}: $(describir_codigo "${EXIT_CODE}"))"
 fi
+
+correo_fin "${EXIT_CODE}" || true
 exit "${EXIT_CODE}"

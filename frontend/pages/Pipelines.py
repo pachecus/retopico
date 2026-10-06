@@ -683,6 +683,7 @@ with tab_pipelines:
     # ── Sub-tab: Editar ──────────────────────────────────────────────────
     with tab_editar:
         st.subheader("✏️ Editar pipeline existente")
+        st.warning("⚠️ **Zona Debug:** Editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.", icon="🛠️")
 
         pipelines_editar, err_pe = fetch("/preprocessing/pipelines")
         if err_pe:
@@ -841,6 +842,7 @@ with tab_modulos:
 
     # ── Sub-tab: Crear ───────────────────────────────────────────────────
     with sub_crear:
+        st.warning("⚠️ **Zona Debug:** Crear Módulos de Preprocesamiento puede dar errores si no existen los recursos necesarios.", icon="🛠️")
         with st.form("form_crear_modulo", clear_on_submit=True):
             name_p = st.text_input("Nombre *", placeholder="p. ej. eliminar_stopwords")
             version_p = st.text_input("Versión *", placeholder="p. ej. 1.0.0")
@@ -881,6 +883,7 @@ with tab_modulos:
 
     # ── Sub-tab: Editar / borrar ─────────────────────────────────────────
     with sub_editar:
+        st.warning("⚠️ **Zona Debug:** Editar Módulos de Preprocesamiento puede dar errores si no existen los recursos necesarios.", icon="🛠️")
         if not modulos_mod:
             st.info("Todavía no hay módulos para editar.", icon="🧩")
         else:

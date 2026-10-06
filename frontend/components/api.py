@@ -11,6 +11,10 @@ import requests
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
+# La API vista desde el navegador, para los links de descarga: el puerto que publica
+# docker-compose.yml. 127.0.0.1 porque en Windows localhost puede ir por IPv6.
+API_PUBLICA = "http://127.0.0.1:8404"
+
 # Corto a propósito: varias vistas refrescan solas y una request colgada dejaría
 # el panel congelado sin explicación.
 TIMEOUT = 10

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
-from lib.evaluation import EvaluationInput, error_result, evaluate, requirements, topic_words
+from lib.evaluation import EvaluationInput, build_topic, error_result, evaluate, requirements
 from lib.joblog import JobLog, nombre_corrida_run
 from lib.nlp_processor import ejecutar_modelo, ruta_artefacto, separar_config
 from lib.nlp_processor.models import obtener_clase
@@ -116,13 +116,12 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
 
     entrenamiento = mi.training_run_1
     if not run.is_training_r and not ruta.exists() and entrenamiento and crud.es_run_de_cluster(entrenamiento):
-        # El importador del cluster no trae el modelo entrenado (puede pesar mucho y
-        # no va por el frontend): hay que copiarlo a mano.
+        # El import del resultado no trae el modelo: se trae aparte.
         raise FileNotFoundError(
-            f"La instancia {run.id_mi} se entrenó en el cluster (corrida "
-            f"{entrenamiento.id_r}) y su modelo no está acá. Copiá la carpeta del modelo "
-            f"de ese resultado (modelo/ o modelo.pkl en la salida de modeling_standalone) "
-            f"a {ruta}, o corré la inferencia también en el cluster."
+            f"La instancia {run.id_mi} se entrenó en el cluster (tarea "
+            f"{entrenamiento.id_r}) y su modelo no está acá. Traelo desde la tarjeta de "
+            f"la tarea #{entrenamiento.id_r} ('Traer el modelo entrenado a tu PC'; está "
+            "entre las terminadas) y reintentá esta, o corré la inferencia en el cluster."
         )
 
     # ── Cargar corpus limpio ─────────────────────────────────────────────────
@@ -177,7 +176,7 @@ def _load_evaluation_input(run, requires: frozenset[str], session) -> Evaluation
     data = EvaluationInput(id_r=run.id_r)
     if "topics" in requires:
         data.topics = {
-            t.id_dt: topic_words(t.keywords_dt, t.name_dt)
+            t.id_dt: build_topic(t.name_dt, t.keywords_dt, t.is_outlier_dt)
             for t in crud.topics_of_run(session, run.id_r)
         }
     if "assignments" in requires:
