@@ -176,6 +176,12 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             nota=(
                 f"{que_lanza} Si falta algo, avisa qué antes de mandar nada. Al final dice "
                 "a qué correo van los avisos."
+                + (
+                    " El modelo corre con 16 GB de memoria y 4 horas. Para un LLM de 3B o "
+                    "más, o un corpus grande, pedí más adelante del comando: "
+                    f"`MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash {LANZAR} {id_r}`."
+                    if es_modelo else ""
+                )
             ),
         ),
         Paso(

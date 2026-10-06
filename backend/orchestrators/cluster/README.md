@@ -126,7 +126,7 @@ con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 ├── input/  output/  logs/
 ├── uy-social-topic-modeling/   # el clon del repo
 ├── python311.sif               # la imagen de Python de los dos ejecutores
-├── hf_cache/                   # el modelo de embeddings ya bajado
+├── hf_cache/                   # los modelos de HuggingFace ya bajados (embeddings, LLM)
 └── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
 ```
 
@@ -144,6 +144,19 @@ Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
 [README de processing_standalone](../processing_standalone/README.md) y el de
 [modeling_standalone](../modeling_standalone/README.md). Los `.sbatch` dan todo
 eso por hecho.
+
+### El modelo LLM
+
+Los nodos corren sin red (`HF_HUB_OFFLINE=1`), así que el modelo de HuggingFace
+que usa una instancia LLM tiene que estar bajado en `hf_cache/` antes de lanzar.
+Con BERTopic alcanza con bajar una vez el modelo de embeddings, pero con el LLM
+cada modelo nuevo que se prueba se baja aparte. `lanzar.sh` lo revisa: si falta,
+no manda nada y muestra el comando exacto para bajarlo desde el login. Los modelos
+gated (Gemma, Llama) necesitan antes `export HF_TOKEN=<tu token>`, de una cuenta
+que haya aceptado la licencia.
+
+El prompt no hace falta subirlo: el YAML que exporta la API lo trae completo en
+los parámetros de la instancia, porque el catálogo de prompts no está en el repo.
 
 ## Relanzar
 
@@ -169,6 +182,26 @@ Para preprocesar de cero una corrida que ya tiene salida, hay que borrar a mano
 Alcanzan para un rango de semanas. Para una corrida más grande no se edita el
 `.sbatch`: se lanza el job a mano con los recursos pisados, por ejemplo
 `sbatch --time=48:00:00 preprocesar.sbatch <ID>`.
+
+Para el job del modelo, `lanzar.sh` acepta `MEM_MODELO` y `TIEMPO_MODELO`, que
+pisan solo los de ese job (el del preprocesamiento queda igual):
+
+```bash
+MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash lanzar.sh <ID>
+```
+
+El LLM es el que más memoria pide. Solo los pesos ocupan unos 4 GB por cada
+1.000 millones de parámetros en `float32` y la mitad en `bfloat16` (`precision`
+en la instancia):
+
+| Modelo | `float32` | `bfloat16` | Qué pedir |
+|---|---|---|---|
+| 1B a 1,7B | 4 a 7 GB | 2 a 3,5 GB | lo de siempre |
+| 3B a 4B | 12 a 16 GB | 6 a 8 GB | `bfloat16`, o `MEM_MODELO=32G` |
+| 7B a 9B | 28 a 36 GB | 14 a 18 GB | `bfloat16` y `MEM_MODELO=32G` |
+
+Los hilos del LLM los fija el ejecutor con los núcleos del job
+(`--cpus-per-task`), aunque la instancia diga otra cosa.
 
 ## Cuándo usar los ejecutores directo
 

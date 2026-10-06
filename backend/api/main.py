@@ -33,7 +33,7 @@ import jsonschema
 from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
-from lib import joblog
+from lib import joblog, prompts_llm
 from lib.resultado_modelo import (
     NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, ErrorDeSalida, leer_salida,
 )
@@ -1772,14 +1772,26 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 
     if run.id_mi is not None:
         # Lo que lee `orchestrators/modeling_standalone`: la instancia tal cual está
-        # en la base, con sus params_mi sin tocar (los separa `separar_config`).
+        # en la base, con sus params_mi sin tocar (los separa `separar_config`)...
         mi = run.model_instance_1
+        params = dict(mi.params_mi or {})
+        # ...salvo el prompt del modelo LLM: en la base es el id de un archivo del
+        # catálogo (lib/prompts_llm), que el cluster no tiene porque no se versiona.
+        # Va el prompt completo, que el modelo acepta en lugar del id.
+        if isinstance(params.get("prompt"), str):
+            try:
+                params["prompt"] = prompts_llm.leer(params["prompt"])
+            except (prompts_llm.PromptNoEncontrado, prompts_llm.PromptInvalido) as e:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"La instancia '{mi.name_mi}' usa un prompt que no se puede exportar: {e}",
+                )
         doc["modelo"] = {
             "nombre": mi.model_1.name_mdl,
             "id_mi": run.id_mi,
             "instancia": mi.name_mi,
             "entrenar": bool(run.is_training_r),
-            "params": mi.params_mi or {},
+            "params": params,
         }
         if not run.is_training_r:
             # Para que `cluster/lanzar.sh` encuentre el modelo con el que se infiere.

@@ -140,6 +140,16 @@ singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
   "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
 ```
 
+Con el modelo LLM, lo mismo para cada modelo de HuggingFace que use una instancia
+(si es gated, como Gemma o Llama, antes `export HF_TOKEN=<tu token>`).
+`cluster/lanzar.sh` avisa con este comando si falta:
+
+```bash
+export HF_HOME=~/proyect/hf_cache
+singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
+  "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-1.5B-Instruct')"
+```
+
 ## Mandar una corrida
 
 Una tarea del sistema se lanza con `../cluster/lanzar.sh`, que usa

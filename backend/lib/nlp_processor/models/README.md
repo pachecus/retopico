@@ -168,9 +168,25 @@ imagen de `orchestrators/processing` y en el cluster
 
 ### Dónde corre
 
-En el orquestador de `orchestrators/processing` (Docker, contra la base),
-como cualquier modelo. `processing_standalone` (el cluster) hoy sólo
-preprocesa, no corre modelos.
+Como cualquier modelo: en el orquestador de `orchestrators/processing`
+(Docker, contra la base) y en el cluster con `orchestrators/modeling_standalone`.
+Los dos llaman a `ejecutar_modelo`.
+
+- **Docker:** el modelo de HuggingFace se baja la primera vez que se usa y queda
+  en el volumen `modelos_cache`. Para no bajar varios GB en medio de un run, se
+  puede bajar antes:
+
+  ```bash
+  docker compose exec processing_orchestrator python -c \
+    "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-1.5B-Instruct')"
+  ```
+
+  Con `HF_HUB_OFFLINE=1` en el `.env`, un modelo que no está en el caché falla
+  enseguida en vez de bajarse. Los gated (Gemma, Llama) necesitan `HF_TOKEN`.
+- **Cluster:** los nodos no tienen red, así que el modelo se baja antes desde el
+  login. `cluster/lanzar.sh` lo revisa y da el comando si falta, y acepta
+  `MEM_MODELO` para los modelos grandes (ver `orchestrators/cluster/README.md`).
+  El prompt viaja completo dentro del YAML que exporta la API.
 
 ---
 

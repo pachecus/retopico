@@ -4,6 +4,10 @@
 # antes de lanzar nada, y relanzar el mismo ID es seguro. Ver README.md.
 #
 #   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh <ID>
+#
+# Para darle más recursos al job del modelo (un LLM grande, un corpus grande),
+# sin tocar el del preprocesamiento:
+#   MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash .../lanzar.sh <ID>
 
 set -euo pipefail
 
@@ -47,6 +51,23 @@ elif [[ ! -f "${TEXTOS}" ]]; then
     fail "el preprocesamiento ya estaba hecho, así que hace falta ${TEXTOS}. Subí el CSV de textos."
 fi
 
+# El modelo LLM descarga su modelo de HuggingFace, y los nodos corren sin red
+# (HF_HUB_OFFLINE=1 en modelo.sbatch): tiene que estar en el caché antes de
+# lanzar, o el job espera en la cola para fallar al arrancar.
+if [[ ${MODELA} -eq 1 && "$(de_modelo nombre | tr '[:upper:]' '[:lower:]')" == "llm" ]]; then
+    LLM="$(awk '/^modelo:/ { m = 1; next } /^[^ ]/ { m = 0 }
+        m && /^  params:/ { p = 1; next } m && p && /^  [^ ]/ { p = 0 }
+        m && p && index($0, "    model: ") == 1 { print substr($0, 12); exit }' "${CONFIG}" | tr -d "'\"")"
+    [[ -n "${LLM}" ]] || fail "la configuración es del modelo LLM pero no dice qué modelo usar ('model' en los parámetros de la instancia)."
+    CACHE_LLM="${PROYECTO}/hf_cache/hub/models--${LLM//\//--}/snapshots"
+    if [[ -z "$(ls -A "${CACHE_LLM}" 2>/dev/null)" ]]; then
+        fail "el modelo ${LLM} no está bajado en ${PROYECTO}/hf_cache, y los nodos no tienen red. Bajalo una vez desde el login (si es gated, como Gemma o Llama, antes: export HF_TOKEN=<tu token>):
+  HF_HOME=${PROYECTO}/hf_cache singularity exec ${PROYECTO}/python311.sif \\
+    ${REPO_DIR}/backend/orchestrators/modeling_standalone/.venv/bin/python3 \\
+    -c \"from huggingface_hub import snapshot_download; snapshot_download('${LLM}')\""
+    fi
+fi
+
 MODELO_ENTRENADO=""
 if [[ ${MODELA} -eq 1 && "$(de_modelo entrenar)" == "false" ]]; then
     ENTRENO="$(de_modelo run_entrenamiento)"
@@ -79,6 +100,11 @@ mkdir -p "${PROYECTO}/output" "${PROYECTO}/logs"
 # --parsable devuelve "id" o "id;cluster".
 lanzar() { sbatch --parsable --output="${PROYECTO}/logs/%x-%j.out" "$@" | cut -d';' -f1; }
 
+# Sólo para el job del modelo: pisan los #SBATCH de modelo.sbatch.
+RECURSOS_MODELO=()
+[[ -n "${MEM_MODELO:-}" ]] && RECURSOS_MODELO+=(--mem="${MEM_MODELO}")
+[[ -n "${TIEMPO_MODELO:-}" ]] && RECURSOS_MODELO+=(--time="${TIEMPO_MODELO}")
+
 ZIP="${PROYECTO}/output/run_${ID}_modelo.zip"
 CON_MODELO=""
 [[ -n "${MODELO_ENTRENADO}" ]] && CON_MODELO=", con el modelo de ${MODELO_ENTRENADO}"
@@ -87,14 +113,15 @@ if [[ ${PREPROCESA} -eq 1 ]]; then
     PRE="$(lanzar --job-name="preproc-${ID}" "${SCRIPT_DIR}/preprocesar.sbatch" "${ID}")"
     echo "Preprocesamiento: job ${PRE} -> ${PROCESADO}"
     if [[ ${MODELA} -eq 1 ]]; then
-        MOD="$(lanzar --job-name="modelo-${ID}" \
+        MOD="$(lanzar --job-name="modelo-${ID}" ${RECURSOS_MODELO[@]+"${RECURSOS_MODELO[@]}"} \
             --dependency="afterok:${PRE}" --kill-on-invalid-dep=yes \
             "${SCRIPT_DIR}/modelo.sbatch" "${ID}" "${PROCESADO}" "${MODELO_ENTRENADO}")"
         echo "Modelo:           job ${MOD}, arranca cuando el ${PRE} termine bien${CON_MODELO} -> ${ZIP}"
     fi
 else
     # Sin CSV, modelo.sbatch usa el de textos.
-    MOD="$(lanzar --job-name="modelo-${ID}" "${SCRIPT_DIR}/modelo.sbatch" "${ID}" "" "${MODELO_ENTRENADO}")"
+    MOD="$(lanzar --job-name="modelo-${ID}" ${RECURSOS_MODELO[@]+"${RECURSOS_MODELO[@]}"} \
+        "${SCRIPT_DIR}/modelo.sbatch" "${ID}" "" "${MODELO_ENTRENADO}")"
     echo "Modelo: job ${MOD}${CON_MODELO} -> ${ZIP}"
 fi
 
