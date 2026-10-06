@@ -1,2 +1,5 @@
 bitermplus==0.6.12
 numpy==1.26.4
+# Lo usa lib/prompts_llm para leer los prompts del modelo LLM. Misma versión que
+# la API, que también los lee y los escribe.
+PyYAML==6.0.2

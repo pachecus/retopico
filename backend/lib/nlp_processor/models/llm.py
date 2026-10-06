@@ -27,6 +27,10 @@ Sirve cualquier modelo de generación de texto de HuggingFace, instruct o base
 (ver `prompt_format` y `llm_hf.py`). Con un modelo base hay que esperar más
 respuestas inválidas que con uno instruct.
 
+Los textos que se le piden al LLM no están acá: son un prompt del catálogo de
+`lib/prompts_llm` (un YAML con las consignas de las tres fases), que se elige
+con el parámetro `prompt`.
+
 Diferencias con BTM que hay que tener en cuenta:
 ------------------------------------------------
 - La asignación es dura: cada mensaje tiene un único tópico, con
@@ -59,6 +63,8 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 from numpy.typing import NDArray
 
+from lib import prompts_llm
+
 from .base import BaseTopicModel
 from .btm import _null_log
 from .llm_hf import PROMPT_FORMATS, HFGenerator
@@ -77,82 +83,6 @@ _MAX_CANDIDATES_IN_PROMPT = 100
 # respuesta, se la tome como eco del prompt. Más corto daría falsos positivos
 # con nombres de tópicos o mensajes breves.
 _MIN_ECHO_CHARS = 40
-
-# Los prompts van en español porque el corpus es en español. Las llaves
-# dobles ({{ }}) son llaves literales para `str.format`.
-_DISCOVERY_PROMPT = """Estás analizando mensajes de redes sociales con participación uruguaya para descubrir de qué temas hablan.
-
-Tópicos encontrados hasta ahora:
-{topics}
-
-Mensajes:
-{messages}
-
-Identificá los tópicos presentes en estos mensajes. Si un mensaje corresponde a un tópico de la lista, repetí su nombre exacto; si no, proponé uno nuevo. Los tópicos tienen que ser generales y reutilizables (por ejemplo "Fútbol uruguayo", no "El gol de Suárez del domingo"). Ignorá los mensajes sin contenido temático (saludos, risas, emojis sueltos).
-
-Respondé únicamente con JSON, sin texto adicional, con este formato:
-{{"topics": [{{"name": "Nombre del tópico", "description": "Qué abarca, en una oración."}}]}}"""
-
-_CONSOLIDATION_PROMPT = """Estos son tópicos candidatos encontrados en un corpus de mensajes de redes sociales con participación uruguaya. Entre paréntesis, en cuántos lotes de mensajes apareció cada uno:
-
-{topics}
-
-Consolidalos en como máximo {k} tópicos finales: uní los que traten del mismo tema o de temas muy cercanos y descartá los muy específicos que aparecieron pocas veces. Cada tópico final tiene que ser distinto de los demás.
-
-Para cada tópico final dá un nombre corto, una descripción de una oración y entre 5 y 10 palabras clave: palabras sueltas, en minúsculas, de las que usaría un mensaje sobre ese tema.
-
-Respondé únicamente con JSON, sin texto adicional, con este formato:
-{{"topics": [{{"name": "...", "description": "...", "keywords": ["...", "..."]}}]}}"""
-
-_ASSIGNMENT_PROMPT = """Clasificá cada mensaje de redes sociales en el tópico que mejor le corresponda.
-
-Tópicos:
-{topics}
-0. {other}: el mensaje no trata de ninguno de los tópicos anteriores o no tiene contenido temático.
-
-Mensajes:
-{messages}
-
-Respondé únicamente con JSON, sin texto adicional: un objeto con el número de cada mensaje como clave y el número de su tópico como valor, por ejemplo {{"1": 3, "2": 0}}. Incluí todos los mensajes."""
-
-# Un caso resuelto por fase: (entrada, respuesta). Sólo se usan con modelos
-# base (prompt_format "completion"), que siguen mucho mejor un ejemplo que una
-# consigna. Son cortos a propósito: cada uno se repite en todos los pedidos.
-_DISCOVERY_EXAMPLE = (
-    """Tópicos encontrados hasta ahora:
-- Fútbol uruguayo: Partidos, clubes y jugadores del fútbol local.
-
-Mensajes:
-[1] Qué partidazo el de Peñarol anoche
-[2] Subió de nuevo el boleto, no se puede más
-[3] jajajaja""",
-    '{"topics": [{"name": "Fútbol uruguayo", "description": "Partidos, clubes y jugadores del fútbol local."}, '
-    '{"name": "Transporte público", "description": "Boleto, ómnibus y servicio de transporte."}]}',
-)
-_CONSOLIDATION_EXAMPLE = (
-    """- Fútbol (5): Partidos de fútbol.
-- Peñarol (2): Noticias del club Peñarol.
-- Boleto (1): Precio del boleto de ómnibus.
-
-Máximo de tópicos finales: 2""",
-    '{"topics": [{"name": "Fútbol uruguayo", "description": "Partidos, clubes y jugadores del fútbol local.", '
-    '"keywords": ["partido", "gol", "peñarol", "nacional", "cuadro"]}, '
-    '{"name": "Transporte público", "description": "Boleto, ómnibus y servicio de transporte.", '
-    '"keywords": ["boleto", "ómnibus", "parada", "tarifa", "línea"]}]}',
-)
-_ASSIGNMENT_EXAMPLE = (
-    """Tópicos:
-1. Fútbol uruguayo: Partidos, clubes y jugadores del fútbol local.
-2. Transporte público: Boleto, ómnibus y servicio de transporte.
-0. Otros: el mensaje no trata de ninguno de los tópicos anteriores o no tiene contenido temático.
-
-Mensajes:
-[1] Qué partidazo el de Peñarol anoche
-[2] buen día a todos
-[3] Subió de nuevo el boleto""",
-    '{"1": 1, "2": 0, "3": 2}',
-)
-
 
 def _merge_objects(objects: list[dict]) -> dict:
     """Une varios objetos JSON en uno. Si una clave se repite con listas en
@@ -184,6 +114,7 @@ class LLMTopicModel(BaseTopicModel):
     def __init__(
         self,
         model: str,
+        prompt: str | dict[str, Any],
         num_topics: int = 20,
         sample_size: int = 500,
         batch_size: int = 20,
@@ -199,6 +130,10 @@ class LLMTopicModel(BaseTopicModel):
         Args:
             model: Id del modelo en HuggingFace Hub (ej.
                 ``"Qwen/Qwen2.5-1.5B-Instruct"``).
+            prompt: Id de un prompt del catálogo de `lib/prompts_llm`, o el
+                prompt completo (lo que manda la exportación al cluster, que
+                no tiene el catálogo). Se lee al construir y el texto queda
+                guardado en el ``.pkl``.
             num_topics: Máximo de tópicos finales (K), sin contar "Otros".
             sample_size: Mensajes que se leen en la fase de descubrimiento.
             batch_size: Mensajes por pedido al LLM, en descubrimiento y en
@@ -218,7 +153,9 @@ class LLMTopicModel(BaseTopicModel):
             log: :class:`~lib.joblog.JobLog` del orquestador (opcional).
 
         Raises:
-            ValueError: Si algún parámetro es inválido.
+            ValueError: Si algún parámetro es inválido (incluido un prompt
+                que no cumple el formato).
+            LookupError: Si el id de prompt no está en el catálogo.
         """
         if not model:
             raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub).")
@@ -243,6 +180,11 @@ class LLMTopicModel(BaseTopicModel):
         self.temperature = temperature
         self.seed = seed
         self.prompt_format = prompt_format
+        if isinstance(prompt, dict):
+            prompts_llm.validar(prompt)
+            self.prompt = prompt
+        else:
+            self.prompt = prompts_llm.leer(prompt)
         self._log: JobLog | Any = log or _null_log
 
         self._generate: HFGenerator | None = None
@@ -253,6 +195,7 @@ class LLMTopicModel(BaseTopicModel):
         self._log.info(
             "llm_init",
             model=model,
+            prompt=self.prompt.get("id"),
             K=num_topics,
             sample_size=sample_size,
             batch_size=batch_size,
@@ -267,6 +210,9 @@ class LLMTopicModel(BaseTopicModel):
         """Hiperparámetros del constructor, para serializar y restaurar."""
         return {
             "model": self.model,
+            # El prompt completo, no el id: el .pkl tiene que poder cargarse
+            # aunque el archivo ya no esté en el catálogo.
+            "prompt": self.prompt,
             "num_topics": self.num_topics,
             "sample_size": self.sample_size,
             "batch_size": self.batch_size,
@@ -360,6 +306,11 @@ class LLMTopicModel(BaseTopicModel):
             return _merge_objects(values)
         return values[0]
 
+    def _phase(self, name: str) -> tuple[str, tuple[str, str]]:
+        """La consigna de una fase y su ejemplo resuelto ``(entrada, respuesta)``."""
+        phase = self.prompt["fases"][name]
+        return phase["consigna"], (phase["ejemplo_entrada"], phase["ejemplo_respuesta"])
+
     def _format_messages(self, texts: Sequence[str]) -> str:
         """Mensajes numerados desde 1, en una línea cada uno y recortados."""
         return "\n".join(
@@ -376,6 +327,7 @@ class LLMTopicModel(BaseTopicModel):
 
     def _discover(self, sample: list[str]) -> list[dict[str, Any]]:
         """Fase 1: tópicos candidatos, ordenados de más a menos frecuentes."""
+        instruction, example = self._phase("descubrimiento")
         candidates: dict[str, dict[str, Any]] = {}
         failed_batches = 0
         batches = self._batches(sample)
@@ -387,9 +339,9 @@ class LLMTopicModel(BaseTopicModel):
                 for c in ranked[:_MAX_CANDIDATES_IN_PROMPT]
             ) or "(ninguno todavía)"
 
-            data = self._ask_json(_DISCOVERY_PROMPT.format(
-                topics=topics_text, messages=self._format_messages(batch),
-            ), _DISCOVERY_EXAMPLE)
+            data = self._ask_json(prompts_llm.renderizar(
+                instruction, topicos=topics_text, mensajes=self._format_messages(batch),
+            ), example)
             topics = _topics_from(data)
             if not isinstance(topics, list):
                 failed_batches += 1
@@ -429,8 +381,10 @@ class LLMTopicModel(BaseTopicModel):
 
     def _consolidate(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Fase 2: reduce los candidatos a como máximo `num_topics` tópicos."""
-        prompt = _CONSOLIDATION_PROMPT.format(
-            topics="\n".join(
+        instruction, example = self._phase("consolidacion")
+        prompt = prompts_llm.renderizar(
+            instruction,
+            candidatos="\n".join(
                 f"- {c['name']} ({c['count']}): {c['description']}" for c in candidates
             ),
             k=self.num_topics,
@@ -438,7 +392,7 @@ class LLMTopicModel(BaseTopicModel):
 
         # Un reintento: es un único pedido y sin él no hay modelo.
         for _attempt in range(2):
-            data = self._ask_json(prompt, _CONSOLIDATION_EXAMPLE)
+            data = self._ask_json(prompt, example)
             topics = _topics_from(data)
             if not isinstance(topics, list):
                 continue
@@ -483,9 +437,11 @@ class LLMTopicModel(BaseTopicModel):
         topics_text = "\n".join(
             f"{i}. {t['name']}: {t['description']}" for i, t in enumerate(self.topics_, start=1)
         )
-        data = self._ask_json(_ASSIGNMENT_PROMPT.format(
-            topics=topics_text, other=OTHER_TOPIC_NAME, messages=self._format_messages(texts),
-        ), _ASSIGNMENT_EXAMPLE)
+        instruction, example = self._phase("asignacion")
+        data = self._ask_json(prompts_llm.renderizar(
+            instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
+            mensajes=self._format_messages(texts),
+        ), example)
         if not isinstance(data, dict):
             return {}
         # Algunos modelos lo envuelven: {"asignaciones": {"1": 3, ...}}.

@@ -1,0 +1,91 @@
+# prompts_llm
+
+Los prompts del modelo de tópicos LLM (`lib/nlp_processor/models/llm.py`). Viven en
+archivos y no en el código porque cambian mucho más que el método: se crean, se
+eligen y se borran desde el front.
+
+## Dónde están
+
+```
+backend/lib/prompts_llm/
+├── __init__.py      # listar, leer, validar, crear, borrar, renderizar
+└── catalogo/        # un <id>.yaml por prompt — NO se versiona en git
+```
+
+El catálogo arranca vacío en un clon nuevo: los prompts se comparten por fuera del
+repo (Drive). Para sumar uno, se copia su `.yaml` a `catalogo/`. La API y el
+orquestador montan `./backend/lib`, así que lo ven sin reiniciar nada.
+
+El cluster no tiene el catálogo: al exportar una corrida, la API manda el prompt
+completo dentro de los parámetros de la instancia, en lugar del id.
+
+## Formato
+
+Un prompt es un juego de tres fases, porque están acopladas: la consolidación
+espera lo que produce el descubrimiento.
+
+```yaml
+id: topicgpt-en-espanol        # sale del nombre; es también el nombre del archivo
+nombre: TopicGPT en español
+descripcion: ...
+basado_en: null                # id del prompt del que salió, si se creó a partir de otro
+creado: '2026-10-06T17:16:10'
+fases:
+  descubrimiento:
+    consigna: |-
+      ... {topicos} ... {mensajes} ...
+    ejemplo_entrada: |-
+      ...
+    ejemplo_respuesta: '{"topics": [...]}'
+  consolidacion:   { consigna, ejemplo_entrada, ejemplo_respuesta }
+  asignacion:      { consigna, ejemplo_entrada, ejemplo_respuesta }
+```
+
+### Variables de cada consigna
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `descubrimiento` | `{topicos}`, `{mensajes}` | Los tópicos encontrados hasta ese lote (`- nombre: descripción`) y los mensajes numerados (`[1] ...`). |
+| `consolidacion` | `{candidatos}`, `{k}` | Los candidatos con en cuántos lotes aparecieron (`- nombre (3): descripción`) y el máximo de tópicos finales. |
+| `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Los tópicos finales numerados desde 1, el nombre del tópico de descarte (`Otros`, que es el 0) y los mensajes numerados. |
+
+Solo se reemplazan esas variables: un JSON de ejemplo dentro de la consigna se
+escribe tal cual, sin escapar llaves.
+
+### Qué tiene que pedir cada consigna
+
+El modelo lee la respuesta como JSON, con este formato:
+
+- **descubrimiento** y **consolidacion**: `{"topics": [{"name": ..., "description": ...}]}`.
+  La consolidación además lleva `"keywords": [...]` en cada tópico.
+- **asignacion**: `{"<n° de mensaje>": <n° de tópico>}`, con `0` para "Otros".
+
+Si una consigna pide otra forma, el modelo no la entiende y todo termina en
+"Otros".
+
+### Ejemplos
+
+`ejemplo_entrada` y `ejemplo_respuesta` son un caso resuelto que se le muestra al
+LLM **solo con modelos base** (`prompt_format: completion`), que siguen mucho mejor
+un ejemplo que una consigna. La respuesta tiene que ser JSON válido.
+
+Conviene que el ejemplo no se parezca a los datos reales (otros temas, otra
+cantidad de mensajes). Un modelo base a veces copia la respuesta del ejemplo tal
+cual: esa respuesta se descarta y queda en el log como `llm_invalid_response`.
+
+## Inmutables
+
+Un prompt no se edita. "Modificar" uno es crear otro, que guarda en `basado_en` de
+cuál salió, y `crear` se niega a pisar un id existente. Así un run siempre se puede
+rastrear al texto exacto con el que corrió. Además, el modelo guarda el prompt
+completo en su `.pkl`: la inferencia usa el mismo texto que el entrenamiento aunque
+el archivo se borre después.
+
+Se puede borrar un prompt solo si ninguna instancia lo usa. Ese chequeo lo hace la
+API, que tiene la base; `borrar` solo borra el archivo.
+
+## Dependencias
+
+Solo la librería estándar y PyYAML, a propósito: lo importa la API, cuya imagen no
+tiene torch ni numpy. PyYAML está en `lib/nlp_processor/requirements.txt` y en las
+de la API y el cluster, todas en la misma versión.
