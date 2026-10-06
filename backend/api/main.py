@@ -657,6 +657,46 @@ def crear_prompt(payload: PromptCreate):
     return {"id": prompt["id"], "mensaje": "Prompt creado correctamente"}
 
 
+@app.get("/prompt-variables")
+def variables_de_prompt():
+    """Las fases de un prompt y las variables que tiene que tener la consigna de
+    cada una. Viajan desde acá para que el frontend no repita la lista."""
+    return {"fases": list(prompts_llm.FASES), "variables": prompts_llm.VARIABLES}
+
+
+@app.get("/prompts/{id_prompt}/yaml")
+def bajar_prompt_yaml(id_prompt: str):
+    """El archivo del prompt, para compartirlo por fuera del repo (Drive)."""
+    try:
+        prompt = prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=409, detail=e.errores)
+    return Response(
+        content=prompts_llm.a_yaml(prompt),
+        media_type="application/x-yaml",
+        headers={"Content-Disposition": f'attachment; filename="{id_prompt}.yaml"'},
+    )
+
+
+@app.post("/prompts/importar", status_code=201)
+async def importar_prompt(archivo: UploadFile = File(...)):
+    """Crea un prompt a partir del `.yaml` bajado de otro catálogo. Mismos errores
+    que `POST /prompts`; `basado_en` se descarta porque puede no estar acá."""
+    try:
+        texto = (await archivo.read()).decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="El archivo no es texto UTF-8: ¿es un .yaml?")
+    try:
+        prompt = prompts_llm.importar(texto)
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=422, detail=e.errores)
+    except prompts_llm.PromptYaExiste as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"id": prompt["id"], "mensaje": f"Prompt '{prompt['nombre']}' importado correctamente"}
+
+
 @app.delete("/prompts/{id_prompt}")
 def borrar_prompt(id_prompt: str, db: Session = Depends(get_db)):
     """Borra un prompt, solo si ninguna instancia lo usa: una instancia que apunta a

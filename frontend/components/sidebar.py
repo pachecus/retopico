@@ -56,6 +56,7 @@ def render_sidebar() -> None:
         st.page_link("pages/Tareas.py",    label="⚙️ Tareas")
         st.page_link("pages/Topicos.py",   label="🖧 Tópicos")
         st.page_link("pages/Modelos.py",   label="🧠 Modelos")
+        st.page_link("pages/Prompts.py",   label="📝 Prompts")
         st.page_link("pages/Pipelines.py", label="🔀 Pipelines")
         st.divider()
         st.markdown("**Gestión de Mensajes**")

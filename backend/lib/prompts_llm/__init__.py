@@ -13,7 +13,8 @@ ejecutor del cluster (que los recibe completos dentro de la configuración).
         <id>.yaml     un prompt: las consignas de las tres fases y sus ejemplos
 
 El catálogo no se versiona en git: arranca vacío y los prompts se comparten por
-fuera del repo. Para sumar uno, alcanza con copiar su `.yaml` a `catalogo/`.
+fuera del repo. Para sumar uno, alcanza con copiar su `.yaml` a `catalogo/` o
+importarlo (`importar`, que usa el front).
 
 Un prompt es un juego de tres fases (descubrimiento, consolidación,
 asignación), porque están acopladas: la consolidación espera lo que produce el
@@ -231,13 +232,40 @@ def crear(
     try:
         # "x": falla si el archivo existe, sin carrera entre chequear y escribir.
         with open(archivo, "x", encoding="utf-8") as f:
-            yaml.dump(prompt, f, Dumper=_Dumper, allow_unicode=True, sort_keys=False, width=100)
+            f.write(a_yaml(prompt))
     except FileExistsError as e:
         raise PromptYaExiste(
             f"Ya existe un prompt con id '{prompt['id']}'. Los prompts no se editan: "
             "usá otro nombre."
         ) from e
     return prompt
+
+
+def a_yaml(prompt: dict[str, Any]) -> str:
+    """El prompt como texto YAML, con las consignas en bloques legibles. Es el
+    formato de los archivos del catálogo y el que se baja para compartir."""
+    return yaml.dump(prompt, Dumper=_Dumper, allow_unicode=True, sort_keys=False, width=100)
+
+
+def importar(texto: str, directorio: str | Path | None = None) -> dict[str, Any]:
+    """Crea un prompt a partir del YAML de otro catálogo (el que se comparte por
+    Drive). El id sale del nombre, como al crear uno, y `basado_en` se descarta:
+    el prompt del que salió puede no estar en este catálogo.
+
+    Raises:
+        PromptInvalido: Si el texto no es un YAML de prompt válido.
+        PromptYaExiste: Si ya hay un prompt con ese nombre.
+    """
+    try:
+        datos = yaml.safe_load(texto)
+    except yaml.YAMLError as e:
+        raise PromptInvalido([f"el archivo no es YAML válido ({e.__class__.__name__})"]) from e
+    if not isinstance(datos, dict):
+        raise PromptInvalido(["el archivo no tiene el formato de un prompt"])
+    return crear(
+        datos.get("nombre") or "", datos.get("fases"),
+        descripcion=datos.get("descripcion") or "", directorio=directorio,
+    )
 
 
 def borrar(id_prompt: str, directorio: str | Path | None = None) -> None:
