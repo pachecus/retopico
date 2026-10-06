@@ -25,7 +25,14 @@ import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from components.language import (
+    RANGO_PROB_COMPLETO,
+    aviso_filtro_incompatible,
+    cargar_idiomas,
+    params_de_probabilidad,
+)
 from components.sidebar import render_sidebar
+from components.tasks import prefill_task
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -107,25 +114,6 @@ def cargar_redes_sociales():
     return data
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def cargar_idiomas():
-    """Catálogo de idiomas detectados, para el multiselect de filtro.
-
-    TTL largo a propósito: la lista de idiomas presentes en el corpus cambia
-    cuando aparece uno nuevo, o sea casi nunca, y esto se pide en cada rerun de
-    Streamlit (que son muchos: uno por cada vez que el usuario toca cualquier
-    widget de la página).
-
-    Devuelve `(idiomas, centinela_sin_detectar)`. El centinela lo manda la API
-    en vez de estar escrito acá para que haya un solo lugar donde vive ese
-    valor.
-    """
-    data, err = fetch("/mensajes/idiomas")
-    if err or not data:
-        return [], "sin_detectar"
-    return data.get("idiomas", []), data.get("sin_detectar", "sin_detectar")
-
-
 @st.cache_data(ttl=60, show_spinner=False)
 def cargar_snapshots():
     """Cortes del corpus disponibles, para muestrear sobre el mismo universo
@@ -166,38 +154,6 @@ def descargar_csv_completo(params: dict, timeout: int = 300):
         return None, f"Error de red al consultar la API: {e}"
 
 
-# Rango completo = sin filtro. La distinción importa y no es cosmética: mandar
-# `prob_min=0.0` NO es lo mismo que no mandar nada, porque una probabilidad NULL
-# no cumple `>= 0.0` y esos mensajes quedarían afuera sin que nadie lo haya
-# pedido.
-RANGO_PROB_COMPLETO = (0.0, 1.0)
-
-
-def params_de_probabilidad(rango: tuple[float, float]) -> dict:
-    """Traduce el slider de confianza a parámetros de la API."""
-    if rango == RANGO_PROB_COMPLETO:
-        return {}
-    return {"prob_min": rango[0], "prob_max": rango[1]}
-
-
-def aviso_filtro_incompatible(idiomas_sel, centinela, rango_prob) -> None:
-    """Avisa por la única combinación de filtros que siempre da cero.
-
-    Un mensaje sin idioma detectado tampoco tiene confianza guardada, y NULL no
-    entra en ningún rango. Pedir las dos cosas juntas devuelve una tabla vacía
-    que se lee como "no hay datos" cuando en realidad es "esto no puede
-    existir".
-    """
-    if centinela in idiomas_sel and rango_prob != RANGO_PROB_COMPLETO:
-        st.warning(
-            "«Sin detectar» y un rango de confianza no se pueden cumplir a la "
-            "vez: un mensaje sin idioma tampoco tiene probabilidad. Sacá uno de "
-            "los dos filtros.",
-            icon="⚠️",
-        )
-
-
-
 @st.cache_data(ttl=30, show_spinner=False)
 def contar_mensajes_cacheado(params_tuple: tuple):
     """
@@ -229,6 +185,61 @@ st.divider()
 redes_sociales = cargar_redes_sociales()
 idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
 snapshots = cargar_snapshots()
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def cargar_resumen():
+    """Totales del corpus y lo entrado en la última semana.
+
+    TTL de cinco minutos: `/resumen` cuenta la tabla de mensajes entera
+    (alrededor de un segundo) y la página se reejecuta con cada widget que se
+    toca. Para un resumen, cinco minutos de atraso no cambian nada.
+    """
+    totales, err = fetch("/resumen")
+    if err:
+        return None, err
+    desde = date.today() - timedelta(days=6)  # hoy incluido: 7 días
+    semana, _ = fetch("/mensajes/conteo", params={"fecha_inicio": desde.isoformat()})
+    return {**totales, "last_7_days": semana["cantidad"] if semana else None}, None
+
+
+st.subheader("📈 Resumen del corpus")
+resumen, err_resumen = cargar_resumen()
+if err_resumen:
+    st.warning(f"No se pudo cargar el resumen del corpus: {err_resumen}")
+elif resumen:
+    activas = sum(1 for rs in redes_sociales if rs.get("enabled_sm"))
+    total_mensajes = resumen.get("messages") or 0
+    sin_idioma = resumen.get("messages_without_language") or 0
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    c1.metric("💬 Mensajes", f"{total_mensajes:,}")
+    c2.metric("🗂️ Threads", f"{resumen.get('thread', 0):,}")
+    c3.metric("🏛️ Foros", f"{resumen.get('forum', 0):,}")
+    c4.metric(
+        "🌐 Redes activas",
+        f"{activas} / {len(redes_sociales)}",
+        help="Redes sociales habilitadas para scrapear, sobre las registradas.",
+    )
+    c5.metric(
+        "🆕 Últimos 7 días",
+        f"{resumen['last_7_days']:,}" if resumen.get("last_7_days") is not None else "—",
+        help="Mensajes con fecha dentro de la última semana, hoy incluido.",
+    )
+    porcentaje = 100 * (total_mensajes - sin_idioma) / total_mensajes if total_mensajes else None
+    # Con cinco sin detectar entre millones, redondear da 100,00 % y parece
+    # que no falta ninguno.
+    if porcentaje is None:
+        texto_porcentaje = "—"
+    elif sin_idioma and porcentaje > 99.99:
+        texto_porcentaje = "> 99.99 %"
+    else:
+        texto_porcentaje = f"{porcentaje:.2f} %"
+    c6.metric(
+        "🗣️ Con idioma detectado",
+        texto_porcentaje,
+        help=f"{sin_idioma:,} mensajes todavía sin detectar.",
+    )
+st.divider()
 
 tab_muestreo, tab_stats, tab_idioma = st.tabs(
     ["🎲 Muestreo", "📊 Estadísticas", "🌐 Idioma"]
@@ -380,6 +391,28 @@ with tab_muestreo:
             )
         else:
             st.metric("💬 Mensajes disponibles con este filtro", f"{cantidad_disponible:,}".replace(",", "."))
+
+    # Un run no filtra por red social: crear la tarea sin ese filtro daría un
+    # universo distinto del que se está mirando, así que se pide sacarlo.
+    if st.button(
+        "➕ Crear tarea con estos filtros",
+        disabled=id_sm is not None,
+        help=(
+            "Las tareas no filtran por red social: elegí 'Todas' para crear una."
+            if id_sm is not None else
+            "Abre 'Encolar tarea' con estas fechas, snapshot, idiomas y confianza."
+        ),
+    ):
+        prefill_task(
+            id_ss=id_ss,
+            fecha_inicio=fecha_inicio.isoformat() if fecha_inicio else None,
+            fecha_fin=fecha_fin.isoformat() if fecha_fin else None,
+            idiomas=list(idiomas_sel),
+            **params_de_probabilidad(rango_prob),
+        )
+        st.switch_page("pages/Tareas.py")
+    if id_sm is not None:
+        st.caption("ℹ️ Para crear una tarea con estos filtros, elegí 'Todas' en red social.")
 
     with st.form("form_muestreo"):
         tope = min(300, cantidad_disponible) if cantidad_disponible else 300

@@ -1,22 +1,27 @@
 # orchestrators/processing
 
-El ciclo está entero: cola, lock, cierre, recuperación y logs. **Lo que es stub
-es el ejecutor** — `lib/nlp_processor` no existe todavía, así que `ejecutar()`
-loguea qué tendría que hacer y espera cinco segundos. El resto funciona de
-verdad.
+El ciclo está entero: cola, lock, cierre, recuperación y logs, y el ejecutor de
+preprocesamiento y de modelos de tópicos.
 
 Dispara **por demanda**. La tabla `run` es su cola de trabajo: la API inserta una
 fila en `READY` cuando el usuario encola una corrida desde el frontend, y este
 proceso levanta la primera que encuentre. No expone puerto ni recibe pedidos.
 
 Se encarga de tres cosas: preprocesamiento, modelos de tópicos y evaluación.
-Importa `lib/db_manager` y, cuando exista, `lib/nlp_processor`.
+Importa `lib/db_manager`, `lib/preprocessing`, `lib/nlp_processor` y
+`lib/evaluation`.
 
 ## Selección de tareas
 
 ```sql
 SELECT * FROM run WHERE status_r = 'READY' ORDER BY id_r LIMIT 1
 ```
+
+Las corridas del cluster (la casilla "Ejecutar en el cluster" al encolar) nacen
+en `INTERRUPTED` con `params_r.cluster = true`, así que no se toman: se exportan,
+se corren con `processing_standalone` y `modeling_standalone`, y las cierra en
+`FINISHED` el importador de la API. Reintentarlas las pasa a `READY` y entonces sí
+corren acá.
 
 Un solo worker por contenedor, así que tomar la tarea es un `UPDATE` a `RUNNING`
 y listo. Si algún día corren varios en paralelo, esto necesita un heartbeat.
@@ -61,6 +66,41 @@ for lote in chunked(crud.mensajes_para_run(session, run).yield_per(1000), 1000):
 `lib/preprocessing/pipeline.py`); `crud` es lo único que la toca. El tamaño
 de lote es una elección del ejecutor, no algo que `mensajes_para_run` fije.
 
+## Cómo se ejecuta una corrida de modelo
+
+Con `id_mi` con valor, después del preprocesamiento, `_ejecutar_modelo` lee los
+textos limpios del run (`crud.mensajes_limpios_para_run`, filtrados por snapshot,
+fechas y `id_pp`) y se los pasa a `ejecutar_modelo` de `lib/nlp_processor`. Esa
+función no sabe nada de la base: instancia la clase, entrena (guarda
+`MODELOS_DIR/modelo_{id_mi}`, un `.pkl` o un directorio según el modelo) o carga
+el modelo entrenado si `is_training_r` es falso, infiere y devuelve tópicos y
+asignaciones en memoria. Es la misma función que usa el ejecutor del cluster,
+para que un modelo dé lo mismo por los dos caminos.
+
+`params_mi` de la instancia se divide en dos (`separar_config`):
+
+| Clave | Qué es |
+|---|---|
+| `unidad` | Qué es un documento. Hoy solo `mensaje`. |
+| `derivar_hilos` | Si además de `message_dt` se calcula `thread_dt` a partir de los mensajes. Por defecto `true`. |
+| `embeddings` | Modelo de HuggingFace para los modelos que necesitan embeddings (BERTopic). Se calculan sobre los textos del run y se guardan en `MODELOS_DIR/embeddings/run_{id_r}/`. |
+| cualquier otra | Hiperparámetro del algoritmo: va tal cual al constructor de la clase. |
+
+Qué se guarda:
+
+- **`dynamic_topics`**: una fila por tópico del run, con nombre, palabras clave con
+  su peso, el índice del tópico dentro del modelo y una marca de outlier. Es
+  upsert por `(id_r, topic_idx_dt)`, así que reintentar no duplica.
+- **`message_dt`**: el tópico asignado a cada mensaje y su score. El score es el
+  que da el modelo: en BTM es P(z|d); otros modelos usan otra medida, así que no
+  son comparables entre modelos.
+- **`thread_dt`**: el promedio de los scores de los mensajes del hilo asignados a
+  cada tópico. Se omite con `derivar_hilos` en falso.
+
+Lo guarda `crud.guardar_resultado_modelo`, la misma función que usa el importador
+de resultados del cluster. Las asignaciones se asocian a los tópicos por el
+**índice** que usa el modelo, no por el orden en que se insertaron.
+
 ## Evaluaciones
 
 La tabla `evaluation` es una segunda cola: la API inserta `(id_r, id_em)` en
@@ -79,18 +119,22 @@ Los mismos que en `schedule`, con la misma semántica de lock y de recuperación
 arrancar. La diferencia es que un `run` es de un solo uso: no vuelve a `READY` en
 el reset diario, porque no es recurrente.
 
-## Antes de implementarlo
+## A tener en cuenta
 
-- **`nlp_processor` no existe todavía.** Sus dependencias son pesadas
-  (sentence-transformers, bertopic) y es parte de por qué este orquestador tiene
-  imagen propia. Esto bloquea las corridas de *modelo* y el cálculo de
-  embeddings — no bloquea la limpieza de texto, que ya tiene todo lo que
-  necesita entre `lib/preprocessing` y `crud` (ver sección anterior).
-- **La primera pasada no es un trabajo nocturno, es un backfill.** Hay 12,5M de
-  mensajes y sólo 152.313 versiones limpias, todas del pipeline `legacy-preclean`
-  anterior al versionado. Ningún embedding está calculado. `mensajes_para_run`
-  excluye lo ya procesado por el `id_pp` del run, así que un backfill que se
-  corta a la mitad se puede volver a encolar sin reprocesar esos 152.313.
+- **La imagen es pesada.** Las dependencias de `nlp_processor` (torch,
+  sentence-transformers, bertopic) son parte de por qué este orquestador tiene
+  imagen propia. `torch` se instala desde el índice de PyTorch para CPU: sin GPU,
+  la variante de PyPI suma varios GB de CUDA que no se usan.
+- **Los modelos entrenados y los embeddings quedan en `modelos/`** (dentro de esta
+  carpeta, por el bind-mount; ignorada por git). Los embeddings pesan: ~1,5 GB por
+  millón de mensajes con un modelo de 384 dimensiones, uno por corrida.
+- **Los modelos de HuggingFace** (el de embeddings de BERTopic y los del modelo
+  LLM) se bajan una vez al volumen `modelos_cache` (`HF_HOME=/cache/huggingface`,
+  en el Dockerfile), que sobrevive a los rebuilds.
+- **Preprocesar un corpus entero no es un trabajo nocturno, es un backfill.**
+  `mensajes_para_run` excluye lo ya procesado por el `id_pp` del run, así que un
+  backfill que se corta a la mitad se puede volver a encolar sin reprocesar lo
+  que ya estaba.
 - **Las listas de palabras siguen fuera de la base.** `params_p` guarda la
   referencia al diccionario, no el diccionario. Si apunta a un archivo que cambia
   sin dejar rastro, dos corridas con el mismo `id_pp` dejan de ser comparables y

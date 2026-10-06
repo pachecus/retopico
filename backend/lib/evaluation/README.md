@@ -20,6 +20,46 @@ methods/*.py                  funciones puras (data, params) -> dict
 |---|---|---|
 | `source_flow` | `topics`, `source_counts` | Mensajes por red y foro en cada tópico, y qué tan repartido está cada tópico entre redes (entropía normalizada). Alimenta el Sankey de la página de Tópicos. |
 | `topic_diversity` | `topics` | Proporción de palabras únicas entre las top 10 de todos los tópicos (Dieng et al., 2020). Baja = los tópicos se pisan. |
+| `coherence_npmi` | `topics`, `texts` | NPMI promedio entre las top 10 palabras de cada tópico, sobre los textos del run (gensim). De -1 a 1; 0 es azar. Alta = las palabras del tópico aparecen juntas. |
+| `coherence_cv` | `topics`, `texts` | Lo mismo con la C_V de Röder et al. (2015), de 0 a 1. Más lenta; sirve para contrastar con la NPMI. |
+| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. |
+| `topic_similarity` | `topics` | Coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 (no comparten palabras) a 1 (mismas palabras, mismos pesos). `value` es el promedio de todos los pares; por tópico, la similitud con el que más se le parece. Baja = los tópicos no se pisan. **Usa los pesos.** |
+| `coherence_npmi_weighted` | `topics`, `texts` | La NPMI de `coherence_npmi`, pero cada par de palabras pesa según el peso de las dos en el tópico. Guarda también el promedio sin pesos (`unweighted`) sobre los mismos tópicos. **Usa los pesos.** |
+
+Coherencia y diversidad se leen juntas: un modelo puede tener buena coherencia
+repitiendo las mismas palabras en todos los tópicos. Ninguna tiene un umbral
+absoluto de "bueno"; sirven para comparar runs sobre el mismo corpus.
+
+**Minúsculas.** Los textos y las palabras de los tópicos se comparan en
+minúsculas (`tokenize` y `Topic.top_words`, en `input.py`). El pipeline de
+embeddings conserva las mayúsculas y BERTopic guarda sus palabras clave en
+minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes del run 47
+cuando aparece en 72, y la coherencia y la cobertura de BERTopic daban más
+bajas de lo que son.
+
+**El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
+tema, así que no entra en el valor global de ningún método de calidad:
+
+- `coherence_npmi`, `coherence_cv`, `assignment_coverage` y `topic_diversity`
+  lo miden igual y lo dejan en `per_topic`, para poder ver cuánto cambia un
+  promedio con él y sin él (la página de Tópicos tiene un checkbox para eso),
+  y lo listan en `detail.outliers`. En la cobertura tampoco compite como "otro
+  tópico" de `better_elsewhere`.
+- `topic_similarity` y `coherence_npmi_weighted` lo saltean, igual que a los
+  tópicos sin pesos, y los listan en `detail.skipped`. Si el run no tiene
+  ningún tópico con pesos (los guardados antes de `keywords_dt`), la
+  evaluación cierra en ERROR con ese motivo.
+- `source_flow` lo cuenta como uno más: ahí importa cuántos mensajes quedaron
+  sin tópico.
+
+**Recalcular.** Cada método se aplica una vez por run. Cuando cambia el
+criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
+queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
+de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
+2 es la de las minúsculas y el grupo sin tópico fuera del global.
+
+Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
+Dockerfile de `orchestrators/processing`.
 
 ## Agregar un método
 
@@ -39,7 +79,7 @@ código. Se pueden apilar decoradores sobre la misma función.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "method": "topic_diversity",
   "params": {"top_n": 10},
   "date": "2026-09-25T14:30:00-03:00",
@@ -52,12 +92,79 @@ código. Se pueden apilar decoradores sobre la misma función.
 Si la evaluación falla, en lugar de `global`/`per_topic`/`detail` va `error`
 con el motivo.
 
-## De dónde salen las palabras
+## Qué recibe un método de cada tópico
 
-Hoy `dynamic_topics.name_dt` guarda las palabras concatenadas con `", "` y
-cortadas a 100 caracteres. `parse_topic_name` las separa y descarta la última
-si vino cortada (termina en `...`). Cuando las palabras tengan campo propio, es
-la única función que hay que cambiar.
+`EvaluationInput.topics` es `{id_dt: Topic}`. `build_topic` arma cada `Topic` a
+partir de su fila de `dynamic_topics`:
+
+| Campo | De dónde sale |
+|---|---|
+| `name` | `name_dt`, tal cual. |
+| `words` | Las palabras de `keywords_dt`, de mayor a menor peso. |
+| `weights` | Los pesos de `keywords_dt`, en paralelo a `words`. Vacío si no hay. |
+| `is_outlier` | `is_outlier_dt`: el grupo de mensajes sin tópico (el -1 de BERTopic). |
+
+`topic.top_words(n)` devuelve las top-N palabras en minúsculas y sin repetir, y
+`topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras. Los métodos
+usan estas dos y no `words` directo, para comparar siempre en minúsculas.
+
+**Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
+en BTM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las palabras
+guardadas (las top 10), no la distribución entera. Un método que los use tiene
+que normalizar dentro de cada tópico y no comparar el valor crudo entre modelos.
+
+Los tópicos guardados antes de que existiera `keywords_dt` la tienen en NULL:
+sus palabras siguen saliendo de `name_dt` (concatenadas con `", "` y cortadas a
+100 caracteres; las separa `parse_topic_name`, que descarta la última si vino
+cortada) y quedan sin pesos.
+
+Las palabras no se sacan de `name_dt` cuando hay `keywords_dt` porque `name_dt`
+puede ser un nombre legible y no la lista de palabras: el tópico -1 de BERTopic
+se llama "Sin tópico".
+
+## Compartir un run
+
+Cada uno evalúa en su base, y lo que se le pasa a otro es la **ficha** del run:
+un JSON con qué se hizo y qué dieron sus evaluaciones. No viajan mensajes,
+asignaciones ni el modelo entrenado.
+
+| Para | Endpoint |
+|---|---|
+| Exportar | `GET /runs/{id_r}/exportar/ficha` → `run_<id_r>_ficha.json` |
+| Importar | `POST /runs-importados`, con el archivo |
+| Ver lo importado | `GET /runs-importados` y `GET /runs-importados/{id_ir}/evaluations` |
+| Borrar un importado | `DELETE /runs-importados/{id_ir}` |
+
+Qué lleva la ficha (las claves son los nombres de las columnas de origen):
+
+| Clave | Contenido |
+|---|---|
+| `author` | El autor del run; si no tiene, el `USUARIO` del `.env` de quien exporta. |
+| `run`, `snapshot`, `pipeline` | Los datos del run, su corte del corpus y los pasos de preprocesamiento en orden, con sus parámetros. |
+| `model`, `model_instance` | El modelo y la instancia, con sus parámetros. |
+| `training_run` | Si el run es de inferencia: `run`, `snapshot` y `pipeline` del que entrenó la instancia. |
+| `topics` | Los tópicos del run, con su `id_dt` de origen. |
+| `evaluations` | `name_em` y `results_ev` de las terminadas, sin tocar. |
+| `skipped_evaluations` | Las que no entraron por no estar terminadas. |
+
+Los tópicos viajan porque los resultados los nombran por `id_dt`, y esos ids
+sólo existen en la base de origen: quien lee la ficha los resuelve contra su
+propia lista `topics`.
+
+Lo importado se guarda en `imported_run`, que no tiene claves foráneas: no hace
+falta tener el pipeline, la instancia ni los mensajes del original. Al importar:
+
+- **Los métodos tienen que estar en el catálogo de quien importa**, emparejados
+  por `name_em` (los `id_em` pueden no coincidir). Si falta alguno, la ficha se
+  rechaza entera y el mensaje dice cuáles dar de alta.
+- **Reimportar pisa.** La identidad es autor, `id_r` de origen y fecha del run.
+- **La ficha de un run propio se rechaza**: ya está en la base.
+- **El snapshot se compara por nombre y cantidad de mensajes** y sólo avisa. Sin
+  el mismo corpus, las métricas no son comparables con las propias.
+
+Mismo `name_em` no garantiza mismo cálculo: si el método cambió entre una rama y
+otra, los números no se comparan. Lo que viaja para notarlo son `params` y
+`version` de cada resultado.
 
 ## Alta en el catálogo
 
@@ -65,4 +172,13 @@ la única función que hay que cambiar.
 INSERT INTO evaluation_method (name_em, desc_em) VALUES
   ('source_flow', 'Mensajes por red y foro en cada tópico, y su reparto entre redes. Alimenta el Sankey.'),
   ('topic_diversity', 'Proporción de palabras únicas entre las top 10 de todos los tópicos.');
+
+INSERT INTO evaluation_method (name_em, desc_em) VALUES
+  ('coherence_npmi', 'Coherencia NPMI de las top 10 palabras de cada tópico sobre los textos del run. De -1 a 1.'),
+  ('coherence_cv', 'Coherencia C_V de las top 10 palabras de cada tópico sobre los textos del run. De 0 a 1.'),
+  ('assignment_coverage', 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (lift).');
+
+INSERT INTO evaluation_method (name_em, desc_em) VALUES
+  ('topic_similarity', 'Similitud coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 a 1; baja = no se pisan.'),
+  ('coherence_npmi_weighted', 'Coherencia NPMI con cada par de palabras ponderado por su peso en el tópico. De -1 a 1.');
 ```

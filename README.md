@@ -16,6 +16,7 @@ Las siguientes ramas están exentas de este formato:
 - `master`
 - `develop`
 - `experimentation`
+
 ### Tipos permitidos
  
 | Tipo | Uso |
@@ -105,13 +106,18 @@ Análisis de tópicos en redes sociales con participación uruguaya mediante té
 backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
-│   ├── nlp_processor/     # Tópicos y embeddings — pendiente
+│   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
+│   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic) y embeddings
+│   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública
 └── orchestrators/
-    ├── scraping/          # Dispara por reloj, lee `schedule`
-    └── processing/        # Consume la cola de `run`
+    ├── scraping/              # Dispara por reloj, lee `schedule`
+    ├── processing/            # Consume la cola de `run`
+    ├── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
+    ├── processing_standalone/ # Preprocesamiento en el cluster: CSV y YAML, sin base
+    └── modeling_standalone/   # Modelos en el cluster: CSV y YAML, sin base
 frontend/                 # Streamlit. Solo habla con api/
 ```
 
@@ -139,8 +145,14 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
 del job y tiene portados los de **YouTube**, **GameOver Uruguay**, **Reddit** y
-**UruguayMilitaria**; faltan Forobolso y X. `processing` sigue siendo un stub, a la
-espera de `lib/nlp_processor/`.
+**UruguayMilitaria**; faltan Forobolso y X. `processing` preprocesa y corre los
+modelos de `lib/nlp_processor/` (BTM y BERTopic).
+
+Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
+la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
+(que encadena preprocesamiento y modelo si hacen falta los dos) y se importa el
+resultado desde el frontend. Ver el
+[README de cluster](backend/orchestrators/cluster/README.md).
 
 ### Estados de un job
 

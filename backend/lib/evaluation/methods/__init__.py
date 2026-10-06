@@ -97,5 +97,8 @@ def available() -> list[str]:
 # Importar cada módulo es lo que lo registra: el decorador corre por efecto
 # secundario del import. Un método nuevo en un archivo aparte tiene que sumar
 # su import acá, o el registro no lo ve nunca.
+from . import assignment_coverage  # noqa: E402,F401
+from . import coherence  # noqa: E402,F401
 from . import source_flow  # noqa: E402,F401
 from . import topic_diversity  # noqa: E402,F401
+from . import topic_similarity  # noqa: E402,F401

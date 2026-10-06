@@ -65,7 +65,7 @@ class BTMModel(BaseTopicModel):
         beta: float = 0.01,
         iterations: int = 1000,
         top_words_m: int = 20,
-        seed: int | None = 42,
+        seed: int = 42,
         log: JobLog | None = None,
     ) -> None:
         """Inicializa los hiperparámetros del modelo BTM.
@@ -78,7 +78,7 @@ class BTMModel(BaseTopicModel):
             iterations: Número de iteraciones de Gibbs Sampling. Debe ser >= 1.
             top_words_m: Número de palabras top por tópico para cálculos internos
                 de bitermplus (parámetro M del constructor BTM). Debe ser >= 1.
-            seed: Semilla aleatoria para reproducibilidad. None para no fijar semilla.
+            seed: Semilla aleatoria para reproducibilidad. Por defecto es 42.
             log: Instancia de :class:`~lib.joblog.JobLog` del orquestador. Si es
                 None, las llamadas de logging se absorben silenciosamente.
 
@@ -97,7 +97,7 @@ class BTMModel(BaseTopicModel):
         self.beta = beta
         self.iterations = iterations
         self.top_words_m = top_words_m
-        self.seed = seed
+        self.seed = seed if seed is not None else 42
         self._log: JobLog | _NullLog = log or _null_log
 
         self.model = None

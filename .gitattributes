@@ -1,0 +1,6 @@
+# Los scripts de shell corren en Linux (el cluster, los contenedores). Con fines
+# de línea de Windows, bash falla en la primera línea con "$'\r': command not
+# found". Esto los deja en LF en cualquier sistema, sin importar core.autocrlf:
+# importa sobre todo cuando se copian al cluster con scp desde Windows.
+*.sh text eol=lf
+*.sbatch text eol=lf

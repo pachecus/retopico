@@ -235,9 +235,6 @@ class MessageVersion(Base):
     id_m = Column(BigIntPK, ForeignKey("messages.id_m"), primary_key=True, nullable=False)
     id_pp = Column(Integer, ForeignKey("preprocessing_pipeline.id_pp"), primary_key=True, nullable=False)
     clean_message_mv = Column(mysql.TEXT())
-    # Nullable a propósito: hay filas migradas (texto legacy) sin embedding
-    # calculado todavía.
-    embedding_mv = Column(JSON(), nullable=True)
     # Cuándo se procesó ESTE mensaje con ESTE pipeline. Va acá y no en el
     # pipeline porque el pipeline se aplica a distintos conjuntos en distintas
     # fechas: una sola fecha allá mentiría sobre los procesados antes.
@@ -249,6 +246,11 @@ class MessageVersion(Base):
 ### USERS
 class User(Base):
     __tablename__ = "user"
+    __table_args__ = (
+        # El usuario de cada base se busca por nombre (el `USUARIO` del .env):
+        # sin esto, dos altas del mismo nombre lo partirían en dos filas.
+        UniqueConstraint("name_u", name="uq_user_name_u"),
+    )
 
     id_u = Column(mysql.TINYINT(), primary_key=True, autoincrement=True)
     name_u = Column(String(100), nullable=False)
@@ -341,11 +343,34 @@ class Run(Base):
     evaluation_n = relationship("Evaluation", back_populates="run_1")
 
 class DynamicTopic(Base):
+    """Un tópico descubierto por un run.
+
+    Los tópicos pertenecen a un run (`id_r`), no al modelo: dos corridas del
+    mismo modelo producen tópicos distintos aunque el algoritmo sea estático,
+    porque cambian el corpus o la semilla. "Dinámico" acá no quiere decir que el
+    tópico evolucione en el tiempo, sino que se crea con cada corrida.
+    """
     __tablename__ = "dynamic_topics"
+    __table_args__ = (
+        # Un índice de tópico por run: es lo que permite mapear, sin depender del
+        # orden de inserción, lo que devuelve el modelo con su `id_dt`.
+        UniqueConstraint("id_r", "topic_idx_dt", name="uq_dynamic_topics_run_idx"),
+    )
 
     id_dt = Column(Integer, primary_key=True, autoincrement=True)
     id_r = Column(Integer, ForeignKey("run.id_r"), nullable=False)
+    # Nombre legible. Por defecto son las palabras clave unidas por comas, pero
+    # puede ser cualquier cosa (una etiqueta editada a mano, la de un LLM).
     name_dt = Column(String(100))
+    # `[[palabra, peso], ...]` de mayor a menor peso. El peso es el que da el
+    # modelo (P(w|z) en BTM, c-TF-IDF en BERTopic), no siempre una probabilidad.
+    keywords_dt = Column(JSON(), nullable=True)
+    # Índice del tópico dentro del modelo que lo produjo. En BERTopic el -1 es el
+    # grupo de mensajes sin tópico.
+    topic_idx_dt = Column(Integer, nullable=False)
+    # Solo una marca informativa: qué hacer con estos tópicos (mostrarlos,
+    # excluirlos de un gráfico o de una métrica) lo decide quien consulta.
+    is_outlier_dt = Column(mysql.BOOLEAN(), nullable=False, server_default=text("0"))
     # No lleva id_u: el usuario que corrió el tópico se obtiene vía
     # run.id_u haciendo join por id_r. Repetirlo acá sería una columna
     # derivada/denormalizada sin necesidad
@@ -399,3 +424,34 @@ class Evaluation(Base):
 
     run_1 = relationship("Run", back_populates="evaluation_n")
     evaluation_method_1 = relationship("EvaluationMethod", back_populates="evaluation_n")
+
+### IMPORTED RUNS
+class ImportedRun(Base):
+    """Ficha de un run de otra base: con qué se hizo y qué dieron sus
+    evaluaciones.
+
+    Sin claves foráneas a propósito. Quien importa no tiene el pipeline, la
+    instancia entrenada ni los tópicos del run original, y sus ids no
+    significan nada acá: todo eso viaja adentro de `ficha_ir`. Las columnas
+    sueltas son sólo lo que hace falta para listar e identificar.
+    """
+    __tablename__ = "imported_run"
+    __table_args__ = (
+        # La identidad del run en su base de origen: reimportar la ficha (por
+        # ejemplo, con una evaluación más) pisa la fila en vez de duplicarla.
+        UniqueConstraint("author_ir", "origin_id_r_ir", "origin_date_ir",
+                         name="uq_imported_run_origin"),
+    )
+
+    id_ir = Column(Integer, primary_key=True, autoincrement=True)
+    # Texto y no FK a `user`: esa tabla es de quien corre en esta base.
+    author_ir = Column(String(100), nullable=False)
+    origin_id_r_ir = Column(Integer, nullable=False)
+    # `date_r` del run original. Entra en la identidad porque `id_r` se repite
+    # si el autor rearma su base.
+    origin_date_ir = Column(TIMESTAMP, nullable=False)
+    model_ir = Column(String(100))
+    desc_ir = Column(String(500))
+    # Cuándo se importó (o se reimportó) acá.
+    date_ir = Column(TIMESTAMP, nullable=False)
+    ficha_ir = Column(JSON(), nullable=False)

@@ -3,8 +3,9 @@
 API pública vía FastAPI. Es lo único que el frontend consume — nadie más
 expone puertos hacia afuera.
 
-Importa `lib/db_manager` (y a futuro `lib/nlp_processor`) en su propio proceso:
-no hay HTTP entre la API y la base. Por eso el build context del Dockerfile es
+Importa `lib/db_manager` y `lib/resultado_modelo` (para leer los resultados que
+vuelven del cluster) en su propio proceso: no hay HTTP entre la API y la base. No
+importa `lib/nlp_processor`: su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
 `backend/` y no esta carpeta, así la imagen puede copiar `lib/` adentro.
 
 | | |
@@ -75,6 +76,35 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   `/scheduler/logs/huerfanos` es el camino a los de un job que ya no está — los
   otros dos endpoints de logs cuelgan de `/scheduler/jobs/{id}/`, que deja de
   existir en la pantalla.
+- **Un resultado del cluster se importa una sola vez y solo en su corrida.**
+  `POST /runs/{id}/importar/modelo` rebota con 409 si el `.zip` es de otro modelo,
+  de otro tipo (entrenamiento o inferencia), trae otro `id_r` en el manifiesto, o
+  la corrida ya tiene tópicos: importar encima mezclaría dos resultados sin que
+  nada lo avise. Y con 400 si algún `id_m` no existe en esta base (un resultado
+  hecho sobre otra copia del corpus), antes de escribir nada. Guarda con
+  `crud.guardar_resultado_modelo`, la misma función que usa el orquestador local.
+- **El CSV procesado tiene que ser de la corrida.** No trae manifiesto, y sus
+  textos se guardan como versiones del pipeline de la corrida elegida: uno ajeno
+  dejaría textos de otro pipeline sin ningún aviso. `POST /runs/{id}/importar`
+  rebota con 409, antes de escribir nada, si el archivo se llama
+  `run_<ID>_...` con otro `<ID>`, o si algún `id_m` queda fuera del alcance de la
+  corrida (fechas, snapshot e idioma, lo mismo que exporta `/exportar/csv`). El
+  nombre ataja dos corridas con el mismo rango y distinto pipeline, que el
+  alcance no distingue; un archivo renombrado solo pasa por el segundo chequeo.
+- **Una corrida del cluster espera en `INTERRUPTED`.** `POST /runs` con
+  `for_cluster` la crea así (con `params_r.cluster = true`), el orquestador local
+  no la toma, y lo que la cierra en `FINISHED` es importar su resultado. El
+  importador de modelos solo acepta corridas marcadas y en ese estado. Por eso
+  `POST /runs/{id}/importar` (el CSV del preprocesamiento) solo cierra corridas
+  sin modelo: en una con modelo guarda los textos y deja el estado como está,
+  así el import del modelo la sigue encontrando en `INTERRUPTED`. El CSV va
+  primero: `/importar/modelo` rebota con 409 si a la corrida le falta
+  preprocesamiento, porque cerrada ya no se ofrece el import del CSV.
+- **Al cluster no se mandan textos a medio preprocesar.** `GET
+  /runs/{id}/exportar/textos` rebota con 409 si a la corrida le faltan mensajes
+  por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
+  mensajes crudos (`/exportar/csv`) y el cluster preprocesa antes del modelo. `GET
+  /runs/{id}/cobertura` dice de antemano cuál de los dos caminos toca.
 
 ## Nada de esto es sincrónico
 

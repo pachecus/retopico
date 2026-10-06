@@ -47,6 +47,9 @@ services:
       - ./backend/lib:/app/lib
       # Sólo lectura: la API sirve los logs al frontend, no los escribe.
       - logs:/app/logs:ro
+      # Los modelos entrenados del orquestador, para llevarlos al cluster y guardar
+      # los que vienen de allá. Fuera de /app, que es el bind-mount de backend/api.
+      - ./backend/orchestrators/processing/modelos:/modelos
     container_name: api
     restart: unless-stopped
     environment:
@@ -57,7 +60,11 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: es opcional. Con el nombre, cada run nuevo queda a nombre de
+      # quien lo corrió y se puede exportar su ficha; vacío, queda sin autor.
+      USUARIO: ${USUARIO:-}
       TZ: America/Montevideo
+      MODELOS_DIR: /modelos
     ports:
       - "8404:8404"
     depends_on:
@@ -100,6 +107,12 @@ services:
       # proyecto comparten cupo y no suman nada.
       YT_API_KEY_2: ${YT_API_KEY_2:-}
       YT_API_KEY_3: ${YT_API_KEY_3:-}
+      YT_API_KEY_4: ${YT_API_KEY_4:-}
+      YT_API_KEY_5: ${YT_API_KEY_5:-}
+      YT_API_KEY_6: ${YT_API_KEY_6:-}
+      YT_API_KEY_7: ${YT_API_KEY_7:-}
+      YT_API_KEY_8: ${YT_API_KEY_8:-}
+      YT_API_KEY_9: ${YT_API_KEY_9:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
       # medianoche hora uruguaya.
       TZ: America/Montevideo
@@ -113,19 +126,35 @@ services:
     build:
       context: ./backend
       dockerfile: orchestrators/processing/Dockerfile
+      args:
+        # 1 instala torch, transformers y google-genai (el modelo de tópicos
+        # LLM de lib/nlp_processor). Default 0: suma más de 1 GB a la imagen.
+        CON_LLM: ${CON_LLM:-0}
     container_name: processing_orchestrator
     restart: unless-stopped
     volumes:
       - ./backend/orchestrators/processing:/app
       - ./backend/lib:/app/lib
       - logs:/app/logs
+      # Modelos de HuggingFace (el LLM y los embeddings de BERTopic, ver HF_HOME en
+      # el Dockerfile), para no bajarlos de nuevo en cada rebuild.
+      - modelos_cache:/cache
     environment:
       DB_USER: ${DB_USER:?falta DB_USER en el .env}
       DB_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en el .env}
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
+      # Sin `:?`: sólo las usa el modelo de tópicos LLM (provider "gemini" y
+      # modelos gated como Gemma), que falla solo (con un mensaje claro) si
+      # le falta la suya.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
+      # 1 prohíbe bajar modelos de HuggingFace: sólo se usan los que ya están
+      # en el caché, y pedir uno que no está falla con un mensaje claro en vez
+      # de bajar varios GB. Default 0: se baja la primera vez que se usa.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
     depends_on:
       db:
         condition: service_healthy
@@ -141,6 +170,9 @@ services:
     environment:
       API_BASE_URL: http://api:8404
       TZ: America/Montevideo
+      # Para los comandos del cluster (ver .env.example). Opcionales.
+      CLUSTER_USUARIO: ${CLUSTER_USUARIO:-}
+      CLUSTER_CARPETA_LOCAL: ${CLUSTER_CARPETA_LOCAL:-}
     ports:
       - "8808:8808"
     depends_on:
@@ -153,3 +185,6 @@ volumes:
   # servirlos al frontend. Es la única forma que tienen de compartir archivos:
   # son contenedores distintos con filesystems separados.
   logs:
+  # Caché de modelos de HuggingFace (LLM y embeddings de BERTopic). Se puede borrar
+  # sin perder nada: se vuelven a bajar la próxima vez que se usen.
+  modelos_cache:

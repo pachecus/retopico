@@ -1,0 +1,28 @@
+# Dependencias de BERTopic y de lib/nlp_processor/embeddings. Aparte de
+# requirements.txt porque son pesadas y BTM no las necesita: un entorno que solo
+# corre BTM no tiene por qué instalarlas.
+#
+# Versiones fijas: son las verificadas en el cluster (Python 3.11, imagen
+# python:3.11-slim) el 26/09/2026. Un modelo de BTM guardado con pickle solo se
+# carga bien con las mismas versiones, así que el cluster y el orquestador local
+# tienen que instalar lo mismo.
+#
+# torch va desde el índice de PyTorch para CPU: el de PyPI, en Linux, trae varios
+# GB de librerías CUDA que sin GPU no sirven. La variante `+cpu` existe para Linux
+# y Windows, no para macOS.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+numpy==1.26.4
+torch==2.14.0+cpu
+sentence-transformers==6.1.0
+transformers==5.17.0
+huggingface-hub==1.33.0
+
+bertopic==0.17.4
+umap-learn==0.5.12
+hdbscan==0.8.44
+scikit-learn==1.9.1
+scipy==1.17.1
+pandas==3.0.6
+numba==0.67.0
+llvmlite==0.49.0

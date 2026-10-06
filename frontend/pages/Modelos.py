@@ -182,7 +182,8 @@ with tab_instancias:
                                 st.markdown(f"**⚙️ Valores de Hiperparámetros ({len(params_mi)}):**")
                                 for p_key, p_val in params_mi.items():
                                     p_title = props.get(p_key, {}).get("title", p_key)
-                                    st.markdown(f"- **`{p_key}`** ({p_title}): `{p_val}`")
+                                    val_display = "`null` *(automático / default)*" if p_val is None else f"`{p_val}`"
+                                    st.markdown(f"- **`{p_key}`** ({p_title}): {val_display}")
                                         
                             # Lógica del botón de Run
                             trainable = inst.get("trainable_mdl", False)
@@ -218,7 +219,7 @@ with tab_instancias:
                 loaded = st.session_state.get("inst_loaded_model", {})
                 props_cleanup = loaded.get("params_mdl", {}).get("properties", {})
                 extra_keys = ["inst_json_ready", "inst_last_signature", "inst_payload"]
-                for key in ["inst_name", "inst_modelo_selector"] + extra_keys + [f"inst_p_{k}" for k in props_cleanup.keys()]:
+                for key in ["inst_name", "inst_modelo_selector"] + extra_keys + [f"inst_p_{k}" for k in props_cleanup.keys()] + [f"inst_null_{k}" for k in props_cleanup.keys()]:
                     st.session_state.pop(key, None)
                 st.session_state["inst_clear_form"] = False
                 st.session_state["inst_active"] = False
@@ -235,6 +236,10 @@ with tab_instancias:
                     return
                 st.session_state["inst_active"] = True
                 st.session_state["inst_loaded_model"] = modelos_inst_dict[sid]
+                # Limpiar valores previos para evitar arrastrar hiperparámetros
+                for k in list(st.session_state.keys()):
+                    if k.startswith("inst_p_") or k.startswith("inst_null_"):
+                        st.session_state.pop(k, None)
 
             options_mdl = [0] + [m["id_mdl"] for m in modelos_inst]
             
@@ -272,13 +277,16 @@ with tab_instancias:
                     st.info("Este modelo no requiere hiperparámetros.")
                 else:
                     for p_key, p_val in props.items():
-                        p_type = p_val.get("type", "string")
+                        raw_type = p_val.get("type", ["string"])
+                        types_list = [raw_type] if isinstance(raw_type, str) else raw_type
+                        p_type = next((t for t in types_list if t != "null"), "string")
+                        is_nullable = "null" in types_list or bool(p_val.get("nullable", False))
+                        
                         p_title = p_val.get("title", p_key)
                         p_desc = p_val.get("description", "")
                         is_required = p_key in reqs
                         
                         label = f"{p_title} {'*' if is_required else ''}"
-                        
                         st_key = f"inst_p_{p_key}"
                         
                         if p_type in ["integer", "number"]:
@@ -290,28 +298,70 @@ with tab_instancias:
                                 kwargs["min_value"] = (int(p_val["minimum"]) if p_type == "integer" else float(p_val["minimum"]))
                             if "maximum" in p_val:
                                 kwargs["max_value"] = (int(p_val["maximum"]) if p_type == "integer" else float(p_val["maximum"]))
-
-                            
+                                
                             if st_key not in st.session_state:
                                 if "default" in p_val:
                                     st.session_state[st_key] = (int(p_val["default"]) if p_type == "integer" else float(p_val["default"]))
                                 else:
                                     st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
-                                
-                            val = st.number_input(label, **kwargs)
-                            inst_params_payload[p_key] = val
+                                    
+                            if is_nullable:
+                                null_key = f"inst_null_{p_key}"
+                                if null_key not in st.session_state:
+                                    st.session_state[null_key] = ("default" not in p_val)
+                                    
+                                col_num, col_chk = st.columns([4, 1], vertical_alignment="bottom")
+                                with col_chk:
+                                    is_null = st.checkbox("Null (vacío)", key=null_key)
+                                with col_num:
+                                    val = st.number_input(label, disabled=is_null, **kwargs)
+                                    
+                                if is_null:
+                                    inst_params_payload[p_key] = None
+                                else:
+                                    inst_params_payload[p_key] = val
+                            else:
+                                val = st.number_input(label, **kwargs)
+                                inst_params_payload[p_key] = val
                             
                         elif p_type == "boolean":
                             if "default" in p_val and st_key not in st.session_state:
                                 st.session_state[st_key] = bool(p_val["default"])
                             val = st.toggle(label, help=p_desc, key=st_key)
                             inst_params_payload[p_key] = val
-                            
+
+                        elif "enum" in p_val:
+                            # Opciones cerradas: un desplegable en vez de texto libre.
+                            opciones = list(p_val["enum"])
+                            if st.session_state.get(st_key) not in opciones:
+                                st.session_state[st_key] = p_val.get("default", opciones[0])
+                            val = st.selectbox(label, opciones, help=p_desc, key=st_key)
+                            inst_params_payload[p_key] = val
+
                         else: # string
                             if "default" in p_val and st_key not in st.session_state:
                                 st.session_state[st_key] = str(p_val["default"])
-                            val = st.text_input(label, help=p_desc, key=st_key)
-                            inst_params_payload[p_key] = val
+                            elif is_nullable and st_key not in st.session_state:
+                                st.session_state[st_key] = ""
+                                
+                            if is_nullable:
+                                null_key = f"inst_null_{p_key}"
+                                if null_key not in st.session_state:
+                                    st.session_state[null_key] = ("default" not in p_val)
+                                    
+                                col_str, col_chk = st.columns([4, 1], vertical_alignment="bottom")
+                                with col_chk:
+                                    is_null = st.checkbox("Null (vacío)", key=null_key)
+                                with col_str:
+                                    val = st.text_input(label, disabled=is_null, help=p_desc, key=st_key)
+                                    
+                                if is_null:
+                                    inst_params_payload[p_key] = None
+                                else:
+                                    inst_params_payload[p_key] = val
+                            else:
+                                val = st.text_input(label, help=p_desc, key=st_key)
+                                inst_params_payload[p_key] = val
 
                 # Calcular firma del estado actual para invalidar el guardado si el usuario cambia algo
                 import json as _json
@@ -381,7 +431,7 @@ with tab_instancias:
                 loaded = st.session_state.get("ie_loaded_inst", {})
                 props_cleanup = loaded.get("params_mdl", {}).get("properties", {})
                 extra_keys = ["ie_json_ready", "ie_last_signature", "ie_payload", "ie_name", "ie_selector_ui"]
-                for key in extra_keys + [f"ie_p_{k}" for k in props_cleanup.keys()]:
+                for key in extra_keys + [f"ie_p_{k}" for k in props_cleanup.keys()] + [f"ie_null_{k}" for k in props_cleanup.keys()]:
                     st.session_state.pop(key, None)
                 st.session_state["ie_clear_form"] = False
                 st.session_state["ie_active"] = False
@@ -405,7 +455,7 @@ with tab_instancias:
                 # Para los hiperparámetros, borramos las keys anteriores de session_state
                 # para que se reinicialicen con los valores de la base de datos
                 for k in list(st.session_state.keys()):
-                    if k.startswith("ie_p_"):
+                    if k.startswith("ie_p_") or k.startswith("ie_null_"):
                         st.session_state.pop(k, None)
                 st.session_state["ie_json_ready"] = False
                 st.session_state.pop("ie_last_signature", None)
@@ -435,7 +485,11 @@ with tab_instancias:
                     st.info("Este modelo no requiere hiperparámetros.")
                 else:
                     for p_key, p_val in props.items():
-                        p_type = p_val.get("type", "string")
+                        raw_type = p_val.get("type", ["string"])
+                        types_list = [raw_type] if isinstance(raw_type, str) else raw_type
+                        p_type = next((t for t in types_list if t != "null"), "string")
+                        is_nullable = "null" in types_list or bool(p_val.get("nullable", False))
+                        
                         p_title = p_val.get("title", p_key)
                         p_desc = p_val.get("description", "")
                         req_tag = "*" if p_key in params_schema.get("required", []) else ""
@@ -462,21 +516,61 @@ with tab_instancias:
                                     st.session_state[st_key] = (int(initial_val) if p_type == "integer" else float(initial_val))
                                 else:
                                     st.session_state[st_key] = kwargs.get("min_value", 0 if p_type == "integer" else 0.0)
-                                
-                            val = st.number_input(label, **kwargs)
-                            ie_params_payload[p_key] = val
+                                    
+                            if is_nullable:
+                                null_key = f"ie_null_{p_key}"
+                                if null_key not in st.session_state:
+                                    st.session_state[null_key] = (initial_val is None)
+                                    
+                                col_num, col_chk = st.columns([4, 1], vertical_alignment="bottom")
+                                with col_chk:
+                                    is_null = st.checkbox("Null (vacío)", key=null_key)
+                                with col_num:
+                                    val = st.number_input(label, disabled=is_null, **kwargs)
+                                    
+                                if is_null:
+                                    ie_params_payload[p_key] = None
+                                else:
+                                    ie_params_payload[p_key] = val
+                            else:
+                                val = st.number_input(label, **kwargs)
+                                ie_params_payload[p_key] = val
                             
                         elif p_type == "boolean":
                             if st_key not in st.session_state:
                                 st.session_state[st_key] = bool(initial_val) if initial_val is not None else False
                             val = st.toggle(label, help=p_desc, key=st_key)
                             ie_params_payload[p_key] = val
-                            
+
+                        elif "enum" in p_val:
+                            opciones = list(p_val["enum"])
+                            if st.session_state.get(st_key) not in opciones:
+                                st.session_state[st_key] = initial_val if initial_val in opciones else opciones[0]
+                            val = st.selectbox(label, opciones, help=p_desc, key=st_key)
+                            ie_params_payload[p_key] = val
+
                         else: # string
                             if st_key not in st.session_state:
                                 st.session_state[st_key] = str(initial_val) if initial_val is not None else ""
-                            val = st.text_input(label, help=p_desc, key=st_key)
-                            ie_params_payload[p_key] = val
+                                
+                            if is_nullable:
+                                null_key = f"ie_null_{p_key}"
+                                if null_key not in st.session_state:
+                                    st.session_state[null_key] = (initial_val is None)
+                                    
+                                col_str, col_chk = st.columns([4, 1], vertical_alignment="bottom")
+                                with col_chk:
+                                    is_null = st.checkbox("Null (vacío)", key=null_key)
+                                with col_str:
+                                    val = st.text_input(label, disabled=is_null, help=p_desc, key=st_key)
+                                    
+                                if is_null:
+                                    ie_params_payload[p_key] = None
+                                else:
+                                    ie_params_payload[p_key] = val
+                            else:
+                                val = st.text_input(label, help=p_desc, key=st_key)
+                                ie_params_payload[p_key] = val
                             
                 import json as _json
                 ie_current_state = {"name": name_ie}
@@ -596,7 +690,8 @@ with tab_modelos:
                         with st.expander(f"⚙️ Hiperparámetros Configurables ({len(props)})"):
                             for p_key, p_val in props.items():
                                 req_tag = "*" if p_key in params.get("required", []) else ""
-                                p_type = p_val.get("type", "unknown")
+                                raw_type = p_val.get("type", "unknown")
+                                p_type = ", ".join(raw_type) if isinstance(raw_type, list) else str(raw_type)
                                 p_title = p_val.get("title", p_key)
                                 p_desc = p_val.get("description", "")
                                 
@@ -803,7 +898,7 @@ with tab_modelos:
                         break
                         
                     p_type = opciones_ui[st.session_state[f"mb_p_type_{pid}"]]
-                    prop = {"type": p_type}
+                    prop = {}
                     
                     prop["title"] = p_title
                     
@@ -828,6 +923,7 @@ with tab_modelos:
                         prop["maximum"] = int(val_max) if p_type == "integer" else float(val_max)
                         
                     is_nullable = st.session_state.get(f"mb_p_null_{pid}", False)
+                    prop["type"] = [p_type, "null"] if is_nullable else [p_type]
                     prop["nullable"] = is_nullable
                     
                     schema["properties"][p_key] = prop
@@ -932,14 +1028,20 @@ with tab_modelos:
                     
                     me_params.append({"id": pid})
                     st.session_state[f"me_p_key_{pid}"] = p_key
+                    # Clave original, para recuperar al guardar los campos que el formulario no edita (ej. enum)
+                    st.session_state[f"me_p_orig_{pid}"] = p_key
                     st.session_state[f"me_p_title_{pid}"] = p_val.get("title", p_key)
                     st.session_state[f"me_p_desc_{pid}"] = p_val.get("description", "")
                     
-                    p_type = p_val.get("type", "string")
+                    raw_type = p_val.get("type", ["string"])
+                    types_list = [raw_type] if isinstance(raw_type, str) else raw_type
+                    base_type = next((t for t in types_list if t != "null"), "string")
+                    is_nullable = "null" in types_list or bool(p_val.get("nullable", False))
+                    
                     # Mapeo inverso de JSON Schema al Form Builder
-                    if p_type == "integer": type_ui = "Int"
-                    elif p_type == "number": type_ui = "Float"
-                    elif p_type == "boolean": type_ui = "Bool"
+                    if base_type == "integer": type_ui = "Int"
+                    elif base_type == "number": type_ui = "Float"
+                    elif base_type == "boolean": type_ui = "Bool"
                     else: type_ui = "String"
                     
                     st.session_state[f"me_p_type_{pid}"] = type_ui
@@ -966,7 +1068,7 @@ with tab_modelos:
                     else:
                         st.session_state[f"me_p_hmax_{pid}"] = False
                         
-                    st.session_state[f"me_p_null_{pid}"] = (p_key not in reqs)
+                    st.session_state[f"me_p_null_{pid}"] = is_nullable
                     
                 st.session_state["me_params"] = me_params
                 st.session_state["me_counter"] = counter
@@ -1132,7 +1234,17 @@ with tab_modelos:
                             break
                             
                         p_type = opciones_ui[st.session_state[f"me_p_type_{pid}"]]
-                        prop = {"type": p_type, "title": p_title}
+                        prop = {"title": p_title}
+
+                        # Conservar los campos que el formulario no maneja (ej. enum) si el tipo base no cambió
+                        orig_key = st.session_state.get(f"me_p_orig_{pid}")
+                        orig_props = st.session_state.get("me_original_json", {}).get("params_mdl", {}).get("properties", {})
+                        orig_prop = orig_props.get(orig_key, {}) if orig_key else {}
+                        orig_type = orig_prop.get("type", "string")
+                        orig_types = [orig_type] if isinstance(orig_type, str) else orig_type
+                        if p_type in orig_types:
+                            campos_form = {"title", "description", "default", "minimum", "maximum", "type", "nullable"}
+                            prop.update({k: v for k, v in orig_prop.items() if k not in campos_form})
                         prop["description"] = st.session_state.get(f"me_p_desc_{pid}", "").strip()
                         
                         if st.session_state.get(f"me_p_hdef_{pid}"):
@@ -1153,9 +1265,13 @@ with tab_modelos:
                             prop["maximum"] = int(val_max) if p_type == "integer" else float(val_max)
                             
                         is_nullable = st.session_state.get(f"me_p_null_{pid}", False)
+                        prop["type"] = [p_type, "null"] if is_nullable else [p_type]
                         prop["nullable"] = is_nullable
                         schema["properties"][p_key] = prop
-                        if not is_nullable:
+                        # Un parámetro existente conserva si era obligatorio; uno nuevo es obligatorio si no es nulleable
+                        orig_reqs = st.session_state.get("me_original_json", {}).get("params_mdl", {}).get("required", [])
+                        es_requerido = (orig_key in orig_reqs) if orig_key else (not is_nullable)
+                        if es_requerido:
                             schema["required"].append(p_key)
                             
                     if is_valid:
