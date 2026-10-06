@@ -1028,13 +1028,15 @@ with tab_modelos:
                     
                     me_params.append({"id": pid})
                     st.session_state[f"me_p_key_{pid}"] = p_key
+                    # Clave original, para recuperar al guardar los campos que el formulario no edita (ej. enum)
+                    st.session_state[f"me_p_orig_{pid}"] = p_key
                     st.session_state[f"me_p_title_{pid}"] = p_val.get("title", p_key)
                     st.session_state[f"me_p_desc_{pid}"] = p_val.get("description", "")
                     
                     raw_type = p_val.get("type", ["string"])
                     types_list = [raw_type] if isinstance(raw_type, str) else raw_type
                     base_type = next((t for t in types_list if t != "null"), "string")
-                    is_nullable = "null" in types_list or bool(p_val.get("nullable", False)) or (p_key not in reqs)
+                    is_nullable = "null" in types_list or bool(p_val.get("nullable", False))
                     
                     # Mapeo inverso de JSON Schema al Form Builder
                     if base_type == "integer": type_ui = "Int"
@@ -1233,6 +1235,16 @@ with tab_modelos:
                             
                         p_type = opciones_ui[st.session_state[f"me_p_type_{pid}"]]
                         prop = {"title": p_title}
+
+                        # Conservar los campos que el formulario no maneja (ej. enum) si el tipo base no cambió
+                        orig_key = st.session_state.get(f"me_p_orig_{pid}")
+                        orig_props = st.session_state.get("me_original_json", {}).get("params_mdl", {}).get("properties", {})
+                        orig_prop = orig_props.get(orig_key, {}) if orig_key else {}
+                        orig_type = orig_prop.get("type", "string")
+                        orig_types = [orig_type] if isinstance(orig_type, str) else orig_type
+                        if p_type in orig_types:
+                            campos_form = {"title", "description", "default", "minimum", "maximum", "type", "nullable"}
+                            prop.update({k: v for k, v in orig_prop.items() if k not in campos_form})
                         prop["description"] = st.session_state.get(f"me_p_desc_{pid}", "").strip()
                         
                         if st.session_state.get(f"me_p_hdef_{pid}"):
@@ -1256,7 +1268,10 @@ with tab_modelos:
                         prop["type"] = [p_type, "null"] if is_nullable else [p_type]
                         prop["nullable"] = is_nullable
                         schema["properties"][p_key] = prop
-                        if not is_nullable:
+                        # Un parámetro existente conserva si era obligatorio; uno nuevo es obligatorio si no es nulleable
+                        orig_reqs = st.session_state.get("me_original_json", {}).get("params_mdl", {}).get("required", [])
+                        es_requerido = (orig_key in orig_reqs) if orig_key else (not is_nullable)
+                        if es_requerido:
                             schema["required"].append(p_key)
                             
                     if is_valid:
