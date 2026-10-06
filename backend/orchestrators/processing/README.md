@@ -125,10 +125,12 @@ el reset diario, porque no es recurrente.
   sentence-transformers, bertopic) son parte de por qué este orquestador tiene
   imagen propia. `torch` se instala desde el índice de PyTorch para CPU: sin GPU,
   la variante de PyPI suma varios GB de CUDA que no se usan.
-- **Los modelos y los embeddings quedan en `modelos/`** (dentro de esta carpeta,
-  por el bind-mount; ignorada por git), junto con el caché de HuggingFace
-  (`HF_HOME`). Los embeddings pesan: ~1,5 GB por millón de mensajes con un modelo
-  de 384 dimensiones, uno por corrida.
+- **Los modelos entrenados y los embeddings quedan en `modelos/`** (dentro de esta
+  carpeta, por el bind-mount; ignorada por git). Los embeddings pesan: ~1,5 GB por
+  millón de mensajes con un modelo de 384 dimensiones, uno por corrida.
+- **Los modelos de HuggingFace** (el de embeddings de BERTopic y los del modelo
+  LLM) se bajan una vez al volumen `modelos_cache` (`HF_HOME=/cache/huggingface`,
+  en el Dockerfile), que sobrevive a los rebuilds.
 - **Preprocesar un corpus entero no es un trabajo nocturno, es un backfill.**
   `mensajes_para_run` excluye lo ya procesado por el `id_pp` del run, así que un
   backfill que se corta a la mitad se puede volver a encolar sin reprocesar lo

@@ -11,6 +11,9 @@ endpoints con estadísticas se suman cuando el frontend los necesite.
 import csv
 import io
 import json
+import os
+import re
+import shutil
 import tempfile
 import zipfile
 from contextlib import asynccontextmanager
@@ -20,7 +23,7 @@ from typing import Any, Literal, Optional
 
 import yaml
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Query
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -192,6 +195,37 @@ class EvaluationCreate(BaseModel):
     force: bool = False
 
 
+# La carpeta modelos/ del orquestador (ver docker-compose.yml).
+MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
+
+
+def _modelo_en_pc(id_mi: int) -> Optional[Path]:
+    """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
+    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
+    dependencias de los modelos para preguntarle la extensión a la clase."""
+    for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
+        if ruta.exists():
+            return ruta
+    return None
+
+
+def _archivo_modelo_en_pc(id_mi: Optional[int]) -> Optional[str]:
+    """Con qué nombre se baja (una carpeta va comprimida); None si no está."""
+    ruta = _modelo_en_pc(id_mi) if id_mi is not None else None
+    if ruta is None:
+        return None
+    return ruta.name if ruta.is_file() else f"{ruta.name}.zip"
+
+
+def _entrenamiento_de_inferencia(run, mi) -> dict:
+    """Qué corrida entrenó la instancia y si fue en el cluster; None si no es inferencia."""
+    entrenamiento = mi.training_run_1 if mi is not None and not run.is_training_r else None
+    return {
+        "run_entrenamiento": entrenamiento.id_r if entrenamiento else None,
+        "entrenamiento_en_cluster": crud.es_run_de_cluster(entrenamiento) if entrenamiento else None,
+    }
+
+
 def _run_a_dict(run) -> dict:
     """Una corrida como la ve el frontend: ids para los combos, nombres para
     mostrar. Un `id_pp: 1` no le dice nada a nadie."""
@@ -214,6 +248,8 @@ def _run_a_dict(run) -> dict:
         "params_r": run.params_r,
         "status_r": run.status_r,
         "is_training_r": run.is_training_r,
+        **_entrenamiento_de_inferencia(run, mi),
+        "modelo_en_pc": _archivo_modelo_en_pc(run.id_mi),
         # Implícito: sin instancia, es sólo preprocesamiento.
         "tipo": "preprocesamiento" if run.id_mi is None else "modelo",
     }
@@ -416,9 +452,39 @@ def listar_model_instances(db: Session = Depends(get_db)):
             "trainable_mdl": i.model_1.trainable_mdl,
             "params_mdl": i.model_1.params_mdl,
             "has_training_run": bool(i.training_run_1),
+            "run_entrenamiento": i.training_run_1.id_r if i.training_run_1 else None,
+            "entrenada_en_cluster": bool(i.training_run_1 and crud.es_run_de_cluster(i.training_run_1)),
+            "modelo_en_pc": _archivo_modelo_en_pc(i.id_mi),
         }
         for i in instancias
     ]
+
+
+@app.get("/model-instances/{id_mi}/modelo-entrenado")
+def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
+    """El modelo entrenado de la instancia, para inferir con él en el cluster. La
+    carpeta de BERTopic va comprimida."""
+    if db.get(ModelInstance, id_mi) is None:
+        raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
+    ruta = _modelo_en_pc(id_mi)
+    if ruta is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"La instancia {id_mi} no tiene un modelo entrenado en esta PC.",
+        )
+    if ruta.is_file():
+        return FileResponse(ruta, filename=ruta.name, media_type="application/octet-stream")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for archivo in sorted(ruta.rglob("*")):
+            if archivo.is_file():
+                zf.write(archivo, f"{ruta.name}/{archivo.relative_to(ruta).as_posix()}")
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{ruta.name}.zip"'},
+    )
 
 @app.post("/model-instances", status_code=201)
 def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
@@ -1603,6 +1669,36 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
     return fecha_inicio, fecha_fin
 
 
+def _cobertura_de_run(db: Session, run) -> dict:
+    """Cuántos mensajes de la corrida ya están preprocesados con su pipeline.
+    `completo` exige al menos uno: si no, iría al cluster un modelo sin textos."""
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    cobertura = crud.cobertura_preprocesamiento(
+        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
+        **crud.run_language_filters(run),
+    )
+    total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
+    return {
+        "total": total,
+        "ya_procesados": ya_procesados,
+        "faltan": total - ya_procesados,
+        "completo": total > 0 and ya_procesados == total,
+    }
+
+
+@app.get("/runs/{id_r}/cobertura")
+def cobertura_run(id_r: int, db: Session = Depends(get_db)):
+    """
+    Para saber qué llevar al cluster: con `completo`, los textos limpios; si no,
+    los mensajes crudos para preprocesar allá. En rangos grandes tarda: pedirlo a
+    demanda, no en cada refresco.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    return {"id_r": id_r, **_cobertura_de_run(db, run)}
+
+
 @app.get("/runs/{id_r}/exportar/csv")
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
@@ -1660,12 +1756,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
 
-    fecha_inicio, fecha_fin = _fechas_de_run(run)
-    cobertura = crud.cobertura_preprocesamiento(
-        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
-        **crud.run_language_filters(run),
-    )
-    ya_aplicado = cobertura["total"] > 0 and cobertura["ya_procesados"] == cobertura["total"]
+    ya_aplicado = _cobertura_de_run(db, run)["completo"]
 
     doc: dict[str, Any] = {
         "run": {
@@ -1690,6 +1781,19 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
             "entrenar": bool(run.is_training_r),
             "params": mi.params_mi or {},
         }
+        if not run.is_training_r:
+            # Para que `cluster/lanzar.sh` encuentre el modelo con el que se infiere.
+            entrenamiento = mi.training_run_1
+            if entrenamiento is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"La corrida {id_r} es de inferencia, pero la instancia "
+                        f"'{mi.name_mi}' no tiene ninguna corrida de entrenamiento."
+                    ),
+                )
+            doc["modelo"]["run_entrenamiento"] = entrenamiento.id_r
+            doc["modelo"]["entrenamiento_en_cluster"] = crud.es_run_de_cluster(entrenamiento)
 
     if not ya_aplicado:
         resultado = crud.obtener_pipeline_con_pasos(db, run.id_pp)
@@ -1731,21 +1835,34 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 @app.post("/runs/{id_r}/importar")
 async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
-    Recibe el CSV que devuelve `orchestrators/processing_standalone` (mismas
-    columnas del CSV de entrada + `mensaje_procesado`), hace upsert en
-    `message_versions` contra `run.id_pp` vía
-    `crud.guardar_versiones_mensajes`, y cierra la corrida en FINISHED.
+    Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y
+    `mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.
 
-    Sólo cubre preprocesamiento: el resultado de un MODELO se importa con
-    `POST /runs/{id_r}/importar/modelo`.
+    El CSV no dice de qué corrida es, y sus textos se guardan como versiones del
+    pipeline de esta: uno ajeno corrompe datos sin aviso. Antes de escribir se
+    rechaza (409) si el nombre es `run_<ID>_...` de otra corrida, o si algún
+    `id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).
 
-    Se decidió cerrar la `run` automáticamente porque, para una corrida de
-    sólo preprocesamiento, "importado" y "terminado" son lo mismo — no hay
-    una evaluación de por medio que dejar pendiente de revisión.
+    Solo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el
+    import del .zip, que la exige en INTERRUPTED y con el preprocesamiento
+    completo: por eso el CSV va primero y acá el estado no se toca. En una con
+    modelo ya terminada también se acepta, para completar una que se cerró sin él.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    # Ataja lo que el chequeo del alcance no ve: otra corrida con las mismas
+    # fechas y otro pipeline. Un archivo renombrado no se puede juzgar.
+    del_nombre = re.match(r"run_(\d+)_", Path(archivo.filename or "").name)
+    if del_nombre and int(del_nombre.group(1)) != id_r:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"El archivo '{archivo.filename}' es de la corrida {del_nombre.group(1)}, "
+                f"no de la {id_r}."
+            ),
+        )
 
     contenido = await archivo.read()
     try:
@@ -1765,35 +1882,54 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             ),
         )
 
+    filas: list[tuple[int, str]] = []
+    for fila_num, fila in enumerate(lector, start=2):  # la 1 es el encabezado
+        id_m_crudo = fila.get("id_m")
+        if not id_m_crudo:
+            continue
+        try:
+            id_m = int(id_m_crudo)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"id_m inválido en la fila {fila_num}: {id_m_crudo!r}",
+            )
+        filas.append((id_m, fila.get("mensaje_procesado") or ""))
+
     TAMANO_LOTE = 2000
-    lote: list[tuple[int, str]] = []
+    ids = sorted({id_m for id_m, _ in filas})
+    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    en_alcance = sum(
+        crud.contar_ids_en_alcance(
+            db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
+            **crud.run_language_filters(run),
+        )
+        for i in range(0, len(ids), TAMANO_LOTE)
+    )
+    if en_alcance < len(ids):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{len(ids) - en_alcance} de los {len(ids)} mensajes del CSV no son de "
+                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot o idioma, o no "
+                "están en esta base). "
+                "¿Es el CSV de otra corrida? No se importó nada."
+            ),
+        )
+
     importados = 0
-    fila_num = 1  # 1 = primera fila de datos (después del encabezado)
-
     try:
-        for fila in lector:
-            fila_num += 1
-            id_m_crudo = fila.get("id_m")
-            if not id_m_crudo:
-                continue
-            try:
-                id_m = int(id_m_crudo)
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"id_m inválido en la fila {fila_num}: {id_m_crudo!r}",
-                )
-            lote.append((id_m, fila.get("mensaje_procesado") or ""))
-            if len(lote) >= TAMANO_LOTE:
-                crud.guardar_versiones_mensajes(db, run.id_pp, lote)
-                importados += len(lote)
-                lote = []
-
-        if lote:
+        for i in range(0, len(filas), TAMANO_LOTE):
+            lote = filas[i:i + TAMANO_LOTE]
             crud.guardar_versiones_mensajes(db, run.id_pp, lote)
             importados += len(lote)
 
-        crud.cerrar_run(db, id_r, "FINISHED")
+        con_modelo = run.id_mi is not None
+        estado = run.status_r if con_modelo else "FINISHED"
+        if not con_modelo:
+            # El CSV no dice cuándo corrió: queda la hora del import.
+            crud.registrar_ejecucion_cluster(db, id_r)
+            crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
     except HTTPException:
         db.rollback()
@@ -1802,29 +1938,46 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
 
-    return {
-        "id_r": id_r,
-        "importados": importados,
-        "status_r": "FINISHED",
-        "mensaje": f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED.",
-    }
+    if con_modelo and estado == "INTERRUPTED":
+        mensaje = (
+            f"Se importaron {importados} versiones de mensajes. Ahora importá el .zip "
+            "del modelo: cierra la corrida."
+        )
+    elif con_modelo:
+        mensaje = f"Se importaron {importados} versiones de mensajes."
+    else:
+        mensaje = f"Se importaron {importados} versiones de mensajes; la corrida quedó FINISHED."
+    return {"id_r": id_r, "importados": importados, "status_r": estado, "mensaje": mensaje}
 
 
 @app.get("/runs/{id_r}/exportar/textos")
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
-    CSV `id_m,mensaje_procesado` con los textos que ya limpió el pipeline de la
-    corrida, sobre el mismo scope que usaría el orquestador
-    (`crud.mensajes_limpios_para_run`). Es la entrada de
-    `orchestrators/modeling_standalone` cuando el preprocesamiento ya se hizo en la
-    base y no hace falta repetirlo en el cluster.
+    CSV `id_m,mensaje_procesado` con los textos ya limpios de la corrida: la
+    entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
 
-    Solo trae lo ya procesado: si el YAML dice `preprocesamiento_ya_aplicado:
-    false`, falta texto y conviene preprocesar primero.
+    409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
+    de los mensajes. Ahí va el CSV crudo y el cluster preprocesa.
     """
     run = crud.obtener_run(db, id_r)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+
+    cobertura = _cobertura_de_run(db, run)
+    if cobertura["total"] == 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"La corrida {id_r} no tiene mensajes en su rango: no hay textos para exportar.",
+        )
+    if not cobertura["completo"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Faltan preprocesar {cobertura['faltan']} de {cobertura['total']} mensajes de "
+                f"la corrida {id_r}. Llevá al cluster el CSV de mensajes y la configuración: "
+                "allá se preprocesa y después corre el modelo."
+            ),
+        )
 
     def generar():
         # Sesión propia, por el mismo motivo que `_generar_csv_mensajes`.
@@ -1852,6 +2005,15 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="run_{id_r}_textos.csv"'},
     )
+
+
+def _inicio_del_manifiesto(manifiesto: dict) -> Optional[datetime]:
+    """Cuándo arrancó el modelo en el cluster. None si el manifiesto no lo dice: no
+    frena el import."""
+    try:
+        return datetime.fromisoformat(manifiesto["inicio"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
@@ -1884,6 +2046,95 @@ def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
                 raise HTTPException(status_code=400, detail=f"Al zip le falta {prefijo + nombre}.")
 
 
+@app.post("/runs/{id_r}/importar/modelo-entrenado")
+def importar_modelo_entrenado(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
+    """
+    Trae a esta PC el modelo que entrenó la corrida en el cluster
+    (`run_<ID>_modelo_entrenado.zip`) y lo deja donde lo busca el orquestador
+    local, reemplazando el que hubiera.
+
+    `def` y no `async def`: copiar un modelo grande no frena al resto de la API.
+    """
+    run = crud.obtener_run(db, id_r)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
+    if run.id_mi is None or not run.is_training_r:
+        raise HTTPException(
+            status_code=409,
+            detail=f"La corrida {id_r} no es de entrenamiento: no dejó un modelo entrenado.",
+        )
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(archivo.file.read()))
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="El archivo no es un .zip válido.")
+    with zf, tempfile.TemporaryDirectory() as tmp:
+        nombres = zf.namelist()
+        if NOMBRE_MANIFIESTO not in nombres:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Al zip le falta {NOMBRE_MANIFIESTO}: tiene que ser el "
+                    "run_<ID>_modelo_entrenado.zip del cluster."
+                ),
+            )
+        manifiesto = json.loads(zf.read(NOMBRE_MANIFIESTO))
+        modelo = manifiesto.get("modelo") or {}
+        id_r_manifiesto = (manifiesto.get("run") or {}).get("id_r")
+        nombre_mdl = run.model_instance_1.model_1.name_mdl
+        if id_r_manifiesto != id_r or str(modelo.get("nombre", "")).lower() != nombre_mdl.lower():
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"No corresponde a esta corrida: el modelo es de {modelo.get('nombre')!r}, "
+                    f"entrenado por la corrida {id_r_manifiesto}."
+                ),
+            )
+
+        if "modelo.pkl" in nombres:
+            temporal = Path(tmp) / "modelo.pkl"
+            temporal.write_bytes(zf.read("modelo.pkl"))
+            destino = MODELOS_DIR / f"modelo_{run.id_mi}.pkl"
+        else:
+            internos = [n for n in nombres if n.startswith("modelo/") and not n.endswith("/")]
+            if not internos:
+                raise HTTPException(status_code=400, detail="El zip no trae modelo.pkl ni una carpeta modelo/.")
+            temporal = Path(tmp) / "modelo"
+            for nombre in internos:
+                relativo = Path(nombre).relative_to("modelo")
+                # Que nada se escriba fuera de la carpeta.
+                if relativo.is_absolute() or ".." in relativo.parts:
+                    raise HTTPException(status_code=400, detail=f"Ruta inválida en el zip: {nombre}")
+                (temporal / relativo).parent.mkdir(parents=True, exist_ok=True)
+                (temporal / relativo).write_bytes(zf.read(nombre))
+            destino = MODELOS_DIR / f"modelo_{run.id_mi}"
+
+        # Se arma al lado y después se reemplaza: un import cortado no deja un
+        # modelo roto donde lo busca el orquestador.
+        MODELOS_DIR.mkdir(parents=True, exist_ok=True)
+        nuevo = destino.with_name(destino.name + ".nuevo")
+        if nuevo.is_dir():
+            shutil.rmtree(nuevo)
+        elif nuevo.exists():
+            nuevo.unlink()
+        shutil.move(str(temporal), str(nuevo))
+        if destino.is_dir():
+            shutil.rmtree(destino)
+        elif destino.exists():
+            destino.unlink()
+        nuevo.rename(destino)
+
+    return {
+        "id_r": id_r,
+        "id_mi": run.id_mi,
+        "status_r": run.status_r,
+        "mensaje": (
+            f"El modelo de la instancia '{run.model_instance_1.name_mi}' quedó en esta PC: "
+            "sus inferencias ya pueden correr acá."
+        ),
+    }
+
+
 @app.post("/runs/{id_r}/importar/modelo")
 def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
@@ -1900,7 +2151,8 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
     RUNNING la puede estar corriendo el orquestador local, y los dos resultados se
     mezclarían. También si el resultado no es de esta corrida: otro modelo, otro
     tipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida
-    que ya tiene tópicos.
+    que ya tiene tópicos. Y si a la corrida le falta preprocesamiento: cerrarla
+    escondería el import del CSV y la dejaría con tópicos pero sin sus textos.
 
     Es `def` y no `async def`: la inserción puede tardar y así corre en el pool de
     hilos, sin bloquear el resto de la API mientras tanto.
@@ -1933,6 +2185,15 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(
             status_code=409,
             detail=f"La corrida {id_r} ya tiene tópicos guardados. Para otro resultado, encolá otra corrida.",
+        )
+    cobertura = _cobertura_de_run(db, run)
+    if cobertura["faltan"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Importá primero el CSV procesado: a la corrida le faltan "
+                f"{cobertura['faltan']} de {cobertura['total']} mensajes preprocesados."
+            ),
         )
 
     contenido = archivo.file.read()
@@ -1968,6 +2229,7 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
         )
+        crud.registrar_ejecucion_cluster(db, id_r, _inicio_del_manifiesto(manifiesto))
         crud.cerrar_run(db, id_r, "FINISHED")
         db.commit()
     except ValueError as e:
