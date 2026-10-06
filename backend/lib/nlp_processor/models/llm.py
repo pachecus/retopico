@@ -23,6 +23,10 @@ Cómo funciona (adaptado de TopicGPT):
    por pedido. Los mensajes que el LLM no devuelve se reintentan una vez; si
    siguen sin respuesta, van a "Otros" y se cuentan como fallidos en el log.
 
+Sirve cualquier modelo de generación de texto de HuggingFace, instruct o base
+(ver `prompt_format` y `llm_hf.py`). Con un modelo base hay que esperar más
+respuestas inválidas que con uno instruct.
+
 Diferencias con BTM que hay que tener en cuenta:
 ------------------------------------------------
 - La asignación es dura: cada mensaje tiene un único tópico, con
@@ -50,14 +54,14 @@ import json
 import pickle
 import random
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .base import BaseTopicModel
 from .btm import _null_log
-from .llm_hf import build_generator
+from .llm_hf import PROMPT_FORMATS, HFGenerator
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
@@ -68,6 +72,11 @@ OTHER_TOPIC_NAME = "Otros"
 # Tope de candidatos que se muestran en el prompt de descubrimiento (los más
 # frecuentes). Sin tope, la lista crece con cada lote y el prompt también.
 _MAX_CANDIDATES_IN_PROMPT = 100
+
+# Largo mínimo de una línea de la consigna para que, si aparece tal cual en la
+# respuesta, se la tome como eco del prompt. Más corto daría falsos positivos
+# con nombres de tópicos o mensajes breves.
+_MIN_ECHO_CHARS = 40
 
 # Los prompts van en español porque el corpus es en español. Las llaves
 # dobles ({{ }}) son llaves literales para `str.format`.
@@ -106,6 +115,68 @@ Mensajes:
 
 Respondé únicamente con JSON, sin texto adicional: un objeto con el número de cada mensaje como clave y el número de su tópico como valor, por ejemplo {{"1": 3, "2": 0}}. Incluí todos los mensajes."""
 
+# Un caso resuelto por fase: (entrada, respuesta). Sólo se usan con modelos
+# base (prompt_format "completion"), que siguen mucho mejor un ejemplo que una
+# consigna. Son cortos a propósito: cada uno se repite en todos los pedidos.
+_DISCOVERY_EXAMPLE = (
+    """Tópicos encontrados hasta ahora:
+- Fútbol uruguayo: Partidos, clubes y jugadores del fútbol local.
+
+Mensajes:
+[1] Qué partidazo el de Peñarol anoche
+[2] Subió de nuevo el boleto, no se puede más
+[3] jajajaja""",
+    '{"topics": [{"name": "Fútbol uruguayo", "description": "Partidos, clubes y jugadores del fútbol local."}, '
+    '{"name": "Transporte público", "description": "Boleto, ómnibus y servicio de transporte."}]}',
+)
+_CONSOLIDATION_EXAMPLE = (
+    """- Fútbol (5): Partidos de fútbol.
+- Peñarol (2): Noticias del club Peñarol.
+- Boleto (1): Precio del boleto de ómnibus.
+
+Máximo de tópicos finales: 2""",
+    '{"topics": [{"name": "Fútbol uruguayo", "description": "Partidos, clubes y jugadores del fútbol local.", '
+    '"keywords": ["partido", "gol", "peñarol", "nacional", "cuadro"]}, '
+    '{"name": "Transporte público", "description": "Boleto, ómnibus y servicio de transporte.", '
+    '"keywords": ["boleto", "ómnibus", "parada", "tarifa", "línea"]}]}',
+)
+_ASSIGNMENT_EXAMPLE = (
+    """Tópicos:
+1. Fútbol uruguayo: Partidos, clubes y jugadores del fútbol local.
+2. Transporte público: Boleto, ómnibus y servicio de transporte.
+0. Otros: el mensaje no trata de ninguno de los tópicos anteriores o no tiene contenido temático.
+
+Mensajes:
+[1] Qué partidazo el de Peñarol anoche
+[2] buen día a todos
+[3] Subió de nuevo el boleto""",
+    '{"1": 1, "2": 0, "3": 2}',
+)
+
+
+def _merge_objects(objects: list[dict]) -> dict:
+    """Une varios objetos JSON en uno. Si una clave se repite con listas en
+    los dos (ej. dos ``{"topics": [...]}`` seguidos), las listas se concatenan.
+    """
+    merged: dict = {}
+    for obj in objects:
+        for key, value in obj.items():
+            if isinstance(merged.get(key), list) and isinstance(value, list):
+                merged[key] = merged[key] + value
+            else:
+                merged[key] = value
+    return merged
+
+
+def _topics_from(data: Any) -> list | None:
+    """La lista de tópicos de una respuesta de descubrimiento o consolidación:
+    ``{"topics": [...]}`` o, si el modelo omitió el envoltorio, la lista sola.
+    """
+    if isinstance(data, dict):
+        topics = data.get("topics")
+        return topics if isinstance(topics, list) else None
+    return data if isinstance(data, list) else None
+
 
 class LLMTopicModel(BaseTopicModel):
     """Modelo de tópicos basado en un LLM (descubrimiento + asignación)."""
@@ -120,6 +191,7 @@ class LLMTopicModel(BaseTopicModel):
         max_new_tokens: int = 2048,
         temperature: float = 0.0,
         seed: int | None = 42,
+        prompt_format: str = "auto",
         log: JobLog | None = None,
     ) -> None:
         """Inicializa la configuración del modelo. No carga el LLM todavía.
@@ -139,6 +211,10 @@ class LLMTopicModel(BaseTopicModel):
                 palabras clave).
             temperature: 0.0 = lo más determinista posible.
             seed: Semilla para elegir la muestra de descubrimiento.
+            prompt_format: ``"auto"`` (default), ``"chat"`` (modelos
+                instruct) o ``"completion"`` (modelos base). En ``"auto"`` se
+                usa ``"chat"`` si el modelo tiene plantilla de chat. Ver
+                `llm_hf.py`.
             log: :class:`~lib.joblog.JobLog` del orquestador (opcional).
 
         Raises:
@@ -155,6 +231,8 @@ class LLMTopicModel(BaseTopicModel):
         ):
             if value < 1:
                 raise ValueError(f"{name} debe ser >= 1, recibió {value}.")
+        if prompt_format not in PROMPT_FORMATS:
+            raise ValueError(f"prompt_format debe ser uno de {PROMPT_FORMATS}, recibió {prompt_format!r}.")
 
         self.model = model
         self.num_topics = num_topics
@@ -164,9 +242,10 @@ class LLMTopicModel(BaseTopicModel):
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
         self.seed = seed
+        self.prompt_format = prompt_format
         self._log: JobLog | Any = log or _null_log
 
-        self._generate: Callable[[str], str] | None = None
+        self._generate: HFGenerator | None = None
         # Estado aprendido en fit(): se guarda en el .pkl.
         self.topics_: list[dict[str, Any]] | None = None
         self.candidates_: list[dict[str, Any]] | None = None
@@ -177,6 +256,7 @@ class LLMTopicModel(BaseTopicModel):
             K=num_topics,
             sample_size=sample_size,
             batch_size=batch_size,
+            prompt_format=prompt_format,
         )
 
     # ------------------------------------------------------------------
@@ -194,34 +274,91 @@ class LLMTopicModel(BaseTopicModel):
             "max_new_tokens": self.max_new_tokens,
             "temperature": self.temperature,
             "seed": self.seed,
+            "prompt_format": self.prompt_format,
         }
 
-    def _ask_json(self, prompt: str) -> Any | None:
+    def _ask_json(self, prompt: str, example: tuple[str, str]) -> Any | None:
         """Le pasa el prompt al LLM y devuelve la respuesta ya parseada como
         JSON, o None si no se pudo parsear (se registra un warning).
+
+        Args:
+            prompt: La consigna, con los datos.
+            example: ``(entrada, respuesta)`` de un caso resuelto de la misma
+                fase; sólo se usa con modelos base.
 
         Los errores de carga del modelo no se atrapan: cortan el run, porque
         no se arreglan solos en el lote siguiente.
         """
         if self._generate is None:
-            self._generate = build_generator(self.model, self.max_new_tokens, self.temperature)
+            self._generate = HFGenerator(
+                self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
+            )
+        # Fuera del try: un error de configuración (ej. "chat" en un modelo sin
+        # plantilla) también es ValueError y no tiene que pasar por respuesta
+        # inválida.
+        self._generate.load()
         try:
-            raw = self._generate(prompt)
-            return self._parse_json(raw)
+            raw = self._generate(prompt, example)
+            self._reject_echo(raw, prompt)
+            data = self._parse_json(raw)
+            if self._generate.prompt_format == "completion" and data == json.loads(example[1]):
+                raise ValueError("la respuesta es la del ejemplo resuelto, copiada")
+            return data
         except ValueError as error:
             # Incluye json.JSONDecodeError.
             self._log.warning("llm_invalid_response", error=str(error)[:300])
             return None
 
     @staticmethod
-    def _parse_json(raw: str) -> Any:
-        """Extrae el objeto JSON de la respuesta. Los modelos locales chicos
-        suelen envolverlo en ```json ... ``` o agregar texto antes/después.
+    def _reject_echo(raw: str, prompt: str) -> None:
+        """Falla si la respuesta repite una línea larga de la consigna. Los
+        modelos chicos a veces devuelven el prompt en vez de responder, y el
+        parser terminaría tomando como respuesta el JSON de ejemplo que trae
+        la consigna.
         """
-        start, end = raw.find("{"), raw.rfind("}")
-        if start == -1 or end < start:
-            raise ValueError(f"la respuesta no trae un objeto JSON: {raw[:200]!r}")
-        return json.loads(raw[start:end + 1])
+        for line in prompt.splitlines():
+            line = line.strip()
+            if len(line) >= _MIN_ECHO_CHARS and line in raw:
+                raise ValueError(f"la respuesta repite la consigna: {line[:80]!r}")
+
+    @staticmethod
+    def _parse_json(raw: str) -> Any:
+        """Extrae el JSON de la respuesta.
+
+        Los modelos chicos suelen envolverlo en ```json ... ```, agregar texto
+        antes o después, partirlo en varios objetos seguidos o devolver una
+        lista de objetos sueltos (``[{"1": 3}, {"2": 0}]``). Se leen todos los
+        valores JSON del texto; si son varios objetos, o una lista de objetos
+        de una sola clave, se unen en uno. Una lista de tópicos se devuelve
+        como lista: cada fase decide qué hacer con ella.
+        """
+        decoder = json.JSONDecoder()
+        values: list[Any] = []
+        pos = 0
+        while True:
+            starts = [i for i in (raw.find("{", pos), raw.find("[", pos)) if i != -1]
+            if not starts:
+                break
+            start = min(starts)
+            try:
+                value, pos = decoder.raw_decode(raw, start)
+            except json.JSONDecodeError:
+                pos = start + 1
+                continue
+            values.append(value)
+
+        if not values:
+            raise ValueError(f"la respuesta no trae JSON válido: {raw[:200]!r}")
+        if len(values) == 1:
+            value = values[0]
+            if isinstance(value, list) and value and all(
+                isinstance(v, dict) and len(v) == 1 for v in value
+            ):
+                return _merge_objects(value)
+            return value
+        if all(isinstance(v, dict) for v in values):
+            return _merge_objects(values)
+        return values[0]
 
     def _format_messages(self, texts: Sequence[str]) -> str:
         """Mensajes numerados desde 1, en una línea cada uno y recortados."""
@@ -252,8 +389,8 @@ class LLMTopicModel(BaseTopicModel):
 
             data = self._ask_json(_DISCOVERY_PROMPT.format(
                 topics=topics_text, messages=self._format_messages(batch),
-            ))
-            topics = data.get("topics") if isinstance(data, dict) else None
+            ), _DISCOVERY_EXAMPLE)
+            topics = _topics_from(data)
             if not isinstance(topics, list):
                 failed_batches += 1
                 continue
@@ -301,8 +438,8 @@ class LLMTopicModel(BaseTopicModel):
 
         # Un reintento: es un único pedido y sin él no hay modelo.
         for _attempt in range(2):
-            data = self._ask_json(prompt)
-            topics = data.get("topics") if isinstance(data, dict) else None
+            data = self._ask_json(prompt, _CONSOLIDATION_EXAMPLE)
+            topics = _topics_from(data)
             if not isinstance(topics, list):
                 continue
 
@@ -348,7 +485,7 @@ class LLMTopicModel(BaseTopicModel):
         )
         data = self._ask_json(_ASSIGNMENT_PROMPT.format(
             topics=topics_text, other=OTHER_TOPIC_NAME, messages=self._format_messages(texts),
-        ))
+        ), _ASSIGNMENT_EXAMPLE)
         if not isinstance(data, dict):
             return {}
         # Algunos modelos lo envuelven: {"asignaciones": {"1": 3, ...}}.
