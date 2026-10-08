@@ -1,0 +1,507 @@
+"""
+Página: Grid search. Crea de una vez una instancia por cada combinación de
+hiperparámetros y una tarea de entrenamiento para el cluster por cada instancia,
+todas sobre el mismo corpus y pipeline, y da los pasos para correrlas juntas.
+
+No agrega nada al backend: usa `POST /model-instances` y `POST /runs`, y reconoce
+las tareas de una grilla por `params_r["grilla"]` (ver `components/grilla.py`).
+Cada tarea sigue teniendo su tarjeta en Tareas, por si hay que correr una suelta.
+"""
+
+import io
+import os
+import sys
+import zipfile
+
+from urllib.parse import urlencode
+
+import streamlit as st
+
+# Asegurar que components/ esté en el path cuando se corre desde pages/
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from components import grilla
+from components.api import API_PUBLICA, fetch, fetch_binario, subir_archivo
+from components.cluster import (
+    ESTADO_EN_CLUSTER,
+    _render_paso,
+    carpeta_local,
+    espera_en_cluster,
+    usuario_cluster,
+)
+from components.language import (
+    RANGO_PROB_COMPLETO,
+    aviso_filtro_incompatible,
+    cargar_idiomas,
+    params_de_probabilidad,
+)
+from components.sidebar import render_sidebar
+from components.ui import CSS_COMUN
+
+st.set_page_config(
+    page_title="Grid search — uy-social",
+    page_icon="🔢",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None]:
+    """El campo de un hiperparámetro. Devuelve `(valores, error)`.
+
+    La key lleva el modelo: al cambiar de modelo base no se arrastran valores de
+    otro que tenga un hiperparámetro con el mismo nombre.
+    """
+    key = f"gr_p_{id_mdl}_{clave}"
+    etiqueta = f"{prop.get('title', clave)} · `{clave}`"
+    ayuda = prop.get("description") or None
+    tipo, _ = grilla.tipo_de(prop)
+
+    if "enum" in prop or tipo == "boolean":
+        if "enum" in prop:
+            opciones = list(prop["enum"])
+            inicial = prop.get("default") if prop.get("default") in opciones else opciones[0]
+            formato = str
+        else:
+            opciones = [True, False]
+            inicial = bool(prop.get("default", False))
+            formato = lambda v: "sí" if v else "no"
+        st.session_state.setdefault(key, [inicial])
+        valores = st.multiselect(etiqueta, opciones, format_func=formato, key=key, help=ayuda)
+        error = None if valores else "Elegí al menos uno."
+    else:
+        st.session_state.setdefault(key, grilla.texto_inicial(prop))
+        texto = st.text_input(etiqueta, key=key, help=ayuda)
+        valores, error = grilla.parsear_valores(texto, prop)
+
+    if error:
+        st.caption(f":red[{error}]")
+    elif len(valores) > 1:
+        st.caption(f"{len(valores)} valores")
+    return valores, error
+
+
+def preparar_archivos(ids: list[int]) -> dict:
+    """Revisa que el corpus de la grilla esté preprocesado y junta los YAML de sus
+    tareas en un .zip. La cobertura se pide una vez: todas comparten corpus y pipeline."""
+    with st.spinner("Revisando el preprocesamiento..."):
+        cobertura, err = fetch(f"/runs/{ids[0]}/cobertura", timeout=120)
+    if err:
+        return {"estado": "error", "detalle": err}
+    if not cobertura["completo"]:
+        return {"estado": "incompleto", **cobertura}
+
+    buffer = io.BytesIO()
+    barra = st.progress(0.0)
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for n, id_r in enumerate(ids, 1):
+            barra.progress(n / len(ids), text=f"Configuración de la tarea #{id_r}...")
+            contenido, err = fetch_binario(f"/runs/{id_r}/exportar/yaml")
+            if err:
+                barra.empty()
+                return {"estado": "error", "detalle": f"Tarea #{id_r}: {err}"}
+            zf.writestr(f"run_{id_r}_config.yaml", contenido)
+    barra.empty()
+    return {"estado": "ok", "ids": ids, "zip": buffer.getvalue(), "total": cobertura["total"]}
+
+
+st.markdown(CSS_COMUN, unsafe_allow_html=True)
+render_sidebar()
+
+st.title("🔢 Grid search")
+st.markdown(
+    "Probá varias combinaciones de hiperparámetros de un modelo de una sola vez: se crea "
+    "una **instancia** y una **tarea de entrenamiento para el cluster** por cada combinación, "
+    "todas sobre el mismo corpus y pipeline."
+)
+st.divider()
+
+runs, err_runs = fetch("/runs")
+grillas = grilla.agrupar(runs or [])
+
+# Lo que dejó la creación antes del rerun. Se aplica acá, antes de dibujar los
+# widgets: Streamlit no deja tocar la key de uno que ya se dibujó.
+creada = st.session_state.pop("gr_creada", None)
+if creada and creada["tareas"]:
+    st.session_state.pop("gr_nombre", None)
+    st.session_state["gr_sel"] = creada["nombre"]
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 1 — NUEVA GRILLA
+# ══════════════════════════════════════════════════════════════════════════════
+def render_nueva() -> None:
+    if creada:
+        if creada["tareas"]:
+            st.success(
+                f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
+                f"creadas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). Los pasos para "
+                "correrlas están en la pestaña 'Grillas en el cluster'."
+            )
+        if creada["fallo"]:
+            st.error(creada["fallo"])
+
+    modelos = [m for m in fetch("/models")[0] or [] if m.get("trainable_mdl")]
+    snapshots = fetch("/snapshots")[0] or []
+    pipelines = fetch("/preprocessing/pipelines")[0] or []
+    idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
+
+    etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
+    etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
+    etiquetas_snap = {
+        s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
+    }
+
+    # Lo que impide crear. Se junta y se muestra al final, al lado del botón.
+    problemas = []
+    if err_runs:
+        problemas.append(f"No se pudieron leer las tareas existentes: {err_runs}")
+
+    if not modelos:
+        st.info("No hay modelos entrenables cargados.", icon="ℹ️")
+        return
+
+    st.subheader("1. Modelo")
+    col_mdl, col_nombre = st.columns(2)
+    id_mdl = col_mdl.selectbox(
+        "Modelo base",
+        options=list(etiquetas_mdl),
+        format_func=lambda i: etiquetas_mdl.get(i, str(i)),
+        key="gr_id_mdl",
+    )
+    nombre = col_nombre.text_input(
+        "Nombre de la grilla",
+        placeholder="ej. bertopic-oct",
+        help=(
+            "Va adelante en el nombre de cada instancia y de cada tarea, seguido de los "
+            "hiperparámetros que cambian. Corto: el nombre de una instancia tiene "
+            f"{grilla.MAX_NOMBRE} caracteres."
+        ),
+        key="gr_nombre",
+    ).strip()
+    if not nombre:
+        problemas.append("Falta el nombre de la grilla.")
+    elif nombre in grillas:
+        problemas.append(f"Ya hay una grilla que se llama **{nombre}**: usá otro nombre.")
+
+    st.subheader("2. Hiperparámetros")
+    st.caption(
+        "Varios valores separados por coma (`10, 20, 30`) se combinan entre sí; con uno "
+        "solo, el hiperparámetro queda fijo. `null` es automático, donde se acepta."
+    )
+    modelo = next(m for m in modelos if m["id_mdl"] == id_mdl)
+    props = (modelo.get("params_mdl") or {}).get("properties", {})
+    valores = {}
+    columnas = st.columns(2)
+    for n, (clave, prop) in enumerate(props.items()):
+        with columnas[n % 2]:
+            valores[clave], error = campo_valores(id_mdl, clave, prop)
+        if error:
+            problemas.append(f"`{clave}`: {error}")
+
+    # Mismos selectores que "Encolar tarea" en Tareas, con sus propias keys.
+    st.subheader("3. Corpus y pipeline")
+    st.session_state.setdefault("gr_fecha_inicio", None)
+    st.session_state.setdefault("gr_fecha_fin", None)
+    st.session_state.setdefault("gr_idiomas", [])
+    st.session_state.setdefault("gr_prob", RANGO_PROB_COMPLETO)
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        id_ss = st.selectbox(
+            "Corpus",
+            options=[None] + list(etiquetas_snap),
+            format_func=lambda i: (
+                "Corpus completo (sin snapshot)" if i is None else etiquetas_snap.get(i, str(i))
+            ),
+            help="Un snapshot fija el corte del corpus para que la grilla sea reproducible.",
+            key="gr_id_ss",
+        )
+        if id_ss is None:
+            st.caption(
+                "⚠️ Sin snapshot, si el scraper trae mensajes nuevos las tareas de la grilla "
+                "dejan de comparar sobre el mismo corpus."
+            )
+    with col_b:
+        fecha_inicio, fecha_fin = st.columns(2)
+        f_inicio = fecha_inicio.date_input("Desde", key="gr_fecha_inicio")
+        f_fin = fecha_fin.date_input("Hasta", key="gr_fecha_fin")
+
+    col_language, col_prob = st.columns(2)
+    with col_language:
+        selected_languages = st.multiselect(
+            "Idioma(s)",
+            idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
+            format_func=lambda i: "sin detectar" if i == IDIOMA_SIN_DETECTAR else i,
+            help="Vacío = todos.",
+            key="gr_idiomas",
+        )
+    with col_prob:
+        prob_range = st.slider(
+            "Confianza de la detección",
+            min_value=0.0,
+            max_value=1.0,
+            step=0.05,
+            help="Todo el rango = sin filtrar.",
+            key="gr_prob",
+        )
+    aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
+
+    language_filters = params_de_probabilidad(prob_range)
+    if selected_languages:
+        language_filters["idiomas"] = list(selected_languages)
+
+    params_r = {grilla.CLAVE_GRILLA: nombre, **language_filters}
+    if f_inicio:
+        params_r["fecha_inicio"] = f_inicio.isoformat()
+    if f_fin:
+        params_r["fecha_fin"] = f_fin.isoformat()
+
+    if f_inicio and f_fin and f_inicio > f_fin:
+        problemas.append("'Desde' no puede ser posterior a 'Hasta'.")
+    else:
+        consulta = urlencode(
+            {k: v for k, v in params_r.items() if k != grilla.CLAVE_GRILLA}
+            | ({"id_ss": id_ss} if id_ss else {}),
+            doseq=True,
+        )
+        # Cada tecla en un hiperparámetro reejecuta la página: el conteo se pide
+        # de nuevo solo cuando cambia el corpus.
+        if st.session_state.get("gr_conteo", (None, None))[0] != consulta:
+            conteo, err = fetch(f"/mensajes/conteo?{consulta}")
+            if err:
+                st.warning(f"No se pudo calcular el conteo: {err}")
+            else:
+                st.session_state["gr_conteo"] = (consulta, conteo["cantidad"])
+        if st.session_state.get("gr_conteo", (None, None))[0] == consulta:
+            st.caption(f"📊 **{st.session_state['gr_conteo'][1]:,}** mensajes en ese corpus.")
+
+    id_pp = st.selectbox(
+        "Pipeline de preprocesamiento",
+        options=list(etiquetas_pp),
+        format_func=lambda i: etiquetas_pp.get(i, str(i)),
+        help=(
+            "El corpus tiene que estar ya preprocesado con este pipeline para correr la "
+            "grilla en lote: se revisa al preparar los archivos."
+        ),
+        key="gr_id_pp",
+    )
+    if id_pp is None:
+        problemas.append("No hay ningún pipeline de preprocesamiento cargado.")
+
+    st.subheader("4. Combinaciones")
+    total = grilla.cantidad(valores)
+    claves = grilla.barridos(valores)
+    combinaciones, nombres = [], []
+    if total > grilla.MAX_COMBINACIONES:
+        problemas.append(
+            f"Son {total:,} combinaciones y el máximo es {grilla.MAX_COMBINACIONES}: cada una "
+            "es un job en el cluster. Sacá valores."
+        )
+    elif total > 0:
+        combinaciones = grilla.expandir(valores)
+        nombres, error = grilla.nombrar(nombre or "…", combinaciones, claves)
+        if error:
+            problemas.append(error)
+
+    if nombres:
+        st.dataframe(
+            [
+                {"Instancia y tarea": n, **{c: grilla.formatear(combo[c]) for c in claves}}
+                for n, combo in zip(nombres, combinaciones)
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+        if not claves:
+            st.caption("Ningún hiperparámetro tiene más de un valor: es una sola instancia.")
+
+    for problema in problemas:
+        st.caption(f":red[• {problema}]")
+
+    if st.button(
+        f"🚀 Crear {total} instancia(s) y mandarlas al cluster" if nombres else "🚀 Crear la grilla",
+        type="primary", disabled=bool(problemas), use_container_width=True, key="gr_crear",
+    ):
+        tareas, fallo = [], None
+        barra = st.progress(0.0)
+        for n, (nombre_combo, params_mi) in enumerate(zip(nombres, combinaciones), 1):
+            barra.progress(n / total, text=f"{n} de {total}: {nombre_combo}")
+            instancia, err = fetch("/model-instances", method="POST", payload={
+                "id_mdl": id_mdl, "name_mi": nombre_combo, "params_mi": params_mi,
+            })
+            if err:
+                fallo = f"No se pudo crear la instancia **{nombre_combo}**: {err}"
+                break
+            tarea, err = fetch("/runs", method="POST", payload={
+                "id_pp": int(id_pp),
+                "id_ss": int(id_ss) if id_ss else None,
+                "id_mi": instancia["id_mi"],
+                "desc_r": nombre_combo,
+                "params_r": params_r,
+                "is_training_r": True,
+                "for_cluster": True,
+            })
+            if err:
+                fallo = (
+                    f"La instancia **{nombre_combo}** (id {instancia['id_mi']}) se creó pero "
+                    f"su tarea no: {err} Encolala desde Tareas o borrala desde Modelos."
+                )
+                break
+            tareas.append(tarea["id_r"])
+        if fallo and n < total:
+            fallo += f" Quedaron sin crear {total - n} combinación(es) más."
+        st.session_state["gr_creada"] = {"nombre": nombre, "tareas": tareas, "fallo": fallo}
+        st.rerun()
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 2 — GRILLAS EN EL CLUSTER
+# ══════════════════════════════════════════════════════════════════════════════
+def render_grillas() -> None:
+    if err_runs:
+        st.error(err_runs)
+        return
+    if not grillas:
+        st.info("Todavía no hay grillas. Creá una en la pestaña 'Nueva grilla'.", icon="📭")
+        return
+
+    # Una grilla cuyas tareas se borraron ya no está entre las opciones.
+    if st.session_state.get("gr_sel") not in grillas:
+        st.session_state.pop("gr_sel", None)
+    col_sel, col_recargar = st.columns([8, 1], vertical_alignment="bottom")
+    elegida = col_sel.selectbox(
+        "Grilla",
+        options=list(grillas),
+        format_func=lambda g: f"{g} — {len(grillas[g])} tarea(s)",
+        key="gr_sel",
+    )
+    col_recargar.button("🔄 Recargar", key="gr_recargar", use_container_width=True)
+
+    tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
+    pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
+    terminadas = sum(1 for r in tareas if r["status_r"] == "FINISHED")
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Tareas", len(tareas))
+    c2.metric("Esperando el resultado", len(pendientes))
+    c3.metric("Terminadas", terminadas)
+
+    st.dataframe(
+        [
+            {
+                "Tarea": f"#{r['id_r']}",
+                "Instancia": r.get("instancia") or "—",
+                "Modelo": r.get("modelo") or "—",
+                "Estado": ESTADO_EN_CLUSTER if espera_en_cluster(r) else r["status_r"],
+                "Tópicos": r.get("topic_qtty_r"),
+            }
+            for r in tareas
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    # Antes del corte de abajo: si se importó todo, ya no queda nada pendiente.
+    de_grilla, resultados = st.session_state.get("gr_importados", (None, []))
+    if de_grilla == elegida:
+        for tipo, texto in resultados:
+            (st.error if tipo == "error" else st.success)(texto)
+
+    if not pendientes:
+        st.success("Ninguna tarea de esta grilla espera un resultado del cluster.")
+        return
+
+    st.subheader("🖥️ Correr la grilla en el cluster")
+    st.caption(
+        f"Para las {len(pendientes)} tarea(s) que esperan el resultado. Cada una tiene además "
+        "sus pasos propios en la página Tareas."
+    )
+
+    usuario = usuario_cluster()
+    if not usuario:
+        st.warning(
+            "Falta tu usuario del cluster: los comandos van con `<tu_usuario>`. Para que "
+            "salgan completos, agregá `CLUSTER_USUARIO` a tu `.env` y recreá el frontend "
+            "con `docker compose up -d frontend` (ver `.env.example`)."
+        )
+
+    st.markdown("**1. Bajá los archivos**")
+    clave_lote = f"gr_lote_{elegida}"
+    if st.button(
+        "🗂️ Preparar archivos", key="gr_preparar", type="primary",
+        help=(
+            "Revisa que el corpus esté preprocesado y junta la configuración de todas las "
+            "tareas. Tarda unos segundos por tarea."
+        ),
+    ):
+        st.session_state[clave_lote] = preparar_archivos(pendientes)
+
+    lote = st.session_state.get(clave_lote)
+    if lote and lote["estado"] == "error":
+        st.error(lote["detalle"])
+    elif lote and lote["estado"] == "incompleto":
+        st.warning(
+            f"Faltan preprocesar {lote['faltan']:,} de {lote['total']:,} mensajes del corpus de "
+            "la grilla, y así cada tarea preprocesaría por su cuenta en el cluster. Corré "
+            "primero una tarea de solo preprocesamiento con el mismo corpus y pipeline, y "
+            "volvé a preparar los archivos."
+        )
+        return
+    elif lote and lote["ids"] != pendientes:
+        st.caption("Las tareas pendientes cambiaron: prepará los archivos de nuevo.")
+    elif lote:
+        csv = f"run_{pendientes[0]}_textos.csv"
+        col_csv, col_zip = st.columns(2)
+        col_csv.link_button(
+            f"⬇️ {csv}", f"{API_PUBLICA}/runs/{pendientes[0]}/exportar/textos",
+            use_container_width=True,
+        )
+        col_zip.download_button(
+            f"⬇️ {grilla.zip_de_configs(elegida)}", data=lote["zip"],
+            file_name=grilla.zip_de_configs(elegida), mime="application/zip",
+            use_container_width=True, key="gr_bajar_zip",
+        )
+        st.caption(
+            f"El CSV tiene los {lote['total']:,} textos ya preprocesados y sirve para toda la "
+            "grilla. Van a tu carpeta de descargas: si ya tenías alguno con el mismo nombre, "
+            "borralo antes."
+        )
+
+    pasos = grilla.armar_pasos_lote(elegida, pendientes, usuario or "<tu_usuario>", carpeta_local())
+    for numero, paso in enumerate(pasos, 2):
+        _render_paso(numero, paso, pendientes[0])
+
+    st.markdown(f"**{len(pasos) + 2}. Importalos**")
+    # El contador vacía el uploader después de importar.
+    tanda = st.session_state.get("gr_tanda", 0)
+    archivos = st.file_uploader(
+        "Subí los `run_<id>_modelo.zip` de la grilla", type="zip",
+        accept_multiple_files=True, key=f"gr_subir_{tanda}",
+        help="Cada uno se importa en su tarea, que queda FINISHED con sus tópicos.",
+    )
+    if st.button("📥 Importar", key="gr_importar", disabled=not archivos, use_container_width=True):
+        resultados = []
+        barra = st.progress(0.0)
+        for n, archivo in enumerate(archivos, 1):
+            barra.progress(n / len(archivos), text=f"Importando {archivo.name}...")
+            id_r = grilla.id_de_resultado(archivo.name)
+            if id_r is None:
+                resultados.append(("error", f"`{archivo.name}`: el nombre no es `run_<id>_modelo.zip`."))
+            elif id_r not in pendientes:
+                resultados.append(("error", f"`{archivo.name}`: la tarea #{id_r} no espera un resultado en esta grilla."))
+            else:
+                resultado, err = subir_archivo(
+                    f"/runs/{id_r}/importar/modelo", "archivo", archivo.name, archivo.getvalue(),
+                )
+                resultados.append(
+                    ("error", f"Tarea #{id_r}: {err}") if err
+                    else ("success", f"✅ Tarea #{id_r}: {resultado['mensaje']}")
+                )
+        st.session_state["gr_importados"] = (elegida, resultados)
+        st.session_state["gr_tanda"] = tanda + 1
+        st.rerun()
+
+
+tab_nueva, tab_cluster = st.tabs(["➕ Nueva grilla", "🖥️ Grillas en el cluster"])
+with tab_nueva:
+    render_nueva()
+with tab_cluster:
+    render_grillas()
