@@ -104,6 +104,26 @@ def preparar_archivos(ids: list[int]) -> dict:
     return {"estado": "ok", "ids": ids, "zip": buffer.getvalue(), "total": cobertura["total"]}
 
 
+def borrar_grilla(tareas: list[dict]) -> tuple[int, list[str]]:
+    """Borra las tareas y, de cada una que se pudo borrar, su instancia. Devuelve
+    cuántas tareas borró y lo que no se pudo. Qué se puede borrar lo decide la API:
+    una tarea con resultados o una instancia que usa otra tarea se quedan."""
+    borradas, fallos = 0, []
+    barra = st.progress(0.0)
+    for n, run in enumerate(tareas, 1):
+        barra.progress(n / len(tareas), text=f"Tarea #{run['id_r']}...")
+        _, err = fetch(f"/runs/{run['id_r']}", method="DELETE")
+        if err:
+            fallos.append(f"Tarea #{run['id_r']}: {err}")
+            continue
+        borradas += 1
+        if run.get("id_mi") is not None:
+            _, err = fetch(f"/model-instances/{run['id_mi']}", method="DELETE")
+            if err:
+                fallos.append(f"Instancia {run['id_mi']} (de la tarea #{run['id_r']}): {err}")
+    return borradas, fallos
+
+
 st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
 
@@ -122,7 +142,9 @@ grillas = grilla.agrupar(runs or [])
 # widgets: Streamlit no deja tocar la key de uno que ya se dibujó.
 creada = st.session_state.pop("gr_creada", None)
 if creada and creada["tareas"]:
-    st.session_state.pop("gr_nombre", None)
+    # Asignar y no pop(): con pop() el navegador conserva el texto y lo vuelve
+    # a mandar en el rerun siguiente, y el nombre recién usado aparece repetido.
+    st.session_state["gr_nombre"] = ""
     st.session_state["gr_sel"] = creada["nombre"]
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -177,9 +199,7 @@ def render_nueva() -> None:
         ),
         key="gr_nombre",
     ).strip()
-    if not nombre:
-        problemas.append("Falta el nombre de la grilla.")
-    elif nombre in grillas:
+    if nombre in grillas:
         problemas.append(f"Ya hay una grilla que se llama **{nombre}**: usá otro nombre.")
 
     st.subheader("2. Hiperparámetros")
@@ -316,10 +336,14 @@ def render_nueva() -> None:
 
     for problema in problemas:
         st.caption(f":red[• {problema}]")
+    # Aparte de los problemas: un formulario sin nombre no es un error.
+    if not nombre:
+        st.caption("Poné un nombre a la grilla para poder crearla.")
 
     if st.button(
         f"🚀 Crear {total} instancia(s) y mandarlas al cluster" if nombres else "🚀 Crear la grilla",
-        type="primary", disabled=bool(problemas), use_container_width=True, key="gr_crear",
+        type="primary", disabled=bool(problemas) or not nombre, use_container_width=True,
+        key="gr_crear",
     ):
         tareas, fallo = [], None
         barra = st.progress(0.0)
@@ -359,6 +383,14 @@ def render_grillas() -> None:
     if err_runs:
         st.error(err_runs)
         return
+    # Antes del corte de abajo: borrar la única grilla deja la lista vacía.
+    borrada = st.session_state.pop("gr_borrada", None)
+    if borrada:
+        nombre_borrada, cantidad, fallos = borrada
+        if cantidad:
+            st.success(f"🗑️ Grilla **{nombre_borrada}**: se borraron {cantidad} tarea(s) con sus instancias.")
+        for fallo in fallos:
+            st.error(fallo)
     if not grillas:
         st.info("Todavía no hay grillas. Creá una en la pestaña 'Nueva grilla'.", icon="📭")
         return
@@ -373,7 +405,8 @@ def render_grillas() -> None:
         format_func=lambda g: f"{g} — {len(grillas[g])} tarea(s)",
         key="gr_sel",
     )
-    col_recargar.button("🔄 Recargar", key="gr_recargar", use_container_width=True)
+    # Solo el ícono: con texto, en una ventana angosta se parte en varias líneas.
+    col_recargar.button("🔄", key="gr_recargar", help="Recargar", use_container_width=True)
 
     tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
     pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
@@ -398,6 +431,25 @@ def render_grillas() -> None:
         use_container_width=True,
         hide_index=True,
     )
+
+    # Las que la API deja borrar: sin resultado. Una FINISHED tiene tópicos.
+    borrables = [r for r in tareas if r["status_r"] in ("INTERRUPTED", "ERROR")]
+    with st.popover("🗑️ Borrar la grilla", disabled=not borrables, help="Pide confirmación."):
+        st.error(
+            f"Se borran las {len(borrables)} tarea(s) de **{elegida}** que no tienen resultado, "
+            "con sus instancias. No se puede deshacer."
+            + (
+                f" Las demás ({len(tareas) - len(borrables)}) se quedan."
+                if len(borrables) < len(tareas) else ""
+            ),
+            icon="⚠️",
+        )
+        st.caption("Lo que ya esté subido o corriendo en el cluster no se toca.")
+        if st.button("Sí, borrar", type="primary", key="gr_borrar"):
+            borradas, fallos = borrar_grilla(borrables)
+            st.session_state.pop(f"gr_lote_{elegida}", None)
+            st.session_state["gr_borrada"] = (elegida, borradas, fallos)
+            st.rerun()
 
     # Antes del corte de abajo: si se importó todo, ya no queda nada pendiente.
     de_grilla, resultados = st.session_state.get("gr_importados", (None, []))
