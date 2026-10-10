@@ -23,15 +23,38 @@ from .embeddings import (
     Embeddings, ErrorDeEmbeddings, SentenceTransformerEncoder, cargar_embeddings,
     embeddings_para_ids, generar_embeddings,
 )
-from .models import BaseTopicModel, BERTopicModel, BTMModel, MODELOS, ModeloNoRegistrado, obtener_clase
+from .models import (
+    BaseTopicModel,
+    BERTopicModel,
+    BTMModel,
+    GeminiTopicModel,
+    MODELOS,
+    ModeloNoRegistrado,
+    obtener_clase,
+)
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
-    "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
-    "ConfigEmbeddings", "Embeddings",
-    "ErrorDeEmbeddings", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
-    "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
-    "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",
-    "obtener_clase", "ruta_artefacto", "separar_config",
+    "Asignaciones",
+    "BaseTopicModel",
+    "BERTopicModel",
+    "BTMModel",
+    "ConfigEjecucion",
+    "ConfigEmbeddings",
+    "Embeddings",
+    "ErrorDeEmbeddings",
+    "GeminiTopicModel",
+    "MODELOS",
+    "ModeloNoRegistrado",
+    "ResultadoModelo",
+    "SentenceTransformerEncoder",
+    "cargar_embeddings",
+    "ejecutar_modelo",
+    "embeddings_para_ids",
+    "generar_embeddings",
+    "normalizar_asignaciones",
+    "obtener_clase",
+    "ruta_artefacto",
+    "separar_config",
 ]
 
