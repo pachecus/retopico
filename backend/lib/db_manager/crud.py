@@ -1986,6 +1986,31 @@ def muestrear_comparacion_mensajes(
         .all()
     )
 
+
+def versiones_limpias_de_pipeline(
+    session: Session,
+    id_pp: int,
+    limite: int,
+    desde_id: int = 0,
+    cada: int = 1,
+):
+    """Un lote de `(id_m, clean_message_mv)` de lo que ya procesó el pipeline
+    `id_pp`, por id creciente. Para recorrer el texto limpio entero (ej.
+    analizar qué vocabulario sobrevive al preprocesamiento).
+
+    Pagina por `id_m > desde_id`, igual que `mensajes_sin_idioma`. Con
+    `cada > 1` trae sólo los `id_m` múltiplos de `cada`: una muestra de 1 de
+    cada N repartida por todo el corpus, y la misma en cada corrida (a
+    diferencia de `muestrear_comparacion_mensajes`, que sortea).
+    """
+    query = (
+        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
+        .filter(MessageVersion.id_pp == id_pp, MessageVersion.id_m > desde_id)
+    )
+    if cada > 1:
+        query = query.filter(MessageVersion.id_m % cada == 0)
+    return query.order_by(MessageVersion.id_m).limit(limite).all()
+
 # --- Creación ---
 
 def guardar_versiones_mensajes(
