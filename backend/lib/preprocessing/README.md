@@ -34,6 +34,8 @@ texto_limpio = apply(mensaje.message_m, steps)
   inscribe una función al importarse su módulo; `get`/`available` consultan
   ese registro.
 - **`steps/*.py`** — un archivo por paso, cada uno con su propio `@step(...)`.
+- **`vocabulario.py`** — no es un paso: cuenta y clasifica los tokens de textos
+  ya procesados (ver "Analizar el vocabulario que sobrevive").
 - **`hardware/`** — datos estáticos que los pasos leen en tiempo de
   ejecución (listas de stopwords, diccionario de referencia). No es código,
   así que no participa de la traducción de nombres de función.
@@ -317,6 +319,32 @@ pipeline:
   steps:
   - modulo: identity
 ```
+
+## Analizar el vocabulario que sobrevive
+
+Para ver qué palabras no está filtrando un pipeline, y decidir qué sumar a las
+listas de `hardware/` o a los pasos:
+
+```bash
+docker exec processing_orchestrator python analizar_vocabulario.py --id-pp 11 --cada 300
+```
+
+Recorre lo que el pipeline ya dejó en `message_versions` (sólo lee), imprime un
+resumen por categoría y escribe `exports/vocabulario_pp<id>.csv` (en
+`orchestrators/processing/exports/`, fuera de git) con una fila por token:
+ocurrencias, en cuántos mensajes aparece y un mensaje de ejemplo.
+
+- `--cada N` analiza 1 de cada N mensajes; sin la opción, todos.
+- `--min-ocurrencias` (default 2) deja fuera del CSV los tokens que aparecen
+  menos veces; el resumen los cuenta igual.
+- `--umbral-frecuente` (default 1): % de mensajes desde el que un token sin
+  otra señal de ruido se marca como candidato a stopword.
+
+Las categorías (`lib/preprocessing/vocabulario.py`, funciones puras) son
+heurísticas para ordenar la revisión, no un veredicto. `en_lista` es la única
+que indica un error: un token que está en las listas del propio pipeline y
+sobrevivió igual. `sin_tilde` es menos confiable en un pipeline sin
+lematización, donde "paso" y "pasó" son dos palabras válidas.
 
 ## Agregar un paso nuevo
 
