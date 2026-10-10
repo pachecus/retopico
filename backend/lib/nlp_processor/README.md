@@ -15,6 +15,7 @@ El paquete exporta principalmente:
 - **`BaseTopicModel`**: Clase abstracta que define la interfaz que deben cumplir todos los modelos.
 - **`BTMModel`**: Implementación de Biterm Topic Model optimizada para textos cortos.
 - **`BERTopicModel`**: BERTopic sobre embeddings precalculados (ver más abajo).
+- **`GeminiTopicModel`**: Topic Modeling generativo con Google Gemini (TopicGPT adaptado, ver más abajo).
 - **`obtener_clase`**: Función para instanciar dinámicamente un modelo dado su nombre registrado.
 - **`MODELOS`**: Diccionario de registro de clases de modelos disponibles.
 - **`ejecutar_modelo`**: Entrena o carga un modelo, lo aplica a unos textos y devuelve tópicos y asignaciones en memoria, sin saber de dónde salen los textos ni adónde va el resultado. Lo comparten el orquestador con base de datos y el ejecutor del cluster.
@@ -71,12 +72,25 @@ Por eso el pipeline de BERTopic (el de embeddings, en el README de `lib/preproce
 
 BTM es distinto: cuenta palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
 
+## Gemini
+
+`GeminiTopicModel` realiza topic modeling generativo utilizando la API de Google Gemini (`google-genai`), adaptando la metodología *TopicGPT* (Pham et al., NAACL 2024).
+
+- **Descubrimiento y consolidación (`fit`):** Lee una muestra representativa de mensajes (`sample_size`) en lotes (`batch_size_fit`) proponiendo temas candidatos de forma iterativa. Opcionalmente acepta `seed_topics` (cadena de temas delimitados por punto y coma `;`) como guía de estilo y granularidad sin forzar su inclusión si no aparecen en los datos. Luego, en una única llamada, consolida los temas descubiertos en hasta `num_topics` tópicos finales estructurados (o descubre la cantidad natural si `num_topics` es `null`), más el tópico reservado `0. Otros` para mensajes sin contenido temático o inclasificables.
+- **Asignación (`transform`):** Clasifica los mensajes del corpus en lotes masivos (`batch_size_transform`) asignándolos al ID del tópico correspondiente. Retorna un objeto `Asignaciones` con score 1.0 (o 0.0 para "Otros"). Si se evalúan exactamente los mismos mensajes de `fit`, devuelve las asignaciones cacheadas en memoria sin repetir llamadas a la API. Si un lote falla persistentemente tras los reintentos, aborta inmediatamente con excepción para no corromper la base de datos con asignaciones falsas.
+- **Respeto de cuotas y resiliencia:** Aplica una pausa preventiva (`delay_seconds`, por defecto 3.5s) entre lotes y una política interna de 5 reintentos con backoff exponencial estricto ($\text{delay} \times 2^{\text{intento}}$) ante errores de saturación (HTTP 503) o límites de cuota (HTTP 429).
+- **Formato estricto y tokens:** Fuerza respuestas con `response_mime_type="application/json"` y fija `temperature=0.0` para máxima consistencia y determinismo. Permite limitar caracteres por mensaje con `max_chars_per_message` (por defecto 500, o `null` para no recortar).
+- **Serialización en disco:** Se guarda en `modelo_{id_mi}.pkl` conteniendo la configuración y los tópicos consolidados. Una corrida posterior de inferencia (`is_training_r = False`) carga este artefacto y clasifica directamente sin volver a descubrir tópicos ni gastar cuota.
+- **Requisitos de entorno:** Requiere la variable `GEMINI_API_KEY` en el archivo `.env` y compilar el contenedor con `CON_LLM=1` (ver `docker-compose.yml`) para instalar `requirements-llm.txt` (`google-genai`).
+- **Pipeline sugerido:** Los modelos de lenguaje interpretan mejor oraciones completas y gramaticalmente naturales; se recomienda alimentarlo con pipelines de texto limpio que preserven la sintaxis (por ejemplo, pipeline con paso de identidad).
+
 ## Registro de Modelos
 
 Se deja una serie de inserts para agregar los modelos base a la BD:
 
 - **BTM** (Biterm Topic Model).
 - **BERTopic**, más abajo.
+- **Gemini**, al final.
 
 ```sql
 INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
@@ -94,6 +108,16 @@ VALUES (
     'BERTopic',
     '{"type": "object", "properties": {"embeddings": {"type": ["string"], "title": "Modelo de embeddings", "description": "Nombre de un modelo de HuggingFace (sentence-transformers). Se calcula sobre el texto del pipeline del run.", "default": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", "nullable": false}, "min_cluster_size": {"type": ["integer"], "title": "Tamaño mínimo de tópico", "description": "Mínimo de documentos para formar un tópico (HDBSCAN). Es lo que más pesa en cuántos tópicos salen.", "default": 15, "minimum": 2, "nullable": false}, "min_samples": {"type": ["integer"], "title": "min_samples (HDBSCAN)", "description": "Más alto, más documentos quedan sin tópico. 0 usa el tamaño mínimo de tópico.", "default": 0, "minimum": 0, "nullable": false}, "n_neighbors": {"type": ["integer"], "title": "Vecinos (UMAP)", "description": "Más alto da tópicos más generales.", "default": 15, "minimum": 2, "nullable": false}, "n_components": {"type": ["integer"], "title": "Dimensiones (UMAP)", "description": "Dimensiones a las que se reducen los embeddings antes de agrupar.", "default": 5, "minimum": 1, "nullable": false}, "nr_topics": {"type": ["integer"], "title": "Reducir a N tópicos", "description": "Fusiona tópicos hasta dejar esta cantidad. 0 no reduce.", "default": 0, "minimum": 0, "nullable": false}, "top_n_words": {"type": ["integer"], "title": "Palabras por tópico", "description": "Palabras clave que describen cada tópico.", "default": 10, "minimum": 1, "nullable": false}, "min_df": {"type": ["integer"], "title": "Mínimo de tópicos por palabra clave", "description": "En cuántos tópicos tiene que aparecer una palabra para ser palabra clave. Dejar en 1: más alto saca las palabras propias de cada tópico, y falla si salen menos tópicos que este valor.", "default": 1, "minimum": 1, "nullable": false}, "stopwords_archivo": {"type": ["string"], "title": "Stopwords de las palabras clave", "description": "Archivo en lib/preprocessing/hardware (ej. spanish.txt). Solo afecta las palabras clave, no el texto embebido. Vacío: ninguna.", "default": "spanish.txt", "nullable": false}, "seed": {"type": ["integer"], "title": "Semilla", "description": "Semilla de UMAP, para reproducibilidad.", "default": 42, "nullable": false}, "cluster_selection_method": {"type": ["string"], "title": "Selección de tópicos (HDBSCAN)", "description": "eom (recomendado): se queda con los grupos más estables. leaf: más tópicos y más chicos, pero más mensajes sin tópico.", "default": "eom", "enum": ["eom", "leaf"], "nullable": false}, "sin_duplicados": {"type": ["boolean"], "title": "Entrenar sin mensajes repetidos", "description": "Agrupa con un ejemplar de cada texto repetido y le da a cada copia el tópico de su ejemplar. Evita que un texto pegado muchas veces deforme los tópicos.", "default": true, "nullable": false}, "derivar_hilos": {"type": ["boolean"], "title": "Calcular tópicos por hilo", "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.", "default": true, "nullable": false}}, "required": ["embeddings", "min_cluster_size", "n_neighbors", "n_components", "top_n_words", "min_df", "seed"]}',
     'BERTopic - Tópicos por cercanía semántica (embeddings + UMAP + HDBSCAN)',
+    1
+);
+```
+
+```sql
+INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
+VALUES (
+    'Gemini',
+    '{"type": "object", "properties": {"model_id": {"type": ["string"], "title": "Modelo de Gemini", "description": "Identificador del modelo en Google AI Studio (ej. gemini-flash-lite-latest).", "default": "gemini-flash-lite-latest", "nullable": false}, "num_topics": {"type": ["integer", "null"], "title": "Cantidad de Tópicos (K)", "description": "Número máximo de tópicos. Si es null, descubre y consolida libremente según los datos.", "default": 20, "minimum": 2, "nullable": true}, "sample_size": {"type": ["integer"], "title": "Muestra de descubrimiento", "description": "Cantidad de mensajes que lee Gemini para descubrir tópicos.", "default": 500, "minimum": 10, "nullable": false}, "batch_size_fit": {"type": ["integer"], "title": "Lote en descubrimiento (fit)", "description": "Mensajes por pedido al descubrir tópicos.", "default": 20, "minimum": 1, "nullable": false}, "batch_size_transform": {"type": ["integer"], "title": "Lote en asignación (transform)", "description": "Mensajes por pedido al clasificar el corpus masivo.", "default": 60, "minimum": 1, "nullable": false}, "seed_topics": {"type": ["string", "null"], "title": "Tópicos semilla (opcional)", "description": "Tópicos de referencia separados por punto y coma (ej. Economía; Seguridad) como guía de estilo y granularidad.", "default": null, "nullable": true}, "max_chars_per_message": {"type": ["integer", "null"], "title": "Caracteres máximos por mensaje", "description": "Límite de caracteres por mensaje en el prompt. Si es null, no se recorta.", "default": 500, "minimum": 50, "nullable": true}, "temperature": {"type": ["number"], "title": "Temperatura", "description": "0.0 para respuestas deterministas.", "default": 0.0, "minimum": 0.0, "maximum": 1.0, "nullable": false}, "delay_seconds": {"type": ["number"], "title": "Pausa entre lotes (segundos)", "description": "Pausa preventiva entre pedidos para respetar el límite de cuota RPM.", "default": 3.5, "minimum": 0.0, "nullable": false}, "seed": {"type": ["integer"], "title": "Semilla aleatoria", "description": "Semilla para reproducibilidad del muestreo de documentos.", "default": 42, "nullable": false}, "derivar_hilos": {"type": ["boolean"], "title": "Calcular tópicos por hilo", "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.", "default": true, "nullable": false}}, "required": ["model_id", "sample_size", "batch_size_fit", "batch_size_transform", "temperature", "delay_seconds", "seed", "derivar_hilos"]}',
+    'Topic Modeling generativo basado en prompts con Google Gemini (TopicGPT adaptado)',
     1
 );
 ```
