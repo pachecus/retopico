@@ -110,7 +110,9 @@ def _selector_de_prompt(label: str, ayuda: str, st_key: str, inicial: str | None
     if err:
         st.error(f"{label}: no se pudo leer el catálogo de prompts: {err}")
         return None
-    validos = {p["id"]: p["nombre"] for p in prompts if "error" not in p}
+    # Con la estrategia a la vista: es la forma del proceso que va a usar la instancia.
+    validos = {p["id"]: f"{p['nombre']} ({p['id']}) · estrategia {p.get('estrategia')}"
+               for p in prompts if "error" not in p}
     if not validos:
         st.warning(
             f"{label}: no hay prompts en el catálogo. Creá o importá uno en la página "
@@ -121,9 +123,17 @@ def _selector_de_prompt(label: str, ayuda: str, st_key: str, inicial: str | None
         return None
     if st.session_state.get(st_key) not in validos:
         st.session_state[st_key] = inicial if inicial in validos else next(iter(validos))
-    return st.selectbox(
-        label, list(validos), format_func=lambda i: f"{validos[i]} ({i})", help=ayuda, key=st_key,
+    elegido = st.selectbox(
+        label, list(validos), format_func=lambda i: validos[i], help=ayuda, key=st_key,
     )
+    # Qué hace la estrategia del prompt elegido, en una línea; el detalle está en
+    # la página Prompts.
+    estrategia = next(p.get("estrategia") for p in prompts if p["id"] == elegido)
+    formato, _ = fetch("/prompt-variables")
+    resumen = ((formato or {}).get("explicaciones", {}).get(estrategia) or {}).get("resumen")
+    if resumen:
+        st.caption(f"Estrategia **{estrategia}**: {resumen} El detalle, en la página 📝 Prompts.")
+    return elegido
 
 
 # ── Contenido ─────────────────────────────────────────────────────────────────
