@@ -588,6 +588,36 @@ def _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max):
         raise HTTPException(status_code=400, detail="prob_min no puede ser mayor que prob_max")
 
 
+def _validar_foros_de_run(db: Session, params: dict) -> None:
+    """Rechaza un `params_r["foros"]` con el que el run no correría sobre lo
+    que dice.
+
+    Sin la clave no hay nada que validar: entran todos los foros. Con la clave,
+    la lista vacía es un run sin mensajes, y un `id_f` que no existe es uno que
+    arranca con menos fuentes de las elegidas sin que nada lo avise.
+    """
+    if "foros" not in params:
+        return
+    foros = params["foros"]
+    # `bool` es subclase de `int`: sin excluirlo, `[true]` pasaría como el foro 1.
+    if not isinstance(foros, list) or not all(
+        isinstance(f, int) and not isinstance(f, bool) for f in foros
+    ):
+        raise HTTPException(status_code=400, detail="foros debe ser una lista de id_f")
+    if not foros:
+        raise HTTPException(
+            status_code=400,
+            detail="foros no puede estar vacío: el run no tendría mensajes. "
+                   "Para incluir todos los foros, no mandar la clave.",
+        )
+    faltan = crud.foros_inexistentes(db, foros)
+    if faltan:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No existen los foros con id_f {', '.join(map(str, faltan))}",
+        )
+
+
 @app.get("/mensajes/idiomas")
 def listar_idiomas(db: Session = Depends(get_db)):
     """Códigos de idioma detectados en el corpus, para armar el filtro.
@@ -614,6 +644,7 @@ def contar_mensajes(
     idiomas: Optional[list[str]] = Query(default=None),
     prob_min: Optional[float] = None,
     prob_max: Optional[float] = None,
+    foros: Optional[list[int]] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """
@@ -626,10 +657,16 @@ def contar_mensajes(
     idiomas, rango de probabilidad— porque su razón de ser es anticipar cuántos
     mensajes va a devolver ese muestreo. Si aceptara menos, el número mostrado
     sería el de otro universo.
+
+    `foros` es el filtro de fuentes de un run (`id_f` incluidos), repetido para
+    pedir varios (`?foros=3&foros=4`). Está acá y no en el muestreo porque este
+    conteo también anticipa cuántos mensajes va a tener una tarea al encolarla.
+    Sin el parámetro, todos los foros.
     """
     _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
     total = crud.contar_mensajes_filtrados(
-        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+        foros=foros,
     )
     return {"cantidad": total}
 
@@ -681,6 +718,7 @@ def _generar_csv_mensajes(
     idiomas=None,
     prob_min=None,
     prob_max=None,
+    foros=None,
 ):
     """
     Generador compartido por `/mensajes/exportar` y
@@ -711,7 +749,8 @@ def _generar_csv_mensajes(
         buffer.truncate(0)
 
         query = crud.exportar_mensajes_filtrados(
-            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+            foros=foros,
         )
         # `stream_results=True` le pide al driver (pymysql) un cursor
         # server-side: sin esto, `.yield_per()` no sirve de mucho porque
@@ -1392,6 +1431,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     # otro 400 con el detalle aplanado a string.
     params = payload.params_r or {}
     _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
+    _validar_foros_de_run(db, params)
     try:
         if payload.is_training_r and payload.id_mi is not None:
             instancia = db.get(ModelInstance, payload.id_mi)
@@ -1676,6 +1716,7 @@ def _cobertura_de_run(db: Session, run) -> dict:
     cobertura = crud.cobertura_preprocesamiento(
         db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
         **crud.run_language_filters(run),
+        **crud.run_forum_filter(run),
     )
     total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
     return {
@@ -1703,8 +1744,8 @@ def cobertura_run(id_r: int, db: Session = Depends(get_db)):
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
     CSV con el universo de mensajes que le corresponden a esta corrida —
-    scope de `run.id_ss` + el rango de fechas y el filtro de idioma/confianza
-    de `run.params_r`, sin filtro de red social — para llevar al cluster junto con
+    scope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y
+    los foros de `run.params_r` — para llevar al cluster junto con
     `GET /runs/{id_r}/exportar/yaml`.
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
@@ -1723,6 +1764,7 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
         _generar_csv_mensajes(
             fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
@@ -1903,6 +1945,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         crud.contar_ids_en_alcance(
             db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         )
         for i in range(0, len(ids), TAMANO_LOTE)
     )
@@ -1911,7 +1954,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             status_code=409,
             detail=(
                 f"{len(ids) - en_alcance} de los {len(ids)} mensajes del CSV no son de "
-                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot o idioma, o no "
+                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot, idioma o foros, o no "
                 "están en esta base). "
                 "¿Es el CSV de otra corrida? No se importó nada."
             ),
