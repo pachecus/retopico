@@ -1,18 +1,8 @@
 """
-Página: Prompts del modelo LLM.
-
-Un prompt es lo que el modelo LLM le pide al lenguaje: es para una estrategia
-(la forma del proceso: qué pedidos se hacen y en qué orden) y trae, para cada
-fase de esa estrategia, una consigna y de 0 a N ejemplos resueltos. Vive en un
-archivo YAML del catálogo `backend/lib/prompts_llm/catalogo`, que no está en
-git: los prompts se comparten bajando el `.yaml` e importándolo en otra PC.
+Página: Prompts del modelo LLM (ver backend/lib/prompts_llm/README.md).
 
 Las estrategias, sus fases y sus variables vienen de la API
 (`/prompt-variables`): una estrategia nueva aparece acá sin tocar esta página.
-
-Los prompts no se editan: "modificar" uno es crear otro a partir de él, que
-recuerda de cuál salió. Así cada tarea se puede rastrear al texto exacto con el
-que corrió. Un prompt se puede borrar solo si ninguna instancia lo usa.
 """
 
 import html
@@ -80,8 +70,6 @@ if err_formato or err_prompts:
     st.stop()
 
 ESTRATEGIAS = formato["estrategias"]  # {estrategia: {fase: variables}}, en orden
-# Cómo se explica cada estrategia y cada fase; vienen junto al contrato, así una
-# estrategia nueva llega con su explicación.
 EXPLICACIONES = formato.get("explicaciones", {})
 FASES_INFO = formato.get("fases", {})
 TODAS_LAS_FASES = {f for fases in ESTRATEGIAS.values() for f in fases}
@@ -209,9 +197,6 @@ with st.expander("📖 ¿Qué es una estrategia? Cómo funciona cada una"):
             st.markdown("**En detalle:**")
         _explicar(nombre_estrategia)
 
-# ══════════════════════════════════════════════════════════════════════════════
-# CATÁLOGO
-# ══════════════════════════════════════════════════════════════════════════════
 st.subheader("📋 Catálogo")
 
 if not prompts:
@@ -288,9 +273,6 @@ for p in prompts:
 
 st.divider()
 
-# ══════════════════════════════════════════════════════════════════════════════
-# CREAR
-# ══════════════════════════════════════════════════════════════════════════════
 st.subheader("➕ Crear un prompt")
 
 # "Usar como base", desde el catálogo: el punto de partida se fija antes de
@@ -404,9 +386,6 @@ if st.button("💾 Guardar prompt", type="primary", use_container_width=True):
 
 st.divider()
 
-# ══════════════════════════════════════════════════════════════════════════════
-# IMPORTAR
-# ══════════════════════════════════════════════════════════════════════════════
 st.subheader("📥 Importar un .yaml")
 st.caption(
     "El que bajaste con «⬇️ Bajar .yaml» en otra PC. Se crea con el nombre que trae el "

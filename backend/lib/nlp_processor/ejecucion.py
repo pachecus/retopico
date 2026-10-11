@@ -18,9 +18,7 @@ Convenciones que esperan las clases de modelo, además de `BaseTopicModel`:
 - `save(ruta)` y el método de clase `load(ruta, log=None)` serializan y restauran
   el modelo entrenado.
 - Opcionales: `REQUIERE_EMBEDDINGS = True` si `fit`/`transform` necesitan
-  `embeddings=` (o el método de clase `requiere_embeddings(hiperparametros)`,
-  si depende de cómo está configurada la instancia, como en el modelo LLM);
-  `ACEPTA_CONFIG_CARGA = True` si el constructor y `load` aceptan
+  `embeddings=`; `ACEPTA_CONFIG_CARGA = True` si el constructor y `load` aceptan
   `carga=` (un `ConfigCarga`: en qué dispositivo y con qué precisión cargar un
   modelo de HuggingFace); y `EXTENSION_ARTEFACTO` (por defecto `".pkl"`; `""` si
   el modelo se guarda en un directorio).
@@ -80,17 +78,12 @@ class ConfigEmbeddings:
 @dataclass(frozen=True)
 class ConfigCarga:
     """Cómo se carga un modelo de HuggingFace en la máquina donde corre. No cambia
-    qué resultado da el modelo, por eso no se guarda con el modelo entrenado: se
-    puede entrenar con una configuración e inferir con otra.
+    el resultado, por eso no se guarda con el modelo entrenado: se puede entrenar
+    con una configuración e inferir con otra.
 
-    Attributes:
-        dispositivo: `"cpu"` o `"cuda"`. Nunca se elige solo: la GPU se usa sólo
-            si se pide.
-        precision: `"float32"` o `"bfloat16"` (la mitad de memoria).
-        trust_remote_code: Si se permite ejecutar el código propio que algunos
-            modelos traen en el Hub.
-        hilos: Hilos de `torch`. `None` deja el valor por defecto (todos los
-            núcleos). En el cluster lo fija el ejecutor con los núcleos de SLURM.
+    El dispositivo nunca se elige solo: la GPU se usa sólo si se pide. `hilos` en
+    `None` deja todos los núcleos; en el cluster lo fija el ejecutor con los de
+    SLURM.
     """
 
     dispositivo: str = "cpu"
@@ -266,10 +259,7 @@ def ejecutar_modelo(
 
     # Todo lo que puede fallar por configuración se chequea antes de calcular los
     # embeddings: el error tiene que aparecer al arrancar, no después de horas.
-    if callable(getattr(clase, "requiere_embeddings", None)):
-        requiere_embeddings = clase.requiere_embeddings(hiperparametros)
-    else:
-        requiere_embeddings = getattr(clase, "REQUIERE_EMBEDDINGS", False)
+    requiere_embeddings = getattr(clase, "REQUIERE_EMBEDDINGS", False)
     if requiere_embeddings:
         if config.embeddings is None:
             raise ValueError(

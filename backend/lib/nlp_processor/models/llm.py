@@ -1,50 +1,23 @@
 """
-LLM Topic Model
-===============
-Propósito:
-----------
-Modelo de tópicos que, en vez de estimar distribuciones de palabras (BTM,
-LDA), le pide a un LLM que lea los mensajes, proponga tópicos y clasifique
-cada mensaje en uno de ellos. Cumple `BaseTopicModel`, así que el orquestador
-lo entrena, lo guarda y persiste sus resultados igual que a BTM.
+LLM Topic Model: en vez de estimar distribuciones de palabras (BTM, LDA), le
+pide a un LLM que lea los mensajes, proponga tópicos y clasifique cada mensaje.
+Cumple `BaseTopicModel`.
 
-Tres cosas se eligen por separado, porque son lo que se experimenta:
+Qué se le dice lo define el prompt (`lib/prompts_llm`); con qué forma, la
+estrategia del prompt (`llm_estrategias/`), que hace el `fit` y el `transform`;
+de a cuánto, `lote_descubrimiento`, `lote_asignacion` y `sample_size`. Esta
+clase valida los parámetros, guarda y carga, y le presta a la estrategia las
+herramientas comunes.
 
-- **Qué se le dice**: el prompt (`lib/prompts_llm`), con la consigna y de 0 a
-  N ejemplos de cada fase. Se elige con el parámetro `prompt`.
-- **Con qué forma**: la estrategia del prompt (`llm_estrategias/`), que decide
-  qué pedidos se hacen y en qué orden. Por ejemplo `topicgpt`: descubrir por
-  lotes, consolidar y asignar por lotes.
-- **De a cuánto**: `lote_descubrimiento` y `lote_asignacion` (mensajes por
-  pedido; 0 = todos en uno) y `sample_size` (mensajes que se leen para
-  descubrir; 0 = todos).
+Diferencias con BTM:
+- La asignación es dura: la matriz de `transform` es one-hot.
+- Siempre hay un tópico más, "Otros", en la última columna.
+- Las palabras clave las escribe el LLM, sin pesos (todas valen 1.0), y alguna
+  puede no aparecer en los mensajes.
+- No es determinista del todo, ni con `temperature=0`. Lo entrenado (la lista
+  de tópicos) queda fijo en el `.pkl`.
 
-Esta clase es la cáscara: valida los parámetros, guarda y carga, y le presta a
-la estrategia las herramientas comunes (pedir JSON al LLM con las defensas,
-numerar mensajes, armar lotes). `fit` y `transform` los hace la estrategia.
-
-Sirve cualquier modelo de generación de texto de HuggingFace, instruct o base
-(ver `prompt_format` y `llm_hf.py`). Con un modelo base hay que esperar más
-respuestas inválidas que con uno instruct.
-
-Diferencias con BTM que hay que tener en cuenta:
-------------------------------------------------
-- La asignación es dura: cada mensaje tiene un único tópico, con
-  probabilidad 1.0 (la matriz de `transform` es one-hot).
-- Siempre hay un tópico más que los de la estrategia: "Otros", en la última
-  columna.
-- Las palabras clave de `get_topics` las escribe el LLM y no tienen pesos
-  (todas valen 1.0). No salen de contar palabras del corpus, así que alguna
-  puede no aparecer textualmente en los mensajes.
-- No es determinista del todo: aun con `temperature=0` la salida puede
-  variar entre máquinas o versiones de librerías. Lo entrenado (la lista de
-  tópicos) sí queda fijo en el `.pkl`, y la inferencia posterior usa esa
-  misma lista.
-
-Referencias:
-------------
-- Pham, C. M., Hoyle, A., Sun, S., Resnik, P., & Iyyer, M. (2024).
-  TopicGPT: A Prompt-based Topic Modeling Framework. In NAACL 2024.
+Adaptado de TopicGPT (Pham et al., NAACL 2024).
 """
 
 from __future__ import annotations
@@ -84,18 +57,6 @@ class LLMTopicModel(BaseTopicModel):
     # `ejecutar_modelo` le pasa `carga=` (dispositivo, precisión, hilos...).
     ACEPTA_CONFIG_CARGA = True
 
-    @classmethod
-    def requiere_embeddings(cls, hiperparametros: dict[str, Any]) -> bool:
-        """Si `fit`/`transform` necesitan `embeddings=`: depende de la estrategia
-        del prompt (ver `ejecucion.ejecutar_modelo`). Un prompt que no se puede
-        leer da False: el error aparece al construir el modelo, con su mensaje."""
-        prompt = hiperparametros.get("prompt")
-        try:
-            estrategia = (prompt if isinstance(prompt, dict) else prompts_llm.leer(prompt))["estrategia"]
-            return getattr(type(obtener_estrategia(estrategia)), "REQUIERE_EMBEDDINGS", False)
-        except (LookupError, ValueError, KeyError, TypeError):
-            return False
-
     def __init__(
         self,
         model: str,
@@ -112,41 +73,28 @@ class LLMTopicModel(BaseTopicModel):
         log: JobLog | None = None,
         carga: ConfigCarga | None = None,
     ) -> None:
-        """Inicializa la configuración del modelo. No carga el LLM todavía.
+        """No carga el LLM todavía.
 
         Args:
-            model: Id del modelo en HuggingFace Hub (ej.
-                ``"Qwen/Qwen2.5-1.5B-Instruct"``).
-            prompt: Id de un prompt del catálogo de `lib/prompts_llm`, o el
-                prompt completo (lo que manda la exportación al cluster, que
-                no tiene el catálogo). Se lee al construir y el texto queda
-                guardado en el ``.pkl``. Su `estrategia` decide la forma del
-                proceso.
+            model: Id del modelo en HuggingFace Hub.
+            prompt: Id de un prompt del catálogo, o el prompt completo (lo que
+                manda la exportación al cluster, que no tiene el catálogo). El
+                texto queda guardado en el ``.pkl``.
             num_topics: Máximo de tópicos (K), sin contar "Otros". Cada
                 estrategia decide si es un tope duro o una sugerencia.
-            sample_size: Mensajes que se leen para descubrir tópicos. 0 = todos.
-            lote_descubrimiento: Mensajes por pedido al descubrir. 1 = de a
-                uno; 0 = todos en un solo pedido.
-            lote_asignacion: Mensajes por pedido al asignar. 1 = de a uno;
-                0 = todos en un solo pedido.
-            max_chars_per_message: Cada mensaje se recorta a este largo dentro
-                del prompt, para acotar su tamaño.
-            max_new_tokens: Límite de la respuesta del LLM.
-            temperature: 0.0 = lo más determinista posible.
-            seed: Semilla para elegir la muestra de descubrimiento.
-            prompt_format: ``"auto"`` (default), ``"chat"`` (modelos
-                instruct) o ``"completion"`` (modelos base). En ``"auto"`` se
-                usa ``"chat"`` si el modelo tiene plantilla de chat. Ver
-                `llm_hf.py`.
-            log: :class:`~lib.joblog.JobLog` del orquestador (opcional).
-            carga: Dónde y cómo cargar el LLM (ver `ConfigCarga`). Es de la
-                máquina donde corre, no del modelo: no se guarda en el ``.pkl``.
+            sample_size: Mensajes que se leen para descubrir. 0 = todos.
+            lote_descubrimiento, lote_asignacion: Mensajes por pedido. 1 = de
+                a uno; 0 = todos en un solo pedido.
+            max_chars_per_message: Recorte de cada mensaje dentro del prompt.
+            prompt_format: ``"auto"``, ``"chat"`` o ``"completion"`` (ver
+                `llm_hf.py`).
+            carga: Dónde y cómo cargar el LLM. Es de la máquina, no del
+                modelo: no se guarda en el ``.pkl``.
 
         Raises:
-            ValueError: Si algún parámetro es inválido (incluido un prompt
-                que no cumple el formato, o cuya estrategia no está
-                implementada).
-            LookupError: Si el id de prompt no está en el catálogo.
+            ValueError: Parámetro inválido, incluido un prompt que no cumple el
+                formato o cuya estrategia no está implementada.
+            LookupError: El id de prompt no está en el catálogo.
         """
         if not model:
             raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub).")
@@ -199,7 +147,6 @@ class LLMTopicModel(BaseTopicModel):
             lote_descubrimiento=lote_descubrimiento,
             lote_asignacion=lote_asignacion,
             prompt_format=prompt_format,
-            **self.estrategia.describir(self),
         )
 
     def _config(self) -> dict[str, Any]:
@@ -224,17 +171,13 @@ class LLMTopicModel(BaseTopicModel):
     # Herramientas para las estrategias
     # ------------------------------------------------------------------
 
-    def _ask_json(self, prompt: str, examples: list[tuple[str, str]]) -> Any | None:
-        """Le pasa el prompt al LLM y devuelve la respuesta ya parseada como
-        JSON, o None si no se pudo parsear (se registra un warning).
-
-        Args:
-            prompt: La consigna, con los datos.
-            examples: ``(entrada, respuesta)`` de los casos resueltos de la
-                fase, de 0 a N.
-
-        Los errores de carga del modelo no se atrapan: cortan el run, porque
-        no se arreglan solos en el lote siguiente.
+    def _ask_json(
+        self, prompt: str, examples: list[tuple[str, str]], max_new_tokens: int | None = None,
+    ) -> Any | None:
+        """La respuesta del LLM parseada como JSON, o None si no se pudo (queda
+        un warning). Los errores de carga del modelo no se atrapan: cortan el
+        run, porque no se arreglan solos en el lote siguiente. `max_new_tokens`
+        achica el límite de la respuesta cuando se sabe que es corta.
         """
         if self._generate is None:
             self._generate = HFGenerator(
@@ -246,7 +189,7 @@ class LLMTopicModel(BaseTopicModel):
         # inválida.
         self._generate.load()
         try:
-            raw = self._generate(prompt, examples)
+            raw = self._generate(prompt, examples, max_new_tokens=max_new_tokens)
             self._reject_echo(raw, prompt)
             data = self._parse_json(raw)
             # Un modelo chico a veces copia la respuesta de un ejemplo en vez de
@@ -360,15 +303,11 @@ class LLMTopicModel(BaseTopicModel):
         ids: Sequence[int] | None = None,
         **kwargs: Any,
     ) -> LLMTopicModel:
-        """Descubre los tópicos con la estrategia del prompt. `kwargs` (por
-        ejemplo `embeddings=`) se le pasan a la estrategia.
-
-        Returns:
-            self: La instancia con `topics_` cargado.
+        """Descubre los tópicos con la estrategia del prompt, que recibe `kwargs`.
 
         Raises:
-            ValueError: Si no hay textos con contenido o `ids` no coincide.
-            RuntimeError: Si el LLM no propone ningún tópico.
+            ValueError: No hay textos con contenido, o `ids` no coincide.
+            RuntimeError: El LLM no propone ningún tópico.
         """
         texts_list = list(texts)
         self._validate_ids(ids, texts_list)
@@ -390,17 +329,11 @@ class LLMTopicModel(BaseTopicModel):
         ids: Sequence[int] | None = None,
         **kwargs: Any,
     ) -> NDArray[np.floating]:
-        """Clasifica cada texto en un tópico (o en "Otros"), con la estrategia
-        del prompt. `kwargs` (por ejemplo `embeddings=`) se le pasan a la
-        estrategia.
+        """Clasifica cada texto con la estrategia del prompt, que recibe `kwargs`.
 
         Returns:
-            Matriz one-hot de forma ``(n_docs, len(topics_) + 1)``; la última
-            columna es "Otros".
-
-        Raises:
-            RuntimeError: Si el modelo no ha sido entrenado.
-            ValueError: Si texts está vacío o ids no coincide en longitud.
+            Matriz one-hot ``(n_docs, len(topics_) + 1)``; la última columna
+            es "Otros".
         """
         self._ensure_fitted()
 
@@ -411,14 +344,8 @@ class LLMTopicModel(BaseTopicModel):
         return self.estrategia.transform(self, texts_list, **kwargs)
 
     def get_topics(self, top_n: int = 10) -> list[dict[str, Any]]:
-        """Tópicos finales más "Otros", en el mismo orden que las columnas de
-        `transform`.
-
-        Returns:
-            Lista de diccionarios con ``topic_id``, ``words`` (palabras clave
-            del LLM con peso 1.0: no tienen pesos reales), ``name`` y
-            ``description``.
-        """
+        """Los tópicos finales más "Otros", en el orden de las columnas de
+        `transform`. Las ``words`` llevan peso 1.0: el LLM no da pesos."""
         self._ensure_fitted()
         topics = [
             {
@@ -442,13 +369,8 @@ class LLMTopicModel(BaseTopicModel):
     # ------------------------------------------------------------------
 
     def save(self, path: str | Path) -> None:
-        """Guarda la configuración, los tópicos aprendidos y el estado de la
-        estrategia. No guarda el LLM: se vuelve a cargar en el primer pedido
-        después de `load`.
-
-        Raises:
-            RuntimeError: Si el modelo no ha sido entrenado.
-        """
+        """Guarda la configuración, los tópicos y el estado de la estrategia.
+        No guarda el LLM: se vuelve a cargar en el primer pedido."""
         self._ensure_fitted()
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -465,14 +387,8 @@ class LLMTopicModel(BaseTopicModel):
     def load(
         cls, path: str | Path, log: JobLog | None = None, carga: ConfigCarga | None = None,
     ) -> LLMTopicModel:
-        """Restaura un modelo guardado con `save`, listo para `transform`.
-
-        `carga` es la de la máquina donde se infiere, que puede no ser la del
-        entrenamiento.
-
-        Raises:
-            FileNotFoundError: Si el archivo no existe.
-        """
+        """Restaura un modelo guardado con `save`. `carga` es la de la máquina
+        donde se infiere, que puede no ser la del entrenamiento."""
         with open(Path(path), "rb") as f:
             state = pickle.load(f)  # noqa: S301
         instance = cls(**state["config"], log=log, carga=carga)

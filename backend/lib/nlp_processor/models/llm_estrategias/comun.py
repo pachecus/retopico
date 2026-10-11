@@ -2,12 +2,12 @@
 Herramientas que comparten las estrategias del modelo LLM
 =========================================================
 Leer tópicos de una respuesta, limpiarlos, y la asignación de mensajes a una
-lista fija de tópicos en lotes, con reintento y "Otros". La usan TopicGPT al
-inferir y cualquier estrategia que asigne con una lista ya cerrada.
+lista cerrada de tópicos en lotes, con reintento y "Otros".
 """
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from ..llm import LLMTopicModel
 
 OTHER_TOPIC_NAME = "Otros"
+
+# Tope de la respuesta de una asignación: cada mensaje ocupa una línea corta
+# (`"12": 3,`). Sin él, un modelo que no cierra el JSON sigue escribiendo hasta
+# `max_new_tokens`, que está pensado para la consolidación.
+ASSIGN_TOKENS_PER_MESSAGE = 12
+ASSIGN_TOKENS_BASE = 32
 
 
 def merge_objects(objects: list[dict]) -> dict:
@@ -85,6 +91,16 @@ def parse_assignment(data: Any, n_texts: int, n_topics: int) -> dict[int, int]:
     que va en la última columna. Lo que no se entiende o está fuera de rango
     no aparece en el resultado.
     """
+    assigned: dict[int, int] = {}
+    for message_number, topic_number in _numbers(data).items():
+        if 1 <= message_number <= n_texts and 0 <= topic_number <= n_topics:
+            assigned[message_number - 1] = topic_number - 1 if topic_number > 0 else n_topics
+    return assigned
+
+
+def _numbers(data: Any) -> dict[int, int]:
+    """{n° de mensaje: n° de tópico} de una respuesta de asignación, sin lo que
+    no sea un número."""
     if not isinstance(data, dict):
         return {}
     # Algunos modelos lo envuelven: {"asignaciones": {"1": 3, ...}}.
@@ -93,50 +109,30 @@ def parse_assignment(data: Any, n_texts: int, n_topics: int) -> dict[int, int]:
         if isinstance(only_value, dict):
             data = only_value
 
-    assigned: dict[int, int] = {}
+    numbers: dict[int, int] = {}
     for key, value in data.items():
         try:
-            message_number, topic_number = int(key), int(value)
+            numbers[int(key)] = int(value)
         except (TypeError, ValueError):
             continue
-        if 1 <= message_number <= n_texts and 0 <= topic_number <= n_topics:
-            assigned[message_number - 1] = topic_number - 1 if topic_number > 0 else n_topics
-    return assigned
+    return numbers
 
 
-def matrix_from_keys(modelo: LLMTopicModel, keys: list[str | None]) -> NDArray[np.floating]:
-    """Matriz one-hot a partir del tópico de cada texto, dado por la clave de su
-    nombre (en minúsculas); None, o una clave que ya no está, va a "Otros"."""
-    columns = {t["name"].casefold(): i for i, t in enumerate(modelo.topics_)}
-    other_column = len(modelo.topics_)
-    p_zd = np.zeros((len(keys), other_column + 1))
-    for i, key in enumerate(keys):
-        p_zd[i, columns.get(key, other_column) if key is not None else other_column] = 1.0
-    return p_zd
-
-
-def keys_from_matrix(modelo: LLMTopicModel, p_zd: NDArray[np.floating]) -> list[str | None]:
-    """La inversa de `matrix_from_keys`: la clave del tópico de cada fila, o
-    None si es "Otros"."""
-    keys = [t["name"].casefold() for t in modelo.topics_]
-    return [keys[c] if c < len(keys) else None for c in p_zd.argmax(axis=1)]
-
-
-def reuse_fit(modelo: LLMTopicModel, cache: tuple | None, textos: list[str]) -> NDArray[np.floating] | None:
-    """Si `textos` son los mismos del último `fit` (el `transform` que lo sigue
-    en un entrenamiento), la matriz de las asignaciones de ese fit; si no, None.
-    `cache` es ``(textos, claves)``, lo que guarda la estrategia al entrenar."""
-    if cache is None or cache[0] != tuple(textos):
-        return None
-    p_zd = matrix_from_keys(modelo, cache[1])
-    modelo._log.info(
-        "llm_transform_done",
-        total_docs=len(textos),
-        other=int(p_zd[:, -1].sum()),
-        reused_from_fit=True,
-        secs=modelo._log.segundos,
-    )
-    return p_zd
+def copied_example(data: Any, examples: list[tuple[str, str]]) -> bool:
+    """Si la respuesta es la de un ejemplo con el resto de los mensajes en
+    "Otros": un modelo chico a veces copia el ejemplo y rellena hasta completar
+    el lote. La copia exacta ya la descarta `_ask_json`."""
+    answers = _numbers(data)
+    for _, respuesta in examples:
+        example = _numbers(json.loads(respuesta))
+        if (
+            example
+            and len(answers) > len(example)
+            and all(answers.get(message) == topic for message, topic in example.items())
+            and all(topic == 0 for message, topic in answers.items() if message not in example)
+        ):
+            return True
+    return False
 
 
 def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -> NDArray[np.floating]:
@@ -165,10 +161,20 @@ def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -
         missing = batch
         for _attempt in range(2):
             subset = [textos[i] for i in missing]
-            data = modelo._ask_json(prompts_llm.renderizar(
-                instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
-                mensajes=modelo._format_messages(subset),
-            ), examples)
+            data = modelo._ask_json(
+                prompts_llm.renderizar(
+                    instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
+                    mensajes=modelo._format_messages(subset),
+                ),
+                examples,
+                max_new_tokens=ASSIGN_TOKENS_BASE + ASSIGN_TOKENS_PER_MESSAGE * len(subset),
+            )
+            if copied_example(data, examples):
+                modelo._log.warning(
+                    "llm_invalid_response",
+                    error=f"la respuesta es la de un ejemplo, con el resto en '{OTHER_TOPIC_NAME}'",
+                )
+                data = None
             assigned = parse_assignment(data, len(subset), other_column)
             for position, column in assigned.items():
                 p_zd[missing[position], column] = 1.0

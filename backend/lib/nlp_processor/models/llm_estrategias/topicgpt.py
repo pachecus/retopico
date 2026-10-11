@@ -1,17 +1,8 @@
 """
-Estrategia TopicGPT
-===================
-Adaptada de TopicGPT (Pham et al., NAACL 2024). Tres fases:
-
-1. **Descubrimiento** (`fit`): una muestra de `sample_size` mensajes, en lotes
-   de `lote_descubrimiento`, junto con la lista de tópicos encontrados hasta
-   ese momento. El LLM reusa un tópico existente o propone uno nuevo; se cuenta
-   en cuántos lotes aparece cada uno.
-2. **Consolidación** (`fit`): un único pedido con todos los candidatos y su
-   frecuencia, que los reduce a como máximo `num_topics` tópicos finales, cada
-   uno con nombre, descripción y palabras clave.
-3. **Asignación** (`transform`): cada mensaje a un tópico final o a "Otros",
-   en lotes de `lote_asignacion` (ver `comun.assign`).
+Estrategia TopicGPT, adaptada de Pham et al. (NAACL 2024): descubre tópicos
+candidatos sobre una muestra, por lotes (`fit`); los consolida en como máximo
+`num_topics` con un único pedido (`fit`); y asigna cada mensaje a uno o a
+"Otros" (`transform`, ver `comun.assign`).
 """
 
 from __future__ import annotations

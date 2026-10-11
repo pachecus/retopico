@@ -1,42 +1,20 @@
 """
-LLM de HuggingFace para `LLMTopicModel`
-=======================================
-Propósito:
-----------
-Aísla "cómo se le pide texto a un LLM" de la lógica de tópicos de `llm.py`.
-`llm.py` sólo ve un objeto que se llama con la consigna y sus ejemplos
-resueltos y devuelve el texto de la respuesta; no sabe cómo se carga el
-modelo, qué formato de prompt usa ni dónde corre.
-
-Los ejemplos (de 0 a N, texto libre) van en un bloque después de la consigna,
-con el mismo texto en los dos formatos: sin ejemplos es zero-shot, con uno
-one-shot, con más few-shot.
-
-El LLM corre local con `transformers`: cualquier modelo de generación de texto
-de HuggingFace Hub (Gemma, Qwen, Llama, Salamandra...). Se descarga la primera
-vez; los modelos gated (Gemma, Llama) necesitan `HF_TOKEN`.
+LLM de HuggingFace para `LLMTopicModel`: recibe la consigna y sus ejemplos y
+devuelve el texto de la respuesta. Sirve cualquier modelo de generación de texto
+del Hub; los gated (Gemma, Llama) necesitan `HF_TOKEN`.
 
 Formatos de prompt:
--------------------
-- ``"chat"``: para modelos instruct (``-it``, ``-Instruct``). La consigna y
-  los ejemplos van como mensaje del usuario dentro de la plantilla de chat del
-  tokenizer.
-- ``"completion"``: para modelos base, que sólo saben continuar texto. Va la
-  consigna con los ejemplos y al final ``Respuesta:`` seguido de ``{``, así el
-  modelo arranca escribiendo el JSON. La generación se corta cuando el objeto
-  JSON se cierra. Un modelo base sigue mucho mejor un ejemplo que una
-  consigna: sin ejemplos, hay que esperar muchas respuestas inválidas.
-- ``"auto"``: ``"chat"`` si el tokenizer tiene plantilla de chat,
-  ``"completion"`` si no. Ojo: algunos modelos base (ej. ``Qwen/Qwen2.5-1.5B``)
-  traen plantilla de chat aunque no estén entrenados para usarla; con esos hay
-  que forzar ``"completion"``.
+- ``"chat"``: modelos instruct. La consigna y los ejemplos van como mensaje del
+  usuario en la plantilla de chat del tokenizer.
+- ``"completion"``: modelos base, que sólo continúan texto. El prompt termina en
+  ``Respuesta:`` y ``{``, y la generación se corta al cerrarse el JSON. Siguen
+  mucho mejor un ejemplo que una consigna.
+- ``"auto"``: ``"chat"`` si el tokenizer tiene plantilla de chat. Ojo: algunos
+  modelos base (ej. ``Qwen/Qwen2.5-1.5B``) la traen sin estar entrenados para
+  usarla; con esos hay que forzar ``"completion"``.
 
-Dónde y cómo se carga (dispositivo, precisión, `trust_remote_code`, hilos) es
-configuración de ejecución (`ConfigCarga`, en `ejecucion.py`), no del modelo:
-CPU y float32 salvo que se pida otra cosa.
-
-Las dependencias (`torch`, `transformers`) se importan adentro de las
-funciones: importar `nlp_processor` no las exige, sólo usar este modelo.
+`torch` y `transformers` se importan adentro de las funciones: importar
+`nlp_processor` no los exige.
 """
 
 from __future__ import annotations
@@ -109,10 +87,21 @@ def _strip_thinking(text: str) -> str:
     return _THINK_BLOCK.sub("", text).strip()
 
 
-def _json_closed(text: str, depth: int) -> bool:
-    """Si el objeto JSON se cerró, partiendo de `depth` llaves abiertas. Las
+def _json_done(text: str, depth: int, at_close: bool) -> bool:
+    """Si hay que cortar la generación, partiendo de `depth` llaves abiertas.
+
+    Con `at_close` (formato "completion"), apenas se cierra el objeto. Sin él
+    (formato "chat"), recién cuando después del JSON cerrado aparece texto que
+    no es otro JSON: el modelo terminó y siguió de largo. No se corta al cerrar
+    porque algunos modelos parten la respuesta en varios objetos seguidos. Las
     llaves dentro de strings no cuentan.
     """
+    # Un bloque de razonamiento puede traer llaves que no son la respuesta.
+    if "<think>" in text:
+        if "</think>" not in text:
+            return False
+        text = text.rsplit("</think>", 1)[1]
+    opened = depth > 0
     in_string = escaped = False
     for char in text:
         if in_string:
@@ -122,14 +111,17 @@ def _json_closed(text: str, depth: int) -> bool:
                 escaped = True
             elif char == '"':
                 in_string = False
-        elif char == '"':
+        elif char == '"' and depth > 0:
             in_string = True
         elif char == "{":
             depth += 1
+            opened = True
         elif char == "}":
-            depth -= 1
-            if depth == 0:
+            depth = max(depth - 1, 0)
+            if at_close and depth == 0:
                 return True
+        elif opened and depth == 0 and not char.isspace() and char not in "`,]":
+            return True
     return False
 
 
@@ -152,19 +144,9 @@ def _completion_text(instruction: str, examples: list[tuple[str, str]]) -> str:
 class HFGenerator:
     """Le pide texto a un modelo de HuggingFace con el formato que corresponda.
 
-    No carga nada al construirse: el modelo se carga en el primer pedido (y
-    queda cacheado para los siguientes, también entre instancias).
-
-    Args:
-        model_id: Id del modelo en HuggingFace Hub.
-        max_new_tokens: Límite de la respuesta.
-        temperature: 0 = generación determinista (greedy).
-        prompt_format: ``"auto"``, ``"chat"`` o ``"completion"`` (ver el
-            docstring del módulo).
-        log: :class:`~lib.joblog.JobLog`, o cualquier objeto con ``info`` y
-            ``warning``.
-        carga: Dispositivo, precisión, ``trust_remote_code`` e hilos. ``None``
-            usa los valores por defecto de `ConfigCarga`.
+    No carga nada al construirse: el modelo se carga en el primer pedido y
+    queda cacheado, también entre instancias. `carga` (un `ConfigCarga`) dice
+    dónde y cómo; ``None`` usa sus valores por defecto.
     """
 
     def __init__(
@@ -197,9 +179,8 @@ class HFGenerator:
         pedido hace que los errores de configuración aparezcan al arrancar.
 
         Raises:
-            OSError: Si el modelo no se puede bajar o cargar.
-            ValueError: Si se pidió ``"chat"`` y el modelo no tiene plantilla,
-                o ``"cuda"`` y torch no ve una GPU.
+            OSError: El modelo no se puede bajar o cargar.
+            ValueError: Se pidió ``"chat"`` sin plantilla, o ``"cuda"`` sin GPU.
         """
         if self._model is not None:
             return
@@ -272,46 +253,39 @@ class HFGenerator:
                 context_window=self.context_window,
             )
 
-    def __call__(self, instruction: str, examples: list[tuple[str, str]]) -> str:
-        """Devuelve la respuesta del modelo, sin el bloque de razonamiento.
-
-        Args:
-            instruction: La consigna completa, con los datos.
-            examples: ``(entrada, respuesta)`` de cada caso resuelto, de 0 a N.
-        """
+    def __call__(
+        self, instruction: str, examples: list[tuple[str, str]], max_new_tokens: int | None = None,
+    ) -> str:
+        """La respuesta del modelo, sin el bloque de razonamiento. `examples`
+        son los ``(entrada, respuesta)`` de los casos resueltos, de 0 a N.
+        `max_new_tokens` achica el límite de la respuesta para este pedido."""
         import torch
+        from transformers import StoppingCriteria, StoppingCriteriaList
 
         self.load()
         inputs = self._encode(instruction, examples).to(self._model.device)
         prompt_tokens = inputs["input_ids"].shape[-1]
         self._warn_if_too_long(prompt_tokens)
 
-        stopping = None
-        if self.prompt_format == "completion":
-            from transformers import StoppingCriteria, StoppingCriteriaList
+        tokenizer = self._tokenizer
+        # En "completion" la `{` quedó abierta en el prompt y se corta al cerrarla:
+        # los modelos base si no siguen escribiendo otro ejemplo.
+        completion = self.prompt_format == "completion"
 
-            tokenizer = self._tokenizer
-
-            class _JsonClosed(StoppingCriteria):
-                """Corta cuando se cierra la `{` que quedó abierta en el
-                prompt: los modelos base si no siguen escribiendo otro ejemplo.
-                """
-
-                def __call__(self, input_ids, scores, **kwargs):
-                    text = tokenizer.decode(input_ids[0, prompt_tokens:], skip_special_tokens=True)
-                    done = _json_closed(text, depth=1)
-                    return torch.full((input_ids.shape[0],), done, dtype=torch.bool, device=input_ids.device)
-
-            stopping = StoppingCriteriaList([_JsonClosed()])
+        class _JsonDone(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kwargs):
+                text = tokenizer.decode(input_ids[0, prompt_tokens:], skip_special_tokens=True)
+                done = _json_done(text, depth=int(completion), at_close=completion)
+                return torch.full((input_ids.shape[0],), done, dtype=torch.bool, device=input_ids.device)
 
         with torch.no_grad():
             output_ids = self._model.generate(
                 **inputs,
-                max_new_tokens=self.max_new_tokens,
+                max_new_tokens=min(max_new_tokens or self.max_new_tokens, self.max_new_tokens),
                 do_sample=self.temperature > 0,
                 temperature=self.temperature if self.temperature > 0 else None,
                 pad_token_id=_pad_token_id(self._tokenizer),
-                stopping_criteria=stopping,
+                stopping_criteria=StoppingCriteriaList([_JsonDone()]),
             )
 
         # `output_ids` incluye el prompt; sólo interesan los tokens nuevos.
