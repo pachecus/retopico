@@ -17,13 +17,16 @@ Estructura del archivo:
 from __future__ import annotations
 
 import json
+import math
 import os
 import pickle
 import random
 import time
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -225,6 +228,84 @@ def _parsear_seed_topics(seed_topics: str | None) -> list[str]:
     return [tema.strip() for tema in seed_topics.split(";") if tema.strip()]
 
 
+def _es_error_cuota_diaria(error: Exception) -> bool:
+    """Determina si una excepción corresponde al límite de cuota diaria (RPD)."""
+    objetos = [error]
+    if getattr(error, "__cause__", None) is not None:
+        objetos.append(error.__cause__)
+
+    for obj in objetos:
+        cadena = str(obj).lower()
+        codigo = getattr(obj, "code", None)
+        es_429 = "429" in cadena or "resource_exhausted" in cadena or codigo == 429
+        es_diario = (
+            "per day" in cadena
+            or "perday" in cadena
+            or "per_day" in cadena
+            or "daily" in cadena
+            or "generatecontentrequestsperday" in cadena
+        )
+        if es_429 and es_diario:
+            return True
+
+        details = getattr(obj, "details", None)
+        if isinstance(details, (list, tuple)):
+            for d in details:
+                d_str = str(d).lower()
+                if ("perday" in d_str or "daily" in d_str) and ("429" in d_str or "exhausted" in d_str or "quota" in d_str):
+                    return True
+
+    return False
+
+
+def _calcular_momento_reinicio_cuota_diaria() -> datetime:
+    """Calcula el momento exacto (datetime UTC) del próximo reinicio de cuota diaria.
+
+    Google reinicia la cuota diaria a la medianoche hora del Pacífico (Los Ángeles,
+    PT: PST en invierno UTC-8, PDT en verano UTC-7).
+    Se programa el momento de reinicio para las 00:10 de ese huso horario, lo cual ya incluye
+    10 minutos de espera extra para asegurar la sincronización y propagación de cuotas.
+    """
+    tz_pt = ZoneInfo("America/Los_Angeles")
+    ahora_pt = datetime.now(tz_pt)
+    reinicio_hoy = ahora_pt.replace(hour=0, minute=10, second=0, microsecond=0)
+
+    # Ventana de gracia de 10 minutos post-reinicio por posibles demoras en la sincronización de Google
+    if reinicio_hoy <= ahora_pt < reinicio_hoy + timedelta(minutes=10):
+        return (ahora_pt + timedelta(seconds=120)).astimezone(timezone.utc)
+
+    if ahora_pt >= reinicio_hoy:
+        proximo_reinicio = reinicio_hoy + timedelta(days=1)
+    else:
+        proximo_reinicio = reinicio_hoy
+
+    return proximo_reinicio.astimezone(timezone.utc)
+
+
+def _esperar_con_latidos(momento_objetivo: datetime, log: Any, contexto: str) -> None:
+    """Espera hasta el momento objetivo emitiendo logs de latido periódicos cada 15 minutos."""
+    intervalo_latido = 900.0  # 15 minutos
+    while True:
+        ahora_utc = datetime.now(timezone.utc)
+        restante = (momento_objetivo - ahora_utc).total_seconds()
+        if restante <= 0:
+            break
+
+        a_dormir = min(restante, intervalo_latido)
+        time.sleep(a_dormir)
+
+        # Recalcular el tiempo restante real contra el reloj del sistema tras despertar
+        ahora_utc = datetime.now(timezone.utc)
+        restante = (momento_objetivo - ahora_utc).total_seconds()
+        if restante > 0:
+            log.info(
+                "gemini_espera_cuota_latido",
+                contexto=contexto,
+                horas_restantes=round(restante / 3600, 2),
+                minutos_restantes=round(restante / 60, 1),
+            )
+
+
 class GeminiTopicModel(BaseTopicModel):
     """Modelo de Tópicos generativo basado en Google Gemini (TopicGPT adaptado).
 
@@ -350,8 +431,9 @@ class GeminiTopicModel(BaseTopicModel):
         """
         ultimo_error: Exception | None = None
         base_delay = max(self.delay_seconds, 1.0)
+        intento = 1
 
-        for intento in range(1, self.retries + 1):
+        while intento <= self.retries:
             try:
                 return generar_json_gemini(
                     prompt,
@@ -363,6 +445,29 @@ class GeminiTopicModel(BaseTopicModel):
                 )
             except Exception as e:
                 ultimo_error = e
+
+                # Si es agotamiento de cuota diaria (RPD), pausar hasta el reinicio (00:10 PT)
+                if _es_error_cuota_diaria(e):
+                    momento_reinicio = _calcular_momento_reinicio_cuota_diaria()
+                    segundos = max(60.0, (momento_reinicio - datetime.now(timezone.utc)).total_seconds())
+                    horas = round(segundos / 3600, 2)
+                    self._log.warning(
+                        "gemini_cuota_diaria_agotada",
+                        contexto=contexto,
+                        espera_segundos=round(segundos, 1),
+                        espera_horas=horas,
+                        error=str(e),
+                        mensaje=(
+                            f"Se ha alcanzado el límite diario de pedidos (RPD). "
+                            f"Pausando automáticamente durante ~{horas} horas hasta el reinicio "
+                            f"de cuota a las 00:10 hora del Pacífico (Los Ángeles)..."
+                        ),
+                    )
+                    _esperar_con_latidos(momento_reinicio, self._log, contexto)
+                    self._log.info("gemini_cuota_diaria_reanudada", contexto=contexto)
+                    # Reintentar la llamada sin penalizar un intento transitorio
+                    continue
+
                 if intento < self.retries:
                     espera = base_delay * (2 ** intento)
                     self._log.warning(
@@ -383,6 +488,7 @@ class GeminiTopicModel(BaseTopicModel):
                         error=str(e),
                         model_id=self.model_id,
                     )
+                intento += 1
 
         raise ErrorGeminiAPI(
             f"Falló la ejecución de Gemini en '{contexto}' tras {self.retries} intentos. "
@@ -592,6 +698,51 @@ class GeminiTopicModel(BaseTopicModel):
     # Interfaz BaseTopicModel: fit, transform, get_topics
     # ------------------------------------------------------------------
 
+    def estimar_pedidos_y_dias(
+        self,
+        total_documentos: int,
+        *,
+        entrenar: bool = True,
+        cuota_diaria: int = 500,
+    ) -> dict[str, Any]:
+        """Calcula la cantidad estimada de pedidos a la API y los días requeridos.
+
+        Args:
+            total_documentos: Cantidad total de documentos del corpus a procesar.
+            entrenar: True si incluye la fase de fit (descubrimiento + consolidación).
+            cuota_diaria: Límite de referencia de pedidos por día (default 500 para Free Tier).
+
+        Returns:
+            Diccionario con pedidos_fit, pedidos_transform, total_pedidos,
+            dias_estimados y batch_transform_sugerido.
+        """
+        n_muestra = min(self.sample_size, total_documentos) if entrenar else 0
+        pedidos_fit = (
+            ((n_muestra + self.batch_size_fit - 1) // self.batch_size_fit + 1)
+            if entrenar and n_muestra > 0
+            else 0
+        )
+        pedidos_transform = (
+            (total_documentos + self.batch_size_transform - 1) // self.batch_size_transform
+            if total_documentos > 0
+            else 0
+        )
+        total_pedidos = pedidos_fit + pedidos_transform
+        dias_estimados = math.ceil(total_pedidos / cuota_diaria) if cuota_diaria > 0 else 1
+
+        batch_transform_sugerido = None
+        if dias_estimados > 1 and cuota_diaria > pedidos_fit and total_documentos > 0:
+            cupo_transform = cuota_diaria - pedidos_fit
+            batch_transform_sugerido = math.ceil(total_documentos / cupo_transform)
+
+        return {
+            "pedidos_fit": pedidos_fit,
+            "pedidos_transform": pedidos_transform,
+            "total_pedidos": total_pedidos,
+            "dias_estimados": dias_estimados,
+            "batch_transform_sugerido": batch_transform_sugerido,
+        }
+
     def fit(
         self,
         texts: Sequence[str],
@@ -606,6 +757,38 @@ class GeminiTopicModel(BaseTopicModel):
         ids_arr = np.arange(len(texts_list), dtype=np.int64) if ids is None else np.asarray(ids, dtype=np.int64)
         if len(ids_arr) != len(texts_list):
             raise ValueError(f"Hay {len(texts_list)} documentos y {len(ids_arr)} ids.")
+
+        # Estimación previa de pedidos y alerta anticipada si excede la cuota diaria
+        est = self.estimar_pedidos_y_dias(len(texts_list), entrenar=True)
+        if est["dias_estimados"] > 1:
+            sugerencia = (
+                f" Si prefieres completarlo en 1 día, puedes cancelar y aumentar "
+                f"batch_size_transform a al menos {est['batch_transform_sugerido']}."
+                if est["batch_transform_sugerido"]
+                else ""
+            )
+            self._log.warning(
+                "gemini_alerta_multidia",
+                total_documentos=len(texts_list),
+                total_pedidos=est["total_pedidos"],
+                dias_estimados=est["dias_estimados"],
+                batch_transform_sugerido=est["batch_transform_sugerido"],
+                mensaje=(
+                    f"La corrida requerirá aproximadamente {est['total_pedidos']} pedidos a la API "
+                    f"y tomará ~{est['dias_estimados']} días bajo el límite de 500 pedidos/día del nivel gratuito. "
+                    f"Si la cuota diaria se agota, el proceso pausará automáticamente hasta las 00:10 hora del Pacífico (Los Ángeles) "
+                    f"y continuará solo.{sugerencia}"
+                ),
+            )
+        else:
+            self._log.info(
+                "gemini_estimacion_pedidos",
+                total_documentos=len(texts_list),
+                pedidos_fit=est["pedidos_fit"],
+                pedidos_transform=est["pedidos_transform"],
+                total_pedidos=est["total_pedidos"],
+                dias_estimados=1,
+            )
 
         self._log.info(
             "gemini_fit_inicio",
@@ -652,6 +835,37 @@ class GeminiTopicModel(BaseTopicModel):
         # Reutilizar asignaciones si es exactamente la misma corrida que fit
         if self._asignaciones_fit is not None and np.array_equal(ids_arr, self._ids_fit):
             return self._asignaciones_fit
+
+        # Estimación previa para clasificación no cacheada
+        est = self.estimar_pedidos_y_dias(len(texts_list), entrenar=False)
+        if est["dias_estimados"] > 1:
+            sugerencia = (
+                f" Si prefieres completarlo en 1 día, puedes cancelar y aumentar "
+                f"batch_size_transform a al menos {est['batch_transform_sugerido']}."
+                if est["batch_transform_sugerido"]
+                else ""
+            )
+            self._log.warning(
+                "gemini_alerta_multidia",
+                total_documentos=len(texts_list),
+                total_pedidos=est["total_pedidos"],
+                dias_estimados=est["dias_estimados"],
+                batch_transform_sugerido=est["batch_transform_sugerido"],
+                mensaje=(
+                    f"La clasificación requerirá aproximadamente {est['total_pedidos']} pedidos a la API "
+                    f"y tomará ~{est['dias_estimados']} días bajo el límite de 500 pedidos/día del nivel gratuito. "
+                    f"Si la cuota diaria se agota, el proceso pausará automáticamente hasta las 00:10 hora del Pacífico (Los Ángeles) "
+                    f"y continuará solo.{sugerencia}"
+                ),
+            )
+        else:
+            self._log.info(
+                "gemini_estimacion_pedidos_transform",
+                total_documentos=len(texts_list),
+                pedidos_transform=est["pedidos_transform"],
+                total_pedidos=est["total_pedidos"],
+                dias_estimados=1,
+            )
 
         self._log.info(
             "gemini_transform_inicio",
