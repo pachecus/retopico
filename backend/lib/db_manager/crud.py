@@ -627,6 +627,39 @@ def _filtrar_por_probabilidad(query, prob_min: float | None, prob_max: float | N
     return query
 
 
+def _filtrar_por_foros(query, foros: list[int] | None, unir_thread: bool = True):
+    """Acota una query sobre `messages` a los foros dados (`id_f`).
+
+    `foros` en None = sin filtro. Una lista vacía NO es "todos": no deja pasar
+    nada, que es lo que dice. Es distinto de `_filtrar_por_idioma` a propósito:
+    acá la lista es de incluidos, y leer "ninguno" como "todos" haría correr
+    sobre el corpus entero un run al que se le sacaron todas las fuentes. Un
+    `id_f` que ya no existe no rompe nada: no matchea ningún hilo.
+
+    Alcanza con unir `thread`: `thread.id_f` ya es la FK, así que ni `forum` ni
+    `social_media` entran al plan. Y la unión va sólo cuando hay filtro, por lo
+    que explica `_query_mensajes_filtrados`. `unir_thread=False` es para quien
+    ya la tiene puesta.
+    """
+    if foros is None:
+        return query
+    if unir_thread:
+        query = query.join(Thread, Thread.id_t == Message.id_t)
+    return query.filter(Thread.id_f.in_(foros))
+
+
+def foros_inexistentes(session: Session, foros: list[int]) -> list[int]:
+    """Cuáles de estos `id_f` no están en la base, ordenados. Para rechazar un
+    run que nace apuntando a un foro que no existe, en vez de dejarlo correr
+    sobre menos fuentes de las que dice."""
+    if not foros:
+        return []
+    existentes = {
+        fila[0] for fila in session.query(Forum.id_f).filter(Forum.id_f.in_(foros))
+    }
+    return sorted(set(foros) - existentes)
+
+
 def _query_mensajes_filtrados(
     session: Session,
     fecha_inicio=None,
@@ -636,6 +669,7 @@ def _query_mensajes_filtrados(
     idiomas: list[str] | None = None,
     prob_min: float | None = None,
     prob_max: float | None = None,
+    foros: list[int] | None = None,
     ):
     """Base compartida de filtros para el muestreo y el conteo. Sin columnas
     todavía: cada llamador decide qué traer (ver `muestrear_mensajes`).
@@ -655,6 +689,9 @@ def _query_mensajes_filtrados(
     hace `mensajes_para_run` para un run real. Se resuelve con una subquery
     (no con un SELECT aparte) para no pagar un roundtrip extra ni desalinear
     el número mostrado del que después ejecuta el run.
+
+    `foros` (lista de `id_f` incluidos) es el filtro de fuentes de un run: ver
+    `_filtrar_por_foros`. Se puede combinar con `id_sm`.
     """
     query = session.query(Message.id_m)
 
@@ -665,6 +702,9 @@ def _query_mensajes_filtrados(
             .join(Forum, Forum.id_f == Thread.id_f)
             .filter(Forum.id_sm == id_sm)
         )
+
+    # Con `id_sm` el join a `thread` ya está puesto.
+    query = _filtrar_por_foros(query, foros, unir_thread=id_sm is None)
 
     if id_ss is not None:
         query = query.filter(
@@ -700,6 +740,7 @@ def contar_mensajes_filtrados(
     idiomas: list[str] | None = None,
     prob_min: float | None = None,
     prob_max: float | None = None,
+    foros: list[int] | None = None,
 ):
     """
     Cantidad de mensajes que cumplen los filtros de fecha y/o red social.
@@ -712,7 +753,8 @@ def contar_mensajes_filtrados(
     `.count()` es seguro sin necesitar DISTINCT.
     """
     return _query_mensajes_filtrados(
-        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+        foros=foros,
     ).count()
 
 
@@ -914,11 +956,12 @@ def exportar_mensajes_filtrados(
     idiomas: list[str] | None = None,
     prob_min: float | None = None,
     prob_max: float | None = None,
+    foros: list[int] | None = None,
 ):
     """
     Universo COMPLETO de mensajes que cumplen los filtros dados (fecha, red
-    social, snapshot, idioma(s) y/o rango de confianza), para exportación a
-    CSV.
+    social, snapshot, idioma(s), rango de confianza y/o foros), para
+    exportación a CSV.
 
     A diferencia de `muestrear_mensajes`, acá no interesa una muestra sino
     "todos los que matchean" — así que no hay sorteo de IDs ni `ORDER BY
@@ -945,7 +988,8 @@ def exportar_mensajes_filtrados(
     memoria antes de empezar a iterar.
     """
     ids_filtrados = _query_mensajes_filtrados(
-        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+        foros=foros,
     ).subquery()
 
     return (
@@ -1652,6 +1696,24 @@ def _filter_by_run_language(query, run: Run):
     return _filtrar_por_probabilidad(query, filtros["prob_min"], filtros["prob_max"])
 
 
+def run_forum_filter(run: Run) -> dict:
+    """Filtro de fuentes guardado en `params_r`: "foros", la lista de `id_f`
+    que entran en el run. Sin la clave entran todos, que es como corren los
+    runs anteriores a este filtro.
+
+    Devuelve `{'foros': ...}` y no la lista suelta para pasarlo por nombre
+    junto a `run_language_filters`.
+    """
+    return {"foros": (run.params_r or {}).get("foros")}
+
+
+def _filter_by_run_forums(query, run: Run):
+    """Aplica a una query sobre `messages` el filtro de fuentes del run. Mismo
+    motivo que `_filter_by_run_language`: que el orquestador local, el conteo
+    y el CSV del cluster vean el mismo universo."""
+    return _filtrar_por_foros(query, run_forum_filter(run)["foros"])
+
+
 def mensajes_para_run(session: Session, run: Run):
     """Mensajes que le corresponden a un run de preprocesamiento.
 
@@ -1671,7 +1733,8 @@ def mensajes_para_run(session: Session, run: Run):
     casi todos los mensajes del último día del rango.
 
     `params_r` también puede traer "idiomas" / "prob_min" / "prob_max" (ver
-    `run_language_filters`): se aplican igual que en `/mensajes/*`.
+    `run_language_filters`): se aplican igual que en `/mensajes/*`. Y "foros"
+    (ver `run_forum_filter`), que deja sólo los mensajes de esos foros.
 
     Excluye por outer join los mensajes que ya tienen una versión para este
     pipeline (`run.id_pp`): un run interrumpido que se retoma no debería
@@ -1707,6 +1770,7 @@ def mensajes_para_run(session: Session, run: Run):
         query = query.filter(Message.date_m <= fin_dia)
 
     query = _filter_by_run_language(query, run)
+    query = _filter_by_run_forums(query, run)
 
     # order_by determinístico: no es solo prolijidad, hace que paginar con
     # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
@@ -1726,6 +1790,7 @@ def mensajes_limpios_para_run(session: Session, run: Run):
       mensaje original, con los mismos límites de día que el resto del sistema.
     - Idioma y confianza (`params_r['idiomas'/'prob_min'/'prob_max']`): los
       de `run_language_filters`, sobre el mensaje original.
+    - Fuentes (`params_r['foros']`): los foros de `run_forum_filter`.
     - Pipeline (`run.id_pp`): solo las versiones generadas por ese pipeline.
     - Excluye filas con `clean_message_mv` NULL o vacío: textos que no
       sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
@@ -1763,6 +1828,7 @@ def mensajes_limpios_para_run(session: Session, run: Run):
         query = query.filter(Message.date_m <= fin_dia)
 
     query = _filter_by_run_language(query, run)
+    query = _filter_by_run_forums(query, run)
 
     # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
     # sean consistentes si la query se ejecuta dos veces en el mismo run.
@@ -1778,9 +1844,10 @@ def cobertura_preprocesamiento(
     idiomas: list[str] | None = None,
     prob_min: float | None = None,
     prob_max: float | None = None,
+    foros: list[int] | None = None,
 ) -> dict:
     """Sobre el mismo scope que usaría un run (snapshot + rango de fechas +
-    idioma y confianza, sin filtro de red social), cuenta cuántos mensajes ya tienen
+    idioma y confianza + foros), cuenta cuántos mensajes ya tienen
     `MessageVersion` para `id_pp` contra el total del scope.
 
     Pensada para reporte (¿ya está todo procesado?), no para fila-por-fila
@@ -1794,7 +1861,7 @@ def cobertura_preprocesamiento(
     """
     base = _query_mensajes_filtrados(
         session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss,
-        idiomas=idiomas, prob_min=prob_min, prob_max=prob_max,
+        idiomas=idiomas, prob_min=prob_min, prob_max=prob_max, foros=foros,
     )
     total = base.count()
     ya_procesados = (
@@ -1814,13 +1881,14 @@ def contar_ids_en_alcance(
     idiomas: list[str] | None = None,
     prob_min: float | None = None,
     prob_max: float | None = None,
+    foros: list[int] | None = None,
 ) -> int:
     """Cuántos de `ids_m` (sin repetidos) entran en el scope de un run, el mismo
     que exporta el CSV. Quien llama pasa lotes chicos: va en un `IN`."""
     return (
         _query_mensajes_filtrados(
             session, fecha_inicio, fecha_fin, id_sm=None, id_ss=id_ss,
-            idiomas=idiomas, prob_min=prob_min, prob_max=prob_max,
+            idiomas=idiomas, prob_min=prob_min, prob_max=prob_max, foros=foros,
         )
         .filter(Message.id_m.in_(ids_m))
         .count()
