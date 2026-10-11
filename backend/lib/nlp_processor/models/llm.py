@@ -26,7 +26,7 @@ import json
 import pickle
 import random
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
@@ -172,31 +172,48 @@ class LLMTopicModel(BaseTopicModel):
     # ------------------------------------------------------------------
 
     def _ask_json(
-        self, prompt: str, examples: list[tuple[str, str]], max_new_tokens: int | None = None,
+        self,
+        prompt: str,
+        examples: list[tuple[str, str]],
+        max_new_tokens: int | None = None,
+        is_copy: Callable[[Any], bool] | None = None,
     ) -> Any | None:
         """La respuesta del LLM parseada como JSON, o None si no se pudo (queda
         un warning). Los errores de carga del modelo no se atrapan: cortan el
         run, porque no se arreglan solos en el lote siguiente. `max_new_tokens`
         achica el límite de la respuesta cuando se sabe que es corta.
+
+        Un modelo chico a veces copia la respuesta de un ejemplo en vez de
+        resolver el caso real. Si la respuesta es la de un ejemplo (o `is_copy`
+        dice que lo parece), se vuelve a pedir sin ejemplos: repetir el mismo
+        pedido no sirve, porque con `temperature=0` da la misma respuesta. Lo
+        que salga sin ejemplos se acepta, aunque coincida: ya no hay qué copiar.
         """
         if self._generate is None:
             self._generate = HFGenerator(
                 self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
                 carga=self._carga,
             )
-        # Fuera del try: un error de configuración (ej. "chat" en un modelo sin
-        # plantilla) también es ValueError y no tiene que pasar por respuesta
-        # inválida.
+        # Fuera del try de `_ask_once`: un error de configuración (ej. "chat" en
+        # un modelo sin plantilla) también es ValueError y no tiene que pasar
+        # por respuesta inválida.
         self._generate.load()
+        data = self._ask_once(prompt, examples, max_new_tokens)
+        if examples and data is not None and (
+            any(data == json.loads(respuesta) for _, respuesta in examples)
+            or (is_copy is not None and is_copy(data))
+        ):
+            self._log.warning("llm_copied_example", detail="Se vuelve a pedir sin ejemplos.")
+            data = self._ask_once(prompt, [], max_new_tokens)
+        return data
+
+    def _ask_once(
+        self, prompt: str, examples: list[tuple[str, str]], max_new_tokens: int | None,
+    ) -> Any | None:
         try:
             raw = self._generate(prompt, examples, max_new_tokens=max_new_tokens)
             self._reject_echo(raw, prompt)
-            data = self._parse_json(raw)
-            # Un modelo chico a veces copia la respuesta de un ejemplo en vez de
-            # resolver el caso real.
-            if any(data == json.loads(respuesta) for _, respuesta in examples):
-                raise ValueError("la respuesta es la de un ejemplo resuelto, copiada")
-            return data
+            return self._parse_json(raw)
         except ValueError as error:
             # Incluye json.JSONDecodeError.
             self._log.warning("llm_invalid_response", error=str(error)[:300])

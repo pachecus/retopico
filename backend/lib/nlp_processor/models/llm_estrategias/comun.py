@@ -121,7 +121,8 @@ def _numbers(data: Any) -> dict[int, int]:
 def copied_example(data: Any, examples: list[tuple[str, str]]) -> bool:
     """Si la respuesta es la de un ejemplo con el resto de los mensajes en
     "Otros": un modelo chico a veces copia el ejemplo y rellena hasta completar
-    el lote. La copia exacta ya la descarta `_ask_json`."""
+    el lote. Puede ser una respuesta legítima, por eso `_ask_json` no la
+    descarta: vuelve a pedir sin ejemplos. La copia exacta la detecta él."""
     answers = _numbers(data)
     for _, respuesta in examples:
         example = _numbers(json.loads(respuesta))
@@ -168,13 +169,8 @@ def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -
                 ),
                 examples,
                 max_new_tokens=ASSIGN_TOKENS_BASE + ASSIGN_TOKENS_PER_MESSAGE * len(subset),
+                is_copy=lambda data: copied_example(data, examples),
             )
-            if copied_example(data, examples):
-                modelo._log.warning(
-                    "llm_invalid_response",
-                    error=f"la respuesta es la de un ejemplo, con el resto en '{OTHER_TOPIC_NAME}'",
-                )
-                data = None
             assigned = parse_assignment(data, len(subset), other_column)
             for position, column in assigned.items():
                 p_zd[missing[position], column] = 1.0
