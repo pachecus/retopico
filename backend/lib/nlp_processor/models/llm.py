@@ -1,6 +1,6 @@
 """
-LLM Topic Model (estilo TopicGPT)
-=================================
+LLM Topic Model
+===============
 Propósito:
 ----------
 Modelo de tópicos que, en vez de estimar distribuciones de palabras (BTM,
@@ -8,36 +8,31 @@ LDA), le pide a un LLM que lea los mensajes, proponga tópicos y clasifique
 cada mensaje en uno de ellos. Cumple `BaseTopicModel`, así que el orquestador
 lo entrena, lo guarda y persiste sus resultados igual que a BTM.
 
-Cómo funciona (adaptado de TopicGPT):
--------------------------------------
-1. **Descubrimiento** (`fit`): se toma una muestra de `sample_size` mensajes y
-   se le pasan al LLM en lotes de `batch_size`, junto con la lista de tópicos
-   encontrados hasta ese momento. El LLM reusa un tópico existente o propone
-   uno nuevo; se cuenta en cuántos lotes aparece cada uno.
-2. **Consolidación** (`fit`): el LLM recibe todos los candidatos con su
-   frecuencia y los reduce a como máximo `num_topics` tópicos finales (une los
-   parecidos, descarta los muy específicos). Cada uno trae nombre,
-   descripción y palabras clave.
-3. **Asignación** (`transform`): cada mensaje se clasifica en uno de los
-   tópicos finales o en "Otros", también en lotes de `batch_size` mensajes
-   por pedido. Los mensajes que el LLM no devuelve se reintentan una vez; si
-   siguen sin respuesta, van a "Otros" y se cuentan como fallidos en el log.
+Tres cosas se eligen por separado, porque son lo que se experimenta:
+
+- **Qué se le dice**: el prompt (`lib/prompts_llm`), con la consigna y de 0 a
+  N ejemplos de cada fase. Se elige con el parámetro `prompt`.
+- **Con qué forma**: la estrategia del prompt (`llm_estrategias/`), que decide
+  qué pedidos se hacen y en qué orden. Por ejemplo `topicgpt`: descubrir por
+  lotes, consolidar y asignar por lotes.
+- **De a cuánto**: `lote_descubrimiento` y `lote_asignacion` (mensajes por
+  pedido; 0 = todos en uno) y `sample_size` (mensajes que se leen para
+  descubrir; 0 = todos).
+
+Esta clase es la cáscara: valida los parámetros, guarda y carga, y le presta a
+la estrategia las herramientas comunes (pedir JSON al LLM con las defensas,
+numerar mensajes, armar lotes). `fit` y `transform` los hace la estrategia.
 
 Sirve cualquier modelo de generación de texto de HuggingFace, instruct o base
 (ver `prompt_format` y `llm_hf.py`). Con un modelo base hay que esperar más
 respuestas inválidas que con uno instruct.
 
-Los textos que se le piden al LLM no están acá: son un prompt del catálogo de
-`lib/prompts_llm` (un YAML con las consignas de las tres fases), que se elige
-con el parámetro `prompt`.
-
 Diferencias con BTM que hay que tener en cuenta:
 ------------------------------------------------
 - La asignación es dura: cada mensaje tiene un único tópico, con
   probabilidad 1.0 (la matriz de `transform` es one-hot).
-- Siempre hay un tópico más que los consolidados: "Otros", en la última
+- Siempre hay un tópico más que los de la estrategia: "Otros", en la última
   columna.
-- Puede haber menos de `num_topics` tópicos si el LLM no encuentra tantos.
 - Las palabras clave de `get_topics` las escribe el LLM y no tienen pesos
   (todas valen 1.0). No salen de contar palabras del corpus, así que alguna
   puede no aparecer textualmente en los mensajes.
@@ -67,6 +62,8 @@ from lib import prompts_llm
 
 from .base import BaseTopicModel
 from .btm import _null_log
+from .llm_estrategias import obtener as obtener_estrategia
+from .llm_estrategias.comun import OTHER_TOPIC_NAME, merge_objects
 from .llm_hf import PROMPT_FORMATS, HFGenerator
 
 if TYPE_CHECKING:
@@ -75,46 +72,29 @@ if TYPE_CHECKING:
     from ..ejecucion import ConfigCarga
 
 
-OTHER_TOPIC_NAME = "Otros"
-
-# Tope de candidatos que se muestran en el prompt de descubrimiento (los más
-# frecuentes). Sin tope, la lista crece con cada lote y el prompt también.
-_MAX_CANDIDATES_IN_PROMPT = 100
-
 # Largo mínimo de una línea de la consigna para que, si aparece tal cual en la
 # respuesta, se la tome como eco del prompt. Más corto daría falsos positivos
 # con nombres de tópicos o mensajes breves.
 _MIN_ECHO_CHARS = 40
 
-def _merge_objects(objects: list[dict]) -> dict:
-    """Une varios objetos JSON en uno. Si una clave se repite con listas en
-    los dos (ej. dos ``{"topics": [...]}`` seguidos), las listas se concatenan.
-    """
-    merged: dict = {}
-    for obj in objects:
-        for key, value in obj.items():
-            if isinstance(merged.get(key), list) and isinstance(value, list):
-                merged[key] = merged[key] + value
-            else:
-                merged[key] = value
-    return merged
-
-
-def _topics_from(data: Any) -> list | None:
-    """La lista de tópicos de una respuesta de descubrimiento o consolidación:
-    ``{"topics": [...]}`` o, si el modelo omitió el envoltorio, la lista sola.
-    """
-    if isinstance(data, dict):
-        topics = data.get("topics")
-        return topics if isinstance(topics, list) else None
-    return data if isinstance(data, list) else None
-
 
 class LLMTopicModel(BaseTopicModel):
-    """Modelo de tópicos basado en un LLM (descubrimiento + asignación)."""
+    """Modelo de tópicos basado en un LLM, con la estrategia de su prompt."""
 
     # `ejecutar_modelo` le pasa `carga=` (dispositivo, precisión, hilos...).
     ACEPTA_CONFIG_CARGA = True
+
+    @classmethod
+    def requiere_embeddings(cls, hiperparametros: dict[str, Any]) -> bool:
+        """Si `fit`/`transform` necesitan `embeddings=`: depende de la estrategia
+        del prompt (ver `ejecucion.ejecutar_modelo`). Un prompt que no se puede
+        leer da False: el error aparece al construir el modelo, con su mensaje."""
+        prompt = hiperparametros.get("prompt")
+        try:
+            estrategia = (prompt if isinstance(prompt, dict) else prompts_llm.leer(prompt))["estrategia"]
+            return getattr(type(obtener_estrategia(estrategia)), "REQUIERE_EMBEDDINGS", False)
+        except (LookupError, ValueError, KeyError, TypeError):
+            return False
 
     def __init__(
         self,
@@ -122,7 +102,8 @@ class LLMTopicModel(BaseTopicModel):
         prompt: str | dict[str, Any],
         num_topics: int = 20,
         sample_size: int = 500,
-        batch_size: int = 20,
+        lote_descubrimiento: int = 20,
+        lote_asignacion: int = 20,
         max_chars_per_message: int = 500,
         max_new_tokens: int = 2048,
         temperature: float = 0.0,
@@ -139,17 +120,18 @@ class LLMTopicModel(BaseTopicModel):
             prompt: Id de un prompt del catálogo de `lib/prompts_llm`, o el
                 prompt completo (lo que manda la exportación al cluster, que
                 no tiene el catálogo). Se lee al construir y el texto queda
-                guardado en el ``.pkl``.
-            num_topics: Máximo de tópicos finales (K), sin contar "Otros".
-            sample_size: Mensajes que se leen en la fase de descubrimiento.
-            batch_size: Mensajes por pedido al LLM, en descubrimiento y en
-                asignación. Más grande = menos pedidos, pero prompts más
-                largos y más riesgo de que el LLM se saltee alguno.
+                guardado en el ``.pkl``. Su `estrategia` decide la forma del
+                proceso.
+            num_topics: Máximo de tópicos (K), sin contar "Otros". Cada
+                estrategia decide si es un tope duro o una sugerencia.
+            sample_size: Mensajes que se leen para descubrir tópicos. 0 = todos.
+            lote_descubrimiento: Mensajes por pedido al descubrir. 1 = de a
+                uno; 0 = todos en un solo pedido.
+            lote_asignacion: Mensajes por pedido al asignar. 1 = de a uno;
+                0 = todos en un solo pedido.
             max_chars_per_message: Cada mensaje se recorta a este largo dentro
                 del prompt, para acotar su tamaño.
-            max_new_tokens: Límite de la respuesta del LLM. La consolidación
-                es la respuesta más larga (K tópicos con descripción y
-                palabras clave).
+            max_new_tokens: Límite de la respuesta del LLM.
             temperature: 0.0 = lo más determinista posible.
             seed: Semilla para elegir la muestra de descubrimiento.
             prompt_format: ``"auto"`` (default), ``"chat"`` (modelos
@@ -162,27 +144,30 @@ class LLMTopicModel(BaseTopicModel):
 
         Raises:
             ValueError: Si algún parámetro es inválido (incluido un prompt
-                que no cumple el formato).
+                que no cumple el formato, o cuya estrategia no está
+                implementada).
             LookupError: Si el id de prompt no está en el catálogo.
         """
         if not model:
             raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub).")
-        for name, value in (
-            ("num_topics", num_topics),
-            ("sample_size", sample_size),
-            ("batch_size", batch_size),
-            ("max_chars_per_message", max_chars_per_message),
-            ("max_new_tokens", max_new_tokens),
+        for name, value, minimum in (
+            ("num_topics", num_topics, 1),
+            ("sample_size", sample_size, 0),
+            ("lote_descubrimiento", lote_descubrimiento, 0),
+            ("lote_asignacion", lote_asignacion, 0),
+            ("max_chars_per_message", max_chars_per_message, 1),
+            ("max_new_tokens", max_new_tokens, 1),
         ):
-            if value < 1:
-                raise ValueError(f"{name} debe ser >= 1, recibió {value}.")
+            if value < minimum:
+                raise ValueError(f"{name} debe ser >= {minimum}, recibió {value}.")
         if prompt_format not in PROMPT_FORMATS:
             raise ValueError(f"prompt_format debe ser uno de {PROMPT_FORMATS}, recibió {prompt_format!r}.")
 
         self.model = model
         self.num_topics = num_topics
         self.sample_size = sample_size
-        self.batch_size = batch_size
+        self.lote_descubrimiento = lote_descubrimiento
+        self.lote_asignacion = lote_asignacion
         self.max_chars_per_message = max_chars_per_message
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
@@ -193,32 +178,29 @@ class LLMTopicModel(BaseTopicModel):
             self.prompt = prompt
         else:
             self.prompt = prompts_llm.leer(prompt)
-        if self.prompt["estrategia"] != "topicgpt":
-            raise ValueError(
-                f"El prompt '{self.prompt.get('id')}' es para la estrategia "
-                f"{self.prompt['estrategia']!r}, que este modelo todavía no implementa."
-            )
+        self.estrategia = obtener_estrategia(self.prompt["estrategia"])
         self._log: JobLog | Any = log or _null_log
         self._carga = carga
 
         self._generate: HFGenerator | None = None
-        # Estado aprendido en fit(): se guarda en el .pkl.
+        # Estado aprendido en fit(): se guarda en el .pkl. `estado_` es lo
+        # propio de cada estrategia (ej. los candidatos de TopicGPT).
         self.topics_: list[dict[str, Any]] | None = None
-        self.candidates_: list[dict[str, Any]] | None = None
+        self.estado_: dict[str, Any] = {}
 
         self._log.info(
             "llm_init",
             model=model,
             prompt=self.prompt.get("id"),
+            estrategia=self.estrategia.nombre,
+            ejemplos={f: len(d["ejemplos"]) for f, d in self.prompt["fases"].items()},
             K=num_topics,
             sample_size=sample_size,
-            batch_size=batch_size,
+            lote_descubrimiento=lote_descubrimiento,
+            lote_asignacion=lote_asignacion,
             prompt_format=prompt_format,
+            **self.estrategia.describir(self),
         )
-
-    # ------------------------------------------------------------------
-    # Acceso al LLM
-    # ------------------------------------------------------------------
 
     def _config(self) -> dict[str, Any]:
         """Hiperparámetros del constructor, para serializar y restaurar."""
@@ -229,13 +211,18 @@ class LLMTopicModel(BaseTopicModel):
             "prompt": self.prompt,
             "num_topics": self.num_topics,
             "sample_size": self.sample_size,
-            "batch_size": self.batch_size,
+            "lote_descubrimiento": self.lote_descubrimiento,
+            "lote_asignacion": self.lote_asignacion,
             "max_chars_per_message": self.max_chars_per_message,
             "max_new_tokens": self.max_new_tokens,
             "temperature": self.temperature,
             "seed": self.seed,
             "prompt_format": self.prompt_format,
         }
+
+    # ------------------------------------------------------------------
+    # Herramientas para las estrategias
+    # ------------------------------------------------------------------
 
     def _ask_json(self, prompt: str, examples: list[tuple[str, str]]) -> Any | None:
         """Le pasa el prompt al LLM y devuelve la respuesta ya parseada como
@@ -317,10 +304,10 @@ class LLMTopicModel(BaseTopicModel):
             if isinstance(value, list) and value and all(
                 isinstance(v, dict) and len(v) == 1 for v in value
             ):
-                return _merge_objects(value)
+                return merge_objects(value)
             return value
         if all(isinstance(v, dict) for v in values):
-            return _merge_objects(values)
+            return merge_objects(values)
         return values[0]
 
     def _phase(self, name: str) -> tuple[str, list[tuple[str, str]]]:
@@ -335,148 +322,21 @@ class LLMTopicModel(BaseTopicModel):
             for i, text in enumerate(texts, start=1)
         )
 
-    def _batches(self, items: list) -> list[list]:
-        return [items[i:i + self.batch_size] for i in range(0, len(items), self.batch_size)]
+    @staticmethod
+    def _batches(items: list, size: int) -> list[list]:
+        """`items` en lotes de `size`; con 0, todos en un solo lote."""
+        if not items:
+            return []
+        if size == 0:
+            return [items]
+        return [items[i:i + size] for i in range(0, len(items), size)]
 
-    # ------------------------------------------------------------------
-    # Fases de TopicGPT
-    # ------------------------------------------------------------------
-
-    def _discover(self, sample: list[str]) -> list[dict[str, Any]]:
-        """Fase 1: tópicos candidatos, ordenados de más a menos frecuentes."""
-        instruction, examples = self._phase("descubrimiento")
-        candidates: dict[str, dict[str, Any]] = {}
-        failed_batches = 0
-        batches = self._batches(sample)
-
-        for batch_number, batch in enumerate(batches, start=1):
-            ranked = sorted(candidates.values(), key=lambda c: -c["count"])
-            topics_text = "\n".join(
-                f"- {c['name']}: {c['description']}"
-                for c in ranked[:_MAX_CANDIDATES_IN_PROMPT]
-            ) or "(ninguno todavía)"
-
-            data = self._ask_json(prompts_llm.renderizar(
-                instruction, topicos=topics_text, mensajes=self._format_messages(batch),
-            ), examples)
-            topics = _topics_from(data)
-            if not isinstance(topics, list):
-                failed_batches += 1
-                continue
-
-            for topic in topics:
-                if not isinstance(topic, dict):
-                    continue
-                name = str(topic.get("name") or "").strip()
-                if not name:
-                    continue
-                key = name.casefold()
-                if key in candidates:
-                    candidates[key]["count"] += 1
-                else:
-                    candidates[key] = {
-                        "name": name,
-                        "description": str(topic.get("description") or "").strip(),
-                        "count": 1,
-                    }
-
-            self._log.info(
-                "llm_discovery_progress",
-                batch=batch_number,
-                total_batches=len(batches),
-                candidates=len(candidates),
-                secs=self._log.segundos,
-            )
-
-        if failed_batches:
-            self._log.warning(
-                "llm_discovery_failed_batches",
-                failed=failed_batches,
-                total_batches=len(batches),
-            )
-        return sorted(candidates.values(), key=lambda c: -c["count"])
-
-    def _consolidate(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Fase 2: reduce los candidatos a como máximo `num_topics` tópicos."""
-        instruction, examples = self._phase("consolidacion")
-        prompt = prompts_llm.renderizar(
-            instruction,
-            candidatos="\n".join(
-                f"- {c['name']} ({c['count']}): {c['description']}" for c in candidates
-            ),
-            k=self.num_topics,
-        )
-
-        # Un reintento: es un único pedido y sin él no hay modelo.
-        for _attempt in range(2):
-            data = self._ask_json(prompt, examples)
-            topics = _topics_from(data)
-            if not isinstance(topics, list):
-                continue
-
-            final: list[dict[str, Any]] = []
-            seen: set[str] = set()
-            for topic in topics:
-                if not isinstance(topic, dict):
-                    continue
-                name = str(topic.get("name") or "").strip()
-                key = name.casefold()
-                # "Otros" lo agrega el modelo siempre al final; si el LLM
-                # propone uno propio quedarían dos.
-                if not name or key in seen or key == OTHER_TOPIC_NAME.casefold():
-                    continue
-                seen.add(key)
-                keywords = topic.get("keywords")
-                if not isinstance(keywords, list):
-                    keywords = []
-                final.append({
-                    "name": name,
-                    "description": str(topic.get("description") or "").strip(),
-                    # Sin repetidos y respetando el orden en que las dio el LLM.
-                    "keywords": list(dict.fromkeys(
-                        str(k).strip().lower() for k in keywords if str(k).strip()
-                    )),
-                })
-            if final:
-                return final[:self.num_topics]
-
-        raise RuntimeError(
-            "El LLM no devolvió una lista de tópicos válida en la consolidación "
-            "(dos intentos). Revisar el log: 'llm_invalid_response'."
-        )
-
-    def _assign(self, texts: list[str]) -> dict[int, int]:
-        """Fase 3, un pedido: {posición en `texts` -> columna de la matriz}.
-        Los mensajes que el LLM no devolvió (o con un tópico fuera de rango)
-        no aparecen en el resultado.
-        """
-        k = len(self.topics_)
-        topics_text = "\n".join(
-            f"{i}. {t['name']}: {t['description']}" for i, t in enumerate(self.topics_, start=1)
-        )
-        instruction, examples = self._phase("asignacion")
-        data = self._ask_json(prompts_llm.renderizar(
-            instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
-            mensajes=self._format_messages(texts),
-        ), examples)
-        if not isinstance(data, dict):
-            return {}
-        # Algunos modelos lo envuelven: {"asignaciones": {"1": 3, ...}}.
-        if len(data) == 1:
-            (only_value,) = data.values()
-            if isinstance(only_value, dict):
-                data = only_value
-
-        assigned: dict[int, int] = {}
-        for key, value in data.items():
-            try:
-                message_number, topic_number = int(key), int(value)
-            except (TypeError, ValueError):
-                continue
-            if 1 <= message_number <= len(texts) and 0 <= topic_number <= k:
-                # El tópico 0 del prompt es "Otros", que va en la última columna.
-                assigned[message_number - 1] = topic_number - 1 if topic_number > 0 else k
-        return assigned
+    def _sample(self, texts: list[str]) -> list[str]:
+        """La muestra para descubrir: `sample_size` textos con contenido, al
+        azar con `seed`. Con 0, todos (en un orden al azar)."""
+        non_empty = [t for t in texts if t and t.strip()]
+        size = len(non_empty) if self.sample_size == 0 else min(self.sample_size, len(non_empty))
+        return random.Random(self.seed).sample(non_empty, size)
 
     # ------------------------------------------------------------------
     # Interfaz BaseTopicModel
@@ -500,7 +360,8 @@ class LLMTopicModel(BaseTopicModel):
         ids: Sequence[int] | None = None,
         **kwargs: Any,
     ) -> LLMTopicModel:
-        """Descubre y consolida los tópicos sobre una muestra de los textos.
+        """Descubre los tópicos con la estrategia del prompt. `kwargs` (por
+        ejemplo `embeddings=`) se le pasan a la estrategia.
 
         Returns:
             self: La instancia con `topics_` cargado.
@@ -509,27 +370,12 @@ class LLMTopicModel(BaseTopicModel):
             ValueError: Si no hay textos con contenido o `ids` no coincide.
             RuntimeError: Si el LLM no propone ningún tópico.
         """
-        if kwargs:
-            self._log.warning("llm_fit_kwargs_ignored", keys=list(kwargs.keys()))
-
         texts_list = list(texts)
         self._validate_ids(ids, texts_list)
-        non_empty = [t for t in texts_list if t and t.strip()]
-        if not non_empty:
+        if not any(t and t.strip() for t in texts_list):
             raise ValueError("El corpus no tiene textos con contenido. fit() necesita al menos uno.")
 
-        sample = random.Random(self.seed).sample(non_empty, min(self.sample_size, len(non_empty)))
-        self._log.info("llm_discovery_start", sample=len(sample), total_docs=len(texts_list))
-
-        self.candidates_ = self._discover(sample)
-        if not self.candidates_:
-            raise RuntimeError(
-                "El LLM no propuso ningún tópico en la fase de descubrimiento. "
-                "Revisar el log: 'llm_invalid_response'."
-            )
-        self._log.info("llm_candidates_ready", candidates=len(self.candidates_))
-
-        self.topics_ = self._consolidate(self.candidates_)
+        self.estrategia.fit(self, texts_list, **kwargs)
         self._log.info(
             "llm_fit_done",
             topics=len(self.topics_),
@@ -544,7 +390,9 @@ class LLMTopicModel(BaseTopicModel):
         ids: Sequence[int] | None = None,
         **kwargs: Any,
     ) -> NDArray[np.floating]:
-        """Clasifica cada texto en un tópico (o en "Otros").
+        """Clasifica cada texto en un tópico (o en "Otros"), con la estrategia
+        del prompt. `kwargs` (por ejemplo `embeddings=`) se le pasan a la
+        estrategia.
 
         Returns:
             Matriz one-hot de forma ``(n_docs, len(topics_) + 1)``; la última
@@ -554,65 +402,13 @@ class LLMTopicModel(BaseTopicModel):
             RuntimeError: Si el modelo no ha sido entrenado.
             ValueError: Si texts está vacío o ids no coincide en longitud.
         """
-        if kwargs:
-            self._log.warning("llm_transform_kwargs_ignored", keys=list(kwargs.keys()))
         self._ensure_fitted()
 
         texts_list = list(texts)
         if not texts_list:
             raise ValueError("La secuencia de textos está vacía.")
         self._validate_ids(ids, texts_list)
-
-        other_column = len(self.topics_)
-        p_zd = np.zeros((len(texts_list), other_column + 1))
-
-        # Los vacíos van directo a "Otros", sin gastar un pedido.
-        pending = []
-        for i, text in enumerate(texts_list):
-            if text and text.strip():
-                pending.append(i)
-            else:
-                p_zd[i, other_column] = 1.0
-
-        failed = 0
-        batches = self._batches(pending)
-        for batch_number, batch in enumerate(batches, start=1):
-            missing = batch
-            # Un intento con el lote y otro sólo con los que faltaron.
-            for _attempt in range(2):
-                assigned = self._assign([texts_list[i] for i in missing])
-                for position, column in assigned.items():
-                    p_zd[missing[position], column] = 1.0
-                missing = [doc for pos, doc in enumerate(missing) if pos not in assigned]
-                if not missing:
-                    break
-            for doc in missing:
-                p_zd[doc, other_column] = 1.0
-            failed += len(missing)
-
-            self._log.info(
-                "llm_assign_progress",
-                batch=batch_number,
-                total_batches=len(batches),
-                failed=failed,
-                secs=self._log.segundos,
-            )
-
-        if failed:
-            self._log.warning(
-                "llm_assign_failed_docs",
-                detail=f"Sin respuesta válida del LLM: van a '{OTHER_TOPIC_NAME}'.",
-                failed=failed,
-                total_docs=len(texts_list),
-            )
-        self._log.info(
-            "llm_transform_done",
-            total_docs=len(texts_list),
-            other=int(p_zd[:, other_column].sum()),
-            failed=failed,
-            secs=self._log.segundos,
-        )
-        return p_zd
+        return self.estrategia.transform(self, texts_list, **kwargs)
 
     def get_topics(self, top_n: int = 10) -> list[dict[str, Any]]:
         """Tópicos finales más "Otros", en el mismo orden que las columnas de
@@ -646,8 +442,9 @@ class LLMTopicModel(BaseTopicModel):
     # ------------------------------------------------------------------
 
     def save(self, path: str | Path) -> None:
-        """Guarda la configuración y los tópicos aprendidos. No guarda el LLM:
-        se vuelve a cargar en el primer pedido después de `load`.
+        """Guarda la configuración, los tópicos aprendidos y el estado de la
+        estrategia. No guarda el LLM: se vuelve a cargar en el primer pedido
+        después de `load`.
 
         Raises:
             RuntimeError: Si el modelo no ha sido entrenado.
@@ -658,7 +455,7 @@ class LLMTopicModel(BaseTopicModel):
         state = {
             "config": self._config(),
             "topics_": self.topics_,
-            "candidates_": self.candidates_,
+            "estado_": self.estado_,
         }
         with open(path, "wb") as f:
             pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -680,6 +477,6 @@ class LLMTopicModel(BaseTopicModel):
             state = pickle.load(f)  # noqa: S301
         instance = cls(**state["config"], log=log, carga=carga)
         instance.topics_ = state["topics_"]
-        instance.candidates_ = state["candidates_"]
+        instance.estado_ = state["estado_"]
         instance._log.info("llm_model_loaded", path=str(path))
         return instance

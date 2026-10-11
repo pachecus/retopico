@@ -55,6 +55,52 @@ fases:
 | `consolidacion` | `{candidatos}`, `{k}` | Los candidatos con en cuántos lotes aparecieron (`- nombre (3): descripción`) y el máximo de tópicos finales. |
 | `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Los tópicos finales numerados desde 1, el nombre del tópico de descarte (`Otros`, que es el 0) y los mensajes numerados. |
 
+### Variables de cada consigna (estrategia `una_pasada`)
+
+Descubre y asigna en el mismo pedido, sobre todo el corpus, sin consolidar.
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `descubrir_y_asignar` | `{topicos}`, `{mensajes}`, `{k}` | Los tópicos encontrados hasta ese lote, numerados desde 1; los mensajes numerados, y el máximo sugerido de tópicos (no se recorta: si el LLM propone más, quedan todos). |
+| `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Igual que en `topicgpt`: se usa para inferir sobre datos nuevos. |
+
+### Variables de cada consigna (estrategia `etiquetar_y_agrupar`)
+
+Le pone un título libre a cada mensaje y después agrupa los títulos en como
+máximo K tópicos.
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `etiquetado` | `{mensajes}` | Los mensajes numerados. Devuelve `{"<n°>": "<título corto>"}`. |
+| `agrupacion` | `{etiquetas}`, `{k}` | Los títulos distintos con cuántos mensajes tiene cada uno (`- título (3)`, los 300 más frecuentes) y el máximo de tópicos. Cada tópico devuelto lleva `"etiquetas": [...]` con los títulos que agrupa, escritos igual. |
+| `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Igual que en `topicgpt`: para los mensajes cuyo título no quedó en ningún tópico, y para inferir. |
+
+### Variables de cada consigna (estrategia `lista_fija`)
+
+No descubre: clasifica contra una lista escrita en el prompt.
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `temas` | (ninguna) | La consigna **es** la lista: un tema por línea, `Nombre: descripción` (o sólo `Nombre`; se aceptan viñetas). No se le manda al LLM. |
+| `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Igual que en `topicgpt`. |
+
+### Variables de cada consigna (estrategia `topicgpt_con_refinamiento`)
+
+Las fases de `topicgpt`, más:
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `refinamiento` | `{temas}`, `{otros_ejemplos}`, `{k}` | Cada tópico con cuántos mensajes quedaron en él (`- nombre (12 mensajes): descripción`), hasta 30 mensajes de "Otros" numerados y el máximo de tópicos. Cada tópico devuelto lleva `"reemplaza": [...]` con los tópicos anteriores que absorbe. |
+
+### Variables de cada consigna (estrategia `agrupar_y_nombrar`)
+
+Los grupos salen de los embeddings (KMeans); el LLM sólo los nombra. La
+instancia necesita `embeddings`.
+
+| Fase | Variables obligatorias | Qué se pone |
+|---|---|---|
+| `nombrar` | `{mensajes}` | Los mensajes más cercanos al centro de un grupo. Devuelve `{"name", "description", "keywords"}` para ese grupo. |
+
 Solo se reemplazan esas variables: un JSON de ejemplo dentro de la consigna se
 escribe tal cual, sin escapar llaves.
 
@@ -65,6 +111,10 @@ El modelo lee la respuesta como JSON, con este formato:
 - **descubrimiento** y **consolidacion**: `{"topics": [{"name": ..., "description": ...}]}`.
   La consolidación además lleva `"keywords": [...]` en cada tópico.
 - **asignacion**: `{"<n° de mensaje>": <n° de tópico>}`, con `0` para "Otros".
+- **descubrir_y_asignar**: `{"topics": [{"name", "description", "keywords"}],
+  "asignaciones": {"<n° de mensaje>": "<nombre del tópico>"}}`. La asignación
+  también puede ser el número del tópico en la lista mostrada (`0` para
+  "Otros"). Un nombre que no está en ninguna lista se toma como un tópico nuevo.
 
 Si una consigna pide otra forma, el modelo no la entiende y todo termina en
 "Otros".

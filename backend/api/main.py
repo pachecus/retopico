@@ -661,9 +661,13 @@ def crear_prompt(payload: PromptCreate):
 @app.get("/prompt-variables")
 def variables_de_prompt():
     """Las estrategias, con sus fases en orden y las variables que tiene que tener
-    la consigna de cada una. Viajan desde acá para que el frontend no repita la
-    lista."""
-    return {"estrategias": prompts_llm.ESTRATEGIAS}
+    la consigna de cada una, más cómo se explica cada estrategia y cada fase.
+    Viajan desde acá para que el frontend no repita la lista."""
+    return {
+        "estrategias": prompts_llm.ESTRATEGIAS,
+        "explicaciones": prompts_llm.EXPLICACIONES,
+        "fases": prompts_llm.FASES_INFO,
+    }
 
 
 @app.get("/prompts/{id_prompt}/yaml")

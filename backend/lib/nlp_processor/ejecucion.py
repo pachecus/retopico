@@ -18,7 +18,9 @@ Convenciones que esperan las clases de modelo, además de `BaseTopicModel`:
 - `save(ruta)` y el método de clase `load(ruta, log=None)` serializan y restauran
   el modelo entrenado.
 - Opcionales: `REQUIERE_EMBEDDINGS = True` si `fit`/`transform` necesitan
-  `embeddings=`; `ACEPTA_CONFIG_CARGA = True` si el constructor y `load` aceptan
+  `embeddings=` (o el método de clase `requiere_embeddings(hiperparametros)`,
+  si depende de cómo está configurada la instancia, como en el modelo LLM);
+  `ACEPTA_CONFIG_CARGA = True` si el constructor y `load` aceptan
   `carga=` (un `ConfigCarga`: en qué dispositivo y con qué precisión cargar un
   modelo de HuggingFace); y `EXTENSION_ARTEFACTO` (por defecto `".pkl"`; `""` si
   el modelo se guarda en un directorio).
@@ -264,7 +266,10 @@ def ejecutar_modelo(
 
     # Todo lo que puede fallar por configuración se chequea antes de calcular los
     # embeddings: el error tiene que aparecer al arrancar, no después de horas.
-    requiere_embeddings = getattr(clase, "REQUIERE_EMBEDDINGS", False)
+    if callable(getattr(clase, "requiere_embeddings", None)):
+        requiere_embeddings = clase.requiere_embeddings(hiperparametros)
+    else:
+        requiere_embeddings = getattr(clase, "REQUIERE_EMBEDDINGS", False)
     if requiere_embeddings:
         if config.embeddings is None:
             raise ValueError(
