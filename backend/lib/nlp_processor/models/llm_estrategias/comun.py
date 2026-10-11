@@ -135,6 +135,41 @@ def copied_example(data: Any, examples: list[tuple[str, str]]) -> bool:
     return False
 
 
+def matrix_from_keys(modelo: LLMTopicModel, keys: list[str | None]) -> NDArray[np.floating]:
+    """Matriz one-hot a partir del tópico de cada texto, dado por la clave de su
+    nombre (en minúsculas); None, o una clave que ya no está, va a "Otros"."""
+    columns = {t["name"].casefold(): i for i, t in enumerate(modelo.topics_)}
+    other_column = len(modelo.topics_)
+    p_zd = np.zeros((len(keys), other_column + 1))
+    for i, key in enumerate(keys):
+        p_zd[i, columns.get(key, other_column) if key is not None else other_column] = 1.0
+    return p_zd
+
+
+def keys_from_matrix(modelo: LLMTopicModel, p_zd: NDArray[np.floating]) -> list[str | None]:
+    """La inversa de `matrix_from_keys`: la clave del tópico de cada fila, o
+    None si es "Otros"."""
+    keys = [t["name"].casefold() for t in modelo.topics_]
+    return [keys[c] if c < len(keys) else None for c in p_zd.argmax(axis=1)]
+
+
+def reuse_fit(modelo: LLMTopicModel, cache: tuple | None, textos: list[str]) -> NDArray[np.floating] | None:
+    """Si `textos` son los mismos del último `fit` (el `transform` que lo sigue
+    en un entrenamiento), la matriz de las asignaciones de ese fit; si no, None.
+    `cache` es ``(textos, claves)``, lo que guarda la estrategia al entrenar."""
+    if cache is None or cache[0] != tuple(textos):
+        return None
+    p_zd = matrix_from_keys(modelo, cache[1])
+    modelo._log.info(
+        "llm_transform_done",
+        total_docs=len(textos),
+        other=int(p_zd[:, -1].sum()),
+        reused_from_fit=True,
+        secs=modelo._log.segundos,
+    )
+    return p_zd
+
+
 def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -> NDArray[np.floating]:
     """Asigna cada texto a un tópico de `modelo.topics_` o a "Otros", en lotes
     de `modelo.lote_asignacion` con la consigna de `fase`.
