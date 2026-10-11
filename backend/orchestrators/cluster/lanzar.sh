@@ -51,21 +51,12 @@ elif [[ ! -f "${TEXTOS}" ]]; then
     fail "el preprocesamiento ya estaba hecho, así que hace falta ${TEXTOS}. Subí el CSV de textos."
 fi
 
-# El modelo LLM descarga su modelo de HuggingFace, y los nodos corren sin red
-# (HF_HUB_OFFLINE=1 en modelo.sbatch): tiene que estar en el caché antes de
-# lanzar, o el job espera en la cola para fallar al arrancar.
-if [[ ${MODELA} -eq 1 && "$(de_modelo nombre | tr '[:upper:]' '[:lower:]')" == "llm" ]]; then
-    LLM="$(awk '/^modelo:/ { m = 1; next } /^[^ ]/ { m = 0 }
-        m && /^  params:/ { p = 1; next } m && p && /^  [^ ]/ { p = 0 }
-        m && p && index($0, "    model: ") == 1 { print substr($0, 12); exit }' "${CONFIG}" | tr -d "'\"")"
-    [[ -n "${LLM}" ]] || fail "la configuración es del modelo LLM pero no dice qué modelo usar ('model' en los parámetros de la instancia)."
-    CACHE_LLM="${PROYECTO}/hf_cache/hub/models--${LLM//\//--}/snapshots"
-    if [[ -z "$(ls -A "${CACHE_LLM}" 2>/dev/null)" ]]; then
-        fail "el modelo ${LLM} no está bajado en ${PROYECTO}/hf_cache, y los nodos no tienen red. Bajalo una vez desde el login (si es gated, como Gemma o Llama, antes: export HF_TOKEN=<tu token>):
-  HF_HOME=${PROYECTO}/hf_cache singularity exec ${PROYECTO}/python311.sif \\
-    ${REPO_DIR}/backend/orchestrators/modeling_standalone/.venv/bin/python3 \\
-    -c \"from huggingface_hub import snapshot_download; snapshot_download('${LLM}')\""
-    fi
+# Los nodos corren sin red (HF_HUB_OFFLINE=1 en modelo.sbatch): los modelos de
+# HuggingFace de la corrida (el LLM, el de embeddings) tienen que estar en el
+# caché antes de lanzar, o el job espera en la cola para fallar al arrancar.
+if [[ ${MODELA} -eq 1 ]]; then
+    bash "${SCRIPT_DIR}/preparar_modelos.sh" --verificar "${ID}" \
+        || fail "faltan esos modelos en ${PROYECTO}/hf_cache, y los nodos no tienen red. Para dejarlos: bash ${SCRIPT_DIR}/preparar_modelos.sh ${ID}"
 fi
 
 MODELO_ENTRENADO=""

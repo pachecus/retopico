@@ -20,6 +20,7 @@ PUERTO_SCP = 10022
 REMOTO_INPUT = "proyect/input/"
 REMOTO_OUTPUT = "proyect/output/"
 LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh"
+PREPARAR_MODELOS = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh"
 
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
@@ -138,6 +139,21 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             f"El que entrenó la tarea #{entrenamiento} en tu PC. Te pide la contraseña.",
         ))
 
+    preparar_modelos = []
+    if es_modelo:
+        preparar_modelos.append(Paso(
+            "Dejá los modelos de HuggingFace en el cluster", EN_CLUSTER,
+            f"bash {PREPARAR_MODELOS} {id_r}",
+            nota=(
+                "Los nodos del cluster no tienen internet: revisa que los modelos que usa "
+                "la tarea (el LLM, el de embeddings) estén en el caché y baja los que "
+                "falten. Si ya están, o la tarea no usa ninguno, no hace nada. Los que "
+                "piden aceptar una licencia (Gemma, Llama) necesitan antes "
+                "`export HF_TOKEN=<tu token>`. Si el cluster no puede bajar alguno, el "
+                "mismo comando te da los pasos para llevarlo desde tu PC."
+            ),
+        ))
+
     return [
         Paso(
             "Bajá los archivos de la tarea",
@@ -171,6 +187,7 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
                 "`echo $NOTIFICAR_A` muestra tu correo."
             ),
         ),
+        *preparar_modelos,
         Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
             nota=(

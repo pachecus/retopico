@@ -14,7 +14,8 @@ lanzar.sh 26
 
 | Archivo | Qué hace |
 |---|---|
-| `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Es lo único que se corre a mano. |
+| `preparar_modelos.sh <ID>` | Deja en el caché los modelos de HuggingFace de la corrida. Se corre a mano, antes de lanzar. |
+| `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Se corre a mano. |
 | `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
 | `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
 | `correo.sh` | Los correos de inicio y fin que mandan los dos ejecutores. No se corre: lo cargan sus `run.sh`. |
@@ -33,8 +34,10 @@ final, dónde subir los resultados. Los pasos son:
 1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
    configuración (`run_<ID>_config.yaml`).
 2. Se suben a `~/proyect/input/` del cluster.
-3. En el login del cluster:
+3. En el login del cluster, si la tarea corre un modelo, se dejan sus modelos de
+   HuggingFace en el caché (ver "Los modelos de HuggingFace") y se lanza:
    ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh <ID>
    bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh <ID>
    ```
 4. Cuando terminan los jobs, se bajan los resultados de `~/proyect/output/` y se
@@ -145,18 +148,29 @@ Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
 [modeling_standalone](../modeling_standalone/README.md). Los `.sbatch` dan todo
 eso por hecho.
 
-### El modelo LLM
+### Los modelos de HuggingFace
 
-Los nodos corren sin red (`HF_HUB_OFFLINE=1`), así que el modelo de HuggingFace
-que usa una instancia LLM tiene que estar bajado en `hf_cache/` antes de lanzar.
-Con BERTopic alcanza con bajar una vez el modelo de embeddings, pero con el LLM
-cada modelo nuevo que se prueba se baja aparte. `lanzar.sh` lo revisa: si falta,
-no manda nada y muestra el comando exacto para bajarlo desde el login. Los modelos
-gated (Gemma, Llama) necesitan antes `export HF_TOKEN=<tu token>`, de una cuenta
-que haya aceptado la licencia.
+Los nodos corren sin red (`HF_HUB_OFFLINE=1`), así que los modelos que usa una
+corrida (el LLM, el de embeddings de BERTopic) tienen que estar en `hf_cache/`
+antes de lanzar. `preparar_modelos.sh <ID>` lee cuáles son de la configuración,
+dice cuáles ya están y baja los que faltan; con BERTopic hace falta una sola vez,
+pero cada LLM nuevo que se prueba se baja aparte. `lanzar.sh` corre la misma
+revisión y no manda nada si falta alguno.
 
-El prompt no hace falta subirlo: el YAML que exporta la API lo trae completo en
-los parámetros de la instancia, porque el catálogo de prompts no está en el repo.
+Se corre en el login, que tiene red pero no `singularity` ni un Python que sirva
+para `huggingface_hub`: por eso baja con `curl` y arma a mano el caché (`refs/main`
+con la versión y `snapshots/<versión>/` con los archivos), que es lo que
+`transformers` resuelve sin red. Saltea los formatos que acá no se usan (ONNX,
+TensorFlow) y retoma una bajada cortada.
+
+- **Modelos con licencia** (Gemma, Llama): antes, `export HF_TOKEN=<tu token>`, de
+  una cuenta que la haya aceptado en la página del modelo.
+- **Si el login no llega al Hub**, el script muestra los comandos para bajarlo en
+  tu PC, subirlo con `scp` y dejarlo en el caché con `--instalar`.
+
+El prompt del modelo LLM no hace falta subirlo: el YAML que exporta la API lo
+trae completo en los parámetros de la instancia, porque el catálogo de prompts no
+está en el repo.
 
 ## Relanzar
 
