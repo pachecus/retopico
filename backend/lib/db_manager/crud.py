@@ -3790,8 +3790,39 @@ def _iso(moment: datetime | None) -> str | None:
 
 # --- Lectura: la ficha de un run propio ---
 
+def run_sources(session: Session, run: Run) -> list[dict] | None:
+    """Las fuentes de un run con nombres: por cada red, qué foros entraron y
+    cuántos tiene. None si el run no filtra por foro (entraron todos).
+
+    `[{"name_sm", "forums": [name_f, ...], "total"}, ...]`, con todas las redes
+    que tienen foros, también las que quedaron afuera enteras: que una red no
+    entró es parte de lo que hay que poder leer.
+
+    Va en la ficha porque `params_r["foros"]` son `id_f`, que en la base de
+    quien la importa no significan nada.
+    """
+    foros = run_forum_filter(run)["foros"]
+    if foros is None:
+        return None
+    incluidos = set(foros)
+    filas = (
+        session.query(SocialMedia.id_sm, SocialMedia.name_sm, Forum.id_f, Forum.name_f)
+        .join(Forum, Forum.id_sm == SocialMedia.id_sm)
+        .order_by(SocialMedia.name_sm, Forum.name_f)
+        .all()
+    )
+    redes: dict[int, dict] = {}
+    for id_sm, name_sm, id_f, name_f in filas:
+        red = redes.setdefault(id_sm, {"name_sm": name_sm, "forums": [], "total": 0})
+        red["total"] += 1
+        if id_f in incluidos:
+            red["forums"].append(name_f)
+    return list(redes.values())
+
+
 def _run_setup(session: Session, run: Run) -> dict:
-    """Con qué se corrió un run: sus datos, su snapshot y su pipeline."""
+    """Con qué se corrió un run: sus datos, sus fuentes, su snapshot y su
+    pipeline."""
     snapshot = run.snapshot_1
     pipeline, steps = obtener_pipeline_con_pasos(session, run.id_pp)
     return {
@@ -3803,6 +3834,8 @@ def _run_setup(session: Session, run: Run) -> dict:
             "topic_qtty_r": run.topic_qtty_r,
             "params_r": run.params_r,
         },
+        # None: no se filtró por foro.
+        "sources": run_sources(session, run),
         # None: el run corrió contra todo lo que había en la base.
         "snapshot": snapshot and {
             "name_ss": snapshot.name_ss,
