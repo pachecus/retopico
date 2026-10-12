@@ -34,6 +34,7 @@ from components.language import (
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
+from components.sources import cargar_redes, selector_fuentes
 from components.tasks import prefill_task, render_progress
 from components.ui import CSS_COMUN, badge_estado, render_log
 
@@ -427,6 +428,10 @@ with tab_nueva:
         )
     aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
 
+    # Las fuentes son scope igual que el idioma. None = no se descartó nada.
+    included_forums = selector_fuentes(cargar_redes(), "nueva_tarea")
+    no_sources = included_forums is not None and not included_forums
+
     # Se arma una sola vez: lo usan el conteo y `params_r`, y con dos copias el
     # número de acá podría dejar de describir al run que se encola.
     language_filters = params_de_probabilidad(prob_range)
@@ -435,6 +440,12 @@ with tab_nueva:
 
     if f_inicio and f_fin and f_inicio > f_fin:
         st.error("'Desde' no puede ser posterior a 'Hasta'.")
+    elif no_sources:
+        st.warning(
+            "No hay ninguna fuente incluida: la tarea no tendría mensajes. "
+            "Incluí al menos un foro.",
+            icon="⚠️",
+        )
     else:
         query_params = {
             k: v for k, v in {
@@ -442,10 +453,11 @@ with tab_nueva:
                 "fecha_fin": f_fin.isoformat() if f_fin else None,
                 "id_ss": id_ss,
                 **language_filters,
+                "foros": included_forums,
             }.items()
             if v is not None
         }
-        # `doseq`: `idiomas` es una lista y la API la espera repetida
+        # `doseq`: `idiomas` y `foros` son listas y la API las espera repetidas
         # (`?idiomas=es&idiomas=pt`).
         conteo, err = fetch(f"/mensajes/conteo?{urlencode(query_params, doseq=True)}")
         if err:
@@ -457,6 +469,8 @@ with tab_nueva:
                 filtros.append("dentro de ese rango de fechas")
             if language_filters:
                 filtros.append("con ese filtro de idioma")
+            if included_forums is not None:
+                filtros.append("de las fuentes incluidas")
             detalle = " y ".join(filtros) if filtros else "(sin filtros)"
             st.caption(f"📊 **{conteo['cantidad']:,}** mensajes {alcance} {detalle}.")
 
@@ -538,6 +552,8 @@ with tab_nueva:
             st.error("El nombre de la tarea es obligatorio.")
         elif f_inicio and f_fin and f_inicio > f_fin:
             st.error("'Desde' no puede ser posterior a 'Hasta'.")
+        elif no_sources:
+            st.error("Incluí al menos un foro: sin fuentes la tarea no tendría mensajes.")
         else:
             params_r = {}
             if f_inicio:
@@ -545,6 +561,8 @@ with tab_nueva:
             if f_fin:
                 params_r["fecha_fin"] = f_fin.isoformat()
             params_r.update(language_filters)
+            if included_forums is not None:
+                params_r["foros"] = included_forums
 
             payload = {
                 "id_pp": int(id_pp),
