@@ -124,8 +124,8 @@ Cada ejemplo alarga todos los pedidos de su fase, y en CPU eso es tiempo.
 
 Conviene que los ejemplos no se parezcan a los datos reales (otros temas, otra
 cantidad de mensajes). Un modelo chico a veces copia la respuesta de un ejemplo,
-tal cual o completando el resto del lote con "Otros": esa respuesta se descarta y
-queda en el log como `llm_invalid_response`.
+tal cual o completando el resto del lote con "Otros". Cuando la respuesta se ve
+así, se vuelve a pedir sin ejemplos y queda en el log como `llm_copied_example`.
 
 ## Inmutables
 
