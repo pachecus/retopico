@@ -68,6 +68,10 @@ class ErrorGeminiAPI(Exception):
     """Excepción específica para errores al comunicarse o parsear respuestas de Gemini."""
 
 
+class ErrorRespuestaVaciaGemini(ErrorGeminiAPI):
+    """Excepción cuando Gemini no devuelve texto (bloqueo de filtros de seguridad o límite de tokens)."""
+
+
 @lru_cache(maxsize=4)
 def _obtener_cliente_gemini(api_key: str | None = None, retries: int = 5) -> Any:
     """Crea y cachea una instancia de `genai.Client` de la librería `google-genai`.
@@ -154,10 +158,22 @@ def generar_json_gemini(
 
     from google.genai import types
 
+    safety_settings = [
+        types.SafetySetting(category=cat, threshold=types.HarmBlockThreshold.BLOCK_NONE)
+        for cat in [
+            types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+            types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+            types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+            types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+            types.HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY,
+        ]
+    ]
+
     config_kwargs: dict[str, Any] = {
         "temperature": temperature,
         "max_output_tokens": max_output_tokens,
         "response_mime_type": "application/json",
+        "safety_settings": safety_settings,
     }
 
     config = types.GenerateContentConfig(**config_kwargs)
@@ -179,14 +195,21 @@ def generar_json_gemini(
         if response.candidates:
             finish_reason = getattr(response.candidates[0], "finish_reason", None)
 
+        block_reason = None
+        prompt_feedback = getattr(response, "prompt_feedback", None)
+        if prompt_feedback:
+            block_reason = getattr(prompt_feedback, "block_reason", None)
+
         logger.error(
             "gemini_empty_response",
             model=model_id,
             finish_reason=str(finish_reason),
+            block_reason=str(block_reason),
         )
-        raise ErrorGeminiAPI(
+        raise ErrorRespuestaVaciaGemini(
             f"Gemini ('{model_id}') no devolvió texto. "
-            f"Causa de finalización (finish_reason): {finish_reason}. "
+            f"Causa de finalización (finish_reason): {finish_reason}, "
+            f"bloqueo de prompt (block_reason): {block_reason}. "
             "Es posible que los filtros de seguridad hayan bloqueado el contenido "
             "o que se haya excedido el límite de tokens."
         )
@@ -490,6 +513,12 @@ class GeminiTopicModel(BaseTopicModel):
                     )
                 intento += 1
 
+        if isinstance(ultimo_error, ErrorRespuestaVaciaGemini):
+            raise ErrorRespuestaVaciaGemini(
+                f"Falló la ejecución de Gemini en '{contexto}' tras {self.retries} intentos (respuesta vacía o bloqueada). "
+                f"Último error registrado: {ultimo_error}"
+            ) from ultimo_error
+
         raise ErrorGeminiAPI(
             f"Falló la ejecución de Gemini en '{contexto}' tras {self.retries} intentos. "
             f"Último error registrado: {ultimo_error}"
@@ -579,10 +608,25 @@ class GeminiTopicModel(BaseTopicModel):
             top_candidatos = [nombre for nombre, _ in contador.most_common()]
             prompt = self._armar_prompt_descubrimiento(lote_textos, top_candidatos)
 
-            respuesta = self._ejecutar_con_reintentos(
-                prompt,
-                contexto=f"descubrimiento_lote_{lote_idx + 1}",
-            )
+            try:
+                respuesta = self._ejecutar_con_reintentos(
+                    prompt,
+                    contexto=f"descubrimiento_lote_{lote_idx + 1}",
+                )
+            except ErrorRespuestaVaciaGemini as e:
+                self._log.warning(
+                    "gemini_descubrimiento_lote_vacio_omitido",
+                    lote=lote_idx + 1,
+                    total_lotes=total_lotes,
+                    mensajes_en_lote=len(lote_textos),
+                    error=str(e),
+                    mensaje=(
+                        f"El lote {lote_idx + 1} de descubrimiento devolvió una respuesta vacía tras {self.retries} reintentos "
+                        f"(posible bloqueo de filtros de seguridad o límite de tokens). "
+                        f"Omitiendo este lote de muestra y continuando con los siguientes..."
+                    ),
+                )
+                continue
 
             if isinstance(respuesta, dict):
                 for val in respuesta.values():
@@ -907,25 +951,41 @@ class GeminiTopicModel(BaseTopicModel):
                 'Ejemplo de respuesta:\n{"1": 1, "2": 0, "3": 2}'
             )
 
-            resp = self._ejecutar_con_reintentos(
-                prompt,
-                contexto=f"clasificacion_lote_{lote_idx + 1}",
-            )
-
-            if not isinstance(resp, dict):
-                raise ErrorGeminiAPI(
-                    f"Gemini no devolvió un objeto JSON clave-valor en la clasificación del lote {lote_idx + 1}: {resp}"
+            try:
+                resp = self._ejecutar_con_reintentos(
+                    prompt,
+                    contexto=f"clasificacion_lote_{lote_idx + 1}",
                 )
 
-            for i in range(1, len(lote_textos) + 1):
-                val = resp.get(str(i))
-                try:
-                    t_id = int(val)
-                    if t_id not in valid_topic_ids:
+                if not isinstance(resp, dict):
+                    raise ErrorGeminiAPI(
+                        f"Gemini no devolvió un objeto JSON clave-valor en la clasificación del lote {lote_idx + 1}: {resp}"
+                    )
+
+                for i in range(1, len(lote_textos) + 1):
+                    val = resp.get(str(i))
+                    try:
+                        t_id = int(val)
+                        if t_id not in valid_topic_ids:
+                            t_id = 0
+                    except (TypeError, ValueError):
                         t_id = 0
-                except (TypeError, ValueError):
-                    t_id = 0
-                asignaciones.append(t_id)
+                    asignaciones.append(t_id)
+
+            except ErrorRespuestaVaciaGemini as e:
+                self._log.warning(
+                    "gemini_transform_lote_vacio_fallback",
+                    lote=lote_idx + 1,
+                    total_lotes=total_lotes,
+                    mensajes_en_lote=len(lote_textos),
+                    error=str(e),
+                    mensaje=(
+                        f"El lote {lote_idx + 1} ({len(lote_textos)} mensajes) devolvió una respuesta vacía tras {self.retries} reintentos "
+                        f"(posible bloqueo de filtros de seguridad o límite de tokens). "
+                        f"Asignando todos sus mensajes al tópico 0 (Otros) y continuando con el resto del corpus..."
+                    ),
+                )
+                asignaciones.extend([0] * len(lote_textos))
 
             self._log.info(
                 "gemini_transform_progreso",
