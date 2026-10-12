@@ -120,10 +120,9 @@ def _obtener_cliente_gemini(api_key: str | None = None, retries: int = 5) -> Any
 def generar_json_gemini(
     prompt: str,
     *,
-    model_id: str = "gemini-3.8-flash",
+    model_id: str = "gemini-flash-lite-latest",
     temperature: float = 0.0,
     max_output_tokens: int = 4096,
-    disable_thinking: bool = True,
     retries: int = 5,
     api_key: str | None = None,
     log: JobLog | _SinLog | None = None,
@@ -131,16 +130,14 @@ def generar_json_gemini(
     """Envía un prompt a la API de Gemini y retorna la respuesta parseada como JSON.
 
     Esta función garantiza que la respuesta sea un objeto nativo de Python (dict o list).
-    Configura el SDK para forzar el tipo MIME `application/json` y desactiva el thinking
-    para evitar tokens desperdiciados o respuestas vacías.
+    Configura el SDK para forzar el tipo MIME `application/json` con filtros de seguridad
+    permisivos para evitar censura injustificada en corpus de redes sociales.
 
     Args:
         prompt: Texto con las instrucciones y los datos (mensajes / tópicos).
-        model_id: Identificador del modelo en Google AI Studio (ej. 'gemini-3.8-flash').
+        model_id: Identificador del modelo en Google AI Studio (ej. 'gemini-flash-lite-latest').
         temperature: Nivel de estocasticidad (0.0 para respuestas deterministas).
         max_output_tokens: Límite de tokens de la respuesta de salida.
-        disable_thinking: Si es True, fija thinking_budget=0 para evitar demoras
-            y consumo innecesario de tokens en modelos 2.5 / 3.8.
         retries: Número de reintentos de red / cuota configurados en el cliente.
         api_key: Clave opcional; por defecto se toma de `GEMINI_API_KEY`.
         log: Instancia de logger para registrar métricas o advertencias.
