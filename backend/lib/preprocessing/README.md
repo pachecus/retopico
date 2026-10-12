@@ -58,12 +58,13 @@ implementación si sólo cambió la configuración.
 | Clave (`params_p.modulo`) | Qué hace | Parámetros |
 | --- | --- | --- |
 | `identity` | No transforma el texto. Sirve de plantilla y para probar el encadenado. | Ninguno. |
-| `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis y puntuación; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
-| `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"`, `"english.txt"` o `"spanish_redes.txt"` (ver abajo). |
+| `clean_noise` | Saca URLs, menciones, fechas/horas, dígitos, hashtags, emojis, puntuación y símbolos; opcionalmente pasa a minúsculas. | Ver detalle abajo. |
+| `normalize_repetitions` | Colapsa las letras estiradas ("noooo" -> "no") y, opcionalmente, unifica o saca las risas ("jajajaja", "xd"). No toca las etiquetas de `clean_noise` (tokens con `_`), los números ni los números romanos. | `risas`: `"unificar"` (todas pasan a `jaja`) \| `"borrar"` \| `null` (default, no las toca). |
+| `delete_stopwords` | Saca stopwords según una lista en `hardware/`. | `archivo` (obligatorio): `"spanish.txt"`, `"english.txt"`, `"spanish_redes.txt"` o `"spanish_muletillas.txt"` (ver abajo). |
 | `normalize_orthography` | Corrige ortografía palabra por palabra. | `libreria` (obligatorio): `"spellchecker"` o `"autocorrect"`. `idioma` (default `"es"`). `distancia` (sólo `"spellchecker"`, 1 o 2, default 2; con `"autocorrect"` se ignora): con 1 es unas 50 veces más rápido. No toca las etiquetas de `clean_noise` (tokens con `_`). |
 | `dictionary_filter` | Placeholder, todavía no implementado (se comporta como `identity`). | Ninguno por ahora. |
 | `lemmatize` | Lleva cada palabra a su forma de diccionario ("corriendo" -> "correr"). No toca las etiquetas de `clean_noise` (tokens con `_`). | `libreria` (obligatorio): `"simplemma"` (la única opción). `idioma` (default `"es"`). |
-| `expand_slang` | "Descomprime" jergas/abreviaturas a su forma estándar ("xq" -> "porque"), con el mismo mecanismo que `delete_stopwords` pero reemplazando en vez de sacando. | `archivo` (obligatorio): nombre de un CSV `jerga,expansion` en `hardware/` (por ahora `"jergas_es.csv"`). |
+| `expand_slang` | "Descomprime" jergas/abreviaturas a su forma estándar ("xq" -> "porque"), con el mismo mecanismo que `delete_stopwords` pero reemplazando en vez de sacando. | `archivo` (obligatorio): nombre de un CSV `jerga,expansion` en `hardware/`: `"jergas_es.csv"`, `"tildes_es.csv"` o `"jergas_lemas_es.csv"` (ver abajo). |
 
 > Los pasos de LLM (`llm_process`, `gemma_local`, `gemini_api`) y la
 > lematización con spaCy o stanza se sacaron del preprocesamiento. El LLM
@@ -81,7 +82,8 @@ implementación si sólo cambió la configuración.
 | `quitar_puntuacion` | bool | `true` | Saca signos de puntuación (incluye los propios del español: `¿ ¡ « » " '` etc.). |
 | `minusculas` | bool | `false` | Pasa todo el texto a minúsculas. |
 | `fecha_hora` | `"proteger"` \| `"etiquetar"` \| `"borrar"` \| `null` | `null` (no toca) | "proteger" la deja intacta (protegida de que `quitar_puntuacion` le rompa los separadores); "etiquetar" la reemplaza por `etq_fecha`/`etq_hora`; "borrar" la saca. Reconoce `20/09/2026`, `2026-09-20`, `20 de setiembre (de 2026)` (sólo con nombre de mes: "2 de ellos" no es fecha), `14:30`, `9 pm`, `20 hs`. |
-| `digitos` | `"proteger"` \| `"etiquetar"` \| `null` | `null` (no toca) | Igual que `fecha_hora` pero para números sueltos (los que no eran parte de una fecha/hora ya resuelta); "etiquetar" reemplaza por `etq_num`. No tiene "borrar". |
+| `digitos` | `"proteger"` \| `"etiquetar"` \| `"borrar"` \| `null` | `null` (no toca) | Igual que `fecha_hora` pero para números sueltos (los que no eran parte de una fecha/hora ya resuelta); "etiquetar" reemplaza por `etq_num` y "borrar" los saca (`covid19` -> `covid`). |
+| `quitar_simbolos` | bool | `false` | Saca todo lo que no sea letra, número ni espacio, por categoría de Unicode y no por lista: símbolos (`°`, `•`, `´`, `€`, `❯`) y caracteres invisibles (espacio de ancho cero, guion blando). Incluye toda la puntuación. Además decodifica las entidades HTML (`&amp;`, `&#x200B;`), que si no quedaban como palabras (`amp`, `x200B`). Apagada por default para que los pipelines ya corridos sigan dando lo mismo. |
 | `hashtags_libreria` | `"camelcase"` \| `"wordninja"` \| `null` | `null` (no segmenta) | Segmenta `#TodoEstaBien` en `Todo Esta Bien`. **Para español usar `"camelcase"`** (regex, sin librería). `"wordninja"` usa frecuencias del inglés y en español rompe las palabras (`#TodoEstaBien` -> "To doEs taBi en"). |
 | `emoji_accion` | `"borrar"` \| `"etiquetar"` | `"borrar"` | "etiquetar" reemplaza el emoji por su descripción en vez de sacarlo. |
 | `emoji_formato` | `"texto"` \| `"token"` | `"texto"` | Sólo con "etiquetar". "texto": palabras sueltas (`cara sonriendo`), para embeddings/LLM. "token": un único token (`emoji_cara_sonriendo`), para bolsa de palabras (LDA/BTM). |
@@ -132,6 +134,49 @@ palabras = sorted((variantes | {"etq_num", "mas", "querer"}) - {"seria", "expres
 open("spanish_redes.txt", "w", encoding="utf-8").write("\n".join(palabras) + "\n")
 ```
 
+### Listas para el ruido de redes
+
+Tres archivos más de `hardware/`, que usan los pipelines recomendados (ver
+más abajo). Son archivos nuevos y no ediciones de `jergas_es.csv` o
+`spanish_redes.txt`, por el mismo motivo que `spanish_redes.txt` es un archivo
+aparte: lo ya procesado con las listas viejas tiene que poder reproducirse.
+
+Salen del vocabulario que dejaron los pipelines anteriores (cada token con su
+cantidad de ocurrencias), medido el 2026-10-10 sobre 3,3 millones de mensajes
+del de bolsa de palabras y 1,1 millones del de embeddings.
+
+- **`spanish_muletillas.txt`** (stopwords, 38 palabras): saludos y cortesía
+  (`hola`, `gracias`, `saludos`, `favor`), voseo (`vos`, `sos`, `vas`,
+  `tenés`, `podés`, `querés`, con y sin tilde), muletillas (`tipo`, `claro`,
+  `capaz`, `che`, `dale`, `obvio`, `osea`) e interjecciones (`ay`, `uh`,
+  `uf`, `ta`). Aparecían en más del 1% de los mensajes sin decir nada del
+  tema. Va como un paso `delete_stopwords` más, después de
+  `spanish_redes.txt`. No tiene palabras de contenido aunque sean frecuentes
+  (`gobierno`, `país`), ni un filtro por largo: `fa` (Frente Amplio), `pc` o
+  `dt` son tokens cortos con significado.
+- **`tildes_es.csv`** (para `expand_slang`, 7.858 pares `pais,país`): repone
+  la tilde. En el pipeline de bolsa de palabras, `pais` y `país` eran dos
+  palabras distintas, y como ésas había 618.891 ocurrencias. Un par entra si
+  la forma con tilde es más frecuente que la sin tilde; si la forma sin tilde
+  existe como palabra para `simplemma` (`toco`, `papa`, `ira`), tiene que ser
+  al menos el doble, porque con menos evidencia puede ser la otra palabra.
+  Excepciones revisadas a mano: entra `futbol`; quedan afuera `termino`,
+  `mama`, `brasil` y `pregunto`. Va **antes** de `lemmatize` y de las
+  stopwords, para que esos pasos reciban la palabra bien escrita. No es un
+  corrector: `normalize_orthography` se probó para esto y rompe nombres
+  propios y jerga (`orsi` -> `ori`, `cosse` -> `coste`, `laburar` ->
+  `labrar`).
+- **`jergas_lemas_es.csv`** (para `expand_slang`, 160 filas): las jergas de
+  `jergas_es.csv` con la expansión ya lematizada, más tres lemas que
+  `simplemma` da mal (`salar` -> `salir`, por "sale"; `queda` -> `quedar`;
+  `gana` -> `ganar`). Va **después** de `lemmatize`: una forma que no está en
+  `jergas_es.csv` ("morfamos", "teles") pasa de largo por `expand_slang`, y
+  `lemmatize` la lleva justo a una que sí está ("morfar", "tele"). Es un
+  archivo aparte y no una segunda pasada de `jergas_es.csv` porque la misma
+  fila del catálogo no puede estar dos veces en un pipeline (la clave de
+  `pipeline_sequence` es `id_p` + `id_pp`), y porque a esa altura la
+  expansión ya no pasa por `lemmatize`.
+
 > **Nota sobre `normalize_orthography` con `autocorrect`:** para idiomas que
 > no trae embebidos, esta librería descarga el diccionario la primera vez
 > desde una URL externa (en la prueba local lo bajó de gateways de IPFS, y
@@ -162,7 +207,7 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 
 | Paso / opción | Librería (versión probada) | Archivo | Python 3.11 | Internet | Notas para el cluster |
 | --- | --- | --- | --- | --- | --- |
-| `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter` | librería estándar | — | ✅ | No | — |
+| `identity`, `delete_stopwords`, `expand_slang`, `dictionary_filter`, `normalize_repetitions` | librería estándar | — | ✅ | No | — |
 | `clean_noise` base, `hashtags_libreria: "camelcase"` | librería estándar | — | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "demoji"` | `demoji` 2.0.0 | `requirements.txt` | ✅ | No | — |
@@ -171,52 +216,68 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 | `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje. |
 | `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | `requirements.txt` | ✅ | No | — |
 
-## Pipelines validados en ClusterUY
+## Pipelines recomendados
 
 Tres pipelines, uno por **tipo de entrada** que necesitan los modelos de
 tópicos, en vez de uno por modelo: los modelos que leen lo mismo comparten
-pipeline. Los tres corrieron en ClusterUY con `processing_standalone` el
-2026-09-27 (runs 31, 32 y 33, sobre el mismo corpus de 5981 mensajes) y sus
-resultados ya están importados en la base.
+pipeline.
 
-| Pipeline | `id_pp` | Modelos | Pasos |
-| --- | --- | --- | --- |
-| 1. Bolsa de palabras | 22 | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) |
-| 2. Embeddings | 21 | BERTopic | `clean_noise` → `expand_slang` |
-| 3. LLM | 23 | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
+| Pipeline | Modelos | Pasos |
+| --- | --- | --- |
+| 1. Bolsa de palabras | LDA, BTM, GSDMM, ETM | `clean_noise` → `normalize_repetitions` → `expand_slang` (tildes) → `expand_slang` (jergas) → `lemmatize` → `clean_noise` (minúsculas) → `expand_slang` (jergas lematizadas) → `delete_stopwords` (es, en, redes, muletillas) |
+| 2. Embeddings | BERTopic | `clean_noise` → `normalize_repetitions` → `expand_slang` (tildes) → `expand_slang` (jergas) → `delete_stopwords` (es, en, redes, muletillas) |
+| 3. LLM | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
 
-Los `id_pp` son los de la base actual del proyecto; en otra base pueden ser
-otros.
+Los pipelines 1 y 2 son la **segunda versión**. La primera corrió en
+ClusterUY con `processing_standalone` el 2026-09-27 (runs 31, 32 y 33, sobre
+el mismo corpus de 5981 mensajes, con los `id_pp` 22, 21 y 23 de esa base) y
+es la que procesó lo que ya está en `message_versions`. La segunda se probó
+sobre una muestra de 10.863 mensajes (ver "Qué cambió respecto de la primera
+versión"); todavía no corrió en el cluster ni está en el catálogo: el SQL
+para darla de alta está en "Pasos de los pipelines recomendados".
 
 **Para correrlos en ClusterUY** (ver `orchestrators/processing_standalone/README.md`):
 
 - Cada bloque YAML de abajo sirve tal cual como `--config` de `run.sh` (la
   sección `run:` que agrega el export de la API es opcional: son metadatos).
 - **Los archivos de `hardware/` no viajan con `git pull`** (`.gitignore`
-  excluye esa carpeta): hay que subir a mano `jergas_es.csv`, `spanish.txt`,
-  `english.txt` y `spanish_redes.txt` (si se usa) al clon del cluster, por el
+  excluye esa carpeta): hay que subir a mano `jergas_es.csv`,
+  `tildes_es.csv`, `jergas_lemas_es.csv`, `spanish.txt`, `english.txt`,
+  `spanish_redes.txt` y `spanish_muletillas.txt` al clon del cluster, por el
   puerto 10022. Sin ellos, los
   pipelines 1 y 2 cortan en la prueba de arranque (código 4) con
   `FileNotFoundError`.
 - Ninguno necesita internet, GPU ni las dependencias de LLM: alcanza con el
   setup básico (`run.sh --setup`), 1 CPU y `--mem=2048`.
 - Como referencia de velocidad, el pipeline 3 procesó los 5981 mensajes en
-  0,7 s (~8900 mensajes/s).
+  0,7 s (~8900 mensajes/s). En el contenedor local, la segunda versión del
+  pipeline 1 procesa unos 770 mensajes/s y la del 2, unos 1650.
 
 ### 1. Bolsa de palabras: LDA, BTM, GSDMM, ETM
 
 Para modelos que cuentan palabras: lo que importa es que la misma idea se
 escriba siempre igual, aunque se pierda la oración.
 
-- `clean_noise` con la variante "bolsa de palabras": saca URLs, menciones y
-  puntuación, pasa a minúsculas, cambia fechas, horas y números por
-  etiquetas (`etq_fecha`, `etq_hora`, `etq_num`), separa hashtags por
-  mayúsculas y deja cada emoji como un único token (`emoji_cara_sonriendo`).
-- `expand_slang` va **antes** de sacar stopwords, para que `xq` pase a
-  `porque` y después se elimine como cualquier otra stopword.
+- `clean_noise` con la variante "bolsa de palabras": saca URLs, menciones,
+  puntuación, símbolos e invisibles (`quitar_simbolos`), fechas, horas,
+  números y emojis; pasa a minúsculas y separa los hashtags por mayúsculas.
+  Ya no deja etiquetas (`etq_fecha`, `etq_hora`, `emoji_...`): en la primera
+  versión, `emoji_corazón_rojo` era el token más frecuente de todo el corpus.
+- `normalize_repetitions` con `risas: borrar`, **antes** de las listas: así
+  `noooo` llega como `no` a las stopwords y `holaaa` como `hola`.
+- `expand_slang` con `tildes_es.csv` y después con `jergas_es.csv`, **antes**
+  de lematizar y de sacar stopwords: `pais` pasa a `país`, y `xq` a `porque`,
+  que después se elimina como cualquier otra stopword.
 - `lemmatize` va **antes** de `delete_stopwords`, para que también se
   eliminen las formas lematizadas (`fue` → `ser`).
-- Stopwords en español y en inglés: el corpus tiene fragmentos en inglés.
+- Un segundo `clean_noise` que sólo pasa a minúsculas: `simplemma` devuelve
+  algunos nombres propios con mayúscula (`uruguay` → `Uruguay`). Lleva
+  `quitar_urls`, `quitar_menciones` y `quitar_puntuacion` en `false` para no
+  tocar nada más.
+- `expand_slang` con `jergas_lemas_es.csv`, **después** de lematizar (ver
+  "Listas para el ruido de redes").
+- Stopwords en español y en inglés (el corpus tiene fragmentos en inglés),
+  las de redes y las muletillas.
 
 ```yaml
 pipeline:
@@ -226,52 +287,69 @@ pipeline:
     quitar_urls: true
     quitar_menciones: true
     quitar_puntuacion: true
+    quitar_simbolos: true
     minusculas: true
-    fecha_hora: etiquetar
-    digitos: etiquetar
+    fecha_hora: borrar
+    digitos: borrar
     hashtags_libreria: camelcase
-    emoji_accion: etiquetar
-    emoji_formato: token
+    emoji_accion: borrar
     emoji_libreria: emoji
+  - modulo: normalize_repetitions
+    risas: borrar
+  - modulo: expand_slang
+    archivo: tildes_es.csv
   - modulo: expand_slang
     archivo: jergas_es.csv
   - modulo: lemmatize
     libreria: simplemma
     idioma: es
+  - modulo: clean_noise
+    quitar_urls: false
+    quitar_menciones: false
+    quitar_puntuacion: false
+    minusculas: true
+  - modulo: expand_slang
+    archivo: jergas_lemas_es.csv
   - modulo: delete_stopwords
     archivo: spanish.txt
   - modulo: delete_stopwords
     archivo: english.txt
   - modulo: delete_stopwords
     archivo: spanish_redes.txt
+  - modulo: delete_stopwords
+    archivo: spanish_muletillas.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
 | --- | --- |
-| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `etq_fecha etq_hora jugar peñarol manya` |
+| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `jugar peñarol manya` |
 | `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilín correr cancha` |
+| `Noooo jajajaja 😂 en este pais morfamos re bien &#x200B; • 3 veces x dia` | `país comer día` |
 
-> Limitaciones conocidas de `simplemma`: algunos nombres propios vuelven con
-> mayúscula aunque el texto ya se haya pasado a minúsculas (`uruguay` →
-> `Uruguay`, que queda como una palabra distinta de `uruguay`), y hay
-> lematizaciones erróneas (`frío` → `freír`).
+> Limitaciones conocidas de `simplemma`: devuelve algunos nombres propios con
+> mayúscula (`uruguay` → `Uruguay`; lo resuelve el segundo `clean_noise`) y
+> tiene lemas equivocados (`sale` → `salar`); los más frecuentes se corrigen
+> en `jergas_lemas_es.csv`.
 
 ### 2. Embeddings: BERTopic
 
 Para modelos que leen oraciones con un modelo de embeddings: se saca el
-ruido, pero se deja el texto lo más natural posible.
+ruido, sin lematizar ni pasar a minúsculas.
 
-- `clean_noise` con la variante "embeddings": saca URLs, menciones y
-  puntuación, **no** pasa a minúsculas (los modelos de embeddings usan esa
-  señal), deja fechas y números como están y cambia cada emoji por su
-  descripción en español como texto (`cara llorando de risa`).
-- `expand_slang` para que el modelo de embeddings reciba palabras que
-  conoce (`xq` → `porque`).
-- **Sin** stopwords ni lematización: el modelo de embeddings necesita la
-  oración completa, y BERTopic saca las stopwords después, en su propio
-  vectorizador, sólo para armar la descripción de cada tópico.
+- `clean_noise` con la variante "embeddings": saca URLs, menciones,
+  puntuación, símbolos e invisibles (`quitar_simbolos`), fechas, horas,
+  números y emojis; **no** pasa a minúsculas (los modelos de embeddings usan
+  esa señal). En la primera versión cada emoji se cambiaba por su
+  descripción, y `cara`, `llorando`, `corazón` y `risa` quedaban entre las
+  palabras más frecuentes del corpus.
+- `normalize_repetitions` con `risas: borrar`.
+- `expand_slang` con `tildes_es.csv` y con `jergas_es.csv`, para que el
+  modelo de embeddings reciba palabras que conoce (`pais` → `país`, `xq` →
+  `porque`).
+- Stopwords en español, en inglés, las de redes y las muletillas, como el
+  pipeline de embeddings que está cargado en la base. **Sin** lematización.
 
 ```yaml
 pipeline:
@@ -281,24 +359,35 @@ pipeline:
     quitar_urls: true
     quitar_menciones: true
     quitar_puntuacion: true
-    fecha_hora: proteger
-    digitos: proteger
+    quitar_simbolos: true
+    fecha_hora: borrar
+    digitos: borrar
     hashtags_libreria: camelcase
-    emoji_accion: etiquetar
-    emoji_formato: texto
+    emoji_accion: borrar
     emoji_libreria: emoji
+  - modulo: normalize_repetitions
+    risas: borrar
+  - modulo: expand_slang
+    archivo: tildes_es.csv
   - modulo: expand_slang
     archivo: jergas_es.csv
   - modulo: delete_stopwords
+    archivo: spanish.txt
+  - modulo: delete_stopwords
+    archivo: english.txt
+  - modulo: delete_stopwords
     archivo: spanish_redes.txt
+  - modulo: delete_stopwords
+    archivo: spanish_muletillas.txt
 ```
 
 Ejemplo:
 
 | Entrada | Salida |
 | --- | --- |
-| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `El 20/09/2026 a las 14:30 juega Peñarol vamos todos Vamos Manya` |
-| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `los chiquilines estaban corriendo por las canchas también` |
+| `El 20/09/2026 a las 14:30 juega Peñarol, vamos todos! #VamosManya https://x.com/a` | `juega Peñarol Manya` |
+| `@steppenwolf los chiquilines estaban corriendo por las canchas tmb` | `chiquilines corriendo canchas` |
+| `Noooo jajajaja 😂 en este pais morfamos re bien &#x200B; • 3 veces x dia` | `país morfamos día` |
 
 > `jergas_es.csv` deja afuera a propósito las abreviaturas ambiguas (`pa`,
 > que también es la exclamación uruguaya, o `x`, que también es la red
@@ -317,6 +406,37 @@ pipeline:
   steps:
   - modulo: identity
 ```
+
+### Qué cambió respecto de la primera versión
+
+La primera versión de los pipelines 1 y 2 (los que ya procesaron lo que está
+en `message_versions`) dejaba pasar ruido que las listas no cubrían. La tabla
+compara las dos versiones sobre los mismos 10.863 mensajes (1 de cada 300),
+contando ocurrencias de cada tipo de token en la salida:
+
+| Tipo de token | Bolsa de palabras: antes | después | Embeddings: antes | después |
+| --- | --- | --- | --- | --- |
+| Emojis como token (`emoji_...`) | 3.849 | 0 | (como texto) | 0 |
+| Números | 1 | 1 | 4.534 | 1 |
+| Con mayúscula tras `lemmatize` | 1.614 | 0 | — | — |
+| Sin tilde, con la versión con tilde en el vocabulario | 1.902 | 299 | 4.803 | 1.880 |
+| Risas | 638 | 0 | 637 | 0 |
+| Letras repetidas | 327 | 3 | 337 | 3 |
+| Etiquetas (`etq_hora`, `etq_fecha`) | 196 | 0 | 0 | 0 |
+| Símbolos e invisibles | 190 | 0 | 173 | 0 |
+| Mensajes que quedan vacíos | 162 | 260 | 102 | 195 |
+| Tokens distintos | 18.133 | 16.726 | 34.652 | 32.287 |
+
+- Las letras repetidas que quedan son números romanos (`xviii`).
+- Quedan más mensajes vacíos porque había mensajes que eran sólo emojis o
+  risas.
+- En embeddings siguen quedando palabras sin tilde: sin lematizar, `paso` y
+  `pasó` son dos palabras válidas, y `tildes_es.csv` no las toca.
+- Borrar los dígitos parte los tokens que los llevan pegados (`ak47` → `ak`,
+  `covid19` → `covid`).
+- Lo que no se arregla acá, porque no es de preprocesamiento sino de qué
+  mensajes entran al corpus: los posts con formato fijo que resumen noticias
+  y los comentarios de un canal de gaming (5% de la muestra).
 
 ## Agregar un paso nuevo
 
@@ -474,6 +594,93 @@ VALUES (
 
 ```
 
+### Pasos de los pipelines recomendados
+
+Las filas que usa la segunda versión de los pipelines 1 y 2 (ver "Pipelines
+recomendados") y que todavía no están en el catálogo. Las de stopwords en
+español, inglés y redes y la de `jergas_es.csv` son las de arriba. Después de
+cargarlas, cada pipeline se arma desde el frontend con los pasos en el orden
+de su bloque YAML.
+
+```sql
+-- clean_noise: variante restrictiva para bolsa de palabras. Como la 2.0.0
+-- pero sin dejar etiquetas: borra fechas/horas, números y emojis, y saca
+-- símbolos e invisibles.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Limpieza de ruido (bolsa de palabras)',
+    CURRENT_TIMESTAMP,
+    'Saca URLs, menciones, puntuación, símbolos e invisibles, fechas/horas, números y emojis; pasa a minúsculas y separa hashtags por mayúsculas (#TodoEstaBien -> todo esta bien). No deja etiquetas. Pensada para LDA/BTM.',
+    '3.0.0',
+    '{"modulo": "clean_noise", "quitar_urls": true, "quitar_menciones": true, "quitar_puntuacion": true, "quitar_simbolos": true, "minusculas": true, "fecha_hora": "borrar", "digitos": "borrar", "hashtags_libreria": "camelcase", "emoji_accion": "borrar", "emoji_libreria": "emoji"}'
+);
+
+-- clean_noise: variante restrictiva para embeddings. Igual que la de bolsa
+-- de palabras pero sin pasar a minúsculas.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Limpieza de ruido (embeddings)',
+    CURRENT_TIMESTAMP,
+    'Saca URLs, menciones, puntuación, símbolos e invisibles, fechas/horas, números y emojis, y separa hashtags por mayúsculas. No pasa a minúsculas. Pensada para BERTopic.',
+    '3.0.0',
+    '{"modulo": "clean_noise", "quitar_urls": true, "quitar_menciones": true, "quitar_puntuacion": true, "quitar_simbolos": true, "fecha_hora": "borrar", "digitos": "borrar", "hashtags_libreria": "camelcase", "emoji_accion": "borrar", "emoji_libreria": "emoji"}'
+);
+
+-- clean_noise: sólo minúsculas, para después de lematizar.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Minúsculas (después de lematizar)',
+    CURRENT_TIMESTAMP,
+    'Sólo pasa a minúsculas, sin sacar nada: simplemma devuelve algunos nombres propios con mayúscula (uruguay -> Uruguay). Va después de la lematización.',
+    '1.0.0',
+    '{"modulo": "clean_noise", "quitar_urls": false, "quitar_menciones": false, "quitar_puntuacion": false, "minusculas": true}'
+);
+
+-- normalize_repetitions: letras estiradas y risas.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Normalización de repeticiones (sin risas)',
+    CURRENT_TIMESTAMP,
+    'Colapsa las letras repetidas 3 veces o más (noooo -> no, holaaa -> hola) y saca las risas (jajaja, jeje, xd). Va antes de las jergas y las stopwords.',
+    '1.0.0',
+    '{"modulo": "normalize_repetitions", "risas": "borrar"}'
+);
+
+-- expand_slang: repone tildes con hardware/tildes_es.csv. Va antes de
+-- lematizar y de sacar stopwords.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Corrección de tildes',
+    CURRENT_TIMESTAMP,
+    'Repone la tilde de las palabras que en el corpus aparecen sobre todo con ella (pais -> país, futbol -> fútbol), según hardware/tildes_es.csv.',
+    '1.0.0',
+    '{"modulo": "expand_slang", "archivo": "tildes_es.csv"}'
+);
+
+-- expand_slang: jergas que reaparecen al lematizar y lemas equivocados de
+-- simplemma, con hardware/jergas_lemas_es.csv. Va después de lematizar.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Expansión de jergas (después de lematizar)',
+    CURRENT_TIMESTAMP,
+    'Expande las jergas que la lematización vuelve a generar (morfamos -> morfar -> comer) y corrige lemas equivocados (salar -> salir), según hardware/jergas_lemas_es.csv.',
+    '1.0.0',
+    '{"modulo": "expand_slang", "archivo": "jergas_lemas_es.csv"}'
+);
+
+-- delete_stopwords: muletillas, saludos y voseo, usando
+-- hardware/spanish_muletillas.txt. Va después de la de redes.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Eliminación de stopwords (muletillas)',
+    CURRENT_TIMESTAMP,
+    'Saca saludos, voseo, muletillas e interjecciones (hola, vos, tipo, claro, che), según hardware/spanish_muletillas.txt.',
+    '1.0.0',
+    '{"modulo": "delete_stopwords", "archivo": "spanish_muletillas.txt"}'
+);
+
+```
+
 ### Pasos y variantes que faltaban
 
 Variantes de `clean_noise` pensadas para cada familia de modelos.
@@ -522,8 +729,8 @@ Cada paso importa sus librerías de forma perezosa
 instaladas las de todos los pasos para poder importar `preprocessing`; sólo
 hacen falta las del/de los paso(s) que efectivamente se vaya a correr:
 
-- `identity`, `delete_stopwords`, `dictionary_filter`, `expand_slang` —
-  sólo librería estándar.
+- `identity`, `delete_stopwords`, `dictionary_filter`, `expand_slang`,
+  `normalize_repetitions` — sólo librería estándar.
 - `normalize_orthography` — `pyspellchecker` y/o `autocorrect`, según
   `libreria`.
 - `clean_noise` — `emoji` y/o `demoji`, según `emoji_libreria` (el bloque de
