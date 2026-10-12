@@ -20,10 +20,10 @@ para que la forma ya normalizada ("no", "que") la encuentren esas listas.
 - `risas`: "unificar" | "borrar" | None (default None, no se tocan).
     - "unificar": toda risa pasa a ser "jaja", un único token.
     - "borrar": se saca del texto.
-  Se reconocen las de "j" ("jaja", "jajaj", "ajajaja", "jeje", "ja"), las de
-  "h" ("haha"), "xd", "jsjs" y "lol", después de colapsar las letras
-  ("jaaaa" -> "ja"). Hacen falta dos sílabas, así que "hijo", "caja" u "ojo"
-  no son risas.
+  Se reconocen las de "j" ("jaja", "jajaj", "ajajaja", "jeje", "ja", "jaj"),
+  las de "h" ("haha"), "xd" y "xdxd", "jsjs" y "lol", después de colapsar las
+  letras ("jaaaa" -> "ja"). Hacen falta dos sílabas, o una cerrada con otra
+  "j" ("jaj"), así que "hijo", "caja" u "ojo" no son risas.
 
 Los tokens con "_" se dejan tal cual, igual que en `lemmatize.py`: son las
 etiquetas que agrega `clean_noise`.
@@ -48,8 +48,9 @@ _ROMAN_RE = re.compile(r"(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})", re.IGNORECASE)
 _VOWELS = "aeiouáéíóú"
 _LAUGH_RE = re.compile(
     rf"(?:[{_VOWELS}]?(?:j+[{_VOWELS}]+){{2,}}j*"  # jaja, jajaj, ajajaja, jejeje
+    rf"|[{_VOWELS}]?j+[{_VOWELS}]+j+"              # jaj, jaaj, ajaj
     rf"|(?:h+[{_VOWELS}]+){{2,}}h*"                # haha, hehe
-    r"|j[aei]|xd+|(?:js){2,}j?|lo+l+)",            # ja, xd, jsjs, lol
+    r"|j[aei]|(?:xd+)+x?|(?:js){2,}j?|lo+l+)",     # ja, xd, xdxd, jsjs, lol
     re.IGNORECASE,
 )
 
