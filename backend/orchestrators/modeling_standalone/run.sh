@@ -120,10 +120,11 @@ run_setup() {
     run_python -m pip install --quiet ${find_links[@]+"${find_links[@]}"} \
         -r "${BACKEND_DIR}/lib/nlp_processor/requirements.txt" \
         -r "${BACKEND_DIR}/lib/nlp_processor/requirements-bertopic.txt" \
+        -r "${BACKEND_DIR}/lib/nlp_processor/requirements-llm.txt" \
         -r "${SCRIPT_DIR}/requirements.txt"
 
     log "comprobando que todo importa"
-    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
+    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, google.genai, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
     log "setup terminado. Recordá usar la misma SINGULARITY_IMAGE en las corridas."
 }
 
