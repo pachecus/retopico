@@ -9,7 +9,7 @@ sola pasada (CSV in, CSV out), no un daemon: arranca, procesa, termina.
 contra la base — este ejecutor es paralelo, no lo reemplaza. Comparte con él
 `lib.preprocessing.apply()` (sin tocar) y `lib.joblog.JobLog` (reusado tal
 cual); lo único que cambia es de dónde sale el pipeline (archivo en vez de
-catálogo) y los mensajes (CSV en vez de la tabla `message`).
+catálogo) y los mensajes (CSV en vez de la tabla `messages`).
 
 ## Flujo de trabajo en el cluster
 
@@ -490,7 +490,7 @@ Solo `id_m` y `mensaje` se usan para procesar. El resto de las columnas
 así, y no un CSV de salida solo con `id_m,mensaje_procesado`, para no perder
 trazabilidad una vez que el CSV sale de la base — sin esas columnas, un
 archivo de salida aislado no dice de qué mensaje salió cada línea sin volver
-a cruzar contra la tabla `message`.
+a cruzar contra la tabla `messages`.
 
 **Salida:**
 

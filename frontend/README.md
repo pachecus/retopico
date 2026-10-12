@@ -11,29 +11,30 @@ Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 
-### Sección General
+### Dashboard
 
 | Página | Para qué |
 |---|---|
-| 🏠 Dashboard | Totales del corpus y salud del sistema. |
+| 📊 Dashboard | Totales del corpus y salud del sistema. |
 
-### Sección Tópicos
+### Gestión de Modelos
 
 | Página | Para qué |
 | --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
-| 🖧 Tópicos | Pendiente. |
+| 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
+| 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
 
-### Sección Corpus
+### Gestión de Mensajes
 
 | Página | Para qué |
 | --- | --- |
 | 💬 Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
 | 🌐 Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
-| 📸 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
+| 💾 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
 
-Las dos primeras espejan los dos orquestadores: **Scraping** ↔
+Dos de ellas espejan los dos orquestadores: **Scraping** ↔
 `orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
 
 La navegación automática de Streamlit está oculta por CSS, así que el
@@ -51,6 +52,12 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 | `components/api.py` | Las llamadas a la API. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. |
 | `components/ui.py` | Badges de estado, render de logs y formateo de nombres de corrida. |
 | `components/sidebar.py` | Navegación. |
+| `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
+| `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes y Tareas. |
+| `components/cluster.py` | La sección «Correr en el cluster» de una tarea, paso a paso. Arma los comandos con `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` del `.env`. |
+| `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
+| `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
+| `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
 
 ## Lo que se refresca solo
 
@@ -62,6 +69,8 @@ que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 | --- | --- |
 | Cola de tareas | 5 s |
 | Log en vivo | 3 s |
+| Evaluaciones de un run, en Tópicos | 5 s |
+| Dashboard | 10 s |
 
 Un detalle que cuesta una tarde si se pasa por alto: **todo lo que el fragment
 necesita va adentro del fragment**. Cuando se reejecuta solo, el script de afuera

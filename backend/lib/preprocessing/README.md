@@ -15,11 +15,12 @@ base (`from_db_steps`) es la única función que sabe leer filas del catálogo.
 | --- | --- | --- |
 | `apply` | `apply(text: str, steps: list[tuple[str, dict]]) -> str` | Aplica una lista ya resuelta de pasos, en orden, sobre un texto. |
 | `from_db_steps` | `from_db_steps(db_steps) -> list[tuple[str, dict]]` | Convierte filas de `crud.obtener_pipeline_con_pasos` (ordenadas por `order_ps`) a la lista que espera `apply`. |
+| `from_file_steps` | `from_file_steps(config: dict) -> list[tuple[str, dict]]` | Lo mismo que `from_db_steps`, pero desde un archivo de configuración ya parseado (YAML). Valida cada `modulo` antes de devolver nada. Lo usa el ejecutor del cluster, que no tiene catálogo. |
 | `available` | `available() -> list[str]` | Claves de pasos registrados en código. Útil para un log o un chequeo de arranque. |
 | `get` | `get(key: str) -> Step` | Función registrada para una clave puntual. |
 
 ```python
-from preprocessing import apply, from_db_steps
+from lib.preprocessing import apply, from_db_steps
 
 pipeline, db_steps = crud.obtener_pipeline_con_pasos(session, run.id_pp)
 steps = from_db_steps(db_steps)
@@ -66,10 +67,8 @@ implementación si sólo cambió la configuración.
 | `expand_slang` | "Descomprime" jergas/abreviaturas a su forma estándar ("xq" -> "porque"), con el mismo mecanismo que `delete_stopwords` pero reemplazando en vez de sacando. | `archivo` (obligatorio): nombre de un CSV `jerga,expansion` en `hardware/` (por ahora `"jergas_es.csv"`). |
 
 > Los pasos de LLM (`llm_process`, `gemma_local`, `gemini_api`) y la
-> lematización con spaCy o stanza se sacaron del preprocesamiento. El LLM
-> ahora es un modelo de tópicos (`LLMTopicModel`, ver
-> `lib/nlp_processor/models/README.md`). Las filas del catálogo que todavía
-> usen esos pasos fallan en la prueba de arranque con "módulo no registrado"
+> lematización con spaCy o stanza se sacaron del preprocesamiento. Las filas
+> del catálogo que todavía usen esos pasos fallan en la prueba de arranque con "módulo no registrado"
 > (o, en `lemmatize`, con un error que dice que sólo queda "simplemma").
 
 ### `clean_noise` en detalle
@@ -101,9 +100,9 @@ para no cambiar lo que ya hace el pipeline de bolsa de palabras: con la misma
 lista editada, los mensajes ya procesados quedarían con la vieja y los nuevos
 con la nueva, y no habría con qué comparar.
 
-Sale de las evaluaciones de los runs de BTM 31 a 34, donde estas palabras
-aparecían en el top de casi todos los tópicos sin decir nada de ninguno
-(`etq_num` en 46 de 50):
+Sale de las evaluaciones de cuatro runs de BTM, donde estas palabras aparecían
+en el top de casi todos los tópicos sin decir nada de ninguno (`etq_num` en 46
+de 50; medido en octubre de 2026):
 
 - `etq_num`: la etiqueta de `clean_noise` para los números. Se etiqueta igual
   (en vez de borrar los números en `clean_noise`) para que el pipeline de
@@ -134,8 +133,8 @@ open("spanish_redes.txt", "w", encoding="utf-8").write("\n".join(palabras) + "\n
 
 > **Nota sobre `normalize_orthography` con `autocorrect`:** para idiomas que
 > no trae embebidos, esta librería descarga el diccionario la primera vez
-> desde una URL externa (en la prueba local lo bajó de gateways de IPFS, y
-> tres de los cuatro fallaron). Si el contenedor del orquestador no tiene
+> desde una URL externa (en la prueba local de septiembre de 2026 lo bajó de
+> gateways de IPFS, y tres de los cuatro fallaron). Si el contenedor del orquestador no tiene
 > salida a internet, instanciarla para `"es"` falla. `"spellchecker"` no
 > tiene esta dependencia porque empaqueta sus diccionarios.
 
@@ -167,8 +166,8 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 | `clean_noise` `emoji_libreria: "emoji"` | `emoji` 2.16.0 | `requirements.txt` | ✅ | No | — |
 | `clean_noise` `emoji_libreria: "demoji"` | `demoji` 2.0.0 | `requirements.txt` | ✅ | No | — |
 | `clean_noise` `hashtags_libreria: "wordninja"` | `wordninja` 2.0.0 | `requirements.txt` | ✅ | No | Malo para español (ver arriba). |
-| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | `requirements.txt` | ✅ | No | Su diccionario no tiene conjugaciones ni plurales: "corrige" palabras correctas ("corriendo" -> "corrigendo"). No recomendado. Con `distancia: 2` (default) ~0,75 s por mensaje; con 1, ~20 ms. |
-| `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje. |
+| `normalize_orthography` `"spellchecker"` | `pyspellchecker` 0.8.2 | `requirements.txt` | ✅ | No | Su diccionario no tiene conjugaciones ni plurales: "corrige" palabras correctas ("corriendo" -> "corrigendo"). No recomendado. Con `distancia: 2` (default) ~0,75 s por mensaje; con 1, ~20 ms (medido en septiembre de 2026). |
+| `normalize_orthography` `"autocorrect"` | `autocorrect` 2.6.1 | `requirements.txt` | ✅ | Sólo en el setup | ~0,7 ms por mensaje (medido en septiembre de 2026). |
 | `lemmatize` `"simplemma"` | `simplemma` 2.0.0 | `requirements.txt` | ✅ | No | — |
 
 ## Pipelines validados en ClusterUY
@@ -176,17 +175,14 @@ La columna "Internet" dice si el paso necesita red al correr; lo que dice
 Tres pipelines, uno por **tipo de entrada** que necesitan los modelos de
 tópicos, en vez de uno por modelo: los modelos que leen lo mismo comparten
 pipeline. Los tres corrieron en ClusterUY con `processing_standalone` el
-2026-09-27 (runs 31, 32 y 33, sobre el mismo corpus de 5981 mensajes) y sus
+2026-09-27 (sobre el mismo corpus de 5981 mensajes) y sus
 resultados ya están importados en la base.
 
-| Pipeline | `id_pp` | Modelos | Pasos |
-| --- | --- | --- | --- |
-| 1. Bolsa de palabras | 22 | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) |
-| 2. Embeddings | 21 | BERTopic | `clean_noise` → `expand_slang` |
-| 3. LLM | 23 | `LLMTopicModel` (`lib/nlp_processor`) | `identity` |
-
-Los `id_pp` son los de la base actual del proyecto; en otra base pueden ser
-otros.
+| Pipeline | Modelos | Pasos |
+| --- | --- | --- |
+| 1. Bolsa de palabras | LDA, BTM, GSDMM, ETM | `clean_noise` → `expand_slang` → `lemmatize` → `delete_stopwords` (es) → `delete_stopwords` (en) → `delete_stopwords` (redes) |
+| 2. Embeddings | BERTopic | `clean_noise` → `expand_slang` → `delete_stopwords` (redes) |
+| 3. LLM | Modelos LLM | `identity` |
 
 **Para correrlos en ClusterUY** (ver `orchestrators/processing_standalone/README.md`):
 
@@ -216,7 +212,8 @@ escriba siempre igual, aunque se pierda la oración.
   `porque` y después se elimine como cualquier otra stopword.
 - `lemmatize` va **antes** de `delete_stopwords`, para que también se
   eliminen las formas lematizadas (`fue` → `ser`).
-- Stopwords en español y en inglés: el corpus tiene fragmentos en inglés.
+- Stopwords en español y en inglés: el corpus tiene fragmentos en inglés. Al
+  final, las propias de redes (`spanish_redes.txt`, ver arriba).
 
 ```yaml
 pipeline:
@@ -269,9 +266,10 @@ ruido, pero se deja el texto lo más natural posible.
   descripción en español como texto (`cara llorando de risa`).
 - `expand_slang` para que el modelo de embeddings reciba palabras que
   conoce (`xq` → `porque`).
-- **Sin** stopwords ni lematización: el modelo de embeddings necesita la
-  oración completa, y BERTopic saca las stopwords después, en su propio
-  vectorizador, sólo para armar la descripción de cada tópico.
+- **Sin** las stopwords generales ni lematización: el modelo de embeddings
+  necesita la oración completa, y BERTopic saca las stopwords después, en su
+  propio vectorizador, sólo para armar la descripción de cada tópico. Lo único
+  que se saca es la lista corta de redes (`spanish_redes.txt`).
 
 ```yaml
 pipeline:
@@ -306,8 +304,7 @@ Ejemplo:
 
 ### 3. LLM
 
-Para `LLMTopicModel` (ver `lib/nlp_processor/models/README.md`): el LLM
-entiende mejor el mensaje original que cualquier versión limpiada, así que
+Para modelos LLM: un LLM entiende mejor el mensaje original que cualquier versión limpiada, así que
 no se transforma nada. Existe como pipeline para que el run tenga un `id_pp`
 y los textos queden en `message_versions` como los de los otros modelos.
 
@@ -330,11 +327,10 @@ pipeline:
 
 ## Alta de pasos en el catálogo (SQL)
 
-Los pasos que ya existen en código (`identity`, `clean_noise`,
+En una base nueva, los pasos que existen en código (`identity`, `clean_noise`,
 `delete_stopwords`, `normalize_orthography`, `dictionary_filter`,
-`lemmatize`, `expand_slang`)
-todavía no tienen fila en la tabla `preprocessing`. Las sentencias de abajo los dan de alta, usando como
-referencia el modelo ORM:
+`lemmatize`, `expand_slang`) no tienen fila en la tabla `preprocessing`. Las
+sentencias de abajo los dan de alta, usando como referencia el modelo ORM:
 
 ```python
 class Preprocessing(Base):
@@ -514,8 +510,7 @@ VALUES (
 
 Todo está en `requirements.txt`: son librerías livianas y ninguna necesita
 GPU. Las dependencias pesadas (torch, transformers, google-genai) ya no son
-de este paquete: las usa el modelo de tópicos LLM y están en
-`lib/nlp_processor/requirements-llm.txt`.
+de este paquete: están en `lib/nlp_processor/requirements-llm.txt`.
 
 Cada paso importa sus librerías de forma perezosa
 (adentro de la función, no al tope del archivo), así que no hace falta tener

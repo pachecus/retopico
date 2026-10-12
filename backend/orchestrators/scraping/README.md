@@ -2,8 +2,8 @@
 
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
 logs. El ejecutor despacha a `lib/scrapers` según la red social del job.
-**Portados hasta ahora: YouTube, GameOver Uruguay, Reddit y UruguayMilitaria**;
-faltan Forobolso y X.
+**Están portados los siete: YouTube, GameOver Uruguay, Reddit,
+UruguayMilitaria, Montevideo Portal, ForoBolso y X.**
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
@@ -18,7 +18,7 @@ Importa `lib/db_manager` y `lib/scrapers`.
 
 ## Qué se recolecta
 
-Una **ventana de un año**, la misma para las seis redes, guardada en la tabla
+Una **ventana de un año**, la misma para las siete redes, guardada en la tabla
 `config`. Se recolecta 2019 entero, se congela un snapshot, se pasa a 2020, y
 así hasta el presente.
 
@@ -89,7 +89,7 @@ Tres cosas que conviene tener claras antes de usarlo:
   —`al_dia` exige que la marca sea posterior a `ventana_cambiada_en`—, así que
   el catálogo se reabre entero. Es deliberado, es lo que hace que un año nuevo
   se recolecte de verdad, y volver para atrás paga exactamente lo mismo.
-- **La ventana es una sola para las seis redes.** Volver a 2020 hace que
+- **La ventana es una sola para las siete redes.** Volver a 2020 hace que
   *todos* los scrapers re-recorran sus foros de 2020, aunque lo que interese sea
   uno solo. No hay backfill por foro: mientras tanto, lo práctico es pausar los
   schedules de las otras redes y volver a habilitarlos después.
@@ -101,14 +101,19 @@ menos mensajes de los que deberían.
 ## Selección de tareas
 
 ```sql
-SELECT * FROM schedule
- WHERE enabled_s = TRUE
-   AND status_s = 'READY'
-   AND CURTIME() >= window_start_time_s
-   AND (last_run_s IS NULL OR DATE(last_run_s) < CURDATE())
- ORDER BY window_start_time_s
+SELECT s.* FROM schedule s
+  JOIN social_media sm ON sm.id_sm = s.id_sm
+ WHERE sm.enabled_sm = TRUE
+   AND s.enabled_s = TRUE
+   AND s.status_s = 'READY'
+   AND CURTIME() >= s.window_start_time_s
+   AND CURTIME() <  ADDTIME(s.window_start_time_s, '02:00:00')
+ ORDER BY s.window_start_time_s
  LIMIT 1
 ```
+
+Las dos horas del límite superior son `MAX_EXECUTION_TIME`: es la franja, que se
+explica más abajo. El `JOIN` deja afuera los jobs de una red retirada.
 
 `status_s` es NOT NULL justamente por esto: una fila en NULL quedaría afuera de
 la comparación para siempre, y sería un job invisible que nunca corre sin que
@@ -196,7 +201,8 @@ dominio no puede pasar).
 
 Probamos cuatro chequeos contra datos reales y tres daban falsas alarmas — la
 marca de agua adelantada marcaba el 89% de los threads porque compara la fecha
-del scrape contra la del mensaje, que son dos relojes distintos. Un semáforo
+del scrape contra la del mensaje, que son dos relojes distintos (medido en
+agosto de 2026). Un semáforo
 calculado con reglas que no miden nada es peor que no tenerlo; números concretos
 para comparar contra el reporte anterior sí dicen algo.
 
@@ -247,7 +253,24 @@ páginas y perderlas sería tirar horas de trabajo.
 
 De acá sale la única regla al configurar schedules: **van separados por al menos
 dos horas**. Hay un solo worker, así que dos en la misma ventana no pueden
-correr a la vez y el segundo perdería su franja sin que nada lo avise.
+correr a la vez y el segundo perdería parte de su franja. No se bloquea, pero se
+avisa: `crud.solapamientos` detecta los pares que quedaron demasiado juntos y la
+página de Scraping los muestra.
+
+## El idioma
+
+Cada mensaje se clasifica al insertarse. `lib/scrapers/lang_detect.py` detecta
+el idioma con `py3langid` y lo guarda junto con el mensaje, en `language_m` y
+`language_probability_m`. Si el clasificador no está instalado o no resuelve,
+los dos campos quedan en NULL y la corrida sigue: el idioma es metadata
+secundaria y un scrape no se cae por eso.
+
+`backfill_idioma.py`, en esta carpeta, es un script de una sola vez para los
+mensajes anteriores a esa detección. Es idempotente y reanudable:
+
+```bash
+docker compose exec scraping_orchestrator python backfill_idioma.py
+```
 
 ## Portar los scrapers, no reescribirlos
 

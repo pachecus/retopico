@@ -75,6 +75,10 @@ tipo(scope opcional): descripción
  
 `mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
 
+### Largo
+
+El encabezado (la primera línea del mensaje) no puede pasar de 100 caracteres.
+
 ### Ejemplos
  
 ✅ Válidos:
@@ -108,6 +112,7 @@ backend/
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
 │   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic) y embeddings
+│   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
@@ -144,9 +149,10 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
-del job y tiene portados los de **YouTube**, **GameOver Uruguay**, **Reddit** y
-**UruguayMilitaria**; faltan Forobolso y X. `processing` preprocesa y corre los
-modelos de `lib/nlp_processor/` (BTM y BERTopic).
+del job y tiene portados los siete: **YouTube**, **GameOver Uruguay**,
+**Reddit**, **UruguayMilitaria**, **Montevideo Portal**, **ForoBolso** y **X**.
+`processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM y
+BERTopic).
 
 Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
 la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
@@ -213,8 +219,9 @@ no tiene horario de verano desde 2015, así que `-03:00` es exacto.
 
 # Levantar el proyecto desde cero
 
-Requisitos: **Docker**. Python 3.11+ solo si querés usar las herramientas de
-`db_manager` (`menu.py`, `backup.py`) desde tu máquina.
+Requisitos: **Docker**, y Python 3.11+ para las herramientas de `db_manager`
+(`menu.py`, `backup.py`), que corren en tu máquina y se usan para cargar los
+datos.
 
 ## 1. Variables de entorno
 
@@ -228,9 +235,14 @@ uno tiene su base local.
 
 Las `YT_API_KEY_N` se pueden dejar vacías si no vas a scrapear YouTube: el resto
 del sistema levanta igual, y sólo ese job cierra en `ERROR` si falta la primera.
-Las tres suman cuota, pero **cada una tiene que ser de un proyecto de Google
-Cloud distinto**: el límite diario es por proyecto, así que dos del mismo
-proyecto comparten cupo y no suman nada.
+Se aceptan varias, numeradas desde 1 y consecutivas (`YT_API_KEY_1`,
+`YT_API_KEY_2`, …). Todas suman cuota, pero **cada una tiene que ser de un
+proyecto de Google Cloud distinto**: el límite diario es por proyecto, así que
+dos del mismo proyecto comparten cupo y no suman nada.
+
+El resto de las variables son opcionales y están explicadas en el propio
+`.env.example`. La que conviene completar es **`USUARIO`**, con tu nombre: sin
+ella los runs que encoles quedan sin autor y su ficha no se puede exportar.
 
 ## 2. Levantar todo
 
@@ -269,20 +281,30 @@ docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 <details>
 <summary>Alternativa: correrlo desde tu máquina</summary>
 
+Con el entorno del paso 4 activado:
+
+```bash
+cd backend/lib/db_manager
+alembic upgrade head
+```
+</details>
+
+## 4. Entorno local para las herramientas
+
+Cargar los datos y explorar la base se hace con las herramientas de
+`db_manager`, que corren en tu máquina y necesitan su propio entorno:
+
 ```bash
 cd backend/lib/db_manager
 python -m venv .venv
 .venv/Scripts/activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-
-alembic upgrade head
 ```
-</details>
 
-## 4. Cargar los datos
+## 5. Cargar los datos
 
 Pedile el dump al equipo (`solo_datos_*.sql.gz`), dejalo en
-`backend/lib/db_manager/backups/` y desde `backend/`:
+`backend/lib/db_manager/backups/` y, con el entorno activado, desde `backend/`:
 
 ```bash
 python -m lib.db_manager.backup
@@ -293,7 +315,7 @@ Elegí **`📂 Cargar / restaurar backup`**, seleccioná el archivo y confirmá.
 > Este paso va **después** del `alembic upgrade head`. El dump trae solo
 > `INSERT`s, no crea tablas: contra una base vacía falla.
 
-## 5. Verificar
+## 6. Verificar
 
 Abrí <http://localhost:8808> — deberías ver los totales del corpus. O desde la
 consola, en `backend/`:
@@ -323,7 +345,7 @@ Y desde `backend/lib/db_manager/`:
 ## Fijar un snapshot
 
 Cuando quieras empezar a experimentar sobre un corpus que no se mueva, andá a
-**📸 Snapshots** en el frontend, ponele un nombre y listo. Tarda unos quince
+**💾 Snapshots** en el frontend, ponele un nombre y listo. Tarda unos quince
 segundos: cuenta el corpus una única vez para no tener que barrerlo después en
 cada consulta.
 
@@ -334,7 +356,7 @@ Ese snapshot después se elige al encolar una tarea, en **⚙️ Tareas**.
 Cada corrida deja un archivo `.jsonl` en un volumen compartido, y la API los
 sirve al frontend:
 
-- **🕸️ Scraping** — estado de cada job y el log de cada una de sus corridas.
+- **🌐 Scraping** — estado de cada job y el log de cada una de sus corridas.
 - **⚙️ Tareas** — la cola de procesamiento, con el estado y el log refrescándose solos.
 
 Las dos páginas espejan los dos orquestadores: **Scraping** ↔
@@ -375,18 +397,19 @@ El detalle está en [`orchestrators/scraping/README.md`](backend/orchestrators/s
 sección «La parada».
 
 La regla es el estado, no el reloj: la consulta vale aunque cambien las franjas.
-Como atajo, hoy las corridas caen entre la **01:00 y las 03:00**.
+Como atajo, las corridas caen en las franjas de los schedules configurados, que
+se ven en la página **🌐 Scraping**.
 
 ## Cuando cambia el esquema
 
 Si alguien commitea una migración, después del `git pull` **aplicala vos**:
 
 ```bash
-docker compose up -d --build api    # la imagen trae la migración nueva
 docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 ```
 
-Git te trae el archivo, pero no toca tu base. Si te lo salteás, vas a ver
+No hace falta rebuildear: `lib/` va montado, así que la migración ya está
+adentro del contenedor. Git te trae el archivo, pero no toca tu base. Si te lo salteás, vas a ver
 errores de "columna no existe".
 
 Cómo crear migraciones nuevas está en

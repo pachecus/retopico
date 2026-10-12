@@ -3,8 +3,9 @@
 API pública vía FastAPI. Es lo único que el frontend consume — nadie más
 expone puertos hacia afuera.
 
-Importa `lib/db_manager` y `lib/resultado_modelo` (para leer los resultados que
-vuelven del cluster) en su propio proceso: no hay HTTP entre la API y la base. No
+Importa `lib/db_manager`, `lib/joblog` (para leer los logs que sirve) y
+`lib/resultado_modelo` (para leer los resultados que vuelven del cluster) en su
+propio proceso: no hay HTTP entre la API y la base. No
 importa `lib/nlp_processor`: su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
 `backend/` y no esta carpeta, así la imagen puede copiar `lib/` adentro.
 
@@ -25,12 +26,21 @@ acá:
 docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 ```
 
-Para **crearlas** hace falta el entorno local — ver el
+También se pueden **crear** desde acá: `lib/` va montado, así que el archivo
+nuevo queda en tu carpeta. Ver el
 [README de db_manager](../lib/db_manager/README.md).
 
 Además monta el volumen `logs` en **solo lectura**: los logs los escriben los
 orquestadores y la API sólo los sirve al frontend. Es la única forma que tienen
 de compartir archivos, siendo contenedores distintos.
+
+También monta `orchestrators/processing/modelos` en `/modelos` (`MODELOS_DIR`):
+es por donde salen y entran los modelos entrenados que van al cluster o vuelven
+de él.
+
+Y lee `USUARIO` del `.env`: con ese nombre queda cada run que se encola, y es el
+autor de las fichas que se exportan. Es opcional; sin él los runs quedan sin
+autor.
 
 ## Endpoints
 

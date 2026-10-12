@@ -217,4 +217,4 @@ código 143.
 
 `main.py` (entrypoint), `config.py` (el YAML) y `csv_io.py` (el CSV). No es un
 paquete: `run.sh` invoca `main.py` como script y los otros dos se importan por
-nombre. Las pruebas están en `backend/tests/orchestrators/test_modeling_standalone.py`.
+nombre.

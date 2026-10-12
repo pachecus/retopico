@@ -20,7 +20,7 @@ Este módulo contiene las implementaciones de los algoritmos de Topic Modeling u
 ## 2. Decisiones de Diseño Clave
 
 ### A. Sin Factory innecesaria (Idiomatic Library Style)
-Se descartó el uso de un `model_factory.py` dentro de la librería. Las clases de modelos se exportan directamente desde `models/`. El orquestador de procesamiento es quien mapea el string del catálogo de BD (`model.name_mdl`, ej. `"BTM"`) hacia la clase correspondiente mediante un simple diccionario de registro (*registry*).
+Se descartó el uso de un `model_factory.py` dentro de la librería. Las clases de modelos se exportan directamente desde `models/`. El string del catálogo de BD (`model.name_mdl`, ej. `"BTM"`) se mapea a la clase correspondiente con un simple diccionario de registro (*registry*), que vive en [`registro.py`](registro.py); el orquestador de procesamiento sólo llama a `obtener_clase`.
 
 ### B. Contrato Estándar (`BaseTopicModel`)
 Todos los modelos deben heredar de [`BaseTopicModel`](base.py) e implementar:
