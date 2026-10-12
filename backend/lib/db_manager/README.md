@@ -22,6 +22,56 @@ copia entera, sino un corte lógico sobre ésta: la tabla `snapshot` guarda un
 
 Está en el [README de la raíz](../../../README.md).
 
+## El esquema
+
+Las tablas y cómo se relacionan. La fuente de verdad es `models.py`; el
+diagrama muestra sólo las relaciones, sin columnas.
+
+```mermaid
+erDiagram
+    social_media ||--o{ forum : tiene
+    social_media ||--o{ schedule : "se recolecta con"
+    forum ||--o{ thread : contiene
+    thread ||--o{ messages : contiene
+    preprocessing ||--o{ pipeline_sequence : "es paso en"
+    preprocessing_pipeline ||--o{ pipeline_sequence : ordena
+    messages ||--o{ message_versions : "se limpia en"
+    preprocessing_pipeline ||--o{ message_versions : produce
+    model ||--o{ model_instance : "se configura en"
+    preprocessing_pipeline ||--o{ run : "limpia para"
+    model_instance |o--o{ run : "corre en"
+    snapshot |o--o{ run : acota
+    user |o--o{ run : encola
+    run ||--o{ dynamic_topics : genera
+    dynamic_topics ||--o{ message_dt : agrupa
+    messages ||--o{ message_dt : "se asigna en"
+    dynamic_topics ||--o{ thread_dt : agrupa
+    thread ||--o{ thread_dt : "se asigna en"
+    run ||--o{ evaluation : "se mide en"
+    evaluation_method ||--o{ evaluation : aplica
+    config
+    imported_run
+```
+
+Se lee en tres grupos:
+
+- **El corpus**: `social_media`, `forum`, `thread` y `messages`, más `schedule`
+  (los jobs que lo recolectan), `config` (la ventana de scraping) y `snapshot`
+  (los cortes reproducibles). Lo escribe una sola máquina.
+- **El preprocesamiento**: `preprocessing` es el catálogo de pasos,
+  `preprocessing_pipeline` los encadena por medio de `pipeline_sequence`, y
+  `message_versions` guarda el texto limpio de cada mensaje por pipeline.
+- **El análisis**: `model` y `model_instance` son el catálogo de algoritmos y
+  sus configuraciones; `run` es cada tarea encolada; `dynamic_topics`,
+  `message_dt` y `thread_dt` son su resultado; `evaluation` y
+  `evaluation_method`, sus métricas.
+
+`config` e `imported_run` no tienen claves foráneas. La segunda guarda la ficha
+de un run de otra base, y no depende de tener su pipeline ni sus mensajes.
+
+En un `run`, el pipeline es obligatorio; la instancia de modelo, el snapshot y
+el autor son opcionales.
+
 ## Las secciones de `crud.py`
 
 `crud.py` está partido en secciones, una por tabla o por tema, en este orden:

@@ -130,6 +130,41 @@ El frontend solo consume la API. Los tres servicios de backend importan `lib/`
 en su propio proceso, así el trabajo pesado (scrapear, calcular embeddings sobre
 el corpus entero) no pasa por HTTP. **Nadie toca MariaDB salvo `db_manager`.**
 
+```mermaid
+flowchart TB
+    NAV["Navegador"]
+
+    subgraph DOCKER ["Docker Compose"]
+        FE["frontend<br/>Streamlit · puerto 8808"]
+
+        subgraph BACK ["Procesos del backend · cada uno importa lib/"]
+            direction LR
+            API["api<br/>FastAPI · puerto 8404"]
+            SO["scraping_orchestrator<br/>dispara por reloj"]
+            PO["processing_orchestrator<br/>consume la cola de tareas"]
+        end
+
+        DB[("db · MariaDB")]
+        LOGS[/"volumen logs<br/>un .jsonl por corrida"/]
+    end
+
+    FUENTES["Redes sociales y foros"]
+    CLUSTER["ClusterUY<br/>ejecutores sin base"]
+
+    NAV --> FE
+    FE -->|HTTP| API
+    BACK ==>|leen y escriben| DB
+    BACK -.->|logs| LOGS
+    SO -->|scrapea| FUENTES
+    API -.->|archivos| CLUSTER
+```
+
+Los tres procesos del backend leen y escriben en la base, siempre por
+`lib/db_manager`. Las flechas punteadas son archivos: los orquestadores escriben
+el log de cada corrida en el volumen `logs` y la API los lee para servirlos al
+frontend. El cluster no está conectado al resto: lo que va y viene son archivos
+que la API exporta e importa.
+
 ### Los dos orquestadores
 
 Son dos animales distintos y por eso viven en contenedores separados:
@@ -186,6 +221,41 @@ Si al arrancar el orquestador de scraping encuentra algo en `RUNNING`, el
 contenedor murió a mitad de una corrida: **se detiene todo**, se escribe un
 reporte de salud y queda esperando a que alguien reactive. Ver el
 [README de scraping](backend/orchestrators/scraping/README.md).
+
+## El recorrido de los datos
+
+Un mensaje pasa por cuatro etapas, y cada una deja su resultado en la base para
+que la siguiente lo lea:
+
+```mermaid
+flowchart LR
+    F["Redes sociales<br/>y foros"]
+    M[("forum · thread<br/>messages")]
+    S["snapshot<br/>corte reproducible"]
+    V[("message_versions<br/>textos limpios")]
+    T[("dynamic_topics<br/>message_dt · thread_dt")]
+    E[("evaluation<br/>métricas del run")]
+    P["Página de Tópicos"]
+
+    F -->|scraping| M
+    M -->|se fija| S
+    S -->|preprocesamiento<br/>un pipeline de pasos| V
+    V -->|modelo de tópicos<br/>BTM o BERTopic| T
+    T -->|evaluación| E
+    T --> P
+    E --> P
+```
+
+| Etapa | Quién la hace | Qué deja |
+|---|---|---|
+| Scraping | `orchestrators/scraping` con `lib/scrapers` | Los mensajes crudos, en `messages`. |
+| Preprocesamiento | `orchestrators/processing` con `lib/preprocessing` | Una versión limpia de cada mensaje por pipeline, en `message_versions`. |
+| Modelo de tópicos | `orchestrators/processing` con `lib/nlp_processor` | Los tópicos del run y a cuál se asignó cada mensaje e hilo. |
+| Evaluación | `orchestrators/processing` con `lib/evaluation` | Las métricas de calidad del run, en `evaluation`. |
+
+El snapshot no es una etapa sino el corte sobre el que corren las otras: fija
+qué mensajes había cargados, para que dos runs sean comparables. Preprocesamiento
+y modelo se pueden correr también en el cluster, con los mismos resultados.
 
 ## Corpus reproducible: los snapshots
 
