@@ -1,12 +1,14 @@
 # nlp_processor
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Librería matemática pura encargada de la implementación de los modelos de generación de tópicos (por ejemplo, BTM, BERTopic, LDA) bajo la interfaz unificada `BaseTopicModel`.
 
 ## Diseño y Desacoplamiento
 
 - Esta librería **NO** interactúa directamente con la base de datos (MariaDB) ni con SQLAlchemy.
 - Opera exclusivamente con estructuras de datos en memoria (listas, arrays de NumPy, DataFrames, diccionarios).
-- La extracción de datos desde la BD, el filtrado (por ejemplo, mediante un snapshot de mensajes y fechas) y la persistencia de los resultados generados por el modelo son responsabilidad del orquestador (`backend/orchestrators/processing/`).
+- La extracción de datos desde la BD, el filtrado (por ejemplo, mediante un snapshot de mensajes y fechas) y la persistencia de los resultados generados por el modelo son responsabilidad del orquestador ([`backend/orchestrators/processing/`](../../orchestrators/processing/README.md)).
 
 ## Arquitectura
 
@@ -21,7 +23,7 @@ El paquete exporta principalmente:
 - **`separar_config`**: Divide `params_mi` en hiperparámetros del algoritmo y configuración de ejecución (`unidad`, `derivar_hilos`, `embeddings`).
 - **`Asignaciones`** y **`normalizar_asignaciones`**: Un tópico por documento con su score, y la conversión desde lo que devuelve `transform()` (una matriz o un `Asignaciones`).
 
-*(Nota: Todo lo relacionado a los pipelines de limpieza de texto está en su propia librería y documentado en `backend/lib/preprocessing/README.md`)*.
+*(Nota: Todo lo relacionado a los pipelines de limpieza de texto está en su propia librería y documentado en [`backend/lib/preprocessing/README.md`](../preprocessing/README.md))*.
 
 ## Embeddings
 

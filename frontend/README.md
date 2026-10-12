@@ -1,5 +1,7 @@
 # frontend
 
+[← Volver al índice](../README.md#mapa-de-la-documentación)
+
 Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 | | |
@@ -35,7 +37,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | 💾 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
 
 Dos de ellas espejan los dos orquestadores: **Scraping** ↔
-`orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
+[`orchestrators/scraping`](../backend/orchestrators/scraping/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
 
 La navegación automática de Streamlit está oculta por CSS, así que el
 único orden que se ve es el del sidebar.

@@ -1,5 +1,7 @@
 # lib/scrapers/youtube
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es el **canal**, el hilo el **video** y los mensajes los **comentarios**
 con sus respuestas. Los canales se leen de `forum`: `external_id_f` es el handle
 con el que se consulta la API —también acepta el id del canal— y `name_f` el

@@ -1,5 +1,7 @@
 # lib/scrapers/reddit
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es un subreddit, el hilo un post y los mensajes son los comentarios más
 el cuerpo del post. Los subreddits se leen de `forum`: `external_id_f` es el
 nombre sin el `r/` y `name_f` el que devuelve la fuente.

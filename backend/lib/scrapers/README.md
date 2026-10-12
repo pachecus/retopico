@@ -1,5 +1,7 @@
 # lib/scrapers
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Un scraper por red social, sobre una base común. Es una librería, no un
 contenedor: la importa [`orchestrators/scraping`](../../orchestrators/scraping/README.md),
 que es quien decide cuándo corre cada uno. Acá vive el cómo.

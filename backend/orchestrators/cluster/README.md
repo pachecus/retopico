@@ -1,5 +1,7 @@
 # cluster
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Lanza en ClusterUY una tarea encolada con "Ejecutar en el cluster": el
 preprocesamiento, el modelo, o los dos encadenados. Es la capa de SLURM y nada
 más. No preprocesa ni modela por su cuenta: arma las rutas de la corrida, pide

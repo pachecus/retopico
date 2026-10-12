@@ -1,5 +1,7 @@
 # orchestrators/processing
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El ciclo está entero: cola, lock, cierre, recuperación y logs, y el ejecutor de
 preprocesamiento y de modelos de tópicos.
 
@@ -8,8 +10,8 @@ fila en `READY` cuando el usuario encola una corrida desde el frontend, y este
 proceso levanta la primera que encuentre. No expone puerto ni recibe pedidos.
 
 Se encarga de tres cosas: preprocesamiento, modelos de tópicos y evaluación.
-Importa `lib/db_manager`, `lib/preprocessing`, `lib/nlp_processor` y
-`lib/evaluation`.
+Importa [`lib/db_manager`](../../lib/db_manager/README.md), [`lib/preprocessing`](../../lib/preprocessing/README.md), [`lib/nlp_processor`](../../lib/nlp_processor/README.md) y
+[`lib/evaluation`](../../lib/evaluation/README.md).
 
 ## Selección de tareas
 
@@ -19,7 +21,7 @@ SELECT * FROM run WHERE status_r = 'READY' ORDER BY id_r LIMIT 1
 
 Las corridas del cluster (la casilla "Ejecutar en el cluster" al encolar) nacen
 en `INTERRUPTED` con `params_r.cluster = true`, así que no se toman: se exportan,
-se corren con `processing_standalone` y `modeling_standalone`, y las cierra en
+se corren con [`processing_standalone`](../processing_standalone/README.md) y [`modeling_standalone`](../modeling_standalone/README.md), y las cierra en
 `FINISHED` el importador de la API. Reintentarlas las pasa a `READY` y entonces sí
 corren acá.
 

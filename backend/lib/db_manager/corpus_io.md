@@ -1,5 +1,7 @@
 # Pasar el corpus a otra base
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El corpus lo recolecta una sola máquina; lo analiza el equipo entero. Cada
 persona corre sus `run` de preprocesamiento y modelado sobre su propia base, así
 que lo que hay que repartir son **los mensajes, no las conclusiones**.

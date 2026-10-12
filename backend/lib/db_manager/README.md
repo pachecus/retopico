@@ -1,5 +1,7 @@
 # db_manager
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Único punto de acceso a la base MariaDB. Vive en `backend/lib/`: la API y los dos
 orquestadores lo importan como **librería Python** en su propio proceso — no es
 un servicio con puerto propio, y nadie más se conecta a la base por su cuenta.
@@ -114,7 +116,7 @@ que arrancó y nunca se entera de las filas nuevas.
 
 ## Las funciones de scraping
 
-`crud.py` tiene otra sección para lo que usa `lib/scrapers`: la ventana del
+`crud.py` tiene otra sección para lo que usa [`lib/scrapers`](../scrapers/README.md): la ventana del
 corpus, el orden en que se recorren los foros, el alta de hilos, las marcas de
 agua y la inserción de mensajes.
 

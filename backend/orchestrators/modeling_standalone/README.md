@@ -1,14 +1,16 @@
 # orchestrators/modeling_standalone
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Ejecutor de modelos de tópicos para el cluster, donde no hay base, API ni
 frontend. Es un job de una sola pasada: lee un CSV de textos ya preprocesados y un
 YAML con el modelo, corre el modelo y deja una **carpeta de resultado** que después
 se importa en la base.
 
-Es el hermano de `processing_standalone` (misma disciplina: CSV y YAML, `JobLog`,
+Es el hermano de [`processing_standalone`](../processing_standalone/README.md) (misma disciplina: CSV y YAML, `JobLog`,
 exit codes, validación al arrancar, Singularity) y el análogo sin base de
-`_ejecutar_modelo` en `orchestrators/processing`. Los dos llaman a la misma función,
-`ejecutar_modelo` de `lib/nlp_processor`, así que **un modelo da lo mismo por
+`_ejecutar_modelo` en [`orchestrators/processing`](../processing/README.md). Los dos llaman a la misma función,
+`ejecutar_modelo` de [`lib/nlp_processor`](../../lib/nlp_processor/README.md), así que **un modelo da lo mismo por
 cualquiera de los dos caminos**: el orquestador local para pruebas chicas, el
 cluster para lo pesado.
 

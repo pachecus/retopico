@@ -1,7 +1,9 @@
 # orchestrators/scraping
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
-logs. El ejecutor despacha a `lib/scrapers` según la red social del job.
+logs. El ejecutor despacha a [`lib/scrapers`](../../lib/scrapers/README.md) según la red social del job.
 **Están portados los siete: YouTube, GameOver Uruguay, Reddit,
 UruguayMilitaria, Montevideo Portal, ForoBolso y X.**
 
@@ -14,7 +16,7 @@ Va en un contenedor aparte del de procesamiento porque son dos animales
 distintos: éste es un scheduler y el otro un consumidor de cola. Y porque una
 corrida de modelo puede durar horas sin tener que arrastrar al scraper si se cae.
 
-Importa `lib/db_manager` y `lib/scrapers`.
+Importa [`lib/db_manager`](../../lib/db_manager/README.md) y `lib/scrapers`.
 
 ## Qué se recolecta
 

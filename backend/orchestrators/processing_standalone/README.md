@@ -1,5 +1,7 @@
 # orchestrators/processing_standalone
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Ejecutor de preprocesamiento para correr en el cluster contratado para cargas
 pesadas, donde **no** se levanta el resto de la infraestructura: no hay
 MariaDB, no hay `lib.db_manager`, no hay API ni frontend. Es un job de una
@@ -266,7 +268,7 @@ Hay que esperar a que asigne el nodo (el prompt cambia al hostname del nodo
 de cómputo, no el del login).
 
 El setup de este ejecutor entra en esos 30 minutos, pero si en la misma sesión
-también armás el de `modeling_standalone` (que instala torch y tarda más), SLURM
+también armás el de [`modeling_standalone`](../modeling_standalone/README.md) (que instala torch y tarda más), SLURM
 la corta a la mitad. Para tener más tiempo, pedí la sesión con `srun`:
 
 ```bash
@@ -350,7 +352,7 @@ imagen).
 Con `--setup` (sólo en un trabajo interactivo): crea el virtualenv en
 `.venv/`, instala `lib/preprocessing/requirements.txt` más
 `requirements.txt` de esta carpeta (`PyYAML`) y descarga los datos y modelos
-(ver "Setup inicial del cluster"). No instala nada de `lib/db_manager` ni
+(ver "Setup inicial del cluster"). No instala nada de [`lib/db_manager`](../../lib/db_manager/README.md) ni
 de scraping, ni las dependencias de LLM: este ejecutor sólo preprocesa.
 
 En una corrida:
@@ -407,7 +409,7 @@ antes de encolar un backfill. Solo se soporta YAML, no los dos formatos: dos
 formatos conviviendo es una fuente de inconsistencia que no aporta nada acá.
 
 Estructura, equivalente standalone de `preprocessing` + `pipeline_sequence` +
-`params_p` (ver `lib/preprocessing/README.md`):
+`params_p` (ver [`lib/preprocessing/README.md`](../../lib/preprocessing/README.md)):
 
 ```yaml
 pipeline:
@@ -589,6 +591,6 @@ si hace falta comparar corridas.
 - No cambia la firma ni el comportamiento de `apply()`, `from_db_steps()`, ni
   de ningún paso en `lib/preprocessing/steps/*.py`.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
-  fuera de la base (ver `orchestrators/processing/README.md`): el archivo de
+  fuera de la base (ver [`orchestrators/processing/README.md`](../processing/README.md)): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
   que hace `params_p` hoy.

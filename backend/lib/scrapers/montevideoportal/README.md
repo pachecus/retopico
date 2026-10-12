@@ -1,5 +1,7 @@
 # lib/scrapers/montevideoportal
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **sección del portal** —Noticias, Deportes, Pantallazo—, el hilo
 un **artículo** y los mensajes los **comentarios**. `external_id_f` es el tramo
 de sección de la URL canónica, tal cual: `Ciencia-y-Tecnologia`.

@@ -1,5 +1,7 @@
 # evaluation
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Evaluación de los tópicos que genera un run de modelo. Librería pura: **no toca
 la base**. El orquestador de procesamiento arma la entrada con `crud`, llama al
 gestor y guarda lo que devuelve en `evaluation.results_ev`.
@@ -59,7 +61,7 @@ de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versió
 2 es la de las minúsculas y el grupo sin tópico fuera del global.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
-Dockerfile de `orchestrators/processing`.
+Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
 
 ## Agregar un método
 

@@ -1,5 +1,7 @@
 # lib/resultado_modelo
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El formato en archivos del resultado de un modelo de tópicos. Es el puente entre
 el cluster y la base: [`modeling_standalone`](../../orchestrators/modeling_standalone/README.md)
 escribe una carpeta con este formato, y la API la lee para cargar el resultado
@@ -11,7 +13,7 @@ divergir.
 ## Por qué es un paquete aparte
 
 Usa sólo la librería estándar, a propósito. Lo escribe el ejecutor del cluster,
-que tiene `lib/nlp_processor`, numpy y torch; pero lo lee la API, cuya imagen no
+que tiene [`lib/nlp_processor`](../nlp_processor/README.md), numpy y torch; pero lo lee la API, cuya imagen no
 tiene nada de eso. Si viviera dentro de `nlp_processor`, la API no podría
 importarlo.
 

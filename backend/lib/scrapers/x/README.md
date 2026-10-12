@@ -1,5 +1,7 @@
 # lib/scrapers/x
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **cuenta**, el hilo un **tweet** de esa cuenta y los mensajes las
 **respuestas** a ese tweet. Las cuentas se leen de `forum`: `external_id_f` es
 el handle —acepta `elpaisuy`, `@elpaisuy` y `x.com/elpaisuy`— y `name_f` el

@@ -1,5 +1,7 @@
 # lib/joblog
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El log de cada corrida, en JSON Lines, y lo que se calcula a partir de él. Lo
 escriben los orquestadores y los ejecutores del cluster; lo lee la API para
 servirlo al frontend. Como hay dos lados, **el formato es un contrato**, y por
@@ -24,8 +26,8 @@ montan para escribir y la API en sólo lectura.
 |---|---|---|
 | `scraping` | El orquestador de scraping | `schedule_<id>_<fecha>_<hora>`: un job corre todos los días, así que cada corrida lleva su momento. |
 | `processing` | El orquestador de procesamiento | `run_<id_r>` para una tarea y `evaluation_<id_r>_<id_em>` para una evaluación. |
-| `processing_standalone` | El ejecutor de preprocesamiento del cluster | El nombre del pipeline más un timestamp: ahí no hay `id_r`. |
-| `modeling_standalone` | El ejecutor de modelos del cluster | El nombre del modelo más un timestamp. |
+| [`processing_standalone`](../../orchestrators/processing_standalone/README.md) | El ejecutor de preprocesamiento del cluster | El nombre del pipeline más un timestamp: ahí no hay `id_r`. |
+| [`modeling_standalone`](../../orchestrators/modeling_standalone/README.md) | El ejecutor de modelos del cluster | El nombre del modelo más un timestamp. |
 | `salud` | El orquestador de scraping, al detenerse | Un `.json` por parada, no un log (ver abajo). |
 
 Los nombres de área y de archivo sólo admiten letras, números, guiones y

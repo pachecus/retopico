@@ -1,5 +1,7 @@
 # lib/scrapers/uruguaymilitaria
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es un **subforo** del sitio, el hilo un **tema** y los mensajes los
 **posts**. Los subforos se leen de `forum`: `external_id_f` es el `fid` —acepta
 `29`, `f-29` y `forum-29`— y `name_f` la ruta que devuelve el sitio, por ejemplo

@@ -1,108 +1,42 @@
-<details>
-
-<summary>🌿 Nombres de Branch</summary> 
-
-### Formato
- 
-```
-tipo/descripcion
-```
- 
-### Ramas troncales (excepción)
- 
-Las siguientes ramas están exentas de este formato:
- 
-- `main`
-- `master`
-- `develop`
-- `experimentation`
-
-### Tipos permitidos
- 
-| Tipo | Uso |
-|------|-----|
-| `feature` | Nueva funcionalidad |
-| `bugfix` | Corrección de un bug |
-| `hotfix` | Corrección urgente sobre producción |
-| `release` | Preparación de una release |
-| `chore` | Tareas de mantenimiento (configs, deps, etc.) |
-| `exp` | Experimentos |
- 
-### Descripción
- 
-- Solo minúsculas y números (`a-z`, `0-9`).
-- Palabras separadas por guiones medios (`-`).
-- Sub-partes de una palabra (versiones, extensiones lógicas) separadas por punto (`.`).
-
-### Ejemplos
- 
-✅ Válidos:
-```
-feature/login-form
-bugfix/fix-null-pointer
-hotfix/fix-crash.v2
-chore/update-deps
-exp/nlp-model.v3
-```
- 
-❌ Inválidos:
-```
-Feature/Login-Form        # mayúsculas no permitidas
-feature_login             # falta el "/", usa "_" en vez de "-"
-login-form                # falta el tipo
-feature/login_form        # "_" no permitido en la descripción
-```
- 
----
-
-</details>
-
-<details>
-
-<summary>📝 Mensajes de Commit</summary> 
-
-### Formato
- 
-```
-tipo(scope opcional): descripción
-```
- 
-### Tipos permitidos
- 
-`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
- 
-### Scopes permitidos (opcionales)
- 
-`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
-
-### Largo
-
-El encabezado (la primera línea del mensaje) no puede pasar de 100 caracteres.
-
-### Ejemplos
- 
-✅ Válidos:
-```
-feat(api): agregar endpoint de búsqueda por keyword
-fix(db_manager): corregir migración duplicada
-docs: actualizar README de instalación
-refactor(frontend): simplificar componente de login
-```
- 
-❌ Inválidos:
-```
-Agregué el endpoint nuevo        # falta tipo
-Feat: nuevo endpoint             # tipo con mayúscula
-feat(backend): ...               # "backend" no es un scope válido
-```
- 
----
-
-</details>
-
 # uy-social-topic-modeling
 
 Análisis de tópicos en redes sociales con participación uruguaya mediante técnicas de NLP.
+
+## Mapa de la documentación
+
+Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
+
+- **[`backend/`](backend/README.md)** — la API, las librerías y los orquestadores.
+  - [`api/`](backend/api/README.md) — la API pública, en FastAPI.
+  - **[`lib/`](backend/lib/README.md)** — las librerías compartidas.
+    - [`db_manager/`](backend/lib/db_manager/README.md) — el único acceso a la base: esquema, migraciones y herramientas.
+      - [`corpus_io.md`](backend/lib/db_manager/corpus_io.md) — cómo pasar el corpus a otra base.
+    - **[`scrapers/`](backend/lib/scrapers/README.md)** — la base común de los scrapers y su contrato.
+      - [`youtube/`](backend/lib/scrapers/youtube/README.md) ·
+        [`reddit/`](backend/lib/scrapers/reddit/README.md) ·
+        [`x/`](backend/lib/scrapers/x/README.md) ·
+        [`montevideoportal/`](backend/lib/scrapers/montevideoportal/README.md) ·
+        [`gameover/`](backend/lib/scrapers/gameover/README.md) ·
+        [`uruguaymilitaria/`](backend/lib/scrapers/uruguaymilitaria/README.md) ·
+        [`forobolso/`](backend/lib/scrapers/forobolso/README.md)
+    - [`preprocessing/`](backend/lib/preprocessing/README.md) — los pasos de limpieza de texto y los pipelines.
+    - [`nlp_processor/`](backend/lib/nlp_processor/README.md) — los modelos de tópicos y los embeddings.
+      - [`models/`](backend/lib/nlp_processor/models/README.md) — el contrato de un modelo y sus decisiones de diseño.
+    - [`evaluation/`](backend/lib/evaluation/README.md) — las métricas de calidad de un run.
+    - [`joblog/`](backend/lib/joblog/README.md) — el log de las corridas.
+    - [`resultado_modelo/`](backend/lib/resultado_modelo/README.md) — el formato del resultado de un modelo del cluster.
+  - **[`orchestrators/`](backend/orchestrators/README.md)** — los procesos que ejecutan.
+    - [`scraping/`](backend/orchestrators/scraping/README.md) — el scheduler de los scrapers.
+    - [`processing/`](backend/orchestrators/processing/README.md) — la cola de preprocesamiento, modelos y evaluaciones.
+    - [`cluster/`](backend/orchestrators/cluster/README.md) — cómo lanzar una tarea en ClusterUY.
+    - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
+    - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
+- **[`frontend/`](frontend/README.md)** — el dashboard, en Streamlit.
+
+En este mismo archivo: [arquitectura](#arquitectura),
+[recorrido de los datos](#el-recorrido-de-los-datos),
+[puesta en marcha](#levantar-el-proyecto-desde-cero) y
+[convenciones de ramas y commits](#convenciones).
 
 ## Arquitectura
 
@@ -484,3 +418,109 @@ errores de "columna no existe".
 
 Cómo crear migraciones nuevas está en
 [`backend/lib/db_manager/README.md`](backend/lib/db_manager/README.md).
+
+---
+
+# Convenciones
+
+<details>
+
+<summary>🌿 Nombres de Branch</summary>
+
+### Formato
+
+```
+tipo/descripcion
+```
+
+### Ramas troncales (excepción)
+
+Las siguientes ramas están exentas de este formato:
+
+- `main`
+- `master`
+- `develop`
+- `experimentation`
+
+### Tipos permitidos
+
+| Tipo | Uso |
+|------|-----|
+| `feature` | Nueva funcionalidad |
+| `bugfix` | Corrección de un bug |
+| `hotfix` | Corrección urgente sobre producción |
+| `release` | Preparación de una release |
+| `chore` | Tareas de mantenimiento (configs, deps, etc.) |
+| `exp` | Experimentos |
+
+### Descripción
+
+- Solo minúsculas y números (`a-z`, `0-9`).
+- Palabras separadas por guiones medios (`-`).
+- Sub-partes de una palabra (versiones, extensiones lógicas) separadas por punto (`.`).
+
+### Ejemplos
+
+✅ Válidos:
+```
+feature/login-form
+bugfix/fix-null-pointer
+hotfix/fix-crash.v2
+chore/update-deps
+exp/nlp-model.v3
+```
+
+❌ Inválidos:
+```
+Feature/Login-Form        # mayúsculas no permitidas
+feature_login             # falta el "/", usa "_" en vez de "-"
+login-form                # falta el tipo
+feature/login_form        # "_" no permitido en la descripción
+```
+
+---
+
+</details>
+
+<details>
+
+<summary>📝 Mensajes de Commit</summary>
+
+### Formato
+
+```
+tipo(scope opcional): descripción
+```
+
+### Tipos permitidos
+
+`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
+
+### Scopes permitidos (opcionales)
+
+`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
+
+### Largo
+
+El encabezado (la primera línea del mensaje) no puede pasar de 100 caracteres.
+
+### Ejemplos
+
+✅ Válidos:
+```
+feat(api): agregar endpoint de búsqueda por keyword
+fix(db_manager): corregir migración duplicada
+docs: actualizar README de instalación
+refactor(frontend): simplificar componente de login
+```
+
+❌ Inválidos:
+```
+Agregué el endpoint nuevo        # falta tipo
+Feat: nuevo endpoint             # tipo con mayúscula
+feat(backend): ...               # "backend" no es un scope válido
+```
+
+---
+
+</details>

@@ -1,12 +1,14 @@
 # api
 
+[← Volver al índice](../../README.md#mapa-de-la-documentación)
+
 API pública vía FastAPI. Es lo único que el frontend consume — nadie más
 expone puertos hacia afuera.
 
-Importa `lib/db_manager`, `lib/joblog` (para leer los logs que sirve) y
-`lib/resultado_modelo` (para leer los resultados que vuelven del cluster) en su
+Importa [`lib/db_manager`](../lib/db_manager/README.md), [`lib/joblog`](../lib/joblog/README.md) (para leer los logs que sirve) y
+[`lib/resultado_modelo`](../lib/resultado_modelo/README.md) (para leer los resultados que vuelven del cluster) en su
 propio proceso: no hay HTTP entre la API y la base. No
-importa `lib/nlp_processor`: su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
+importa [`lib/nlp_processor`](../lib/nlp_processor/README.md): su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
 `backend/` y no esta carpeta, así la imagen puede copiar `lib/` adentro.
 
 | | |

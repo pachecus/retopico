@@ -1,7 +1,9 @@
 # lib/preprocessing
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Limpieza de texto: los pasos de un pipeline de preprocesamiento. Los embeddings
-y los modelos de tópicos no viven acá sino en `lib/nlp_processor`: son parte de
+y los modelos de tópicos no viven acá sino en [`lib/nlp_processor`](../nlp_processor/README.md): son parte de
 la ejecución de un modelo, no del preprocesamiento.
 
 No depende de la base de datos ni de sesiones de SQLAlchemy: los pasos son
@@ -147,7 +149,7 @@ open("spanish_redes.txt", "w", encoding="utf-8").write("\n".join(palabras) + "\n
 ## Compatibilidad con Python 3.11 y el cluster
 
 El orquestador (`orchestrators/processing/Dockerfile`, `python:3.11-slim`) y
-el ejecutor del cluster (`processing_standalone`, imagen Singularity
+el ejecutor del cluster ([`processing_standalone`](../../orchestrators/processing_standalone/README.md), imagen Singularity
 `python311.sif`) corren Python 3.11. Todas las librerías de
 `requirements.txt` se instalaron y se probaron en un
 venv con **Python 3.11.15** (septiembre de 2026), y **ninguna es

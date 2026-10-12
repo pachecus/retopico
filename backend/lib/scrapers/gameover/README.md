@@ -1,5 +1,7 @@
 # lib/scrapers/gameover
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es un **subforo** del sitio, el hilo un **tema** y los mensajes los
 **posts**. Los subforos se leen de `forum`: `external_id_f` es el número con el
 que se arman las URLs —acepta `76` y `f-76`— y `name_f` el nombre que devuelve

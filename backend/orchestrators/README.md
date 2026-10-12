@@ -1,5 +1,7 @@
 # orchestrators
 
+[← Volver al índice](../../README.md#mapa-de-la-documentación)
+
 Los procesos que ejecutan el trabajo. Son de dos clases: dos servicios que
 corren siempre, cada uno en su contenedor, y tres piezas que sólo se usan para
 correr lo pesado en ClusterUY.
@@ -30,5 +32,5 @@ cluster» se exporta a archivos, se corre allá y su resultado se importa despu�
 | [`modeling_standalone/`](modeling_standalone/README.md) | El ejecutor de modelos: de un CSV de textos limpios a una carpeta de resultado. |
 
 Los dos ejecutores usan las mismas librerías que el orquestador de
-procesamiento (`lib/preprocessing` y `lib/nlp_processor`), así que una tarea da
+procesamiento ([`lib/preprocessing`](../lib/preprocessing/README.md) y [`lib/nlp_processor`](../lib/nlp_processor/README.md)), así que una tarea da
 lo mismo corrida acá o en el cluster.

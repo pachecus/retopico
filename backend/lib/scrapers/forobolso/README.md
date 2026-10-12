@@ -1,5 +1,7 @@
 # lib/scrapers/forobolso
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **categoría** del sitio, el hilo un **tema** y los mensajes los
 **posts**. Las categorías se leen de `forum`: `external_id_f` es el `cid`
 —acepta `25`, `c-25` y `cid=25`— y `name_f` el nombre que devuelve la API.

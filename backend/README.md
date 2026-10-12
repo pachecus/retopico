@@ -1,5 +1,7 @@
 # backend
 
+[← Volver al índice](../README.md#mapa-de-la-documentación)
+
 Todo lo que corre del lado del servidor: una API, los orquestadores que hacen el
 trabajo pesado y las librerías que comparten. El frontend vive aparte, en
 [`frontend/`](../frontend/README.md), y sólo habla con la API.
