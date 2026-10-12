@@ -697,15 +697,25 @@ class GeminiTopicModel(BaseTopicModel):
             }
         ]
 
+        t_idx = 1
         for item in topicos_consolidados:
-            if isinstance(item, dict) and "name" in item:
-                t_id = int(item.get("topic_id", len(resultado)))
+            if isinstance(item, dict) and item.get("name"):
+                nombre = str(item["name"]).strip()
+                if not nombre or nombre.lower() in ("otros", "otro", "none", "null", "sin tópico", "sin topico"):
+                    continue
+
+                raw_keywords = item.get("keywords", [])
+                if isinstance(raw_keywords, str):
+                    raw_keywords = [k.strip() for k in raw_keywords.split(",") if k.strip()]
+
                 resultado.append({
-                    "topic_id": t_id,
-                    "name": str(item["name"]).strip(),
+                    "topic_id": t_idx,
+                    "name": nombre,
                     "description": str(item.get("description", "")).strip(),
-                    "keywords": [str(k).strip().lower() for k in item.get("keywords", []) if str(k).strip()],
+                    "keywords": [str(k).strip().lower() for k in raw_keywords if str(k).strip()],
+                    "is_outlier": False,
                 })
+                t_idx += 1
 
         self._log.info("gemini_consolidacion_completa", topicos_finales=len(resultado))
         return resultado
