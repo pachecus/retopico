@@ -56,7 +56,17 @@ BTM resuelve esto modelando la co-ocurrencia de pares de palabras (**biterms**) 
 
 ---
 
-## 4. Estructura de Archivos del Módulo
+## 4. Gemini Topic Model (`gemini_model.py`) con `google-genai`
+
+### ¿Por qué Gemini?
+Adapta la metodología *TopicGPT* (Pham et al., NAACL 2024) para realizar modelado de tópicos generativo directamente mediante prompts sobre modelos de lenguaje grandes (LLMs):
+1. **Descubrimiento y consolidación:** Descubre tópicos en lotes sobre una muestra representativa del corpus y los consolida en una taxonomía estructurada con palabras clave y descripciones.
+2. **Asignación masiva:** Clasifica el corpus en lotes masivos, asignando cada documento a un tópico (o al tópico 0 `Otros` para ruido, outliers o bloqueos de seguridad).
+3. **Resiliencia y cuotas:** Maneja límites RPM con backoff exponencial, detecta agotamiento de cuota diaria (RPD) con sondeo horario autónomo, y mitiga filtros de seguridad con `HarmBlockThreshold.BLOCK_NONE` y fallback seguro en `transform()`.
+
+---
+
+## 5. Estructura de Archivos del Módulo
 
 ```
 backend/lib/nlp_processor/
@@ -70,13 +80,14 @@ backend/lib/nlp_processor/
     ├── base.py                  # Interfaz abstracta BaseTopicModel
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
+    ├── gemini_model.py          # Implementación de GeminiTopicModel (google-genai, TopicGPT)
     └── registro.py              # name_mdl -> clase
 ```
 
 ---
 
-## 5. Estado Actual
+## 6. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`) y BERTopic (`bertopic_model.py`, con embeddings precalculados).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados) y Gemini (`gemini_model.py`, con `google-genai`).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster (`orchestrators/modeling_standalone`). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y, si la instancia lo pide, por hilo (`thread_dt`). La usan el orquestador y el importador de resultados del cluster.
