@@ -188,7 +188,11 @@ def generar_json_gemini(
         raise ErrorGeminiAPI(f"Error al llamar a la API de Gemini ('{model_id}'): {e}") from e
 
     # Validar si hubo respuesta textual o si fue bloqueada / agotada
-    texto_respuesta = response.text
+    try:
+        texto_respuesta = response.text
+    except Exception:
+        texto_respuesta = None
+
     if texto_respuesta is None or not texto_respuesta.strip():
         finish_reason = None
         if response.candidates:
