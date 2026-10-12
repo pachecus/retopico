@@ -26,7 +26,6 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
-from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -281,50 +280,28 @@ def _es_error_cuota_diaria(error: Exception) -> bool:
     return False
 
 
-def _calcular_momento_reinicio_cuota_diaria() -> datetime:
-    """Calcula el momento exacto (datetime UTC) del próximo reinicio de cuota diaria.
-
-    Google reinicia la cuota diaria a la medianoche hora del Pacífico (Los Ángeles,
-    PT: PST en invierno UTC-8, PDT en verano UTC-7).
-    Se programa el momento de reinicio para las 00:10 de ese huso horario, lo cual ya incluye
-    10 minutos de espera extra para asegurar la sincronización y propagación de cuotas.
-    """
-    tz_pt = ZoneInfo("America/Los_Angeles")
-    ahora_pt = datetime.now(tz_pt)
-    reinicio_hoy = ahora_pt.replace(hour=0, minute=10, second=0, microsecond=0)
-
-    # Ventana de gracia de 10 minutos post-reinicio por posibles demoras en la sincronización de Google
-    if reinicio_hoy <= ahora_pt < reinicio_hoy + timedelta(minutes=10):
-        return (ahora_pt + timedelta(seconds=120)).astimezone(timezone.utc)
-
-    if ahora_pt >= reinicio_hoy:
-        proximo_reinicio = reinicio_hoy + timedelta(days=1)
-    else:
-        proximo_reinicio = reinicio_hoy
-
-    return proximo_reinicio.astimezone(timezone.utc)
+INTERVALO_SONDEO_CUOTA_DIARIA: float = 3600.0  # 1 hora
 
 
-def _esperar_con_latidos(momento_objetivo: datetime, log: Any, contexto: str) -> None:
-    """Espera hasta el momento objetivo emitiendo logs de latido periódicos cada 15 minutos."""
+def _esperar_con_latidos(segundos_totales: float, log: Any, contexto: str) -> None:
+    """Espera una cantidad de segundos emitiendo logs de latido periódicos cada 15 minutos."""
     intervalo_latido = 900.0  # 15 minutos
+    tiempo_inicio = time.time()
     while True:
-        ahora_utc = datetime.now(timezone.utc)
-        restante = (momento_objetivo - ahora_utc).total_seconds()
+        transcurrido = time.time() - tiempo_inicio
+        restante = segundos_totales - transcurrido
         if restante <= 0:
             break
 
         a_dormir = min(restante, intervalo_latido)
         time.sleep(a_dormir)
 
-        # Recalcular el tiempo restante real contra el reloj del sistema tras despertar
-        ahora_utc = datetime.now(timezone.utc)
-        restante = (momento_objetivo - ahora_utc).total_seconds()
+        transcurrido = time.time() - tiempo_inicio
+        restante = segundos_totales - transcurrido
         if restante > 0:
             log.info(
                 "gemini_espera_cuota_latido",
                 contexto=contexto,
-                horas_restantes=round(restante / 3600, 2),
                 minutos_restantes=round(restante / 60, 1),
             )
 
@@ -469,24 +446,19 @@ class GeminiTopicModel(BaseTopicModel):
             except Exception as e:
                 ultimo_error = e
 
-                # Si es agotamiento de cuota diaria (RPD), pausar hasta el reinicio (00:10 PT)
+                # Si es agotamiento de cuota diaria (RPD), pausar 1 hora y volver a intentar
                 if _es_error_cuota_diaria(e):
-                    momento_reinicio = _calcular_momento_reinicio_cuota_diaria()
-                    segundos = max(60.0, (momento_reinicio - datetime.now(timezone.utc)).total_seconds())
-                    horas = round(segundos / 3600, 2)
                     self._log.warning(
                         "gemini_cuota_diaria_agotada",
                         contexto=contexto,
-                        espera_segundos=round(segundos, 1),
-                        espera_horas=horas,
+                        espera_segundos=INTERVALO_SONDEO_CUOTA_DIARIA,
                         error=str(e),
                         mensaje=(
-                            f"Se ha alcanzado el límite diario de pedidos (RPD). "
-                            f"Pausando automáticamente durante ~{horas} horas hasta el reinicio "
-                            f"de cuota a las 00:10 hora del Pacífico (Los Ángeles)..."
+                            "Se ha alcanzado el límite diario de pedidos (RPD). "
+                            "Pausando durante 1 hora antes de sondear nuevamente si la cuota ya fue rehabilitada..."
                         ),
                     )
-                    _esperar_con_latidos(momento_reinicio, self._log, contexto)
+                    _esperar_con_latidos(INTERVALO_SONDEO_CUOTA_DIARIA, self._log, contexto)
                     self._log.info("gemini_cuota_diaria_reanudada", contexto=contexto)
                     # Reintentar la llamada sin penalizar un intento transitorio
                     continue
@@ -820,8 +792,8 @@ class GeminiTopicModel(BaseTopicModel):
                 mensaje=(
                     f"La corrida requerirá aproximadamente {est['total_pedidos']} pedidos a la API "
                     f"y tomará ~{est['dias_estimados']} días bajo el límite de 500 pedidos/día del nivel gratuito. "
-                    f"Si la cuota diaria se agota, el proceso pausará automáticamente hasta las 00:10 hora del Pacífico (Los Ángeles) "
-                    f"y continuará solo.{sugerencia}"
+                    f"Si la cuota diaria se agota, el proceso pausará automáticamente y reintentará cada 1 hora "
+                    f"hasta que la cuota esté disponible.{sugerencia}"
                 ),
             )
         else:
@@ -898,8 +870,8 @@ class GeminiTopicModel(BaseTopicModel):
                 mensaje=(
                     f"La clasificación requerirá aproximadamente {est['total_pedidos']} pedidos a la API "
                     f"y tomará ~{est['dias_estimados']} días bajo el límite de 500 pedidos/día del nivel gratuito. "
-                    f"Si la cuota diaria se agota, el proceso pausará automáticamente hasta las 00:10 hora del Pacífico (Los Ángeles) "
-                    f"y continuará solo.{sugerencia}"
+                    f"Si la cuota diaria se agota, el proceso pausará automáticamente y reintentará cada 1 hora "
+                    f"hasta que la cuota esté disponible.{sugerencia}"
                 ),
             )
         else:
