@@ -5,6 +5,8 @@ clave entran todos. El estado de una red no se guarda: sale de comparar esa
 lista con los foros que la red tiene.
 """
 
+from html import escape
+
 import streamlit as st
 
 from components.api import fetch
@@ -16,6 +18,8 @@ ALGUNOS = "algunos"
 NINGUNO = "ninguno"
 SIMBOLO = {TODOS: "＋", ALGUNOS: "−", NINGUNO: "✕"}
 COLOR = {TODOS: "green", ALGUNOS: "orange", NINGUNO: "red"}
+# Los mismos tres colores para las tarjetas que se arman con HTML.
+COLOR_HTML = {TODOS: "#4ade80", ALGUNOS: "#fb923c", NINGUNO: "#f87171"}
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -53,6 +57,52 @@ def marca(estado: str, texto: str = "") -> str:
     """El símbolo del estado, en su color, como markdown de Streamlit."""
     contenido = f"{SIMBOLO[estado]} {texto}".strip()
     return f"**:{COLOR[estado]}[{contenido}]**"
+
+
+def fuentes_de_params(params: dict | None, redes: list[dict]) -> list[dict] | None:
+    """Las fuentes de un run a partir de su `params_r` y el catálogo de
+    `cargar_redes`, con la misma forma que el `sources` de la ficha:
+    `[{"name_sm", "forums": [nombre, ...], "total"}, ...]`. None si el run no
+    filtra por foro.
+
+    Un `id_f` que ya no está en el catálogo se ignora: sólo se puede borrar un
+    foro que no bajó ningún mensaje, así que no aportaba nada al run.
+    """
+    foros = (params or {}).get("foros")
+    if foros is None:
+        return None
+    incluidos = set(foros)
+    return [{
+        "name_sm": red["red"],
+        "forums": [f["nombre"] for f in red["foros"] if f["id_f"] in incluidos],
+        "total": len(red["foros"]),
+    } for red in redes]
+
+
+def texto_fuentes(fuentes: list[dict] | None, html: bool = False) -> str:
+    """El resumen de las fuentes de un run en una línea: cada red con su
+    símbolo, y cuántos foros entraron si son sólo algunos.
+
+    `fuentes` es el `sources` de la ficha o lo que arma `fuentes_de_params`.
+    Markdown de Streamlit por defecto; `html=True` para las tarjetas armadas
+    con HTML, donde ese markdown no se interpreta.
+    """
+    if fuentes is None:
+        return "todas"
+    partes = []
+    for red in fuentes:
+        incluidos, total = len(red["forums"]), red["total"]
+        estado = estado_de_red(incluidos, total)
+        detalle = f"{incluidos} de {total}" if estado == ALGUNOS else ""
+        if html:
+            simbolo = f"{SIMBOLO[estado]} {detalle}".strip()
+            partes.append(
+                f"{escape(str(red['name_sm']))} "
+                f"<strong style='color:{COLOR_HTML[estado]}'>{simbolo}</strong>"
+            )
+        else:
+            partes.append(f"{_literal(red['name_sm'])} {marca(estado, detalle)}")
+    return " · ".join(partes) or "ninguna"
 
 
 def _literal(texto: str) -> str:

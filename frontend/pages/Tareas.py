@@ -34,7 +34,12 @@ from components.language import (
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, selector_fuentes
+from components.sources import (
+    cargar_redes,
+    fuentes_de_params,
+    selector_fuentes,
+    texto_fuentes,
+)
 from components.tasks import prefill_task, render_progress
 from components.ui import CSS_COMUN, badge_estado, render_log
 
@@ -157,6 +162,12 @@ def apply_prefill(options: dict) -> None:
         float(values.get("prob_min", RANGO_PROB_COMPLETO[0])),
         float(values.get("prob_max", RANGO_PROB_COMPLETO[1])),
     )
+    # El selector guarda los excluidos (ver `selector_fuentes`). Sin `foros`
+    # entran todos, así que no queda ninguno excluido.
+    foros = values.get("foros")
+    state["nueva_tarea_foros_excluidos"] = (
+        set() if foros is None else set(options["foros"]) - set(foros)
+    )
     choose("nueva_tarea_id_pp", values.get("id_pp"), options["id_pp"])
     choose("sb_id_mi_tareas", values.get("id_mi"), options["id_mi"])
     state["nueva_tarea_desc"] = values.get("desc_r") or ""
@@ -235,6 +246,7 @@ with tab_cola:
             st.caption("No hay tareas activas ahora mismo. 🎉")
             return
 
+        redes_cola = cargar_redes()
         for run in runs_a_mostrar:
             corpus = run.get("snapshot") or "corpus completo"
             modelo = run.get("modelo") or ""
@@ -251,6 +263,7 @@ with tab_cola:
                 if "prob_min" in params or "prob_max" in params else ""
             )
             destination = " &nbsp;|&nbsp; 🖥️ <strong>Cluster</strong>" if params.get("cluster") else ""
+            sources = texto_fuentes(fuentes_de_params(params, redes_cola), html=True)
             st.markdown(
                 f"""
                 <div class='tarjeta'>
@@ -262,6 +275,7 @@ with tab_cola:
                         <strong>Corpus:</strong> {corpus} &nbsp;|&nbsp;
                         <strong>Idiomas:</strong> {languages}{confidence} &nbsp;|&nbsp;
                         <strong>Ejecutada:</strong> {ejecutada}{destination}
+                        <br><strong>Fuentes:</strong> {sources}
                     </p>
                 </div>
                 """,
@@ -347,6 +361,7 @@ with tab_nueva:
     pipelines = fetch("/preprocessing/pipelines")[0] or []
     instancias = fetch("/model-instances")[0] or []
     idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
+    redes = cargar_redes()
 
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
@@ -360,6 +375,7 @@ with tab_nueva:
         "id_pp": list(etiquetas_pp),
         "id_mi": [None] + list(etiquetas_mi),
         "idiomas": idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
+        "foros": [f["id_f"] for red in redes for f in red["foros"]],
     })
     # Los defaults van por session_state y no por `value=`/`default=`: con los
     # dos puestos, Streamlit avisa en pantalla cada vez que la precarga pisa uno.
@@ -429,7 +445,7 @@ with tab_nueva:
     aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
 
     # Las fuentes son scope igual que el idioma. None = no se descartó nada.
-    included_forums = selector_fuentes(cargar_redes(), "nueva_tarea")
+    included_forums = selector_fuentes(redes, "nueva_tarea")
     no_sources = included_forums is not None and not included_forums
 
     # Se arma una sola vez: lo usan el conteo y `params_r`, y con dos copias el
