@@ -44,11 +44,17 @@ def tipo_de(prop: dict) -> tuple[str, bool]:
 
 
 def texto_inicial(prop: dict) -> str:
-    """Con qué arranca el campo de un hiperparámetro: su default, o `null` si no
-    tiene y lo acepta."""
+    """Con qué arranca el campo de un hiperparámetro: su default (entre comillas si es string),
+    o `null` si no tiene y lo acepta."""
+    tipo, acepta_null = tipo_de(prop)
     if "default" in prop:
-        return formatear(prop["default"])
-    return NULO if tipo_de(prop)[1] else ""
+        val = prop["default"]
+        if val is None:
+            return NULO if acepta_null else ""
+        if tipo == "string":
+            return f'"{val}"'
+        return formatear(val)
+    return NULO if acepta_null else ""
 
 
 def formatear(valor) -> str:
@@ -62,19 +68,83 @@ def formatear(valor) -> str:
     return str(valor)
 
 
+def parsear_strings(texto: str, acepta_null: bool) -> tuple[list, str | None]:
+    """Los valores de texto escritos entre comillas simples o dobles (`"..."` o `'...'`),
+    separados por comas. Reconoce `null` sin comillas como `None` y `""` como cadena vacía.
+    Descarta comas finales o repetidas sin inyectar valores vacíos no deseados.
+    """
+    s = texto.strip()
+    if not s:
+        return [], "Poné al menos un valor."
+
+    i = 0
+    n = len(s)
+    valores = []
+    espera_coma = False
+
+    while i < n:
+        while i < n and s[i].isspace():
+            i += 1
+        if i >= n:
+            break
+
+        if s[i] == ",":
+            i += 1
+            espera_coma = False
+            continue
+
+        if espera_coma:
+            return [], 'Separá los valores con coma: ej. "valor 1", "valor 2".'
+
+        if s[i] in ('"', "'"):
+            quote_char = s[i]
+            i += 1
+            inicio = i
+            cierre = s.find(quote_char, inicio)
+            if cierre == -1:
+                return [], f"Comillas {quote_char} sin cerrar."
+            val = s[inicio:cierre]
+            i = cierre + 1
+            if val not in valores:
+                valores.append(val)
+            espera_coma = True
+        else:
+            fin_token = s.find(",", i)
+            if fin_token == -1:
+                token = s[i:].strip()
+                i = n
+            else:
+                token = s[i:fin_token].strip()
+                i = fin_token
+
+            if token.lower() == NULO:
+                if not acepta_null:
+                    return [], "No acepta null."
+                if None not in valores:
+                    valores.append(None)
+                espera_coma = True
+            else:
+                return [], 'Cada valor de texto debe ir entre comillas: ej. "valor 1", "valor 2".'
+
+    if not valores:
+        return [], "Poné al menos un valor."
+    return valores, None
+
+
 def parsear_valores(texto: str, prop: dict) -> tuple[list, str | None]:
     """Los valores de un hiperparámetro escritos separados por coma. Devuelve
     `(valores, error)`: sin repetidos, en el orden en que se escribieron.
 
-    Un texto vacío es un valor válido (ej. `stopwords_archivo` vacío: ninguna); un
-    número vacío, no.
+    Los textos deben ir entre comillas (`"..."` o `'...'`). `null` es automático, donde se acepta.
     """
     tipo, acepta_null = tipo_de(prop)
+    if tipo == "string":
+        return parsear_strings(texto, acepta_null)
+
     partes = [p.strip() for p in texto.split(",")]
-    if tipo != "string":
-        partes = [p for p in partes if p]
-        if not partes:
-            return [], "Poné al menos un valor."
+    partes = [p for p in partes if p]
+    if not partes:
+        return [], "Poné al menos un valor."
 
     valores = []
     for parte in partes:

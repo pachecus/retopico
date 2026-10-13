@@ -72,7 +72,12 @@ def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None
         error = None if valores else "Elegí al menos uno."
     else:
         st.session_state.setdefault(key, grilla.texto_inicial(prop))
-        texto = st.text_input(etiqueta, key=key, help=ayuda)
+        kwargs = {"key": key, "help": ayuda}
+        if tipo == "string":
+            kwargs["placeholder"] = 'ej. "valor 1", "valor 2"'
+            nota_comillas = 'Cada texto entre comillas (" o \'). Usá null sin comillas para automático.'
+            kwargs["help"] = f"{ayuda} · {nota_comillas}" if ayuda else nota_comillas
+        texto = st.text_input(etiqueta, **kwargs)
         valores, error = grilla.parsear_valores(texto, prop)
 
     if error:
@@ -219,8 +224,9 @@ def render_nueva() -> None:
 
     st.subheader("2. Hiperparámetros")
     st.caption(
-        "Varios valores separados por coma (`10, 20, 30`) se combinan entre sí; con uno "
-        "solo, el hiperparámetro queda fijo. `null` es automático, donde se acepta."
+        "Varios valores separados por coma (`10, 20, 30` o `\"es\", \"en\"`) se combinan entre sí; "
+        "con uno solo, el hiperparámetro queda fijo. Los textos van entre comillas (`\"` o `'`). "
+        "`null` es automático, donde se acepta."
     )
     modelo = next(m for m in modelos if m["id_mdl"] == id_mdl)
     props = (modelo.get("params_mdl") or {}).get("properties", {})
