@@ -535,7 +535,7 @@ def render_grillas() -> None:
         st.caption(
             f"El CSV tiene los {lote['total']:,} textos ya preprocesados y sirve para toda la "
             "grilla. Van a tu carpeta de descargas: si ya tenías alguno con el mismo nombre, "
-            "borralo antes."
+            "borralo antes. No hace falta descomprimir el ZIP: se sube directo al cluster."
         )
 
     pasos = grilla.armar_pasos_lote(elegida, pendientes, usuario or "<tu_usuario>", carpeta_local())

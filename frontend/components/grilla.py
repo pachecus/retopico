@@ -263,10 +263,14 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
     comprimido = zip_de_configs(nombre)
     tar = f"grilla_{slug(nombre)}.tar"
 
-    subir = [_local(carpeta, f"run_{primero}_textos.csv")]
-    subir += [_local(carpeta, f"run_{i}_config.yaml") for i in ids]
+    subir = [
+        _local(carpeta, f"run_{primero}_textos.csv"),
+        _local(carpeta, comprimido),
+    ]
 
-    lanzar = []
+    lanzar = [
+        f"unzip -o ~/{REMOTO_INPUT}{comprimido} -d ~/{REMOTO_INPUT}",
+    ]
     if resto:
         lanzar.append(
             f"for id in {' '.join(str(i) for i in resto)}; do "
@@ -274,12 +278,17 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         )
     lanzar.append(f"for id in {lista}; do bash {LANZAR} $id; done")
 
+    nota_lanzar = (
+        "La primera línea descomprime las configuraciones en el cluster. "
+        + (
+            "La segunda enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
+            if resto else ""
+        )
+        + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
+        "sigue con la próxima; relanzar es seguro."
+    )
+
     return [
-        Paso(
-            "Descomprimí las configuraciones", EN_PC,
-            f"tar -xf {_local(carpeta, comprimido)}" + (f" -C {_local(carpeta)}" if carpeta else ""),
-            "powershell",
-        ),
         Paso(
             "Subí todo al cluster", EN_PC,
             f"scp -P {PUERTO_SCP} {' '.join(subir)} {destino}:{REMOTO_INPUT}",
@@ -288,14 +297,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
             "Lanzá toda la grilla", EN_CLUSTER, "\n".join(lanzar),
-            nota=(
-                (
-                    "La primera línea enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
-                    if resto else ""
-                )
-                + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
-                "sigue con la próxima; relanzar es seguro."
-            ),
+            nota=nota_lanzar,
         ),
         Paso(
             "Mirá cómo va", EN_CLUSTER,
