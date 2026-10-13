@@ -59,6 +59,8 @@ def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None
     if "enum" in prop or tipo == "boolean":
         if "enum" in prop:
             opciones = list(prop["enum"])
+            if not opciones:
+                return [], "El enum no tiene opciones válidas en el schema."
             inicial = prop.get("default") if prop.get("default") in opciones else opciones[0]
             formato = str
         else:
@@ -161,25 +163,38 @@ def render_nueva() -> None:
         if creada["fallo"]:
             st.error(creada["fallo"])
 
-    modelos = [m for m in fetch("/models")[0] or [] if m.get("trainable_mdl")]
-    snapshots = fetch("/snapshots")[0] or []
-    pipelines = fetch("/preprocessing/pipelines")[0] or []
+    modelos_raw, err_mdl = fetch("/models")
+    snapshots, err_snap = fetch("/snapshots")
+    pipelines, err_pp = fetch("/preprocessing/pipelines")
     idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
+
+    # Lo que impide crear. Se junta y se muestra al final, al lado del botón.
+    problemas = []
+    if err_runs:
+        problemas.append(f"No se pudieron leer las tareas existentes: {err_runs}")
+    if err_snap:
+        st.error(f"No se pudieron cargar los snapshots: {err_snap}")
+        problemas.append(f"Error al cargar snapshots: {err_snap}")
+    if err_pp:
+        st.error(f"No se pudieron cargar los pipelines de preprocesamiento: {err_pp}")
+        problemas.append(f"Error al cargar pipelines: {err_pp}")
+    if err_mdl:
+        st.error(f"No se pudieron cargar los modelos: {err_mdl}")
+        return
+
+    modelos = [m for m in (modelos_raw or []) if m.get("trainable_mdl")]
+    if not modelos:
+        st.info("No hay modelos entrenables cargados.", icon="ℹ️")
+        return
+
+    snapshots = snapshots or []
+    pipelines = pipelines or []
 
     etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_snap = {
         s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
     }
-
-    # Lo que impide crear. Se junta y se muestra al final, al lado del botón.
-    problemas = []
-    if err_runs:
-        problemas.append(f"No se pudieron leer las tareas existentes: {err_runs}")
-
-    if not modelos:
-        st.info("No hay modelos entrenables cargados.", icon="ℹ️")
-        return
 
     st.subheader("1. Modelo")
     col_mdl, col_nombre = st.columns(2)
