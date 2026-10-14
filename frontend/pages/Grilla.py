@@ -164,7 +164,7 @@ def render_nueva() -> None:
                 st.success(
                     f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
                     f"creadas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). Los pasos para "
-                    "correrlas están en la pestaña 'Grillas en el cluster'."
+                    "correrlas están en la pestaña 'Ver grillas'."
                 )
             else:
                 st.success(
@@ -422,7 +422,7 @@ def render_nueva() -> None:
         st.rerun()
 
 # ══════════════════════════════════════════════════════════════════════════════
-# TAB 2 — GRILLAS EN EL CLUSTER
+# TAB 2 — VER GRILLAS
 # ══════════════════════════════════════════════════════════════════════════════
 def render_grillas() -> None:
     if err_runs:
@@ -609,7 +609,7 @@ def render_grillas() -> None:
         st.rerun()
 
 
-tab_nueva, tab_cluster = st.tabs(["➕ Nueva grilla", "🖥️ Grillas en el cluster"])
+tab_nueva, tab_cluster = st.tabs(["➕ Nueva grilla", "🖥️ Ver grillas"])
 with tab_nueva:
     render_nueva()
 with tab_cluster:
