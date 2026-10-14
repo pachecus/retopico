@@ -160,11 +160,18 @@ if creada and creada["tareas"]:
 def render_nueva() -> None:
     if creada:
         if creada["tareas"]:
-            st.success(
-                f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
-                f"creadas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). Los pasos para "
-                "correrlas están en la pestaña 'Grillas en el cluster'."
-            )
+            if creada.get("for_cluster", True):
+                st.success(
+                    f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
+                    f"creadas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). Los pasos para "
+                    "correrlas están en la pestaña 'Grillas en el cluster'."
+                )
+            else:
+                st.success(
+                    f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
+                    f"encoladas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). El orquestador local "
+                    "las irá ejecutando una a una; podés seguir su progreso en la página **⚙️ Tareas**."
+                )
         if creada["fallo"]:
             st.error(creada["fallo"])
 
@@ -361,8 +368,23 @@ def render_nueva() -> None:
     if not nombre:
         st.caption("Poné un nombre a la grilla para poder crearla.")
 
+    for_cluster = st.checkbox(
+        "🖥️ Ejecutar en el cluster",
+        value=True,
+        key="gr_for_cluster",
+        help=(
+            "Marcado: las tareas esperan el resultado del cluster Slurm. "
+            "Desmarcado: las toma y ejecuta el orquestador local en esta PC."
+        ),
+    )
+
+    if for_cluster:
+        texto_boton = f"🚀 Crear {total} instancia(s) y mandarlas al cluster" if nombres else "🚀 Crear la grilla"
+    else:
+        texto_boton = f"🚀 Crear {total} instancia(s) y encolarlas en la PC" if nombres else "🚀 Crear la grilla"
+
     if st.button(
-        f"🚀 Crear {total} instancia(s) y mandarlas al cluster" if nombres else "🚀 Crear la grilla",
+        texto_boton,
         type="primary", disabled=bool(problemas) or not nombre, use_container_width=True,
         key="gr_crear",
     ):
@@ -383,7 +405,7 @@ def render_nueva() -> None:
                 "desc_r": nombre_combo,
                 "params_r": params_r,
                 "is_training_r": True,
-                "for_cluster": True,
+                "for_cluster": for_cluster,
             })
             if err:
                 fallo = (
@@ -394,7 +416,9 @@ def render_nueva() -> None:
             tareas.append(tarea["id_r"])
         if fallo and n < total:
             fallo += f" Quedaron sin crear {total - n} combinación(es) más."
-        st.session_state["gr_creada"] = {"nombre": nombre, "tareas": tareas, "fallo": fallo}
+        st.session_state["gr_creada"] = {
+            "nombre": nombre, "tareas": tareas, "fallo": fallo, "for_cluster": for_cluster,
+        }
         st.rerun()
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -479,7 +503,19 @@ def render_grillas() -> None:
             (st.error if tipo == "error" else st.success)(texto)
 
     if not pendientes:
-        st.success("Ninguna tarea de esta grilla espera un resultado del cluster.")
+        es_grilla_local = not any((r.get("params_r") or {}).get("cluster") for r in tareas)
+        if es_grilla_local:
+            activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", "READY", "RUNNING"))
+            if activas:
+                st.info(
+                    f"ℹ️ Esta grilla se configuró para ejecutarse localmente en tu PC. Hay **{activas}** "
+                    "tarea(s) en ejecución o esperando al orquestador local. Podés seguir su progreso y "
+                    "ver sus logs en la página **⚙️ Tareas**."
+                )
+            else:
+                st.success("✅ Todas las tareas locales de esta grilla finalizaron.")
+        else:
+            st.success("Ninguna tarea de esta grilla espera un resultado del cluster.")
         return
 
     st.subheader("🖥️ Correr la grilla en el cluster")
