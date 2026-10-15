@@ -239,8 +239,8 @@ def slug(nombre: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", nombre.lower()).strip("-") or "grilla"
 
 
-def zip_de_configs(nombre: str) -> str:
-    return f"grilla_{slug(nombre)}_configs.zip"
+def tar_de_configs(nombre: str) -> str:
+    return f"grilla_{slug(nombre)}_configs.tar"
 
 
 def id_de_resultado(archivo: str) -> int | None:
@@ -260,7 +260,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
     primero, resto = ids[0], ids[1:]
     destino = f"{usuario}@{HOST_SCP}"
     lista = " ".join(str(i) for i in ids)
-    comprimido = zip_de_configs(nombre)
+    comprimido = tar_de_configs(nombre)
     tar = f"grilla_{slug(nombre)}.tar"
 
     subir = [
@@ -269,7 +269,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
     ]
 
     lanzar = [
-        f"unzip -o ~/{REMOTO_INPUT}{comprimido} -d ~/{REMOTO_INPUT}",
+        f"tar -xf ~/{REMOTO_INPUT}{comprimido} -C ~/{REMOTO_INPUT}",
     ]
     if resto:
         lanzar.append(
@@ -279,7 +279,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
     lanzar.append(f"for id in {lista}; do bash {LANZAR} $id; done")
 
     nota_lanzar = (
-        "La primera línea descomprime las configuraciones en el cluster. "
+        "La primera línea extrae las configuraciones en el cluster (con `tar`: el login no tiene `unzip`). "
         + (
             "La segunda enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
             if resto else ""

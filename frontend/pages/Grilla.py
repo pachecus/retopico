@@ -11,7 +11,8 @@ Cada tarea sigue teniendo su tarjeta en Tareas, por si hay que correr una suelta
 import io
 import os
 import sys
-import zipfile
+import tarfile
+import time
 
 from urllib.parse import urlencode
 
@@ -89,7 +90,8 @@ def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None
 
 def preparar_archivos(ids: list[int]) -> dict:
     """Revisa que el corpus de la grilla esté preprocesado y junta los YAML de sus
-    tareas en un .zip. La cobertura se pide una vez: todas comparten corpus y pipeline."""
+    tareas en un .tar (el login del cluster no tiene `unzip`, pero sí `tar`). La
+    cobertura se pide una vez: todas comparten corpus y pipeline."""
     with st.spinner("Revisando el preprocesamiento..."):
         cobertura, err = fetch(f"/runs/{ids[0]}/cobertura", timeout=120)
     if err:
@@ -99,16 +101,21 @@ def preparar_archivos(ids: list[int]) -> dict:
 
     buffer = io.BytesIO()
     barra = st.progress(0.0)
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+    ahora = time.time()
+    with tarfile.open(fileobj=buffer, mode="w") as tf:
         for n, id_r in enumerate(ids, 1):
             barra.progress(n / len(ids), text=f"Configuración de la tarea #{id_r}...")
             contenido, err = fetch_binario(f"/runs/{id_r}/exportar/yaml")
             if err:
                 barra.empty()
                 return {"estado": "error", "detalle": f"Tarea #{id_r}: {err}"}
-            zf.writestr(f"run_{id_r}_config.yaml", contenido)
+            info = tarfile.TarInfo(f"run_{id_r}_config.yaml")
+            info.size = len(contenido)
+            info.mtime = ahora
+            info.mode = 0o644
+            tf.addfile(info, io.BytesIO(contenido))
     barra.empty()
-    return {"estado": "ok", "ids": ids, "zip": buffer.getvalue(), "total": cobertura["total"]}
+    return {"estado": "ok", "ids": ids, "tar": buffer.getvalue(), "total": cobertura["total"]}
 
 
 def borrar_grilla(tareas: list[dict]) -> tuple[int, list[str]]:
@@ -558,20 +565,20 @@ def render_grillas() -> None:
         st.caption("Las tareas pendientes cambiaron: prepará los archivos de nuevo.")
     elif lote:
         csv = f"run_{pendientes[0]}_textos.csv"
-        col_csv, col_zip = st.columns(2)
+        col_csv, col_tar = st.columns(2)
         col_csv.link_button(
             f"⬇️ {csv}", f"{API_PUBLICA}/runs/{pendientes[0]}/exportar/textos",
             use_container_width=True,
         )
-        col_zip.download_button(
-            f"⬇️ {grilla.zip_de_configs(elegida)}", data=lote["zip"],
-            file_name=grilla.zip_de_configs(elegida), mime="application/zip",
-            use_container_width=True, key="gr_bajar_zip",
+        col_tar.download_button(
+            f"⬇️ {grilla.tar_de_configs(elegida)}", data=lote["tar"],
+            file_name=grilla.tar_de_configs(elegida), mime="application/x-tar",
+            use_container_width=True, key="gr_bajar_tar",
         )
         st.caption(
             f"El CSV tiene los {lote['total']:,} textos ya preprocesados y sirve para toda la "
             "grilla. Van a tu carpeta de descargas: si ya tenías alguno con el mismo nombre, "
-            "borralo antes. No hace falta descomprimir el ZIP: se sube directo al cluster."
+            "borralo antes. No hace falta descomprimir el TAR: se sube directo al cluster."
         )
 
     pasos = grilla.armar_pasos_lote(elegida, pendientes, usuario or "<tu_usuario>", carpeta_local())
