@@ -23,7 +23,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 
 | Página | Para qué |
 | --- | --- |
-| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
+| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
 | 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
@@ -56,10 +56,37 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 | `components/sidebar.py` | Navegación. |
 | `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
 | `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes y Tareas. |
+| `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y el resumen en una línea que muestran la cola y Tópicos. |
 | `components/cluster.py` | La sección «Correr en el cluster» de una tarea, paso a paso. Arma los comandos con `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` del `.env`. |
 | `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
+
+## Las fuentes de una tarea
+
+En "Encolar tarea" hay una fila por red social. Su casilla incluye o descarta
+todos los foros de la red de un clic; el expander de al lado tiene una casilla
+por foro, para elegir sueltos. El estado de la red se lee en el símbolo:
+
+| Símbolo | Significa |
+| --- | --- |
+| `＋` | Entran todos los foros de la red. |
+| `−` | Entran algunos (dice cuántos). |
+| `✕` | No entra ninguno. |
+
+Es `✕` y no `X` porque hay una red que se llama X. La cola y la ficha "Cómo se
+hizo" de Tópicos muestran el mismo resumen en una línea.
+
+Si no se descarta nada, la tarea se guarda sin filtro de fuentes —como las
+anteriores a este selector— y corre sobre todo lo que haya. Las redes retiradas
+aparecen marcadas y se eligen igual: se dejaron de recolectar, pero sus mensajes
+siguen siendo corpus.
+
+Lo elegido se guarda aparte de las casillas (`nueva_tarea_foros_excluidos` en
+`session_state`) y cada casilla se pinta desde ahí. No es un rodeo: las
+etiquetas cambian con el símbolo, y Streamlit puede tomar una casilla con otra
+etiqueta por una nueva y perderle el valor. Por lo mismo el expander lleva una
+etiqueta fija; si cambiara, se cerraría con cada clic.
 
 ## Lo que se refresca solo
 

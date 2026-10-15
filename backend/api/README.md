@@ -100,9 +100,16 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   dejaría textos de otro pipeline sin ningún aviso. `POST /runs/{id}/importar`
   rebota con 409, antes de escribir nada, si el archivo se llama
   `run_<ID>_...` con otro `<ID>`, o si algún `id_m` queda fuera del alcance de la
-  corrida (fechas, snapshot e idioma, lo mismo que exporta `/exportar/csv`). El
+  corrida (fechas, snapshot, idioma y foros, lo mismo que exporta `/exportar/csv`). El
   nombre ataja dos corridas con el mismo rango y distinto pipeline, que el
   alcance no distingue; un archivo renombrado solo pasa por el segundo chequeo.
+- **Las fuentes de una corrida se validan al crearla.** `params_r.foros` es la
+  lista de `id_f` que entran; sin la clave, todos. `POST /runs` rebota con 400 si
+  la lista viene vacía —sería una corrida sin mensajes— o si algún `id_f` no
+  existe: arrancaría con menos fuentes de las elegidas sin que nada lo avise.
+  `GET /mensajes/conteo` acepta el mismo filtro (`?foros=3&foros=4`) para que el
+  número que se ve al encolar sea el de la corrida. El árbol de redes y foros
+  para elegirlas sale de `GET /scraping/foros`.
 - **Una corrida del cluster espera en `INTERRUPTED`.** `POST /runs` con
   `for_cluster` la crea así (con `params_r.cluster = true`), el orquestador local
   no la toma, y lo que la cierra en `FINISHED` es importar su resultado. El

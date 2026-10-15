@@ -48,13 +48,28 @@ ventana temporal usar** (corta por fecha del mensaje). Para preprocesamiento,
 implícito: excluye lo que ese `id_pp` ya procesó, para que retomar un run
 interrumpido no repita trabajo.
 
-Las claves que se entienden dentro de `params_r`, todas opcionales:
+Las claves de `params_r` que definen qué mensajes entran, todas opcionales:
 
-| Clave | Qué hace |
+| Clave | Qué filtra |
 |---|---|
-| `fecha_inicio`, `fecha_fin` | Rango de fechas del mensaje (ISO, `YYYY-MM-DD`), con los dos días incluidos. |
-| `idiomas`, `prob_min`, `prob_max` | Filtro por idioma detectado y por confianza de la detección. |
-| `cluster` | Marca las corridas que se ejecutan en el cluster (ver arriba). No filtra mensajes. |
+| `fecha_inicio` / `fecha_fin` | Rango por fecha del mensaje (ISO), con los dos días incluidos. |
+| `idiomas` | Lista de idiomas detectados; puede traer `sin_detectar`. |
+| `prob_min` / `prob_max` | Confianza de la detección de idioma. |
+| `foros` | Lista de `id_f` incluidos: las fuentes del run. |
+
+Sin `foros` entran todos los foros de todas las redes. Se guardan foros y no
+redes: que una red entre entera, en parte o nada sale de comparar la lista con
+los foros que la red tiene. La lista es de **incluidos**, así que un foro que se
+agrega después no entra en un run que ya la tiene; y vacía no es "todos" sino
+ninguno, por lo que la API no deja crear un run así.
+
+Los mismos filtros valen para el run de modelo (`crud.mensajes_limpios_para_run`),
+para el conteo que muestra "Encolar tarea" y para lo que se exporta al cluster:
+si alguno de los cuatro mirara otro universo, el número de la pantalla dejaría de
+describir lo que corre.
+
+Además, `cluster` marca las corridas que se ejecutan en el cluster (ver
+arriba). No filtra mensajes.
 
 ## Cómo se arma una corrida de preprocesamiento
 

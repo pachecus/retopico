@@ -143,15 +143,17 @@ Qué lleva la ficha (las claves son los nombres de las columnas de origen):
 |---|---|
 | `author` | El autor del run; si no tiene, el `USUARIO` del `.env` de quien exporta. |
 | `run`, `snapshot`, `pipeline` | Los datos del run, su corte del corpus y los pasos de preprocesamiento en orden, con sus parámetros. |
+| `sources` | Las fuentes del run si filtra por foro (`params_r.foros`): por cada red, `name_sm`, los nombres de los foros que entraron (`forums`) y cuántos tiene (`total`). `null` si entraron todos. |
 | `model`, `model_instance` | El modelo y la instancia, con sus parámetros. |
-| `training_run` | Si el run es de inferencia: `run`, `snapshot` y `pipeline` del que entrenó la instancia. |
+| `training_run` | Si el run es de inferencia: `run`, `sources`, `snapshot` y `pipeline` del que entrenó la instancia. |
 | `topics` | Los tópicos del run, con su `id_dt` de origen. |
 | `evaluations` | `name_em` y `results_ev` de las terminadas, sin tocar. |
 | `skipped_evaluations` | Las que no entraron por no estar terminadas. |
 
 Los tópicos viajan porque los resultados los nombran por `id_dt`, y esos ids
 sólo existen en la base de origen: quien lee la ficha los resuelve contra su
-propia lista `topics`.
+propia lista `topics`. Por lo mismo `sources` lleva nombres: los `id_f` de
+`params_r.foros` tampoco son los de quien importa.
 
 Lo importado se guarda en `imported_run`, que no tiene claves foráneas: no hace
 falta tener el pipeline, la instancia ni los mensajes del original. Al importar:
