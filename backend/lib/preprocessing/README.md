@@ -230,12 +230,11 @@ pipeline.
 | 3. LLM | Modelos LLM | `identity` |
 
 Los pipelines 1 y 2 son la **segunda versión**. La primera corrió en
-ClusterUY con `processing_standalone` el 2026-09-27 (sobre el mismo corpus
-de 5981 mensajes) y
-es la que procesó lo que ya está en `message_versions`. La segunda se probó
-sobre una muestra de 10.863 mensajes (ver "Qué cambió respecto de la primera
-versión"); todavía no corrió en el cluster ni está en el catálogo: el SQL
-para darla de alta está en "Pasos de los pipelines recomendados".
+ClusterUY con `processing_standalone` el 2026-09-27 (sobre el mismo corpus de
+5981 mensajes) y es la que procesó lo que ya está en `message_versions`. La
+segunda se probó sobre una muestra de 10.863 mensajes, medida en octubre de
+2026 (ver "Qué cambió respecto de la primera versión"). El SQL para darla de
+alta está en "Pasos de los pipelines recomendados".
 
 **Para correrlos en ClusterUY** (ver `orchestrators/processing_standalone/README.md`):
 
@@ -251,8 +250,7 @@ para darla de alta está en "Pasos de los pipelines recomendados".
 - Ninguno necesita internet, GPU ni las dependencias de LLM: alcanza con el
   setup básico (`run.sh --setup`), 1 CPU y `--mem=2048`.
 - Como referencia de velocidad, el pipeline 3 procesó los 5981 mensajes en
-  0,7 s (~8900 mensajes/s). En el contenedor local, la segunda versión del
-  pipeline 1 procesa unos 770 mensajes/s y la del 2, unos 1650.
+  0,7 s (~8900 mensajes/s).
 
 ### 1. Bolsa de palabras: LDA, BTM, GSDMM, ETM
 
@@ -412,7 +410,8 @@ pipeline:
 La primera versión de los pipelines 1 y 2 (los que ya procesaron lo que está
 en `message_versions`) dejaba pasar ruido que las listas no cubrían. La tabla
 compara las dos versiones sobre los mismos 10.863 mensajes (1 de cada 300),
-contando ocurrencias de cada tipo de token en la salida:
+contando ocurrencias de cada tipo de token en la salida. Medido en octubre de
+2026:
 
 | Tipo de token | Bolsa de palabras: antes | después | Embeddings: antes | después |
 | --- | --- | --- | --- | --- |
@@ -451,8 +450,8 @@ contando ocurrencias de cada tipo de token en la salida:
 ## Alta de pasos en el catálogo (SQL)
 
 En una base nueva, los pasos que existen en código (`identity`, `clean_noise`,
-`delete_stopwords`, `normalize_orthography`, `dictionary_filter`,
-`lemmatize`, `expand_slang`) no tienen fila en la tabla `preprocessing`. Las
+`normalize_repetitions`, `delete_stopwords`, `normalize_orthography`,
+`dictionary_filter`, `lemmatize`, `expand_slang`) no tienen fila en la tabla `preprocessing`. Las
 sentencias de abajo los dan de alta, usando como referencia el modelo ORM:
 
 ```python
