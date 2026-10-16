@@ -26,6 +26,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
 | 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
+| 🔢 Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
 | 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
 
 ### Gestión de Mensajes
@@ -55,16 +56,17 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 | `components/ui.py` | Badges de estado, render de logs y formateo de nombres de corrida. |
 | `components/sidebar.py` | Navegación. |
 | `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
-| `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes y Tareas. |
-| `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y el resumen en una línea que muestran la cola y Tópicos. |
+| `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
+| `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
 | `components/cluster.py` | La sección «Correr en el cluster» de una tarea, paso a paso. Arma los comandos con `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` del `.env`. |
+| `components/grilla.py` | Lo que el grid search no dibuja: leer los valores de cada hiperparámetro, combinarlos, nombrar las combinaciones y armar los pasos del cluster para la grilla entera. |
 | `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
 
 ## Las fuentes de una tarea
 
-En "Encolar tarea" hay una fila por red social. Su casilla incluye o descarta
+En "Encolar tarea" y en el grid search hay una fila por red social. Su casilla incluye o descarta
 todos los foros de la red de un clic; el expander de al lado tiene una casilla
 por foro, para elegir sueltos. El estado de la red se lee en el símbolo:
 
@@ -74,8 +76,8 @@ por foro, para elegir sueltos. El estado de la red se lee en el símbolo:
 | `−` | Entran algunos (dice cuántos). |
 | `✕` | No entra ninguno. |
 
-Es `✕` y no `X` porque hay una red que se llama X. La cola y la ficha "Cómo se
-hizo" de Tópicos muestran el mismo resumen en una línea.
+Es `✕` y no `X` porque hay una red que se llama X. La cola, la ficha "Cómo se
+hizo" de Tópicos y la vista de una grilla muestran el mismo resumen en una línea.
 
 Si no se descarta nada, la tarea se guarda sin filtro de fuentes —como las
 anteriores a este selector— y corre sobre todo lo que haya. Las redes retiradas
@@ -83,10 +85,55 @@ aparecen marcadas y se eligen igual: se dejaron de recolectar, pero sus mensajes
 siguen siendo corpus.
 
 Lo elegido se guarda aparte de las casillas (`nueva_tarea_foros_excluidos` en
-`session_state`) y cada casilla se pinta desde ahí. No es un rodeo: las
+`session_state`, `gr_foros_excluidos` en el grid search) y cada casilla se pinta
+desde ahí. No es un rodeo: las
 etiquetas cambian con el símbolo, y Streamlit puede tomar una casilla con otra
 etiqueta por una nueva y perderle el valor. Por lo mismo el expander lleva una
 etiqueta fija; si cambiara, se cerraría con cada clic.
+
+## El grid search
+
+Una grilla son varias instancias de un mismo modelo, una por combinación de
+hiperparámetros, cada una con su tarea de entrenamiento, todas sobre el mismo
+corpus, pipeline y fuentes. No agrega nada al backend: la página llama a
+`POST /model-instances` y `POST /runs` una vez por combinación. Tampoco hay una
+tabla de grillas: las tareas de una se reconocen por `params_r["grilla"]`, que
+guarda su nombre y que el backend ignora. Por eso el nombre no se puede repetir.
+
+Cada hiperparámetro lleva uno o varios valores separados por coma; con uno solo
+queda fijo, y los que tienen varios se combinan entre sí:
+
+| Tipo | Cómo se escribe |
+| --- | --- |
+| Entero | `10, 20, 30` |
+| Decimal | `0.01, 0.1`. El decimal va con punto, y `0,5` se rechaza por ambiguo: podría ser 0.5 o dos valores. |
+| Texto | Entre comillas dobles o simples: `"es", 'en'`. Sin comillas, una coma dentro del texto no se distinguiría de la que separa valores. |
+| Opciones cerradas y sí/no | Un multiselect con las opciones del schema. |
+
+`null`, sin comillas, es el valor automático en los que lo aceptan. Son 50
+combinaciones como máximo, porque cada una es un job en el cluster y un `.zip`
+para importar.
+
+Cada instancia y su tarea se llaman como la grilla más los hiperparámetros que
+cambian (`bt-oct · num_topics=5 alpha=null`). Si alguno no entra en los 100
+caracteres de `name_mi`, las claves se abrevian en todas
+(`min_cluster_size` → `mcs`); si ni así entra, la página pide acortar el nombre.
+No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
+
+"🖥️ Ejecutar en el cluster" decide dónde corren:
+
+- **Desmarcado:** las tareas quedan en READY y las toma el orquestador local
+  una por una, como cualquier otra.
+- **Marcado:** quedan esperando el resultado del cluster, y la vista de la
+  grilla da los pasos para correrlas todas juntas. Ver
+  [Una grilla entera](../backend/orchestrators/cluster/README.md#una-grilla-entera).
+
+La vista de una grilla muestra el estado de cada tarea y cuántos tópicos sacó.
+Ese número sale de la evaluación `topic_diversity`, como en el Dashboard:
+`run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, cada tarea
+terminada está en Tópicos. Borrar la grilla borra solo las tareas sin resultado
+(INTERRUPTED o ERROR) y sus instancias. Las terminadas se quedan, porque la API
+no deja borrar una tarea con tópicos.
 
 ## Lo que se refresca solo
 

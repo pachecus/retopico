@@ -1,7 +1,8 @@
 """
 Página: Grid search. Crea de una vez una instancia por cada combinación de
-hiperparámetros y una tarea de entrenamiento para el cluster por cada instancia,
-todas sobre el mismo corpus y pipeline, y da los pasos para correrlas juntas.
+hiperparámetros y una tarea de entrenamiento por cada instancia, todas sobre el
+mismo corpus, pipeline y fuentes. Corren en el orquestador local o en el
+cluster; para el cluster, da los pasos para correrlas juntas.
 
 No agrega nada al backend: usa `POST /model-instances` y `POST /runs`, y reconoce
 las tareas de una grilla por `params_r["grilla"]` (ver `components/grilla.py`).
@@ -145,8 +146,8 @@ render_sidebar()
 st.title("🔢 Grid search")
 st.markdown(
     "Probá varias combinaciones de hiperparámetros de un modelo de una sola vez: se crea "
-    "una **instancia** y una **tarea de entrenamiento para el cluster** por cada combinación, "
-    "todas sobre el mismo corpus y pipeline."
+    "una **instancia** y una **tarea de entrenamiento** por cada combinación, todas sobre el "
+    "mismo corpus, pipeline y fuentes, en tu PC o en el cluster."
 )
 st.divider()
 

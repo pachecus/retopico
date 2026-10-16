@@ -1,7 +1,7 @@
 """
 Componente: grid search de hiperparámetros. Una grilla es un conjunto de tareas
-de entrenamiento para el cluster que comparten corpus y pipeline, con una
-instancia por cada combinación de valores.
+de entrenamiento que comparten corpus, pipeline y fuentes, con una instancia por
+cada combinación de valores.
 
 No hay tabla de grillas: las tareas de una misma grilla se reconocen por
 `params_r["grilla"]`, que el backend ignora (ver `crud.mensajes_para_run`).
