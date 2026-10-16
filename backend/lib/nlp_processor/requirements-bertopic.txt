@@ -1,6 +1,7 @@
-# Dependencias de BERTopic y de lib/nlp_processor/embeddings. Aparte de
-# requirements.txt porque son pesadas y BTM no las necesita: un entorno que solo
-# corre BTM no tiene por qué instalarlas.
+# Dependencias de BERTopic, del ETM (torch, scipy y safetensors, que llega con
+# transformers) y de lib/nlp_processor/embeddings. Aparte de requirements.txt
+# porque son pesadas y BTM no las necesita: un entorno que solo corre BTM no tiene
+# por qué instalarlas.
 #
 # Versiones fijas: son las verificadas en el cluster (Python 3.11, imagen
 # python:3.11-slim) el 26/09/2026. Un modelo de BTM guardado con pickle solo se
