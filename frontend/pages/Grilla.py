@@ -241,7 +241,8 @@ def render_nueva() -> None:
     st.subheader("2. Hiperparámetros")
     st.caption(
         "Varios valores separados por coma (`10, 20, 30` o `\"es\", \"en\"`) se combinan entre sí; "
-        "con uno solo, el hiperparámetro queda fijo. Los textos van entre comillas (`\"` o `'`). "
+        "con uno solo, el hiperparámetro queda fijo. El decimal va con punto (`0.5`) y los "
+        "textos, entre comillas (`\"` o `'`). "
         "`null` es automático, donde se acepta."
     )
     modelo = next(m for m in modelos if m["id_mdl"] == id_mdl)
@@ -481,6 +482,16 @@ def render_grillas() -> None:
     # Todas comparten el scope: alcanza con el de la primera.
     st.caption(f"**Fuentes:** {texto_fuentes(fuentes_de_params(tareas[0].get('params_r'), cargar_redes()))}")
 
+    # `topic_qtty_r` no lo escribe nadie: la cantidad sale de `topic_diversity`, que el
+    # orquestador corre al terminar cada tarea (mismo criterio que el Dashboard). Una
+    # importada del cluster la tiene cuando se evalúa.
+    evaluaciones, _ = fetch("/evaluations")
+    topicos = {
+        ev["id_r"]: ev["global"].get("topics")
+        for ev in evaluaciones or []
+        if ev["name_em"] == "topic_diversity" and ev["status_ev"] == "FINISHED" and ev.get("global")
+    }
+
     st.dataframe(
         [
             {
@@ -488,7 +499,7 @@ def render_grillas() -> None:
                 "Instancia": r.get("instancia") or "—",
                 "Modelo": r.get("modelo") or "—",
                 "Estado": ESTADO_EN_CLUSTER if espera_en_cluster(r) else r["status_r"],
-                "Tópicos": r.get("topic_qtty_r"),
+                "Tópicos": topicos.get(r["id_r"]) or r.get("topic_qtty_r"),
             }
             for r in tareas
         ],
@@ -531,8 +542,14 @@ def render_grillas() -> None:
                     "tarea(s) en ejecución o esperando al orquestador local. Podés seguir su progreso y "
                     "ver sus logs en la página **⚙️ Tareas**."
                 )
-            else:
+            elif terminadas == len(tareas):
                 st.success("✅ Todas las tareas locales de esta grilla finalizaron.")
+            else:
+                st.warning(
+                    f"Terminaron {terminadas} de {len(tareas)} tarea(s). Las demás quedaron en "
+                    "ERROR o se cortaron: su log está en **⚙️ Tareas**, desde donde se "
+                    "reintentan. Las que no tienen resultado se pueden borrar con 🗑️."
+                )
         else:
             st.success("Ninguna tarea de esta grilla espera un resultado del cluster.")
         return

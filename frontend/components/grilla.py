@@ -10,6 +10,7 @@ Acá va lo que no dibuja: leer los valores, combinarlos, nombrarlos y armar los
 pasos del lote. La página es `pages/Grilla.py`.
 """
 
+import math
 import re
 from itertools import product
 
@@ -52,7 +53,8 @@ def texto_inicial(prop: dict) -> str:
         if val is None:
             return NULO if acepta_null else ""
         if tipo == "string":
-            return f'"{val}"'
+            # Con comillas dobles adentro, entre simples: si no, el campo arranca con error.
+            return f"'{val}'" if '"' in val and "'" not in val else f'"{val}"'
         return formatear(val)
     return NULO if acepta_null else ""
 
@@ -64,7 +66,8 @@ def formatear(valor) -> str:
     if isinstance(valor, bool):
         return "true" if valor else "false"
     if isinstance(valor, float):
-        return f"{valor:g}"
+        # Sin redondear: `repr` es la forma más corta que vuelve al mismo valor.
+        return repr(valor)
     return str(valor)
 
 
@@ -141,6 +144,13 @@ def parsear_valores(texto: str, prop: dict) -> tuple[list, str | None]:
     if tipo == "string":
         return parsear_strings(texto, acepta_null)
 
+    # `0,5` puede ser un decimal con coma o dos valores: no se adivina.
+    if tipo == "number" and (pegado := re.search(r"[^,\s]*\d,\d[^,\s]*", texto)):
+        return [], (
+            f"'{pegado.group()}' es ambiguo: el decimal va con punto (`0.5`) y los "
+            "valores se separan con coma y espacio (`0, 5`)."
+        )
+
     partes = [p.strip() for p in texto.split(",")]
     partes = [p for p in partes if p]
     if not partes:
@@ -162,6 +172,9 @@ def parsear_valores(texto: str, prop: dict) -> tuple[list, str | None]:
                 valor = float(parte)
             except ValueError:
                 return [], f"'{parte}' no es un número (el decimal va con punto)."
+            # float() acepta `nan` e `inf`, que no son JSON válido.
+            if not math.isfinite(valor):
+                return [], f"'{parte}' no es un número finito."
         else:
             valor = parte
 
@@ -285,7 +298,9 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
             if resto else ""
         )
         + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
-        "sigue con la próxima; relanzar es seguro."
+        f"sigue con la próxima. Para relanzar una, `bash {LANZAR} <id>` con su id: "
+        "volver a pegar el bloque manda de nuevo todas, también las que ya están en la "
+        "cola, y los dos jobs de una misma tarea escriben la misma salida."
     )
 
     return [
