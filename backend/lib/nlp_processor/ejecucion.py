@@ -134,7 +134,7 @@ def ruta_artefacto(directorio: str | Path, id_mi: int, clase: type) -> Path:
     """Dónde se guarda el modelo entrenado de una instancia.
 
     `modelo_{id_mi}` más la extensión que declare la clase (`.pkl` por defecto;
-    BERTopic se guarda en un directorio, sin extensión).
+    BERTopic y el ETM se guardan en un directorio, sin extensión).
     """
     return Path(directorio) / f"modelo_{id_mi}{getattr(clase, 'EXTENSION_ARTEFACTO', '.pkl')}"
 

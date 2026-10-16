@@ -67,11 +67,11 @@ el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
   `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  la carpeta `modelo/` en BERTopic).
+  la carpeta `modelo/` en BERTopic y en el ETM).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
-  `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta de
-  BERTopic, que el job descomprime antes de usar.
+  `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta
+  (BERTopic, ETM), que el job descomprime antes de usar.
 - **Para inferir en tu PC con un modelo entrenado en el cluster:** cada
   entrenamiento deja además `run_<ID>_modelo_entrenado.zip`, y la tarjeta de esa
   tarea (ya terminada) tiene "Traer el modelo entrenado a tu PC": el `scp` para
