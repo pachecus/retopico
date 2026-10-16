@@ -113,24 +113,3 @@ conserva su valor entre reruns.
 Por lo mismo, la lista de jobs de Scraping **no** se refresca sola: tiene
 formularios de edición adentro, y un fragment reejecutándose los pisaría. Ahí el
 refresco es manual.
-
-## Dos cosas que se rompieron una vez y conviene no repetir
-
-**Los `format_func` de un selectbox necesitan default.** El widget recuerda su
-valor entre reruns; si ese id ya no está en la lista (un snapshot borrado, una
-red social que alguien ocupó mientras tanto), un `next(...)` sin default lanza
-`StopIteration` y **se cae la página entera**. Va siempre con un diccionario y
-`.get(i, …)`.
-
-**El timeout es por llamada.** El default son 10 segundos, corto a propósito
-porque varios paneles refrescan solos y una request colgada dejaría el panel
-congelado. Pero crear un snapshot cuenta el corpus entero y tarda unos 15: usa
-`TIMEOUT_LARGO`. Sin eso la operación se completaba en la base y la pantalla
-mostraba un error.
-
-## Nada de ids en pantalla
-
-Un `id_pp: 1` no le dice nada a un usuario. Los combos se arman por nombre y las
-tarjetas muestran el nombre del pipeline, del modelo y del snapshot; los nombres
-de archivo de log (`schedule_1_20260824_030000`) se muestran como fecha y hora.
-Los ids viajan en los payloads y no se ven.

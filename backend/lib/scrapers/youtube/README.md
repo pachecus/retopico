@@ -16,10 +16,10 @@ Se habla con la Data API de YouTube, que cobra en unidades y tiene un límite
 diario **por proyecto de Google Cloud**. Es la única red donde quedarse sin
 presupuesto es lo esperable casi todos los días.
 
-Las keys se leen de `YT_API_KEY_1`, `YT_API_KEY_2`, … numeradas desde 1 y sin
-saltos. Cada una tiene que ser de un proyecto distinto: dos del mismo proyecto
-comparten cupo y no suman nada. El cliente lleva la cuenta de lo que gasta cada
-una, hasta `CUOTA_POR_KEY` unidades, y rota sola a la siguiente al agotarla.
+La key se lee de `YT_API_KEY_1`. El cliente lleva
+la cuenta de lo que gasta, hasta `CUOTA_POR_KEY` unidades. El código admite
+además `YT_API_KEY_2`, `YT_API_KEY_3`, … y rota de una a otra al agotarse la
+cuota, pero ese mecanismo no se usa.
 
 | Pedido | Cuesta |
 |---|---|
@@ -29,13 +29,13 @@ una, hasta `CUOTA_POR_KEY` unidades, y rota sola a la siguiente al agotarla.
 | Una página de comentarios, 100 hilos | 1 unidad |
 | Una página de respuestas de un hilo, 100 | 1 unidad |
 
-Cuando no queda ninguna key con presupuesto, la corrida sale por
+Cuando se agota la cuota, la corrida sale por
 `ScraperInterrumpido` y el job cierra en `INTERRUPTED`, que el reset diario
 devuelve a `READY` sin que nadie lo toque. Al día siguiente sigue donde quedó.
 
 El contador propio arranca en cero cada corrida, pero el de Google es acumulado
-por día. Por eso, si Google contesta que la cuota se agotó aunque al cliente le
-sobre, también rota.
+por día: la cuota se puede agotar antes de que el contador del cliente llegue al
+límite.
 
 ## La revisión: el conteo de comentarios
 
@@ -65,7 +65,7 @@ distingue del otro y se trata como un video sin comentarios, no como un error.
 
 Los errores transitorios —timeout, SSL, conexión reseteada— reintentan el mismo
 pedido con pausa creciente, en vez de tirar abajo una corrida de horas. Van
-aparte de los de cuota, que rotan de key.
+aparte de los de cuota.
 
 Cada pedido tiene timeout de socket. Sin él, una conexión que se cuelga deja el
 proceso esperando para siempre.

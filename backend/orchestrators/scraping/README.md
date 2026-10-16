@@ -274,20 +274,6 @@ mensajes anteriores a esa detección. Es idempotente y reanudable:
 docker compose exec scraping_orchestrator python backfill_idioma.py
 ```
 
-## Portar los scrapers, no reescribirlos
-
-El código original vive en la branch `experimentation`, bajo `Exp/Scrappers/`, y
-tiene lógica ganada a los golpes: rotación de API keys entre proyectos, timeout
-de socket, reintentos de red separados de los de cuota. Al portar cada uno hay
-dos cosas que sí cambian:
-
-- **Sacarle la orquestación.** Los de `experimentation` consultaban `schedule`
-  ellos mismos, con su propia ventana horaria. Eso ahora es de acá.
-- **Revisar la atomicidad de la marca de agua.** Tienen que avanzar en la misma
-  transacción que los mensajes del lote. Los de YouTube y GameOver la
-  adelantaban sin mirar si un hilo había quedado a medias, y eso pierde datos en
-  silencio.
-
 ## Lo que la tabla `schedule` todavía no cubre
 
 Una red social ya puede tener varios schedules, pero `id_sm` sigue siendo

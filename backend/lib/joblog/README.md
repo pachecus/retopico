@@ -24,8 +24,8 @@ montan para escribir y la API en sólo lectura.
 
 | Área | Quién escribe | Nombre del archivo |
 |---|---|---|
-| `scraping` | El orquestador de scraping | `schedule_<id>_<fecha>_<hora>`: un job corre todos los días, así que cada corrida lleva su momento. |
-| `processing` | El orquestador de procesamiento | `run_<id_r>` para una tarea y `evaluation_<id_r>_<id_em>` para una evaluación. |
+| [`scraping`](../../orchestrators/scraping/README.md) | El orquestador de scraping | `schedule_<id>_<fecha>_<hora>`: un job corre todos los días, así que cada corrida lleva su momento. |
+| [`processing`](../../orchestrators/processing/README.md) | El orquestador de procesamiento | `run_<id_r>` para una tarea y `evaluation_<id_r>_<id_em>` para una evaluación. |
 | [`processing_standalone`](../../orchestrators/processing_standalone/README.md) | El ejecutor de preprocesamiento del cluster | El nombre del pipeline más un timestamp: ahí no hay `id_r`. |
 | [`modeling_standalone`](../../orchestrators/modeling_standalone/README.md) | El ejecutor de modelos del cluster | El nombre del modelo más un timestamp. |
 | `salud` | El orquestador de scraping, al detenerse | Un `.json` por parada, no un log (ver abajo). |

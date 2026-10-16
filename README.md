@@ -237,12 +237,9 @@ Completá **`DB_PASSWORD`** con la contraseña que quieras. Es la que usa MariaD
 al inicializarse, así que **no tiene que coincidir con la de nadie más**: cada
 uno tiene su base local.
 
-Las `YT_API_KEY_N` se pueden dejar vacías si no vas a scrapear YouTube: el resto
-del sistema levanta igual, y sólo ese job cierra en `ERROR` si falta la primera.
-Se aceptan varias, numeradas desde 1 y consecutivas (`YT_API_KEY_1`,
-`YT_API_KEY_2`, …). Todas suman cuota, pero **cada una tiene que ser de un
-proyecto de Google Cloud distinto**: el límite diario es por proyecto, así que
-dos del mismo proyecto comparten cupo y no suman nada.
+`YT_API_KEY_1`, la key de YouTube, se puede dejar vacía si no vas a scrapear
+YouTube: el resto del sistema levanta igual, y sólo ese job cierra en `ERROR`
+si falta.
 
 El resto de las variables son opcionales y están explicadas en el propio
 `.env.example`. La que conviene completar es **`USUARIO`**, con tu nombre: sin

@@ -13,7 +13,7 @@ contra la base — este ejecutor es paralelo, no lo reemplaza. Comparte con él
 cual); lo único que cambia es de dónde sale el pipeline (archivo en vez de
 catálogo) y los mensajes (CSV en vez de la tabla `messages`).
 
-## Flujo de trabajo en el cluster
+## Correr el ejecutor a mano, fuera de una tarea
 
 > [!NOTE]
 > Para correr una **tarea del sistema** (encolada con "Ejecutar en el
@@ -63,7 +63,7 @@ Un ejemplo de `sbatch` con lo que vamos a mandar las tareas es:
 # que run.sh no llega a avisar: si el job falla antes de arrancar, o si se
 # está por quedar sin tiempo (TIME_LIMIT_90 = al 90% de --time).
 #SBATCH --mail-type=FAIL,TIME_LIMIT_90
-#SBATCH --mail-user=cristhian.rossi@fing.edu.uy
+#SBATCH --mail-user=tu.usuario@fing.edu.uy
 #SBATCH --output=slurm-%A_%a.out
 
 # Ejecuta run_28_config.yaml, run_29_config.yaml y run_30_config.yaml, cada
@@ -90,7 +90,7 @@ LOGS_DIR="${PROYECTO_DIR}/logs"
 
 # Correo de inicio (datos del job + config) y de fin (resumen + datos del job
 # + config). Dejarlo vacío para no recibirlos.
-NOTIFICAR_A="cristhian.rossi@fing.edu.uy"
+NOTIFICAR_A="tu.usuario@fing.edu.uy"
 # Tamaño máximo (MB, ya comprimido) del CSV de salida adjunto al correo de fin.
 ADJUNTO_MAX_MB=10
 
