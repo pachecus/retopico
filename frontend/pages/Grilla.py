@@ -36,6 +36,7 @@ from components.language import (
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
+from components.sources import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
 from components.ui import CSS_COMUN
 
 st.set_page_config(
@@ -186,6 +187,7 @@ def render_nueva() -> None:
     snapshots, err_snap = fetch("/snapshots")
     pipelines, err_pp = fetch("/preprocessing/pipelines")
     idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
+    redes = cargar_redes()
 
     # Lo que impide crear. Se junta y se muestra al final, al lado del botón.
     problemas = []
@@ -300,6 +302,10 @@ def render_nueva() -> None:
         )
     aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
 
+    # Las fuentes son scope igual que el idioma. None = no se descartó nada.
+    included_forums = selector_fuentes(redes, "gr")
+    no_sources = included_forums is not None and not included_forums
+
     language_filters = params_de_probabilidad(prob_range)
     if selected_languages:
         language_filters["idiomas"] = list(selected_languages)
@@ -309,9 +315,13 @@ def render_nueva() -> None:
         params_r["fecha_inicio"] = f_inicio.isoformat()
     if f_fin:
         params_r["fecha_fin"] = f_fin.isoformat()
+    if included_forums is not None:
+        params_r["foros"] = included_forums
 
     if f_inicio and f_fin and f_inicio > f_fin:
         problemas.append("'Desde' no puede ser posterior a 'Hasta'.")
+    elif no_sources:
+        problemas.append("Incluí al menos un foro: sin fuentes las tareas no tendrían mensajes.")
     else:
         consulta = urlencode(
             {k: v for k, v in params_r.items() if k != grilla.CLAVE_GRILLA}
@@ -468,6 +478,8 @@ def render_grillas() -> None:
     c1.metric("Tareas", len(tareas))
     c2.metric("Esperando el resultado", len(pendientes))
     c3.metric("Terminadas", terminadas)
+    # Todas comparten el scope: alcanza con el de la primera.
+    st.caption(f"**Fuentes:** {texto_fuentes(fuentes_de_params(tareas[0].get('params_r'), cargar_redes()))}")
 
     st.dataframe(
         [
