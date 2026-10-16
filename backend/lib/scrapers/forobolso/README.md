@@ -1,5 +1,7 @@
 # lib/scrapers/forobolso
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **categoría** del sitio, el hilo un **tema** y los mensajes los
 **posts**. Las categorías se leen de `forum`: `external_id_f` es el `cid`
 —acepta `25`, `c-25` y `cid=25`— y `name_f` el nombre que devuelve la API.
@@ -29,16 +31,16 @@ pedir más.
 De las 29 que existen, el visitante ve nueve y puede leer los mensajes de
 cuatro: **9, 20, 25 y 33**, que son 47.629 posts, el 99 % de lo visible. Las
 otras cinco visibles contestan **401** al abrir cualquier hilo, y las 20
-restantes ni siquiera aparecen en `/api/categories`.
+restantes ni siquiera aparecen en `/api/categories`. Medido en septiembre de
+2026.
 
 El permiso es por categoría y parejo dentro de cada una: verificado con ocho
 hilos al azar de cada una, sin un solo caso mezclado.
 
-**Las 29 están cargadas igual en `forum`**, no sólo las cuatro. Una cerrada
-cuesta un pedido por corrida —sus hilos quedan marcados y se saltean desde la
-segunda—, y a cambio, el día que abran un permiso el contenido entra solo. Hasta
-el nombre provisorio de las invisibles se corrige solo, porque `recorrer()`
-renombra el foro cuando la fuente contesta algo distinto a lo guardado.
+**En `forum` están cargadas las nueve visibles**, no sólo las cuatro. Una
+cerrada cuesta un pedido por corrida —sus hilos quedan marcados y se saltean
+desde la segunda—, y a cambio, el día que abran un permiso el contenido entra
+solo.
 
 El 401 se trata como el 404 —«esto no se puede traer»— y no como error. Lo
 devuelven esas categorías y los tres hilos borrados del foro.
@@ -64,7 +66,7 @@ bisecar.
 
 Arriba de `UMBRAL_BISECCION` páginas conviene: el hilo más largo son 390 páginas
 y una ventana de 2025 ocupa las últimas. Para 2019 casi no se usa, porque 2019
-son las primeras.
+son las primeras. Medido en septiembre de 2026.
 
 La guarda es la de UruguayMilitaria: si la página anterior a la encontrada
 también alcanza, la bisección se apoyó en un orden que la fuente dejó de
@@ -82,6 +84,8 @@ El texto que escribió la persona, y nada más. Se descartan tres cosas:
   foro dejó de mostrarlos.
 - **Los que no dejan una palabra** después de podar: una imagen suelta, un tweet
   embebido. Son el 3,6 %.
+
+Los porcentajes de esta sección se midieron en septiembre de 2026.
 
 La atribución se poda sólo si el párrafo tiene la frase (`dijo en`) **y** un
 enlace a un post o a un usuario. Cada condición sola se equivoca: hay quien
@@ -103,7 +107,7 @@ Entre el 5 y el 15 % de los pedidos según el momento, en ráfagas de cuatro o
 cinco seguidos. **No es un límite que nos apliquen**: no correlaciona con la tasa
 —150 pedidos secuenciales fallan igual que seis en paralelo— y el reintento lo
 recupera siempre. En la primera corrida real fueron 16 reintentos sobre 345
-pedidos, sin perder una página.
+pedidos, sin perder una página. Medido en septiembre de 2026.
 
 De ahí que los reintentos sean más y la espera más corta que en las otras redes.
 Y de ahí que una página que falta dentro del rango que el hilo declaró se trate

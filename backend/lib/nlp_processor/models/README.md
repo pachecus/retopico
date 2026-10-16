@@ -1,5 +1,7 @@
 # Modelos de Tópicos (`nlp_processor.models`)
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 Este módulo contiene las implementaciones de los algoritmos de Topic Modeling utilizados en **uy-social-topic-modeling**.
 
 > **Nota para Agentes IA y Desarrolladores:**  
@@ -13,14 +15,14 @@ Este módulo contiene las implementaciones de los algoritmos de Topic Modeling u
 
 - **Cero acoplamiento con la Base de Datos:** Este módulo **NO** importa SQLAlchemy, sesiones, modelos de base de datos ni realiza consultas SQL.
 - **Entrada y Salida en Memoria:** Opera exclusivamente con estructuras de datos estándar de Python y librerías científicas (`list[str]`, `numpy.ndarray`, `pandas.DataFrame`, `dict`).
-- **Orquestación Externa:** El ciclo completo de vida (leer mensajes limpios de la BD, filtrar por snapshot/fechas, invocar al modelo y persistir los resultados en `dynamic_topics`, `message_dt` y `thread_dt`) es responsabilidad exclusiva del orquestador en `backend/orchestrators/processing/` a través de funciones CRUD en `backend/lib/db_manager/crud.py`.
+- **Orquestación Externa:** El ciclo completo de vida (leer mensajes limpios de la BD, filtrar por snapshot/fechas, invocar al modelo y persistir los resultados en `dynamic_topics`, `message_dt` y `thread_dt`) es responsabilidad exclusiva del orquestador en [`backend/orchestrators/processing/`](../../../orchestrators/processing/README.md) a través de funciones CRUD en `backend/lib/db_manager/crud.py`.
 
 ---
 
 ## 2. Decisiones de Diseño Clave
 
 ### A. Sin Factory innecesaria (Idiomatic Library Style)
-Se descartó el uso de un `model_factory.py` dentro de la librería. Las clases de modelos se exportan directamente desde `models/`. El orquestador de procesamiento es quien mapea el string del catálogo de BD (`model.name_mdl`, ej. `"BTM"`) hacia la clase correspondiente mediante un simple diccionario de registro (*registry*).
+Se descartó el uso de un `model_factory.py` dentro de la librería. Las clases de modelos se exportan directamente desde `models/`. El string del catálogo de BD (`model.name_mdl`, ej. `"BTM"`) se mapea a la clase correspondiente con un simple diccionario de registro (*registry*), que vive en [`registro.py`](registro.py); el orquestador de procesamiento sólo llama a `obtener_clase`.
 
 ### B. Contrato Estándar (`BaseTopicModel`)
 Todos los modelos deben heredar de [`BaseTopicModel`](base.py) e implementar:
@@ -78,5 +80,5 @@ backend/lib/nlp_processor/
 ## 5. Estado Actual
 
 1. **Modelos:** BTM (`btm.py`, con `bitermplus`) y BERTopic (`bertopic_model.py`, con embeddings precalculados).
-2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster (`orchestrators/modeling_standalone`). Entrena o infiere, y guarda y carga el modelo entrenado.
+2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y, si la instancia lo pide, por hilo (`thread_dt`). La usan el orquestador y el importador de resultados del cluster.

@@ -1,5 +1,7 @@
 # evaluation
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Evaluación de los tópicos que genera un run de modelo. Librería pura: **no toca
 la base**. El orquestador de procesamiento arma la entrada con `crud`, llama al
 gestor y guarda lo que devuelve en `evaluation.results_ev`.
@@ -33,8 +35,8 @@ absoluto de "bueno"; sirven para comparar runs sobre el mismo corpus.
 **Minúsculas.** Los textos y las palabras de los tópicos se comparan en
 minúsculas (`tokenize` y `Topic.top_words`, en `input.py`). El pipeline de
 embeddings conserva las mayúsculas y BERTopic guarda sus palabras clave en
-minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes del run 47
-cuando aparece en 72, y la coherencia y la cobertura de BERTopic daban más
+minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes de un run de
+BERTopic cuando aparece en 72 (medido en octubre de 2026), y la coherencia y la cobertura de BERTopic daban más
 bajas de lo que son.
 
 **El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
@@ -59,7 +61,7 @@ de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versió
 2 es la de las minúsculas y el grupo sin tópico fuera del global.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
-Dockerfile de `orchestrators/processing`.
+Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
 
 ## Agregar un método
 

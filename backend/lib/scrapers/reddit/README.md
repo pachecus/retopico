@@ -1,5 +1,7 @@
 # lib/scrapers/reddit
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es un subreddit, el hilo un post y los mensajes son los comentarios más
 el cuerpo del post. Los subreddits se leen de `forum`: `external_id_f` es el
 nombre sin el `r/` y `name_f` el que devuelve la fuente.
@@ -16,7 +18,7 @@ tres salidas.
 De [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift), un archivo de
 datos públicos de Reddit mantenido por terceros. No se usa la API de Reddit:
 está bloqueada para acceso automatizado y sus listados cortan a los ~1000 items,
-así que no llega al pasado.
+así que no llega al pasado (verificado en septiembre de 2026).
 
 **El año de la ventana decide la vía, no el subreddit:**
 
@@ -90,7 +92,7 @@ Pushshift de los que desciende. Es una decisión metodológica tomada a concienc
 y **tiene que quedar escrita en la tesis**, junto con dos hechos que la
 respaldan: el corpus no guarda autor —la tabla `messages` no tiene dónde— y el
 archivo refleja los borrados anteriores a su captura, que en una muestra de 2019
-eran el 4,3% de los comentarios.
+eran el 4,3% de los comentarios (medido en septiembre de 2026).
 
 El repositorio de Arctic Shift documenta cómo se recolectaron los datos en
 `file_content_explanations.md`. Es la fuente primaria para citar.
