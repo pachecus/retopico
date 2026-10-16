@@ -43,6 +43,7 @@ from components.api import fetch, fetch_binario, subir_archivo
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
 from components.sidebar import render_sidebar
+from components.sources import cargar_redes, fuentes_de_params, texto_fuentes
 from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
@@ -798,6 +799,16 @@ def _params_text(params: dict | None) -> str:
     return " · ".join(f"{key} = {value_text(value)}" for key, value in params.items())
 
 
+def _filters_text(params: dict | None, sources: list[dict] | None) -> str:
+    """Los filtros de un run y, en otra línea, sus fuentes. `foros` sale del
+    volcado de `params_r`: son ids, y lo que dice qué entró son las fuentes."""
+    filters = {key: value for key, value in (params or {}).items() if key != "foros"}
+    return (
+        f"**Filtros:** {_params_text(filters)}  \n"
+        f"**Fuentes:** {texto_fuentes(sources)}"
+    )
+
+
 def _moment(value) -> str:
     """Una fecha de la API o de `results_ev`, hasta el minuto y sin la `T`."""
     return str(value).replace("T", " ")[:16] if value else "—"
@@ -813,7 +824,9 @@ def _run_setup(block: dict):
     c_run.markdown(
         f"**Run #{run['id_r']}** · {kind} · {_moment(run.get('date_r'))}  \n"
         f"{run.get('desc_r') or 'Sin descripción.'}  \n"
-        f"**Filtros:** {_params_text(run.get('params_r'))}"
+        # `sources` viene en la ficha con nombres: sirve igual para un run
+        # importado, cuyos `id_f` no son los de esta base.
+        f"{_filters_text(run.get('params_r'), block.get('sources'))}"
     )
     if snapshot:
         messages = snapshot.get("msg_qtty_ss")
@@ -907,7 +920,7 @@ def setup_section(ficha: dict | None, err_ficha: str | None, run: dict | None,
                 f"**Modelo:** {run.get('modelo') or '—'} · instancia «{run.get('instancia') or '—'}»  \n"
                 f"**Pipeline:** {run.get('pipeline') or '—'}  \n"
                 f"**Snapshot:** {run.get('snapshot') or 'sin snapshot'}  \n"
-                f"**Filtros:** {_params_text(run.get('params_r'))}"
+                f"{_filters_text(run.get('params_r'), fuentes_de_params(run.get('params_r'), cargar_redes()))}"
             )
 
     st.subheader("📏 Cómo se evaluó")

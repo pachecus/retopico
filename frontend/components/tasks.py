@@ -22,7 +22,7 @@ def prefill_task(**values) -> None:
     dibujarlo.
 
     Claves que entiende: las mismas de `params_r` (`fecha_inicio`,
-    `fecha_fin`, `idiomas`, `prob_min`, `prob_max`, `cluster`) más `id_ss`,
+    `fecha_fin`, `idiomas`, `prob_min`, `prob_max`, `foros`, `cluster`) más `id_ss`,
     `id_pp`, `id_mi` y `desc_r`. Lo que no venga queda en su default.
     """
     st.session_state["_task_prefill"] = values
