@@ -131,7 +131,9 @@ cd ~/proyect/uy-social-topic-modeling/backend/orchestrators/modeling_standalone
 SINGULARITY_IMAGE=~/proyect/python311.sif WHEELHOUSE=~/proyect/wheels/repaired bash run.sh --setup
 ```
 
-Termina importando todo; si algo falla, el mensaje de `pip` dice qué.
+Termina importando todo; si algo falla, el mensaje de `pip` dice qué. Un venv armado
+antes de que el ETM tuviera skip-gram no tiene gensim: volver a correr `--setup`, que
+instala lo que falte sin rehacer lo demás.
 
 **3. Bajar el modelo de embeddings una vez**, para que las corridas no dependan de
 la red y no lo bajen todas a la vez:

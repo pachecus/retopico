@@ -71,6 +71,7 @@ Las proporciones de cada documento, θ_d, siguen una logística normal y se infi
 - **Encoder**: dos capas de `t_hidden_size` con la activación `theta_act`, y de ahí μ y log σ² de θ. Al entrenar se muestrea con el truco de reparametrización; al inferir, θ = softmax(μ), sin muestrear.
 - **Entrada y pérdida**: el encoder lee la bolsa de palabras normalizada por el largo del documento; la reconstrucción usa los conteos, `−Σ bow · log(θβ + 1e-6)`. La pérdida es esa reconstrucción más la KL contra una normal estándar, cada una promediada en el batch.
 - **Optimización**: Adam (u otro de los de la referencia) con `lr` 0.005, `weight_decay` 1.2e-6, batches de 1000 y recorte opcional del gradiente (`clip`).
+- **ρ pre-entrenado** (`embeddings_palabras: skipgram`): como `skipgram.py` de la referencia, un word2vec skip-gram sobre el texto del corpus (por defecto con sus valores: ventana 4 y 10 muestras negativas), del que se toman los vectores de las palabras del vocabulario. La referencia lo corre como un paso aparte que escribe un archivo; acá corre adentro de `fit`, antes del ETM. Con `entrenar_embeddings` en falso, ρ queda fijo, como en la variante del paper con embeddings pre-entrenados.
 
 Se aparta de la referencia en tres cosas: no hay conjunto de validación ni se elige la mejor época (entrena `epochs` épocas sobre todo el corpus del run), no está la activación `glu` (parte la dimensión a la mitad y la segunda capa del encoder no la recibe: en la referencia falla igual) y el vocabulario no sale de un preprocesamiento propio sino del texto del pipeline (abajo).
 
@@ -80,8 +81,8 @@ Se comparó con `embedded-topic-model` 1.2.1, que también es un port de la refe
 1. **El vocabulario lo arma el modelo**, separando el texto por espacios: no vuelve a tokenizar lo que dejó el pipeline. Entran las palabras que aparecen en al menos `min_df` documentos y en no más de la proporción `max_df`; `max_vocab` se queda con las más frecuentes. Mismo criterio que `CountVectorizer`.
 2. **Documentos sin palabras del vocabulario**: no entran al entrenamiento (su bolsa normalizada sería 0/0) y `transform` los manda al tópico **-1** con score 0. El encoder igual daría un θ para ellos, pero saldría de los sesgos de la red y no del texto. `get_topics` suma el -1 ("Sin tópico", `is_outlier`) solo si el último `transform` asignó alguno; `ejecutar_modelo` llama a `transform` antes que a `get_topics`.
 3. **Se guarda en un directorio** `modelo_{id_mi}/`: los pesos en `pesos.safetensors` y los hiperparámetros y el vocabulario en `uy_meta.json`. La API solo reconoce un `.pkl` o una carpeta, y una carpeta ya va y viene del cluster comprimida. `load` rechaza un formato que no conoce.
-4. **torch se importa adentro de las funciones**: `import lib.nlp_processor` sigue funcionando en un entorno que solo corre BTM.
-5. **Reproducible**: `seed` fija los pesos iniciales, el orden de los batches y el muestreo, sin tocar el estado global de torch de quien llama.
+4. **torch y gensim se importan adentro de las funciones**: `import lib.nlp_processor` sigue funcionando en un entorno que solo corre BTM, e inferir con un modelo de `skipgram` no necesita gensim (ρ se guarda con los pesos).
+5. **Reproducible**: `seed` fija los pesos iniciales, el orden de los batches y el muestreo, sin tocar el estado global de torch de quien llama, y la semilla del skip-gram, que solo es reproducible con `skipgram_hilos` en 1, el default.
 
 ---
 
@@ -107,6 +108,6 @@ backend/lib/nlp_processor/
 
 ## 6. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados) y ETM (`etm.py`, con PyTorch y embeddings de palabras aprendidos junto con el modelo).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados) y ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo o de un skip-gram sobre el corpus).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y, si la instancia lo pide, por hilo (`thread_dt`). La usan el orquestador y el importador de resultados del cluster.
