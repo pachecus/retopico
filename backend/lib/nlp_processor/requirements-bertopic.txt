@@ -1,5 +1,5 @@
-# Dependencias de BERTopic, del ETM (torch, scipy y safetensors, que llega con
-# transformers) y de lib/nlp_processor/embeddings. Aparte de requirements.txt
+# Dependencias de BERTopic, del ETM (torch, scipy, gensim y safetensors, que llega
+# con transformers) y de lib/nlp_processor/embeddings. Aparte de requirements.txt
 # porque son pesadas y BTM no las necesita: un entorno que solo corre BTM no tiene
 # por qué instalarlas.
 #
@@ -27,3 +27,9 @@ scipy==1.17.1
 pandas==3.0.6
 numba==0.67.0
 llvmlite==0.49.0
+
+# El skip-gram del ETM (`embeddings_palabras: skipgram`). La misma versión que fija
+# lib/evaluation/requirements.txt: el orquestador instala los dos archivos y tienen
+# que coincidir. Probada en la imagen del orquestador (python:3.11-slim), todavía
+# no en el cluster.
+gensim==4.4.0

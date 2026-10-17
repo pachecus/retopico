@@ -36,6 +36,8 @@ _PHASE_AFTER = {
     # ETM
     "etm_fit_inicio": "ETM: vocabulario",
     "etm_vocabulario_listo": "ETM: entrenamiento",
+    "etm_skipgram_inicio": "ETM: skip-gram",
+    "etm_skipgram_listo": "ETM: entrenamiento",
     "etm_entrenamiento_inicio": "ETM: entrenamiento",
     "etm_epoca": "ETM: entrenamiento",
     "etm_fit_completo": "Inferencia",

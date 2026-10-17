@@ -29,7 +29,11 @@ Decisiones:
 - **Se guarda en un directorio** con los pesos en safetensors y un JSON con los
   hiperparámetros y el vocabulario: no depende de pickle ni de tener las mismas
   versiones de las librerías para cargarlo.
-- **torch se importa adentro de las funciones**, para que `import
+- **ρ se aprende con el modelo o sale de un skip-gram** (`embeddings_palabras`).
+  El skip-gram se entrena sobre el mismo corpus antes del ETM, como `skipgram.py`
+  en la referencia, y ρ queda fijo o se sigue ajustando (`entrenar_embeddings`).
+  La ρ final se guarda con el modelo: inferir no necesita gensim.
+- **torch y gensim se importan adentro de las funciones**, para que `import
   lib.nlp_processor` funcione en un entorno que solo corre BTM.
 
 Referencias:
@@ -63,8 +67,9 @@ _VERSION_FORMATO = 1
 # capa del encoder no la recibe (en la referencia falla igual).
 ACTIVACIONES = ("relu", "tanh", "softplus", "rrelu", "leakyrelu", "elu", "selu")
 OPTIMIZADORES = ("adam", "adagrad", "adadelta", "rmsprop", "asgd", "sgd")
-# De dónde sale ρ. Por ahora solo se aprende junto con el modelo.
-EMBEDDINGS_PALABRAS = ("aprendidos",)
+# De dónde sale ρ: se aprende junto con el modelo, o sale de un skip-gram
+# entrenado sobre el mismo corpus antes del ETM.
+EMBEDDINGS_PALABRAS = ("aprendidos", "skipgram")
 
 
 class _SinLog:
@@ -179,6 +184,11 @@ class ETMModel(BaseTopicModel):
         max_vocab: int | None = None,
         top_n_words: int = 10,
         embeddings_palabras: str = "aprendidos",
+        entrenar_embeddings: bool = False,
+        skipgram_ventana: int = 4,
+        skipgram_epocas: int = 50,
+        skipgram_negativos: int = 10,
+        skipgram_hilos: int = 1,
         seed: int | None = 42,
         log: JobLog | None = None,
     ) -> None:
@@ -187,7 +197,9 @@ class ETMModel(BaseTopicModel):
         Los valores por defecto son los de la implementación de referencia, salvo
         `num_topics` (20, como BTM; la referencia usa 50), `epochs` (la referencia
         usa 20) y `min_df` (la referencia usa 100 documentos, sobre artículos
-        largos).
+        largos). Los del skip-gram son los de `skipgram.py` en la referencia, salvo
+        las épocas (50, las del ejemplo de su README; su argparse dice 5) y los
+        hilos (1, para que sea reproducible).
 
         Args:
             num_topics: Cantidad de tópicos (K).
@@ -209,9 +221,24 @@ class ETMModel(BaseTopicModel):
             max_vocab: Tope del vocabulario: las más frecuentes en el corpus.
                 `None` o `0` no pone tope.
             top_n_words: Palabras que describen cada tópico.
-            embeddings_palabras: De dónde sale ρ, uno de `EMBEDDINGS_PALABRAS`.
+            embeddings_palabras: De dónde sale ρ, uno de `EMBEDDINGS_PALABRAS`:
+                `"aprendidos"` (se entrena junto con el modelo) o `"skipgram"` (un
+                word2vec skip-gram sobre los mismos textos, antes del ETM).
+            entrenar_embeddings: Con `"skipgram"`, si ρ se sigue ajustando al
+                entrenar el ETM (`True`) o queda fijo (`False`, como en el paper con
+                embeddings pre-entrenados). Con `"aprendidos"` no se usa: ρ siempre
+                se entrena.
+            skipgram_ventana: Palabras de contexto a cada lado, en el skip-gram.
+            skipgram_epocas: Pasadas del skip-gram por el corpus.
+            skipgram_negativos: Palabras al azar que el skip-gram contrasta con
+                cada par (palabra, contexto). `0` no usa muestreo negativo, y gensim
+                no entrena sin él ni softmax jerárquico, así que no se acepta.
+            skipgram_hilos: Hilos del skip-gram. Con `1` la misma semilla da los
+                mismos vectores; con más va más rápido, pero gensim reparte el
+                trabajo entre hilos en un orden que no se repite y deja de ser
+                reproducible.
             seed: Semilla de torch (pesos iniciales, orden de los batches y
-                muestreo). `None` no la fija.
+                muestreo) y del skip-gram. `None` no la fija.
             log: `JobLog` del orquestador.
 
         Raises:
@@ -225,6 +252,8 @@ class ETMModel(BaseTopicModel):
             ("num_topics", num_topics, 1), ("epochs", epochs, 1), ("batch_size", batch_size, 1),
             ("t_hidden_size", t_hidden_size, 1), ("rho_size", rho_size, 1),
             ("min_df", min_df, 1), ("top_n_words", top_n_words, 1),
+            ("skipgram_ventana", skipgram_ventana, 1), ("skipgram_epocas", skipgram_epocas, 1),
+            ("skipgram_negativos", skipgram_negativos, 1), ("skipgram_hilos", skipgram_hilos, 1),
         ):
             if valor < minimo:
                 raise ValueError(f"{nombre} tiene que ser al menos {minimo}, recibió {valor}.")
@@ -262,6 +291,11 @@ class ETMModel(BaseTopicModel):
         self.max_vocab = max_vocab
         self.top_n_words = top_n_words
         self.embeddings_palabras = embeddings_palabras
+        self.entrenar_embeddings = bool(entrenar_embeddings)
+        self.skipgram_ventana = skipgram_ventana
+        self.skipgram_epocas = skipgram_epocas
+        self.skipgram_negativos = skipgram_negativos
+        self.skipgram_hilos = skipgram_hilos
         self.seed = seed
         self._log: JobLog | _SinLog = log or _SinLog()
 
@@ -283,7 +317,9 @@ class ETMModel(BaseTopicModel):
             "enc_drop": self.enc_drop, "clip": self.clip, "rho_size": self.rho_size,
             "min_df": self.min_df, "max_df": self.max_df, "max_vocab": self.max_vocab,
             "top_n_words": self.top_n_words, "embeddings_palabras": self.embeddings_palabras,
-            "seed": self.seed,
+            "entrenar_embeddings": self.entrenar_embeddings, "skipgram_ventana": self.skipgram_ventana,
+            "skipgram_epocas": self.skipgram_epocas, "skipgram_negativos": self.skipgram_negativos,
+            "skipgram_hilos": self.skipgram_hilos, "seed": self.seed,
         }
 
     def _ensure_fitted(self) -> None:
@@ -351,6 +387,31 @@ class ETMModel(BaseTopicModel):
         bows = torch.from_numpy(bolsa[filas].toarray())
         return bows, bows / bows.sum(1, keepdim=True)
 
+    def _skipgram(self, texts: list[str]) -> np.ndarray:
+        """ρ inicial con un word2vec skip-gram sobre los textos, `(V, rho_size)` en
+        el orden del vocabulario.
+
+        Como `skipgram.py` en la referencia: entrena con todas las palabras del
+        texto (las que no entraron al vocabulario igual sirven de contexto) y se
+        queda con los vectores de las del vocabulario. Solo con `skipgram_hilos`
+        en 1 la misma semilla da los mismos vectores.
+        """
+        from gensim.models import Word2Vec
+
+        semilla = self.seed if self.seed is not None else int(np.random.default_rng().integers(2**31))
+        self._log.info(
+            "etm_skipgram_inicio", ventana=self.skipgram_ventana, epocas=self.skipgram_epocas,
+            negativos=self.skipgram_negativos, hilos=self.skipgram_hilos, dimension=self.rho_size,
+        )
+        w2v = Word2Vec(
+            sentences=[t.split() for t in texts], vector_size=self.rho_size,
+            window=self.skipgram_ventana, epochs=self.skipgram_epocas, sg=1,
+            negative=self.skipgram_negativos, min_count=1, workers=self.skipgram_hilos, seed=semilla,
+        )
+        vectores = np.stack([w2v.wv[w] for w in self.vocabulario_]).astype(np.float32)
+        self._log.info("etm_skipgram_listo", palabras=len(w2v.wv), secs=self._log.segundos)
+        return vectores
+
     def _crear_optimizador(self, parametros):
         from torch import optim
 
@@ -411,13 +472,21 @@ class ETMModel(BaseTopicModel):
         if len(con_palabras) == 0:
             raise ValueError("Ningún documento tiene palabras del vocabulario: no hay con qué entrenar.")
 
+        rho_inicial = self._skipgram(texts_list) if self.embeddings_palabras == "skipgram" else None
+
         n_batches = -(-len(con_palabras) // self.batch_size)
         # fork_rng: la semilla no cambia el estado global de torch de quien llama.
         with torch.random.fork_rng(devices=[]):
             if self.seed is not None:
                 torch.manual_seed(self.seed)
             self.red = self._nueva_red()
-            optimizador = self._crear_optimizador(self.red.parameters())
+            if rho_inicial is not None:
+                # Después de crear la red, para que los demás pesos iniciales sean
+                # los mismos que con "aprendidos" y la misma semilla.
+                with torch.no_grad():
+                    self.red.rho.weight.copy_(torch.from_numpy(rho_inicial))
+                self.red.rho.weight.requires_grad_(self.entrenar_embeddings)
+            optimizador = self._crear_optimizador([p for p in self.red.parameters() if p.requires_grad])
             self._log.info(
                 "etm_entrenamiento_inicio",
                 documentos=len(con_palabras), batches_por_epoca=n_batches, epocas=self.epochs,
