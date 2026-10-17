@@ -29,10 +29,12 @@ Decisiones:
 - **Se guarda en un directorio** con los pesos en safetensors y un JSON con los
   hiperparámetros y el vocabulario: no depende de pickle ni de tener las mismas
   versiones de las librerías para cargarlo.
-- **ρ se aprende con el modelo o sale de un skip-gram** (`embeddings_palabras`).
-  El skip-gram se entrena sobre el mismo corpus antes del ETM, como `skipgram.py`
-  en la referencia, y ρ queda fijo o se sigue ajustando (`entrenar_embeddings`).
-  La ρ final se guarda con el modelo: inferir no necesita gensim.
+- **ρ se aprende con el modelo, sale de un skip-gram o de un archivo**
+  (`embeddings_palabras`). El skip-gram se entrena sobre el mismo corpus antes
+  del ETM, como `skipgram.py` en la referencia; el archivo son vectores
+  pre-entrenados (fastText, word2vec) en `DIRECTORIO_VECTORES`. En los dos casos
+  ρ queda fijo o se sigue ajustando (`entrenar_embeddings`). La ρ final se guarda
+  con el modelo: inferir no necesita gensim ni el archivo.
 - **torch y gensim se importan adentro de las funciones**, para que `import
   lib.nlp_processor` funcione en un entorno que solo corre BTM.
 
@@ -45,6 +47,7 @@ Referencias:
 
 from __future__ import annotations
 
+import gzip
 import json
 from collections import Counter
 from pathlib import Path
@@ -67,9 +70,93 @@ _VERSION_FORMATO = 1
 # capa del encoder no la recibe (en la referencia falla igual).
 ACTIVACIONES = ("relu", "tanh", "softplus", "rrelu", "leakyrelu", "elu", "selu")
 OPTIMIZADORES = ("adam", "adagrad", "adadelta", "rmsprop", "asgd", "sgd")
-# De dónde sale ρ: se aprende junto con el modelo, o sale de un skip-gram
-# entrenado sobre el mismo corpus antes del ETM.
-EMBEDDINGS_PALABRAS = ("aprendidos", "skipgram")
+# De dónde sale ρ: se aprende junto con el modelo, sale de un skip-gram
+# entrenado sobre el mismo corpus antes del ETM, o de un archivo de vectores.
+EMBEDDINGS_PALABRAS = ("aprendidos", "skipgram", "archivo")
+# Qué hacer con las palabras del vocabulario que no están en el archivo.
+VECTORES_FALTANTES = ("aprender", "descartar")
+
+# Los archivos de vectores pre-entrenados. No se versiona (ver .gitignore): cada
+# entorno tiene que tener los suyos, como las stopwords de lib/preprocessing.
+DIRECTORIO_VECTORES = Path(__file__).resolve().parents[1] / "vectores"
+
+
+def _ruta_vectores(archivo: str) -> Path:
+    """La ruta de un archivo de `DIRECTORIO_VECTORES`. Solo se acepta el nombre,
+    no una ruta, por el mismo motivo que en `stopwords_archivo`: un parámetro de
+    la base no debería poder leer cualquier archivo del sistema.
+
+    Raises:
+        FileNotFoundError: Si el archivo no está.
+    """
+    ruta = DIRECTORIO_VECTORES / Path(archivo).name
+    if not ruta.is_file():
+        disponibles = sorted(p.name for p in DIRECTORIO_VECTORES.glob("*") if p.is_file())
+        raise FileNotFoundError(
+            f"No se encontró el archivo de vectores '{Path(archivo).name}' en "
+            f"{DIRECTORIO_VECTORES}. Disponibles: {disponibles}."
+        )
+    return ruta
+
+
+def leer_vectores(ruta: Path, indice: dict[str, int]) -> tuple[dict[int, np.ndarray], int, dict[str, int]]:
+    """Los vectores de las palabras de `indice` en un archivo de formato texto de
+    word2vec/fastText (`.vec`, o `.vec.gz` comprimido): una palabra y sus números
+    por línea, separados por espacios, con o sin una primera línea "palabras
+    dimensión".
+
+    Lee el archivo en streaming y solo convierte a números las líneas de palabras
+    del vocabulario: un archivo de millones de palabras no entra en memoria entero.
+    Una palabra del vocabulario toma el vector de su forma exacta en el archivo
+    y, si no está, el de una forma que pasada a minúsculas coincide (el pipeline
+    suele pasar todo a minúsculas y los vectores de fastText distinguen
+    mayúsculas). Si hay varias, la primera del archivo, que es la más frecuente.
+
+    Returns:
+        `(vectores, dimension, conteo)`: el vector de cada índice encontrado, la
+        dimensión del archivo y cuántas se encontraron de forma exacta y cuántas
+        en minúsculas.
+
+    Raises:
+        ValueError: Si el archivo no tiene vectores o una fila que se usa no tiene
+            la dimensión del archivo.
+    """
+    abrir = gzip.open if ruta.name.endswith(".gz") else open
+    exactas: dict[int, np.ndarray] = {}
+    minusculas: dict[int, np.ndarray] = {}
+    dimension: int | None = None
+    with abrir(ruta, "rt", encoding="utf-8", errors="replace") as f:
+        for n, linea in enumerate(f):
+            partes = linea.rstrip().split(" ")
+            if n == 0 and len(partes) == 2 and partes[0].isdigit() and partes[1].isdigit():
+                dimension = int(partes[1])
+                continue
+            if len(partes) < 2:
+                continue
+            palabra = partes[0]
+            if dimension is None:
+                dimension = len(partes) - 1
+            if palabra in indice:
+                destino, i = exactas, indice[palabra]
+            else:
+                i = indice.get(palabra.lower())
+                if i is None:
+                    continue
+                destino = minusculas
+            if i in destino:
+                continue
+            if len(partes) - 1 != dimension:
+                raise ValueError(
+                    f"{ruta.name}, línea {n + 1}: '{palabra}' tiene {len(partes) - 1} números y "
+                    f"el archivo es de dimensión {dimension}."
+                )
+            destino[i] = np.asarray(partes[1:], dtype=np.float32)
+            if len(exactas) == len(indice):
+                break
+    if dimension is None:
+        raise ValueError(f"{ruta.name} no tiene vectores.")
+    vectores = {**minusculas, **exactas}
+    return vectores, dimension, {"exactas": len(exactas), "minusculas": len(vectores) - len(exactas)}
 
 
 class _SinLog:
@@ -189,6 +276,8 @@ class ETMModel(BaseTopicModel):
         skipgram_epocas: int = 50,
         skipgram_negativos: int = 10,
         skipgram_hilos: int = 1,
+        vectores_archivo: str | None = None,
+        vectores_faltantes: str = "aprender",
         seed: int | None = 42,
         log: JobLog | None = None,
     ) -> None:
@@ -200,6 +289,9 @@ class ETMModel(BaseTopicModel):
         largos). Los del skip-gram son los de `skipgram.py` en la referencia, salvo
         las épocas (50, las del ejemplo de su README; su argparse dice 5) y los
         hilos (1, para que sea reproducible).
+
+        El archivo de vectores se busca recién al entrenar: un modelo cargado para
+        inferir no lo necesita, y puede no estar en el entorno donde se infiere.
 
         Args:
             num_topics: Cantidad de tópicos (K).
@@ -222,12 +314,13 @@ class ETMModel(BaseTopicModel):
                 `None` o `0` no pone tope.
             top_n_words: Palabras que describen cada tópico.
             embeddings_palabras: De dónde sale ρ, uno de `EMBEDDINGS_PALABRAS`:
-                `"aprendidos"` (se entrena junto con el modelo) o `"skipgram"` (un
-                word2vec skip-gram sobre los mismos textos, antes del ETM).
-            entrenar_embeddings: Con `"skipgram"`, si ρ se sigue ajustando al
-                entrenar el ETM (`True`) o queda fijo (`False`, como en el paper con
-                embeddings pre-entrenados). Con `"aprendidos"` no se usa: ρ siempre
-                se entrena.
+                `"aprendidos"` (se entrena junto con el modelo), `"skipgram"` (un
+                word2vec skip-gram sobre los mismos textos, antes del ETM) o
+                `"archivo"` (vectores pre-entrenados de `vectores_archivo`).
+            entrenar_embeddings: Con `"skipgram"` o `"archivo"`, si ρ se sigue
+                ajustando al entrenar el ETM (`True`) o queda fijo (`False`, como en
+                el paper con embeddings pre-entrenados). Con `"aprendidos"` no se
+                usa: ρ siempre se entrena.
             skipgram_ventana: Palabras de contexto a cada lado, en el skip-gram.
             skipgram_epocas: Pasadas del skip-gram por el corpus.
             skipgram_negativos: Palabras al azar que el skip-gram contrasta con
@@ -237,6 +330,13 @@ class ETMModel(BaseTopicModel):
                 mismos vectores; con más va más rápido, pero gensim reparte el
                 trabajo entre hilos en un orden que no se repite y deja de ser
                 reproducible.
+            vectores_archivo: Con `"archivo"`, el nombre del archivo en
+                `DIRECTORIO_VECTORES` (no una ruta). Con `"archivo"`, `rho_size` es
+                la dimensión del archivo, sea cual sea el valor pedido.
+            vectores_faltantes: Con `"archivo"`, qué hacer con las palabras del
+                vocabulario que no están en el archivo: `"aprender"` (arrancan al
+                azar y se entrenan, aunque las demás queden fijas) o `"descartar"`
+                (salen del vocabulario).
             seed: Semilla de torch (pesos iniciales, orden de los batches y
                 muestreo) y del skip-gram. `None` no la fija.
             log: `JobLog` del orquestador.
@@ -244,10 +344,11 @@ class ETMModel(BaseTopicModel):
         Raises:
             ValueError: Si algún valor está fuera de rango.
 
-        `0` vale lo mismo que `None` en `max_vocab` porque el formulario de
+        `0` vale lo mismo que `None` en `max_vocab` (y `""` en `vectores_archivo`) porque el formulario de
         instancias del frontend no deja un campo en nulo.
         """
         max_vocab = max_vocab or None
+        vectores_archivo = vectores_archivo or None
         for nombre, valor, minimo in (
             ("num_topics", num_topics, 1), ("epochs", epochs, 1), ("batch_size", batch_size, 1),
             ("t_hidden_size", t_hidden_size, 1), ("rho_size", rho_size, 1),
@@ -271,9 +372,12 @@ class ETMModel(BaseTopicModel):
         for nombre, valor, validos in (
             ("optimizer", optimizer, OPTIMIZADORES), ("theta_act", theta_act, ACTIVACIONES),
             ("embeddings_palabras", embeddings_palabras, EMBEDDINGS_PALABRAS),
+            ("vectores_faltantes", vectores_faltantes, VECTORES_FALTANTES),
         ):
             if valor not in validos:
                 raise ValueError(f"{nombre} tiene que ser uno de {', '.join(validos)}; recibió {valor!r}.")
+        if embeddings_palabras == "archivo" and vectores_archivo is None:
+            raise ValueError("Con embeddings_palabras 'archivo' hace falta vectores_archivo.")
 
         self.num_topics = num_topics
         self.epochs = epochs
@@ -296,6 +400,8 @@ class ETMModel(BaseTopicModel):
         self.skipgram_epocas = skipgram_epocas
         self.skipgram_negativos = skipgram_negativos
         self.skipgram_hilos = skipgram_hilos
+        self.vectores_archivo = vectores_archivo
+        self.vectores_faltantes = vectores_faltantes
         self.seed = seed
         self._log: JobLog | _SinLog = log or _SinLog()
 
@@ -319,7 +425,8 @@ class ETMModel(BaseTopicModel):
             "top_n_words": self.top_n_words, "embeddings_palabras": self.embeddings_palabras,
             "entrenar_embeddings": self.entrenar_embeddings, "skipgram_ventana": self.skipgram_ventana,
             "skipgram_epocas": self.skipgram_epocas, "skipgram_negativos": self.skipgram_negativos,
-            "skipgram_hilos": self.skipgram_hilos, "seed": self.seed,
+            "skipgram_hilos": self.skipgram_hilos, "vectores_archivo": self.vectores_archivo,
+            "vectores_faltantes": self.vectores_faltantes, "seed": self.seed,
         }
 
     def _ensure_fitted(self) -> None:
@@ -412,6 +519,49 @@ class ETMModel(BaseTopicModel):
         self._log.info("etm_skipgram_listo", palabras=len(w2v.wv), secs=self._log.segundos)
         return vectores
 
+    def _vectores(self, ruta: Path) -> tuple[np.ndarray, np.ndarray]:
+        """ρ inicial desde el archivo de vectores, `(V, dimensión)`, y qué filas
+        tienen vector. Con `vectores_faltantes` en `"descartar"`, antes saca del
+        vocabulario las palabras que no están (y entonces todas tienen).
+
+        También fija `rho_size` en la dimensión del archivo.
+
+        Raises:
+            ValueError: Si ninguna palabra del vocabulario está en el archivo.
+        """
+        self._log.info("etm_vectores_inicio", archivo=ruta.name, vocabulario=len(self.vocabulario_))
+        vectores, dimension, conteo = leer_vectores(ruta, self._indice)
+        faltantes = len(self.vocabulario_) - len(vectores)
+        self._log.info(
+            "etm_vectores_listos", archivo=ruta.name, dimension=dimension,
+            encontradas=len(vectores), **conteo, faltantes=faltantes,
+            proporcion_faltante=round(faltantes / len(self.vocabulario_), 4),
+            ejemplos_faltantes=[w for i, w in enumerate(self.vocabulario_) if i not in vectores][:20],
+            secs=self._log.segundos,
+        )
+        if not vectores:
+            raise ValueError(
+                f"Ninguna de las {len(self.vocabulario_)} palabras del vocabulario está en "
+                f"{ruta.name}: ¿es un archivo del mismo idioma que los textos?"
+            )
+        if dimension != self.rho_size:
+            self._log.warning("etm_vectores_dimension", pedida=self.rho_size, archivo=dimension)
+            self.rho_size = dimension
+
+        if self.vectores_faltantes == "descartar" and faltantes:
+            conservadas = [i for i in range(len(self.vocabulario_)) if i in vectores]
+            self.vocabulario_ = [self.vocabulario_[i] for i in conservadas]
+            vectores = {nuevo: vectores[viejo] for nuevo, viejo in enumerate(conservadas)}
+            self._indice = {w: i for i, w in enumerate(self.vocabulario_)}
+            self._log.warning("etm_vocabulario_descartado", descartadas=faltantes, quedan=len(self.vocabulario_))
+
+        rho = np.zeros((len(self.vocabulario_), dimension), dtype=np.float32)
+        conocidas = np.zeros(len(self.vocabulario_), dtype=bool)
+        for i, v in vectores.items():
+            rho[i] = v
+            conocidas[i] = True
+        return rho, conocidas
+
     def _crear_optimizador(self, parametros):
         from torch import optim
 
@@ -458,9 +608,15 @@ class ETMModel(BaseTopicModel):
             raise ValueError("No hay documentos.")
         self._ids(texts_list, ids)
 
+        # El archivo se busca antes que nada: si no está, que falle al arrancar.
+        ruta_vectores = _ruta_vectores(self.vectores_archivo) if self.embeddings_palabras == "archivo" else None
         self._log.info("etm_fit_inicio", documentos=len(texts_list), **self.hiperparametros())
         self.vocabulario_ = self._armar_vocabulario(texts_list)
         self._indice = {w: i for i, w in enumerate(self.vocabulario_)}
+        # ρ inicial y qué filas tienen un vector (las demás arrancan al azar).
+        rho_inicial = conocidas = None
+        if ruta_vectores is not None:
+            rho_inicial, conocidas = self._vectores(ruta_vectores)
         bolsa = self._bolsa_de_palabras(texts_list)
         con_palabras = np.flatnonzero(bolsa.getnnz(axis=1) > 0)
         sin_palabras = len(texts_list) - len(con_palabras)
@@ -472,7 +628,9 @@ class ETMModel(BaseTopicModel):
         if len(con_palabras) == 0:
             raise ValueError("Ningún documento tiene palabras del vocabulario: no hay con qué entrenar.")
 
-        rho_inicial = self._skipgram(texts_list) if self.embeddings_palabras == "skipgram" else None
+        if self.embeddings_palabras == "skipgram":
+            rho_inicial = self._skipgram(texts_list)
+            conocidas = np.ones(len(self.vocabulario_), dtype=bool)
 
         n_batches = -(-len(con_palabras) // self.batch_size)
         # fork_rng: la semilla no cambia el estado global de torch de quien llama.
@@ -480,12 +638,23 @@ class ETMModel(BaseTopicModel):
             if self.seed is not None:
                 torch.manual_seed(self.seed)
             self.red = self._nueva_red()
+            # Las filas de ρ que quedan fijas cuando son solo algunas: con
+            # "archivo" y "aprender", las palabras que no estaban se entrenan.
+            fijas = None
             if rho_inicial is not None:
                 # Después de crear la red, para que los demás pesos iniciales sean
                 # los mismos que con "aprendidos" y la misma semilla.
+                rho = self.red.rho.weight
                 with torch.no_grad():
-                    self.red.rho.weight.copy_(torch.from_numpy(rho_inicial))
-                self.red.rho.weight.requires_grad_(self.entrenar_embeddings)
+                    rho[torch.from_numpy(conocidas)] = torch.from_numpy(rho_inicial[conocidas])
+                if not self.entrenar_embeddings:
+                    if conocidas.all():
+                        rho.requires_grad_(False)
+                    else:
+                        fijas = torch.from_numpy(conocidas)
+                        valores_fijos = rho.detach()[fijas].clone()
+                        # Sin gradiente en las filas fijas, para que no cuenten en `clip`.
+                        rho.register_hook(lambda g: g.masked_fill(fijas.unsqueeze(1), 0.0))
             optimizador = self._crear_optimizador([p for p in self.red.parameters() if p.requires_grad])
             self._log.info(
                 "etm_entrenamiento_inicio",
@@ -509,6 +678,11 @@ class ETMModel(BaseTopicModel):
                     if self.clip > 0:
                         torch.nn.utils.clip_grad_norm_(self.red.parameters(), self.clip)
                     optimizador.step()
+                    if fijas is not None:
+                        # El weight decay y el momento de Adam las moverían igual,
+                        # aunque su gradiente sea cero: se vuelven a su valor.
+                        with torch.no_grad():
+                            self.red.rho.weight[fijas] = valores_fijos
                     suma_recon += recon.item()
                     suma_kl += kl.item()
                 self._log.info(

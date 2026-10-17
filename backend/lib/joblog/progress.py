@@ -35,6 +35,8 @@ _PHASE_AFTER = {
     "btm_model_loaded": "Inferencia",
     # ETM
     "etm_fit_inicio": "ETM: vocabulario",
+    "etm_vectores_inicio": "ETM: vectores pre-entrenados",
+    "etm_vectores_listos": "ETM: vocabulario",
     "etm_vocabulario_listo": "ETM: entrenamiento",
     "etm_skipgram_inicio": "ETM: skip-gram",
     "etm_skipgram_listo": "ETM: entrenamiento",

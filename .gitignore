@@ -19,6 +19,8 @@ run_log.txt
 force_run_*.log
 
 backend/lib/preprocessing/hardware/*
+# Vectores de palabras pre-entrenados del ETM (pesan GB; cada entorno baja los suyos)
+backend/lib/nlp_processor/vectores/*
 # Modelos entrenados (.pkl) generados por el orquestador
 backend/orchestrators/processing/modelos/*
 
