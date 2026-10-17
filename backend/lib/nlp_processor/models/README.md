@@ -74,6 +74,8 @@ Las proporciones de cada documento, θ_d, siguen una logística normal y se infi
 
 Se aparta de la referencia en tres cosas: no hay conjunto de validación ni se elige la mejor época (entrena `epochs` épocas sobre todo el corpus del run), no está la activación `glu` (parte la dimensión a la mitad y la segunda capa del encoder no la recibe: en la referencia falla igual) y el vocabulario no sale de un preprocesamiento propio sino del texto del pipeline (abajo).
 
+Se comparó con `embedded-topic-model` 1.2.1, que también es un port de la referencia, sobre 20 Newsgroups y con los mismos hiperparámetros: con la misma semilla, los dos dan los mismos pesos y las mismas métricas, de 20 a 200 épocas (medido en octubre de 2026).
+
 ### Consideraciones técnicas para el ETM:
 1. **El vocabulario lo arma el modelo**, separando el texto por espacios: no vuelve a tokenizar lo que dejó el pipeline. Entran las palabras que aparecen en al menos `min_df` documentos y en no más de la proporción `max_df`; `max_vocab` se queda con las más frecuentes. Mismo criterio que `CountVectorizer`.
 2. **Documentos sin palabras del vocabulario**: no entran al entrenamiento (su bolsa normalizada sería 0/0) y `transform` los manda al tópico **-1** con score 0. El encoder igual daría un θ para ellos, pero saldría de los sesgos de la red y no del texto. `get_topics` suma el -1 ("Sin tópico", `is_outlier`) solo si el último `transform` asignó alguno; `ejecutar_modelo` llama a `transform` antes que a `get_topics`.
