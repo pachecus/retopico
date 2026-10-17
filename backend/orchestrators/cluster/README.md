@@ -161,6 +161,19 @@ con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 └── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
 ```
 
+Para entrenar un ETM con `embeddings_palabras: archivo`, además, el archivo de
+vectores dentro del clon, en `backend/lib/nlp_processor/vectores/` (no se
+versiona; ver el [README de nlp_processor](../../lib/nlp_processor/README.md#vectores-pre-entrenados-embeddings_palabras-archivo)).
+Se sube una vez desde la PC (el directorio no viene con el clon, porque git no
+versiona directorios vacíos):
+
+```bash
+ssh <usuario>@<login del cluster> 'mkdir -p ~/proyect/uy-social-topic-modeling/backend/lib/nlp_processor/vectores'
+scp cc.es.300.vec.gz <usuario>@<login del cluster>:~/proyect/uy-social-topic-modeling/backend/lib/nlp_processor/vectores/
+```
+
+Una inferencia no lo necesita: los vectores quedan dentro del modelo entrenado.
+
 Para los correos de los jobs, tu dirección exportada una vez en el `~/.bashrc`
 del cluster (opcional; cada uno pone la suya en su cuenta):
 
