@@ -15,12 +15,29 @@ from abc import ABC, abstractmethod
 from typing import Any, Sequence
 
 
+class _SinLog:
+    """Stub silencioso que absorbe llamadas cuando no se inyecta un `JobLog`."""
+
+    def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
+    def warning(self, _event: str, **_campos: Any) -> None: ...    # noqa: E704
+    def error(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
+
+    @property
+    def segundos(self) -> float:
+        return 0.0
+
+
+sin_log = _SinLog()
+
+
 class BaseTopicModel(ABC):
     """Interfaz base abstracta para modelos de tópicos.
 
     Todos los modelos deben implementar los métodos de entrenamiento (`fit`),
     inferencia (`transform`) y extracción de tópicos (`get_topics`).
     """
+
+    UNIDAD_POR_DEFECTO: str = "mensaje"
 
     @abstractmethod
     def fit(

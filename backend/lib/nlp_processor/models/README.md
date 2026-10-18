@@ -27,34 +27,30 @@ Se descartó el uso de un `model_factory.py` dentro de la librería. Las clases 
 ### B. Contrato Estándar (`BaseTopicModel`)
 Todos los modelos deben heredar de [`BaseTopicModel`](base.py) e implementar:
 - `fit(texts, ids=None, **kwargs)`: Entrena el modelo sobre una secuencia de textos limpios.
-- `transform(texts, ids=None, **kwargs)`: Infiere la asignación de tópicos. Devuelve `Any`, pero quien lo consume solo entiende dos formas (ver [`resultado.py`](../resultado.py)): una matriz `(n_docs, n_topics)`, de la que se toma el tópico más probable de cada fila (BTM, LDA, ETM), o un `Asignaciones` con un tópico y un score por documento (BERTopic, GSDMM). Cualquiera de las dos alcanza; un modelo nuevo no exige tocar nada más.
+- `transform(texts, ids=None, **kwargs)`: Infiere la asignación de tópicos. Devuelve `Any`, pero quien lo consume solo entiende dos formas (ver [`resultado.py`](../resultado.py)): una matriz `(n_docs, n_topics)`, de la que se toma el tópico más probable de cada fila (BTM), o un `Asignaciones` con un tópico y un score por documento (BERTopic, LDA). Cualquiera de las dos alcanza; un modelo nuevo no exige tocar nada más.
 - `fit_transform(texts, ids=None, **kwargs)`: Ajusta e infiere sobre el mismo conjunto.
 - `get_topics(top_n=10)`: Retorna una lista de diccionarios con `topic_id` (el índice que usa `transform`, puede ser -1) y `words` (pares palabra, peso). Opcionalmente `name` (nombre legible) e `is_outlier` (`True` para el grupo sin tópico, solo como marca).
 
-Además de la interfaz abstracta, `ejecutar_modelo` ([`ejecucion.py`](../ejecucion.py)) espera tres convenciones: el constructor acepta `log=`, y la clase tiene `save(ruta)` y el método de clase `load(ruta, log=None)`. Y dos opcionales: `REQUIERE_EMBEDDINGS = True` si `fit`/`transform` necesitan `embeddings=` (los calcula `ejecutar_modelo`), y `EXTENSION_ARTEFACTO` (`".pkl"` por defecto; `""` si el modelo se guarda en un directorio).
+Además de la interfaz abstracta, `ejecutar_modelo` ([`ejecucion.py`](../ejecucion.py)) espera tres convenciones: el constructor acepta `log=`, y la clase tiene `save(ruta)` y el método de clase `load(ruta, log=None)`. Y tres atributos opcionales de clase: `REQUIERE_EMBEDDINGS = True` si `fit`/`transform` necesitan `embeddings=` (los calcula `ejecutar_modelo`), `EXTENSION_ARTEFACTO` (`".pkl"` por defecto; `""` si el modelo se guarda en un directorio) y `UNIDAD_POR_DEFECTO` (`"mensaje"` por defecto; `"hilo"` en `LDAModel`).
 
 ### C. Preservación de IDs (`ids: Sequence[int]`)
-- Para evitar problemas de desalineamiento de índices con los `id_m` de MariaDB (especialmente cuando documentos sin palabras/biterms suficientes son descartados o reciben probabilidad nula), los métodos reciben opcionalmente los identificadores originales.
+- Para evitar problemas de desalineamiento de índices con los `id_m` o `id_t` de MariaDB (especialmente cuando documentos sin palabras/biterms suficientes reciben asignación outlier o probabilidad nula), los métodos reciben opcionalmente los identificadores originales.
 
 ### D. Separación de Preprocesamiento
-- El modelo **asume que los textos ya llegan limpios y normalizados** desde el orquestador. El modelo no ejecuta limpieza de expresiones regulares, URLs o stopwords generales en crudo (salvo el control de vocabulario interno como `min_df`/`max_features` del vectorizador).
+- El modelo **asume que los textos ya llegan limpios y normalizados** desde el orquestador. El modelo no ejecuta limpieza de expresiones regulares, URLs o stopwords generales en crudo (salvo el control de vocabulario interno como `min_df`/`max_df`/`max_features` del vectorizador).
 
 ### E. Serialización de Artefactos de Modelo
-- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM con `pickle` (`modelo_{id_mi}.pkl`), BERTopic con safetensors en un directorio (`modelo_{id_mi}/`). Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
+- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM y LDA con `pickle` (`modelo_{id_mi}.pkl`), BERTopic con safetensors en un directorio (`modelo_{id_mi}/`). Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
 
 ---
 
-## 3. Biterm Topic Model (BTM) con `bitermplus`
+## 3. Biterm Topic Model (BTM) y Latent Dirichlet Allocation (LDA)
 
-### ¿Por qué BTM?
-En redes sociales y foros (comentarios de YouTube, posts breves), los documentos son muy cortos. Modelos tradicionales como LDA sufren de *sparsity* severa porque asumen co-ocurrencia rica dentro de cada documento. 
+### ¿Por qué BTM por mensaje y LDA por hilo?
+En redes sociales y foros (comentarios de YouTube, posts breves), los mensajes individuales son muy cortos. Modelos tradicionales como LDA sufren de *sparsity* severa cuando se aplican a mensajes sueltos porque asumen co-ocurrencia rica dentro de cada documento:
 
-BTM resuelve esto modelando la co-ocurrencia de pares de palabras (**biterms**) agregados a nivel de **todo el corpus global**, generando tópicos consistentes en textos breves.
-
-### Consideraciones técnicas para BTM:
-1. **Librería base:** Se utiliza `bitermplus` (backend optimizado en C++ / Cython).
-2. **Textos con menos de 2 palabras:** Un texto de longitud menor a 2 genera 0 biterms ($\binom{1}{2} = 0$). `BTMModel` debe manejar estos casos sin lanzar excepciones fatales ni desfasar los `id_m`.
-3. **Dependencias Docker:** La imagen de `orchestrators/processing` requiere compiladores C++ (`gcc`, `g++`) si no se encuentra un wheel binario precompilado para la versión de Python del contenedor.
+- **BTM (`BTMModel`)** resuelve esto operando sobre `unidad = "mensaje"` pero modelando la co-ocurrencia de pares de palabras (**biterms**) agregados a nivel de **todo el corpus global** (`bitermplus`).
+- **LDA (`LDAModel`)** resuelve la dispersión operando por defecto sobre `unidad = "hilo"`: todos los mensajes limpios de un mismo hilo (`id_t`) dentro del alcance del run se concatenan en orden de `id_m` para formar un único documento con contexto léxico suficiente (`scikit-learn`).
 
 ---
 
@@ -69,9 +65,11 @@ backend/lib/nlp_processor/
 └── models/
     ├── __init__.py              # Exporta las clases de modelos y el registro
     ├── README.md                # Este documento de contexto
-    ├── base.py                  # Interfaz abstracta BaseTopicModel
+    ├── _stopwords.py            # Lectura compartida de listas de stopwords
+    ├── base.py                  # Interfaz abstracta BaseTopicModel y _SinLog
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
+    ├── lda.py                   # Implementación de LDAModel (scikit-learn)
     └── registro.py              # name_mdl -> clase
 ```
 
@@ -79,6 +77,6 @@ backend/lib/nlp_processor/
 
 ## 5. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`) y BERTopic (`bertopic_model.py`, con embeddings precalculados).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados) y LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
-3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y, si la instancia lo pide, por hilo (`thread_dt`). La usan el orquestador y el importador de resultados del cluster.
+3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

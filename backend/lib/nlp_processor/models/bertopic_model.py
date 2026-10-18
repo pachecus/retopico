@@ -46,48 +46,13 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 
 from ..resultado import Asignaciones
-from .base import BaseTopicModel
+from ._stopwords import DIRECTORIO_STOPWORDS, leer_stopwords
+from .base import BaseTopicModel, _SinLog, sin_log
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
 
-# Las mismas listas de palabras que usa el paso `delete_stopwords` del
-# preprocesamiento. Ese directorio no se versiona (ver .gitignore): cada entorno
-# tiene que tener sus archivos.
-DIRECTORIO_STOPWORDS = Path(__file__).resolve().parents[2] / "preprocessing" / "hardware"
-
 _NOMBRE_META = "uy_meta.json"
-
-
-class _SinLog:
-    def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-    def warning(self, _event: str, **_campos: Any) -> None: ...    # noqa: E704
-    def error(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-
-    @property
-    def segundos(self) -> float:
-        return 0.0
-
-
-def leer_stopwords(archivo: str) -> list[str]:
-    """Lee una lista de stopwords (una palabra por línea) de `DIRECTORIO_STOPWORDS`.
-
-    Solo se acepta el nombre del archivo, no una ruta, por el mismo motivo que en
-    `delete_stopwords`: un parámetro de la base no debería poder leer cualquier
-    archivo del sistema.
-
-    Raises:
-        FileNotFoundError: Si el archivo no está.
-    """
-    ruta = DIRECTORIO_STOPWORDS / Path(archivo).name
-    if not ruta.is_file():
-        disponibles = sorted(p.name for p in DIRECTORIO_STOPWORDS.glob("*.txt"))
-        raise FileNotFoundError(
-            f"No se encontró la lista de stopwords '{Path(archivo).name}' en "
-            f"{DIRECTORIO_STOPWORDS}. Disponibles: {disponibles}."
-        )
-    with ruta.open(encoding="utf-8") as f:
-        return sorted({linea.strip().lower() for linea in f if linea.strip()})
 
 
 class BERTopicModel(BaseTopicModel):
@@ -184,7 +149,7 @@ class BERTopicModel(BaseTopicModel):
         self.seed = seed
         self.cluster_selection_method = cluster_selection_method
         self.sin_duplicados = bool(sin_duplicados)
-        self._log: JobLog | _SinLog = log or _SinLog()
+        self._log: JobLog | _SinLog = log or sin_log
 
         self.model = None
         # Resultado del entrenamiento, para devolverlo en `transform` sobre los

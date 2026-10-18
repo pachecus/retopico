@@ -9,8 +9,9 @@ caminos. Lo que cambia es de dónde salen los textos (un CSV) y adónde va el
 resultado (una carpeta, ver `lib/resultado_modelo/__init__.py`), que después se importa
 en la base.
 
-No calcula `thread_dt`: acá no está la relación mensaje-hilo. Eso lo hace el
-importador a partir de las asignaciones por mensaje.
+En modo `unidad: hilo` (por defecto en LDA), `ejecutar_modelo` agrupa internamente los
+mensajes por `id_t` y expande el tópico y score de cada hilo a sus mensajes (`id_m`),
+de modo que `assignments.csv` y el importador de la API operan siempre sobre `id_m`.
 
 Módulos (no es un paquete; `run.sh` invoca este archivo como script):
 - `config.py`: el YAML (`modelo:` y `run:`).
@@ -120,15 +121,16 @@ def procesar(args: Namespace) -> Path:
     )
     log.info(
         "start", host=socket.gethostname(), entrenar=config.entrenar, id_mi=config.id_mi,
-        hiperparametros=config.hiperparametros, hilos=hilos,
+        unidad=config.ejecucion.unidad, hiperparametros=config.hiperparametros, hilos=hilos,
         embeddings=config.ejecucion.embeddings.modelo if config.ejecucion.embeddings else None,
     )
     inicio = datetime.now()
 
-    corpus = leer_corpus(args.input, args.columna_texto, log)
+    corpus = leer_corpus(args.input, args.columna_texto, log, unidad=config.ejecucion.unidad)
     log.info(
-        "corpus_cargado", documentos=len(corpus.ids), filas_leidas=corpus.filas_leidas,
-        omitidos_vacios=corpus.omitidos_vacios, filas_malformadas=corpus.filas_malformadas,
+        "corpus_cargado", documentos=len(corpus.ids), unidad=config.ejecucion.unidad,
+        filas_leidas=corpus.filas_leidas, omitidos_vacios=corpus.omitidos_vacios,
+        filas_malformadas=corpus.filas_malformadas,
     )
 
     def crear_encoder(cfg):
@@ -140,6 +142,7 @@ def procesar(args: Namespace) -> Path:
     args.salida.mkdir(parents=True, exist_ok=True)
     resultado = ejecutar_modelo(
         config.clase, config.hiperparametros, corpus.textos, corpus.ids,
+        ids_hilo=corpus.ids_hilo,
         entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=config.ejecucion,
         directorio_embeddings=directorio_embeddings, crear_encoder=crear_encoder, log=log,
     )
@@ -156,6 +159,7 @@ def procesar(args: Namespace) -> Path:
             },
             "entrada": {
                 "csv": str(args.input), "columna_texto": args.columna_texto,
+                "unidad": config.ejecucion.unidad,
                 "filas_leidas": corpus.filas_leidas, "omitidos_vacios": corpus.omitidos_vacios,
                 "filas_malformadas": corpus.filas_malformadas,
             },
@@ -175,7 +179,12 @@ def procesar(args: Namespace) -> Path:
 
 def _parse_args(argv: list[str]) -> Namespace:
     parser = ArgumentParser(description="Ejecutor standalone de modelos de tópicos, sin base de datos.")
-    parser.add_argument("--input", required=True, type=Path, help="CSV con id_m y los textos preprocesados.")
+    parser.add_argument(
+        "--input",
+        required=True,
+        type=Path,
+        help="CSV con id_m (y id_t si unidad=hilo) y los textos preprocesados.",
+    )
     parser.add_argument("--config", required=True, type=Path, help="YAML con el bloque 'modelo:'.")
     parser.add_argument("--salida", required=True, type=Path, help="Carpeta donde queda el resultado.")
     parser.add_argument("--columna-texto", default=COLUMNA_TEXTO_DEFAULT,
