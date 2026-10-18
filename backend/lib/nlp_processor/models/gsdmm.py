@@ -298,6 +298,9 @@ class GSDMMModel(BaseTopicModel):
         )
 
         z, m_z, n_z, n_wz = self._muestrear(corpus, V, K)
+        # Tarda más o menos un barrido: sin esta línea, el progreso del run
+        # mostraría el muestreo terminado mientras se calculan los scores.
+        self._log.info("gsdmm_scores_inicio", documentos=D, clusters=int((m_z > 0).sum()))
         k, mapa, scores = self._cerrar(corpus, z, m_z, n_z, n_wz)
 
         # De vuelta a un resultado por texto distinto, con -1 para los sin palabras,

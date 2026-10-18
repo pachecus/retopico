@@ -6,9 +6,10 @@ archivos, para poder probarla contra logs guardados. Lo único que sabe del
 orquestador y de los modelos son los nombres de sus eventos: si un modelo
 suma un evento nuevo, alcanza con agregarlo a las tablas de acá.
 
-Sólo se estima el tiempo de las fases que loguean "hecho de total". Las que
-son una caja negra (el Gibbs de BTM, la consolidación del LLM) muestran la
-fase y cuánto lleva, sin inventar un restante.
+Sólo se estima el tiempo de las fases que loguean "hecho de total" (el
+preprocesamiento, las iteraciones de GSDMM). Las que son una caja negra (el
+Gibbs de BTM, la consolidación del LLM) muestran la fase y cuánto lleva, sin
+inventar un restante.
 """
 
 from datetime import datetime
@@ -32,6 +33,14 @@ _PHASE_AFTER = {
     "btm_fit_done": "Inferencia",
     "btm_model_saved": "Inferencia",
     "btm_model_loaded": "Inferencia",
+    # GSDMM
+    "gsdmm_init": "GSDMM: vocabulario",
+    "gsdmm_vocabulario_listo": "GSDMM: muestreo de Gibbs",
+    "gsdmm_iteracion": "GSDMM: muestreo de Gibbs",
+    "gsdmm_scores_inicio": "GSDMM: scores",
+    "gsdmm_fit_completo": "Inferencia",
+    "gsdmm_modelo_guardado": "Inferencia",
+    "gsdmm_modelo_cargado": "Inferencia",
     # LLM (TopicGPT)
     "llm_init": "LLM: descubrimiento de tópicos",
     "llm_discovery_start": "LLM: descubrimiento de tópicos",
@@ -44,6 +53,7 @@ _PHASE_AFTER = {
     # Común a los modelos
     "modelo_guardado": "Inferencia",
     "btm_transform_done": "Guardando resultados",
+    "gsdmm_transform_completo": "Guardando resultados",
     "llm_transform_done": "Guardando resultados",
     "inferencia_completa": "Guardando resultados",
     "resultados_guardados": "Cerrando",
@@ -54,6 +64,7 @@ _PHASE_AFTER = {
 # `preprocessing_start` (ver `_TOTAL_FROM`).
 _MEASURABLE = {
     "progreso": ("procesados", None),
+    "gsdmm_iteracion": ("iteracion", "iteraciones"),
     "llm_discovery_progress": ("batch", "total_batches"),
     "llm_assign_progress": ("batch", "total_batches"),
 }
@@ -65,6 +76,7 @@ _RATE_WINDOW = 20
 
 _UNITS = {
     "progreso": "mensajes",
+    "gsdmm_iteracion": "iteraciones",
     "llm_discovery_progress": "lotes",
     "llm_assign_progress": "lotes",
 }
