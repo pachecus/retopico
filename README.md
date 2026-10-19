@@ -45,7 +45,7 @@ backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
-│   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic) y embeddings
+│   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic, LDA) y embeddings
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
@@ -120,8 +120,8 @@ El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
 del job y tiene portados los siete: **YouTube**, **GameOver Uruguay**,
 **Reddit**, **UruguayMilitaria**, **Montevideo Portal**, **ForoBolso** y **X**.
-`processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM y
-BERTopic).
+`processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM,
+BERTopic y LDA).
 
 Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
 la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
@@ -174,7 +174,7 @@ flowchart LR
     F -->|scraping| M
     M -->|se fija| S
     S -->|preprocesamiento<br/>un pipeline de pasos| V
-    V -->|modelo de tópicos<br/>BTM o BERTopic| T
+    V -->|modelo de tópicos<br/>BTM, BERTopic o LDA| T
     T -->|evaluación| E
     T --> P
     E --> P
