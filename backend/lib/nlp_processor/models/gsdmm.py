@@ -42,6 +42,7 @@ Referencias:
 
 from __future__ import annotations
 
+import itertools
 import pickle
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
@@ -82,27 +83,28 @@ class _Corpus:
     """
 
     def __init__(self, docs: list[list[int]]) -> None:
-        palabras, cuentas, fichas, repeticion = [], [], [], []
-        inicio, inicio_f = [0], [0]
-        for doc in docs:
-            unicas, n = np.unique(np.asarray(doc, dtype=np.int64), return_counts=True)
-            palabras.append(unicas)
-            cuentas.append(n)
-            fichas.append(np.repeat(unicas, n))
-            repeticion.append(np.concatenate([np.arange(c) for c in n]) if len(n) else np.empty(0, np.int64))
-            inicio.append(inicio[-1] + len(unicas))
-            inicio_f.append(inicio_f[-1] + int(n.sum()))
+        # Todo el corpus de una vez y no documento por documento: con 94 mil
+        # mensajes, un `np.unique` por documento tardaba 30 s, más que 5 barridos.
+        largo = np.fromiter((len(doc) for doc in docs), dtype=np.int64, count=len(docs))
+        total = int(largo.sum())
+        palabra = np.fromiter(itertools.chain.from_iterable(docs), dtype=np.int64, count=total)
+        doc_de = np.repeat(np.arange(len(docs), dtype=np.int64), largo)
 
-        def _unir(partes: list[np.ndarray]) -> np.ndarray:
-            return np.concatenate(partes).astype(np.int64) if partes else np.empty(0, np.int64)
+        # Dentro de cada documento, sus palabras ordenadas y juntas: cada racha de
+        # una misma palabra es una palabra distinta con su cantidad de apariciones.
+        orden = np.lexsort((palabra, doc_de))
+        self.fichas = palabra[orden]
+        nueva = np.ones(total, dtype=bool)
+        nueva[1:] = (self.fichas[1:] != self.fichas[:-1]) | (doc_de[1:] != doc_de[:-1])
+        comienzo = np.flatnonzero(nueva)
 
-        self.palabras = _unir(palabras)
-        self.cuentas = _unir(cuentas)
-        self.fichas = _unir(fichas)
-        self.repeticion = _unir(repeticion).astype(np.float64)
-        self.inicio = np.asarray(inicio, dtype=np.int64)
-        self.inicio_f = np.asarray(inicio_f, dtype=np.int64)
-        self.largo = np.diff(self.inicio_f)
+        self.palabras = self.fichas[comienzo]
+        self.cuentas = np.diff(np.append(comienzo, total))
+        self.repeticion = (np.arange(total) - np.repeat(comienzo, self.cuentas)).astype(np.float64)
+        distintas = np.bincount(doc_de[comienzo], minlength=len(docs))
+        self.inicio = np.concatenate([[0], np.cumsum(distintas)]).astype(np.int64)
+        self.inicio_f = np.concatenate([[0], np.cumsum(largo)]).astype(np.int64)
+        self.largo = largo
 
     def __len__(self) -> int:
         return len(self.largo)
