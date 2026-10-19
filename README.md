@@ -1,104 +1,42 @@
-<details>
-
-<summary>🌿 Nombres de Branch</summary> 
-
-### Formato
- 
-```
-tipo/descripcion
-```
- 
-### Ramas troncales (excepción)
- 
-Las siguientes ramas están exentas de este formato:
- 
-- `main`
-- `master`
-- `develop`
-- `experimentation`
-
-### Tipos permitidos
- 
-| Tipo | Uso |
-|------|-----|
-| `feature` | Nueva funcionalidad |
-| `bugfix` | Corrección de un bug |
-| `hotfix` | Corrección urgente sobre producción |
-| `release` | Preparación de una release |
-| `chore` | Tareas de mantenimiento (configs, deps, etc.) |
-| `exp` | Experimentos |
- 
-### Descripción
- 
-- Solo minúsculas y números (`a-z`, `0-9`).
-- Palabras separadas por guiones medios (`-`).
-- Sub-partes de una palabra (versiones, extensiones lógicas) separadas por punto (`.`).
-
-### Ejemplos
- 
-✅ Válidos:
-```
-feature/login-form
-bugfix/fix-null-pointer
-hotfix/fix-crash.v2
-chore/update-deps
-exp/nlp-model.v3
-```
- 
-❌ Inválidos:
-```
-Feature/Login-Form        # mayúsculas no permitidas
-feature_login             # falta el "/", usa "_" en vez de "-"
-login-form                # falta el tipo
-feature/login_form        # "_" no permitido en la descripción
-```
- 
----
-
-</details>
-
-<details>
-
-<summary>📝 Mensajes de Commit</summary> 
-
-### Formato
- 
-```
-tipo(scope opcional): descripción
-```
- 
-### Tipos permitidos
- 
-`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
- 
-### Scopes permitidos (opcionales)
- 
-`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
-
-### Ejemplos
- 
-✅ Válidos:
-```
-feat(api): agregar endpoint de búsqueda por keyword
-fix(db_manager): corregir migración duplicada
-docs: actualizar README de instalación
-refactor(frontend): simplificar componente de login
-```
- 
-❌ Inválidos:
-```
-Agregué el endpoint nuevo        # falta tipo
-Feat: nuevo endpoint             # tipo con mayúscula
-feat(backend): ...               # "backend" no es un scope válido
-```
- 
----
-
-</details>
-
 # uy-social-topic-modeling
 
 Análisis de tópicos en redes sociales con participación uruguaya mediante técnicas de NLP.
+
+## Mapa de la documentación
+
+Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
+
+- **[`backend/`](backend/README.md)** — la API, las librerías y los orquestadores.
+  - [`api/`](backend/api/README.md) — la API pública, en FastAPI.
+  - **[`lib/`](backend/lib/README.md)** — las librerías compartidas.
+    - [`db_manager/`](backend/lib/db_manager/README.md) — el único acceso a la base: esquema, migraciones y herramientas.
+      - [`corpus_io.md`](backend/lib/db_manager/corpus_io.md) — cómo pasar el corpus a otra base.
+    - **[`scrapers/`](backend/lib/scrapers/README.md)** — la base común de los scrapers y su contrato.
+      - [`youtube/`](backend/lib/scrapers/youtube/README.md) ·
+        [`reddit/`](backend/lib/scrapers/reddit/README.md) ·
+        [`x/`](backend/lib/scrapers/x/README.md) ·
+        [`montevideoportal/`](backend/lib/scrapers/montevideoportal/README.md) ·
+        [`gameover/`](backend/lib/scrapers/gameover/README.md) ·
+        [`uruguaymilitaria/`](backend/lib/scrapers/uruguaymilitaria/README.md) ·
+        [`forobolso/`](backend/lib/scrapers/forobolso/README.md)
+    - [`preprocessing/`](backend/lib/preprocessing/README.md) — los pasos de limpieza de texto y los pipelines.
+    - [`nlp_processor/`](backend/lib/nlp_processor/README.md) — los modelos de tópicos y los embeddings.
+      - [`models/`](backend/lib/nlp_processor/models/README.md) — el contrato de un modelo y sus decisiones de diseño.
+    - [`evaluation/`](backend/lib/evaluation/README.md) — las métricas de calidad de un run.
+    - [`joblog/`](backend/lib/joblog/README.md) — el log de las corridas.
+    - [`resultado_modelo/`](backend/lib/resultado_modelo/README.md) — el formato del resultado de un modelo del cluster.
+  - **[`orchestrators/`](backend/orchestrators/README.md)** — los procesos que ejecutan.
+    - [`scraping/`](backend/orchestrators/scraping/README.md) — el scheduler de los scrapers.
+    - [`processing/`](backend/orchestrators/processing/README.md) — la cola de preprocesamiento, modelos y evaluaciones.
+    - [`cluster/`](backend/orchestrators/cluster/README.md) — cómo lanzar una tarea en ClusterUY.
+    - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
+    - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
+- **[`frontend/`](frontend/README.md)** — el dashboard, en Streamlit.
+
+En este mismo archivo: [arquitectura](#arquitectura),
+[recorrido de los datos](#el-recorrido-de-los-datos),
+[puesta en marcha](#levantar-el-proyecto-desde-cero) y
+[convenciones de ramas y commits](#convenciones).
 
 ## Arquitectura
 
@@ -108,6 +46,7 @@ backend/
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
 │   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic) y embeddings
+│   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
@@ -124,6 +63,41 @@ frontend/                 # Streamlit. Solo habla con api/
 El frontend solo consume la API. Los tres servicios de backend importan `lib/`
 en su propio proceso, así el trabajo pesado (scrapear, calcular embeddings sobre
 el corpus entero) no pasa por HTTP. **Nadie toca MariaDB salvo `db_manager`.**
+
+```mermaid
+flowchart TB
+    NAV["Navegador"]
+
+    subgraph DOCKER ["Docker Compose"]
+        FE["frontend<br/>Streamlit · puerto 8808"]
+
+        subgraph BACK ["Procesos del backend · cada uno importa lib/"]
+            direction LR
+            API["api<br/>FastAPI · puerto 8404"]
+            SO["scraping_orchestrator<br/>dispara por reloj"]
+            PO["processing_orchestrator<br/>consume la cola de tareas"]
+        end
+
+        DB[("db · MariaDB")]
+        LOGS[/"volumen logs<br/>un .jsonl por corrida"/]
+    end
+
+    FUENTES["Redes sociales y foros"]
+    CLUSTER["ClusterUY<br/>ejecutores sin base"]
+
+    NAV --> FE
+    FE -->|HTTP| API
+    BACK ==>|leen y escriben| DB
+    BACK -.->|logs| LOGS
+    SO -->|scrapea| FUENTES
+    API -.->|archivos| CLUSTER
+```
+
+Los tres procesos del backend leen y escriben en la base, siempre por
+`lib/db_manager`. Las flechas punteadas son archivos: los orquestadores escriben
+el log de cada corrida en el volumen `logs` y la API los lee para servirlos al
+frontend. El cluster no está conectado al resto: lo que va y viene son archivos
+que la API exporta e importa.
 
 ### Los dos orquestadores
 
@@ -144,9 +118,10 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
-del job y tiene portados los de **YouTube**, **GameOver Uruguay**, **Reddit** y
-**UruguayMilitaria**; faltan Forobolso y X. `processing` preprocesa y corre los
-modelos de `lib/nlp_processor/` (BTM y BERTopic).
+del job y tiene portados los siete: **YouTube**, **GameOver Uruguay**,
+**Reddit**, **UruguayMilitaria**, **Montevideo Portal**, **ForoBolso** y **X**.
+`processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM y
+BERTopic).
 
 Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
 la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
@@ -181,6 +156,41 @@ contenedor murió a mitad de una corrida: **se detiene todo**, se escribe un
 reporte de salud y queda esperando a que alguien reactive. Ver el
 [README de scraping](backend/orchestrators/scraping/README.md).
 
+## El recorrido de los datos
+
+Un mensaje pasa por cuatro etapas, y cada una deja su resultado en la base para
+que la siguiente lo lea:
+
+```mermaid
+flowchart LR
+    F["Redes sociales<br/>y foros"]
+    M[("forum · thread<br/>messages")]
+    S["snapshot<br/>corte reproducible"]
+    V[("message_versions<br/>textos limpios")]
+    T[("dynamic_topics<br/>message_dt · thread_dt")]
+    E[("evaluation<br/>métricas del run")]
+    P["Página de Tópicos"]
+
+    F -->|scraping| M
+    M -->|se fija| S
+    S -->|preprocesamiento<br/>un pipeline de pasos| V
+    V -->|modelo de tópicos<br/>BTM o BERTopic| T
+    T -->|evaluación| E
+    T --> P
+    E --> P
+```
+
+| Etapa | Quién la hace | Qué deja |
+|---|---|---|
+| Scraping | `orchestrators/scraping` con `lib/scrapers` | Los mensajes crudos, en `messages`. |
+| Preprocesamiento | `orchestrators/processing` con `lib/preprocessing` | Una versión limpia de cada mensaje por pipeline, en `message_versions`. |
+| Modelo de tópicos | `orchestrators/processing` con `lib/nlp_processor` | Los tópicos del run y a cuál se asignó cada mensaje e hilo. |
+| Evaluación | `orchestrators/processing` con `lib/evaluation` | Las métricas de calidad del run, en `evaluation`. |
+
+El snapshot no es una etapa sino el corte sobre el que corren las otras: fija
+qué mensajes había cargados, para que dos runs sean comparables. Preprocesamiento
+y modelo se pueden correr también en el cluster, con los mismos resultados.
+
 ## Corpus reproducible: los snapshots
 
 Para que dos corridas del modelo sean comparables hace falta que corran sobre el
@@ -213,8 +223,9 @@ no tiene horario de verano desde 2015, así que `-03:00` es exacto.
 
 # Levantar el proyecto desde cero
 
-Requisitos: **Docker**. Python 3.11+ solo si querés usar las herramientas de
-`db_manager` (`menu.py`, `backup.py`) desde tu máquina.
+Requisitos: **Docker**, y Python 3.11+ para las herramientas de `db_manager`
+(`menu.py`, `backup.py`), que corren en tu máquina y se usan para cargar los
+datos.
 
 ## 1. Variables de entorno
 
@@ -226,11 +237,13 @@ Completá **`DB_PASSWORD`** con la contraseña que quieras. Es la que usa MariaD
 al inicializarse, así que **no tiene que coincidir con la de nadie más**: cada
 uno tiene su base local.
 
-Las `YT_API_KEY_N` se pueden dejar vacías si no vas a scrapear YouTube: el resto
-del sistema levanta igual, y sólo ese job cierra en `ERROR` si falta la primera.
-Las tres suman cuota, pero **cada una tiene que ser de un proyecto de Google
-Cloud distinto**: el límite diario es por proyecto, así que dos del mismo
-proyecto comparten cupo y no suman nada.
+`YT_API_KEY_1`, la key de YouTube, se puede dejar vacía si no vas a scrapear
+YouTube: el resto del sistema levanta igual, y sólo ese job cierra en `ERROR`
+si falta.
+
+El resto de las variables son opcionales y están explicadas en el propio
+`.env.example`. La que conviene completar es **`USUARIO`**, con tu nombre: sin
+ella los runs que encoles quedan sin autor y su ficha no se puede exportar.
 
 ## 2. Levantar todo
 
@@ -269,20 +282,30 @@ docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 <details>
 <summary>Alternativa: correrlo desde tu máquina</summary>
 
+Con el entorno del paso 4 activado:
+
+```bash
+cd backend/lib/db_manager
+alembic upgrade head
+```
+</details>
+
+## 4. Entorno local para las herramientas
+
+Cargar los datos y explorar la base se hace con las herramientas de
+`db_manager`, que corren en tu máquina y necesitan su propio entorno:
+
 ```bash
 cd backend/lib/db_manager
 python -m venv .venv
 .venv/Scripts/activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-
-alembic upgrade head
 ```
-</details>
 
-## 4. Cargar los datos
+## 5. Cargar los datos
 
 Pedile el dump al equipo (`solo_datos_*.sql.gz`), dejalo en
-`backend/lib/db_manager/backups/` y desde `backend/`:
+`backend/lib/db_manager/backups/` y, con el entorno activado, desde `backend/`:
 
 ```bash
 python -m lib.db_manager.backup
@@ -293,7 +316,7 @@ Elegí **`📂 Cargar / restaurar backup`**, seleccioná el archivo y confirmá.
 > Este paso va **después** del `alembic upgrade head`. El dump trae solo
 > `INSERT`s, no crea tablas: contra una base vacía falla.
 
-## 5. Verificar
+## 6. Verificar
 
 Abrí <http://localhost:8808> — deberías ver los totales del corpus. O desde la
 consola, en `backend/`:
@@ -323,7 +346,7 @@ Y desde `backend/lib/db_manager/`:
 ## Fijar un snapshot
 
 Cuando quieras empezar a experimentar sobre un corpus que no se mueva, andá a
-**📸 Snapshots** en el frontend, ponele un nombre y listo. Tarda unos quince
+**💾 Snapshots** en el frontend, ponele un nombre y listo. Tarda unos quince
 segundos: cuenta el corpus una única vez para no tener que barrerlo después en
 cada consulta.
 
@@ -334,7 +357,7 @@ Ese snapshot después se elige al encolar una tarea, en **⚙️ Tareas**.
 Cada corrida deja un archivo `.jsonl` en un volumen compartido, y la API los
 sirve al frontend:
 
-- **🕸️ Scraping** — estado de cada job y el log de cada una de sus corridas.
+- **🌐 Scraping** — estado de cada job y el log de cada una de sus corridas.
 - **⚙️ Tareas** — la cola de procesamiento, con el estado y el log refrescándose solos.
 
 Las dos páginas espejan los dos orquestadores: **Scraping** ↔
@@ -375,19 +398,126 @@ El detalle está en [`orchestrators/scraping/README.md`](backend/orchestrators/s
 sección «La parada».
 
 La regla es el estado, no el reloj: la consulta vale aunque cambien las franjas.
-Como atajo, hoy las corridas caen entre la **01:00 y las 03:00**.
+Como atajo, las corridas caen en las franjas de los schedules configurados, que
+se ven en la página **🌐 Scraping**.
 
 ## Cuando cambia el esquema
 
 Si alguien commitea una migración, después del `git pull` **aplicala vos**:
 
 ```bash
-docker compose up -d --build api    # la imagen trae la migración nueva
 docker exec api sh -c 'cd /app/lib/db_manager && alembic upgrade head'
 ```
 
-Git te trae el archivo, pero no toca tu base. Si te lo salteás, vas a ver
+No hace falta rebuildear: `lib/` va montado, así que la migración ya está
+adentro del contenedor. Git te trae el archivo, pero no toca tu base. Si te lo salteás, vas a ver
 errores de "columna no existe".
 
 Cómo crear migraciones nuevas está en
 [`backend/lib/db_manager/README.md`](backend/lib/db_manager/README.md).
+
+---
+
+# Convenciones
+
+<details>
+
+<summary>🌿 Nombres de Branch</summary>
+
+### Formato
+
+```
+tipo/descripcion
+```
+
+### Ramas troncales (excepción)
+
+Las siguientes ramas están exentas de este formato:
+
+- `main`
+- `master`
+- `develop`
+- `experimentation`
+
+### Tipos permitidos
+
+| Tipo | Uso |
+|------|-----|
+| `feature` | Nueva funcionalidad |
+| `bugfix` | Corrección de un bug |
+| `hotfix` | Corrección urgente sobre producción |
+| `release` | Preparación de una release |
+| `chore` | Tareas de mantenimiento (configs, deps, etc.) |
+| `exp` | Experimentos |
+
+### Descripción
+
+- Solo minúsculas y números (`a-z`, `0-9`).
+- Palabras separadas por guiones medios (`-`).
+- Sub-partes de una palabra (versiones, extensiones lógicas) separadas por punto (`.`).
+
+### Ejemplos
+
+✅ Válidos:
+```
+feature/login-form
+bugfix/fix-null-pointer
+hotfix/fix-crash.v2
+chore/update-deps
+exp/nlp-model.v3
+```
+
+❌ Inválidos:
+```
+Feature/Login-Form        # mayúsculas no permitidas
+feature_login             # falta el "/", usa "_" en vez de "-"
+login-form                # falta el tipo
+feature/login_form        # "_" no permitido en la descripción
+```
+
+---
+
+</details>
+
+<details>
+
+<summary>📝 Mensajes de Commit</summary>
+
+### Formato
+
+```
+tipo(scope opcional): descripción
+```
+
+### Tipos permitidos
+
+`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
+
+### Scopes permitidos (opcionales)
+
+`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
+
+### Largo
+
+El encabezado (la primera línea del mensaje) no puede pasar de 100 caracteres.
+
+### Ejemplos
+
+✅ Válidos:
+```
+feat(api): agregar endpoint de búsqueda por keyword
+fix(db_manager): corregir migración duplicada
+docs: actualizar README de instalación
+refactor(frontend): simplificar componente de login
+```
+
+❌ Inválidos:
+```
+Agregué el endpoint nuevo        # falta tipo
+Feat: nuevo endpoint             # tipo con mayúscula
+feat(backend): ...               # "backend" no es un scope válido
+```
+
+---
+
+</details>

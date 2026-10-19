@@ -1,5 +1,7 @@
 # cluster
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Lanza en ClusterUY una tarea encolada con "Ejecutar en el cluster": el
 preprocesamiento, el modelo, o los dos encadenados. Es la capa de SLURM y nada
 más. No preprocesa ni modela por su cuenta: arma las rutas de la corrida, pide
@@ -87,6 +89,33 @@ porque una tarea cerrada ya no muestra el importador del CSV y quedaría con
 tópicos pero sin sus textos. Si una quedó así de antes, su tarjeta tiene la
 sección "Importar el preprocesamiento", que revisa qué falta y ofrece el import.
 
+## Una grilla entera
+
+Una grilla de hiperparámetros (página **🔢 Grid search** del frontend) es un
+conjunto de tareas de entrenamiento que comparten corpus y pipeline, una por
+combinación. Cada una sigue teniendo su tarjeta en Tareas, pero la página de la
+grilla da los pasos para todas juntas, con los mismos `lanzar.sh` y `.sbatch`:
+
+1. **Preparar archivos** revisa que el corpus esté preprocesado entero con el
+   pipeline de la grilla. Si no, no sigue: hay que correr antes una tarea de solo
+   preprocesamiento con el mismo corpus y pipeline. Así va al cluster solo el
+   modelo, y no un preprocesamiento por tarea sobre los mismos mensajes.
+2. Se bajan un solo `run_<primer ID>_textos.csv`, que sirve para todas porque el
+   corpus es el mismo, y `grilla_<nombre>_configs.tar` con el
+   `run_<ID>_config.yaml` de cada una. Va en `.tar` y no en `.zip` porque el
+   login no tiene `unzip`.
+3. Un solo `scp` sube los dos. En el login, el bloque que da la página extrae el
+   `.tar`, enlaza el CSV con el nombre de cada tarea (`ln`, sin copiarlo) y llama
+   a `lanzar.sh` con cada ID. Si a una le falta algo, `lanzar.sh` lo dice y el
+   bloque sigue con la próxima.
+4. Al terminar, `tar` junta los `run_<ID>_modelo.zip` en `grilla_<nombre>.tar`;
+   si alguna falló, avisa que no encuentra su `.zip` y junta las demás. Se baja
+   con un `scp` y los `.zip` se importan todos juntos desde la página de la
+   grilla, que manda cada uno a su tarea por el ID del nombre.
+
+`<nombre>` es el de la grilla en minúsculas, con lo que no sea letra o número
+cambiado por `-`.
+
 ## Nombres de archivo
 
 Una sola convención por ID de corrida. Las entradas son las que exporta el
@@ -102,6 +131,8 @@ solo lo que dejó el preprocesamiento.
 | `run_<ID>_modelo/` | `~/proyect/output/` | Resultado completo del modelo (incluye el modelo entrenado) |
 | `run_<ID>_modelo.zip` | `~/proyect/output/` | Lo que se importa: `manifest.json`, `topics.json` y `assignments.csv` |
 | `preproc-<ID>-<job>.out`, `modelo-<ID>-<job>.out` | `~/proyect/logs/` | Logs de SLURM |
+| `grilla_<nombre>_configs.tar` | `~/proyect/input/` | Las configuraciones de todas las tareas de una grilla |
+| `grilla_<nombre>.tar` | `~/proyect/output/` | Los `run_<ID>_modelo.zip` de una grilla, para bajarlos juntos |
 
 ## Correos
 
@@ -159,6 +190,11 @@ Relanzar el mismo ID es seguro, y es la forma de seguir después de un corte:
 
 Para preprocesar de cero una corrida que ya tiene salida, hay que borrar a mano
 `run_<ID>_procesado.csv` (y su `.parcial` y `.checkpoint.json`, si quedaron).
+
+Seguro no quiere decir que no duplique: `lanzar.sh` no mira la cola de SLURM, y
+relanzar un ID que todavía está corriendo manda un segundo job que escribe la
+misma salida. En una grilla, eso pasa si se vuelve a pegar el bloque entero
+porque falló una sola tarea. Para esa, `lanzar.sh <ID>` con su ID.
 
 ## Recursos
 

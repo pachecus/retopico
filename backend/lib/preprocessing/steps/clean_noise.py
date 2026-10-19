@@ -28,13 +28,28 @@ implícito salvo que se diga lo contrario:
   Sólo se reconocen fechas con número de mes (20/09/2026, 2026-09-20) o con
   el nombre del mes escrito ("20 de setiembre", "3 de ene"); "2 de ellos" no
   es una fecha.
-- `digitos`: "proteger" | "etiquetar" | None (default None). Mismo mecanismo
-  que `fecha_hora` pero para números sueltos que no formaban parte de una
-  fecha/hora ya resuelta arriba (por eso este bloque corre después);
-  "etiquetar" deja "etq_num". No tiene opción "borrar" a propósito: si se
-  quiere sacar números del todo, alcanza con no protegerlos/etiquetarlos y
-  dejar que otro paso los filtre, o pedirlo como una mejora aparte si hace
-  falta.
+- `digitos`: "proteger" | "etiquetar" | "borrar" | None (default None). Mismo
+  mecanismo que `fecha_hora` pero para números sueltos que no formaban parte
+  de una fecha/hora ya resuelta arriba (por eso este bloque corre después);
+  "etiquetar" deja "etq_num" y "borrar" los saca ("covid19" -> "covid").
+- `quitar_simbolos`: bool (default false). Saca todo lo que no sea letra,
+  número ni espacio, por categoría de Unicode y no por lista: signos y
+  símbolos ("°", "•", "´", "€", "❯") se cambian por un espacio, y los
+  caracteres invisibles (guion blando, marcas de dirección) se sacan sin
+  dejar espacio, salvo el espacio de ancho cero, que sí separa palabras.
+  Incluye toda la puntuación, así que con esta opción `quitar_puntuacion`
+  no cambia nada. Además decodifica las entidades HTML que traen algunos
+  scrapers ("&amp;", "&#x200B;"): sin eso, sacarles el "&" y el ";" las
+  dejaba como palabras ("amp", "x200B"). También arregla las tildes que no
+  vienen pegadas a su letra: compone las que llegan como marca combinante
+  aparte ("a" + U+0301 pasa a ser "á"; si no, `\\w+` corta la palabra en la
+  marca), saca sin dejar espacio el acento escrito como carácter suelto en
+  medio de una palabra ("m´ás" -> "más", "oposici´on" -> "oposicion") y
+  borra las marcas que quedan sin letra (texto tachado, selectores de
+  variante). En las escrituras que anotan las vocales con marcas (árabe,
+  hindi, tailandés) eso deja las palabras sin vocales. Es una opción aparte,
+  apagada por default, para que los pipelines que ya corrieron sigan dando
+  lo mismo.
 - `hashtags_libreria`: "camelcase" | "wordninja" | None (default None, no se
   segmentan). Separa "#TodoEstaBien" en "Todo Esta Bien" antes de que
   `quitar_puntuacion` le saque el `#` y lo deje pegado.
@@ -47,7 +62,9 @@ implícito salvo que se diga lo contrario:
       hashtags en minúsculas, pero su lista de frecuencias es de inglés; para
       español hay que construir un `wordninja.LanguageModel` con un corpus
       propio, cosa que este paso no hace todavía.
-- `emoji_accion`: "borrar" | "etiquetar" (default "borrar").
+- `emoji_accion`: "borrar" | "etiquetar" (default "borrar"). Los emojis se
+  resuelven antes que las fechas y los dígitos, para que un emoji de tecla
+  ("1️⃣") salga entero y no pierda primero el número.
 - `emoji_formato`: "texto" | "token" (default "texto"; sólo aplica con
   `emoji_accion: "etiquetar"`). Qué se deja en lugar del emoji:
     - "texto": la descripción como palabras sueltas ("cara sonriendo"). Es lo
@@ -78,13 +95,20 @@ emojis con su default ("borrar" con la librería "emoji"); fecha/hora, dígitos
 y hashtags quedan sin tocar porque no tienen default implícito.
 """
 
+import html
 import re
+import unicodedata
 from functools import lru_cache
 
 from . import step
 
 # Compilados a nivel de módulo: este paso corre por mensaje en un backfill de
 # millones de filas, y no tiene sentido recompilar el mismo patrón cada vez.
+
+# Sólo entidades completas, con su ";". `html.unescape` sobre el texto entero
+# también convierte las viejas sin ";" ("&reg", "&para"), y rompería cosas
+# como "?a=1&region=uy".
+_HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);", re.IGNORECASE)
 
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
 
@@ -99,6 +123,41 @@ _PUNCTUATION_RE = re.compile(
 )
 
 _WHITESPACE_RE = re.compile(r"\s+")
+
+# Acento, acento grave o diéresis escritos como carácter aparte en medio de
+# una palabra ("m´ás", "coalici`on"). Sólo entre letras: sueltos son un
+# símbolo más, y los saca `_SYMBOL_TABLE` dejando un espacio.
+_LOOSE_ACCENT_RE = re.compile(r"(?<=[^\W\d_])[´`¨](?=[^\W\d_])")
+
+_ZERO_WIDTH_SPACE = 0x200B
+
+
+class _SymbolTable(dict):
+    """Tabla para `str.translate` de `quitar_simbolos` (ver docstring del
+    módulo). Decide por la categoría Unicode de cada carácter y se va llenando
+    sola con los que aparecen, en vez de recorrer todo Unicode al importar.
+
+    Las marcas combinantes (categoría M) que llegan hasta acá son las que no
+    se pudieron componer con su letra al principio de `execute`: se sacan sin
+    dejar espacio, igual que los invisibles.
+
+    Los placeholders de "proteger" son de uso privado (categoría Co), así que
+    pasan de largo: lo protegido y las etiquetas no se tocan.
+    """
+
+    def __missing__(self, code: int):
+        category = unicodedata.category(chr(code))
+        if category[0] in "PS" or code == _ZERO_WIDTH_SPACE:
+            replacement = " "
+        elif category == "Cf" or category[0] == "M":
+            replacement = ""
+        else:
+            replacement = code
+        self[code] = replacement
+        return replacement
+
+
+_SYMBOL_TABLE = _SymbolTable()
 
 # --- Fechas y horas -------------------------------------------------------
 # Cobertura pensada para el ruido típico de redes sociales, no para parseo
@@ -146,7 +205,7 @@ _CAMELCASE_RE = re.compile(
 )
 
 _VALID_FECHA_HORA = ("proteger", "etiquetar", "borrar")
-_VALID_DIGITOS = ("proteger", "etiquetar")
+_VALID_DIGITOS = ("proteger", "etiquetar", "borrar")
 _VALID_HASHTAG_LIBS = ("camelcase", "wordninja")
 _VALID_EMOJI_ACCIONES = ("borrar", "etiquetar")
 _VALID_EMOJI_FORMATOS = ("texto", "token")
@@ -316,7 +375,19 @@ def execute(text: str, params: dict) -> str:
     emoji_libreria = _validate_option(params, "emoji_libreria", _VALID_EMOJI_LIBS,
                                       default="emoji", allow_none=False)
 
+    quitar_simbolos = params.get("quitar_simbolos", False)
+
     protected: list = []
+
+    # 0. Entidades HTML, antes que todo: recién decodificadas se ve qué eran
+    #    (un "&", un espacio de ancho cero) y las tratan los bloques de abajo.
+    #    Después las tildes: NFC junta cada marca combinante con su letra, y
+    #    los acentos sueltos se sacan acá porque `quitar_puntuacion` cambia
+    #    el "`" por un espacio y partiría la palabra.
+    if quitar_simbolos:
+        text = _HTML_ENTITY_RE.sub(lambda match: html.unescape(match.group(0)), text)
+        text = unicodedata.normalize("NFC", text)
+        text = _LOOSE_ACCENT_RE.sub("", text)
 
     # 1. URLs y menciones primero: contienen dígitos, fechas ("/2026/09/20/")
     #    y '#' de anclas que los bloques de abajo procesarían por error. Si no
@@ -331,26 +402,13 @@ def execute(text: str, params: dict) -> str:
     else:
         text = _MENTION_RE.sub(lambda match: _protect(match.group(0), protected), text)
 
-    # 2. Fecha y hora: antes que dígitos y puntuación, porque contienen los
-    #    dígitos y los separadores ("/", "-", ":") que esos pasos tocarían.
-    if fecha_hora is not None:
-        text = _protect_or_replace(text, _DATE_RE, fecha_hora, "etq_fecha", protected)
-        text = _protect_or_replace(text, _TIME_RE, fecha_hora, "etq_hora", protected)
-
-    # 3. Dígitos sueltos que no formaban parte de una fecha/hora ya resuelta
-    #    arriba (esas ya no tienen dígitos ASCII sueltos: quedaron protegidas,
-    #    etiquetadas o borradas).
-    if digitos is not None:
-        text = _protect_or_replace(text, _DIGITS_RE, digitos, "etq_num", protected)
-
-    # 4. Hashtags: se segmentan mientras el '#' todavía está para poder
-    #    ubicar el límite de la palabra con precisión.
-    if hashtags_libreria is not None:
-        segment = _get_hashtag_segmenter(hashtags_libreria)
-        text = _HASHTAG_RE.sub(lambda match: " ".join(segment(match.group(1))), text)
-
-    # 5. Emojis: por librería en vez de por rango Unicode a mano (ver
-    #    docstring del módulo).
+    # 2. Emojis: por librería en vez de por rango Unicode a mano (ver
+    #    docstring del módulo). Van antes que fechas, dígitos y hashtags
+    #    porque los emojis de tecla ("1️⃣", "#️⃣") son un dígito o un "#"
+    #    seguido de marcas: si esos bloques se llevan el carácter primero, la
+    #    librería ya no reconoce el emoji y queda el recuadro suelto. Con
+    #    `emoji_formato: "texto"`, el número de la descripción ("teclas 1")
+    #    lo trata `digitos` como a cualquier otro.
     replace_emojis = _get_emoji_replacer(emoji_libreria)
     if emoji_accion == "borrar":
         text = replace_emojis(text, lambda description: " ")
@@ -368,8 +426,29 @@ def execute(text: str, params: dict) -> str:
             ),
         )
 
+    # 3. Fecha y hora: antes que dígitos y puntuación, porque contienen los
+    #    dígitos y los separadores ("/", "-", ":") que esos pasos tocarían.
+    if fecha_hora is not None:
+        text = _protect_or_replace(text, _DATE_RE, fecha_hora, "etq_fecha", protected)
+        text = _protect_or_replace(text, _TIME_RE, fecha_hora, "etq_hora", protected)
+
+    # 4. Dígitos sueltos que no formaban parte de una fecha/hora ya resuelta
+    #    arriba (esas ya no tienen dígitos ASCII sueltos: quedaron protegidas,
+    #    etiquetadas o borradas).
+    if digitos is not None:
+        text = _protect_or_replace(text, _DIGITS_RE, digitos, "etq_num", protected)
+
+    # 5. Hashtags: se segmentan mientras el '#' todavía está para poder
+    #    ubicar el límite de la palabra con precisión.
+    if hashtags_libreria is not None:
+        segment = _get_hashtag_segmenter(hashtags_libreria)
+        text = _HASHTAG_RE.sub(lambda match: " ".join(segment(match.group(1))), text)
+
     if params.get("quitar_puntuacion", True):
         text = _PUNCTUATION_RE.sub(" ", text)
+
+    if quitar_simbolos:
+        text = text.translate(_SYMBOL_TABLE)
 
     if params.get("minusculas", False):
         text = text.lower()
