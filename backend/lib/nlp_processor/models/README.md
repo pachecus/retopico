@@ -40,7 +40,7 @@ Además de la interfaz abstracta, `ejecutar_modelo` ([`ejecucion.py`](../ejecuci
 - El modelo **asume que los textos ya llegan limpios y normalizados** desde el orquestador. El modelo no ejecuta limpieza de expresiones regulares, URLs o stopwords generales en crudo (salvo el control de vocabulario interno como `min_df`/`max_df`/`max_features` del vectorizador).
 
 ### E. Serialización de Artefactos de Modelo
-- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM y LDA con `pickle` (`modelo_{id_mi}.pkl`), BERTopic con safetensors en un directorio (`modelo_{id_mi}/`). Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
+- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM, LDA y GSDMM con `pickle` (`modelo_{id_mi}.pkl`), BERTopic con safetensors en un directorio (`modelo_{id_mi}/`). El pickle de GSDMM solo trae arrays de numpy, el vocabulario y los hiperparámetros. Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
 
 ---
 
@@ -69,6 +69,7 @@ backend/lib/nlp_processor/
     ├── base.py                  # Interfaz abstracta BaseTopicModel y _SinLog
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
+    ├── gsdmm.py                 # Implementación de GSDMMModel (numpy, ver ../README.md)
     ├── lda.py                   # Implementación de LDAModel (scikit-learn)
     └── registro.py              # name_mdl -> clase
 ```
@@ -77,6 +78,6 @@ backend/lib/nlp_processor/
 
 ## 5. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados) y LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`) y GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

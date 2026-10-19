@@ -66,8 +66,8 @@ tarea lo entrenó (`run_entrenamiento`). El modelo puede ir y venir entre tu PC 
 el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
-  `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  la carpeta `modelo/` en BERTopic).
+  `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM y
+  GSDMM, la carpeta `modelo/` en BERTopic).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
   `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta de
