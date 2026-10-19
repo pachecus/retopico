@@ -45,7 +45,7 @@ backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
-│   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic) y embeddings
+│   ├── nlp_processor/     # Modelos de tópicos (BTM, BERTopic, GSDMM) y embeddings
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
@@ -174,7 +174,7 @@ flowchart LR
     F -->|scraping| M
     M -->|se fija| S
     S -->|preprocesamiento<br/>un pipeline de pasos| V
-    V -->|modelo de tópicos<br/>BTM o BERTopic| T
+    V -->|modelo de tópicos<br/>BTM, BERTopic o GSDMM| T
     T -->|evaluación| E
     T --> P
     E --> P

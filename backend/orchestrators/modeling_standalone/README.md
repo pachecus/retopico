@@ -74,7 +74,7 @@ después de horas de embeddings.
     manifest.json     se escribe último: qué se corrió, sobre qué, host, versiones, tiempos
     topics.json       tópicos con índice, nombre, palabras con peso y marca de outlier
     assignments.csv   id,topic_idx,score — un mensaje por fila
-    modelo.pkl        el modelo entrenado (BTM); BERTopic deja un directorio modelo/
+    modelo.pkl        el modelo entrenado (BTM, GSDMM); BERTopic deja un directorio modelo/
     embeddings/       si el modelo los usa y no se pasó --embeddings
 ```
 

@@ -124,7 +124,7 @@ Qué se guarda:
   su peso, el índice del tópico dentro del modelo y una marca de outlier. Es
   upsert por `(id_r, topic_idx_dt)`, así que reintentar no duplica.
 - **`message_dt`**: el tópico asignado a cada mensaje y su score. El score es el
-  que da el modelo: en BTM es P(z|d); otros modelos usan otra medida, así que no
+  que da el modelo: en BTM y GSDMM es P(z|d); otros modelos usan otra medida, así que no
   son comparables entre modelos.
 - **`thread_dt`**: el promedio de los scores de los mensajes del hilo asignados a
   cada tópico. Se omite con `derivar_hilos` en falso.
