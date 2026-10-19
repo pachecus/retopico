@@ -18,7 +18,8 @@ Agregar un modelo nuevo no exige tocar nada de esto: alcanza con que su
 Nota sobre el score:
 --------------------
 Su significado depende del modelo. En BTM es la probabilidad P(z|d) del tópico
-asignado; en BERTopic es la fuerza de pertenencia al grupo. Se guarda tal cual en
+asignado; en GSDMM, la p(z|d) de su condicional, renormalizada sobre los clusters
+con documentos; en BERTopic es la fuerza de pertenencia al grupo. Se guarda tal cual en
 `message_dt.probability_mdt`, así que no se pueden comparar entre modelos.
 """
 

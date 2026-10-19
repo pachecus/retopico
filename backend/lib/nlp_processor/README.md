@@ -2,7 +2,7 @@
 
 [← Volver al índice](../../../README.md#mapa-de-la-documentación)
 
-Librería matemática pura encargada de la implementación de los modelos de generación de tópicos (por ejemplo, BTM, BERTopic, LDA) bajo la interfaz unificada `BaseTopicModel`.
+Librería matemática pura encargada de la implementación de los modelos de generación de tópicos (por ejemplo, BTM, BERTopic, GSDMM, LDA) bajo la interfaz unificada `BaseTopicModel`.
 
 ## Diseño y Desacoplamiento
 
@@ -17,6 +17,7 @@ El paquete exporta principalmente:
 - **`BaseTopicModel`**: Clase abstracta que define la interfaz que deben cumplir todos los modelos.
 - **`BTMModel`**: Implementación de Biterm Topic Model optimizada para textos cortos.
 - **`BERTopicModel`**: BERTopic sobre embeddings precalculados (ver más abajo).
+- **`GSDMMModel`**: GSDMM, un tópico por mensaje, implementado en numpy (ver más abajo).
 - **`obtener_clase`**: Función para instanciar dinámicamente un modelo dado su nombre registrado.
 - **`MODELOS`**: Diccionario de registro de clases de modelos disponibles.
 - **`ejecutar_modelo`**: Entrena o carga un modelo, lo aplica a unos textos y devuelve tópicos y asignaciones en memoria, sin saber de dónde salen los textos ni adónde va el resultado. Lo comparten el orquestador con base de datos y el ejecutor del cluster.
@@ -71,7 +72,27 @@ BERTopic usa el texto del pipeline para dos cosas que necesitan lo contrario:
 
 Por eso el pipeline de BERTopic (el de embeddings, en el README de `lib/preprocessing`) deja las stopwords en el texto, y la instancia las saca con `stopwords_archivo` (`spanish.txt` es el default del catálogo; la clase, sin el parámetro, no saca ninguna) solo al elegir las palabras clave. Es el `stop_words` del vectorizador de BERTopic: no cambia el texto guardado ni los embeddings.
 
-BTM es distinto: cuenta palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
+BTM y GSDMM son distintos: cuentan palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
+
+## GSDMM
+
+`GSDMMModel` implementa GSDMM (Yin y Wang, KDD 2014), que supone que **cada mensaje tiene un solo tópico**. En textos cortos casi siempre es así, y suponerlo evita la escasez de co-ocurrencias que sufre LDA. Se muestrea con Gibbs colapsado: en cada iteración, cada mensaje se cambia al cluster con más mensajes (vía `alpha`) y con palabras más parecidas a las suyas (vía `beta`). Corre sobre el pipeline "1. Bolsa de palabras".
+
+- **`num_topics` es una cota, no la cantidad final.** Los clusters arrancan todos con mensajes y la mayoría se vacía en las primeras iteraciones: con K = 40 sobre 94 mil mensajes quedaron 32. Solo se guardan los que terminan con mensajes, **renumerados por tamaño** (0 es el más grande). GSDMM puede vaciar clusters pero no crear nuevos, así que conviene que K sobre: con menos clusters que temas, los fuerza a juntarse. `alpha` y `beta` son los que más mueven la cantidad final.
+- **El score es p(z|d)**, la probabilidad condicional del cluster asignado (ecuación 4 del paper), con el mensaje sacado de los conteos y renormalizada sobre los clusters con mensajes. En el entrenamiento, el cluster es el del último barrido de Gibbs, que no siempre es el más probable. En la inferencia es el de mayor p(z|d) con los conteos entrenados. Las palabras clave pesan φ = (n_z^w + β) / (n_z + Vβ), un P(w|z) como el de BTM.
+- **Los mensajes sin palabras van al tópico -1** ("Sin tópico"), con score 0: no participan del muestreo, y en la inferencia se ignoran las palabras fuera del vocabulario. Si no, GSDMM los mandaría al cluster más grande solo por su tamaño. En la práctica es raro, porque el orquestador y el CSV del cluster ya descartan los textos vacíos: queda para los de solo espacios y para inferencias sobre mensajes sin ninguna palabra conocida.
+- **`sin_duplicados` está apagado por defecto**, para que sin tocarlo sea el GSDMM del paper. Prendido, entrena con un ejemplar de cada texto repetido (sin distinguir mayúsculas ni espacios de más) y cada copia recibe el tópico y el score de su ejemplar, como en BERTopic.
+- **Se guarda con pickle** (`modelo_{id_mi}.pkl`), pero solo arrays de numpy, el vocabulario y los hiperparámetros: no hay ningún objeto de una librería que exija las mismas versiones para cargarlo, a diferencia del de BTM.
+- **Tiempos** (octubre de 2026): con K = 40, unos 6,3 s por iteración cada 94 mil mensajes en la PC, así que un entrenamiento de 30 iteraciones tarda unos 3 minutos. En el cluster, 45 mil mensajes tardaron 108 s en `node05`. El corpus entero (15 millones de mensajes) serían unas 8 horas: entra en un job sin acelerar nada.
+
+### Por qué una implementación propia, y cómo se validó
+
+La implementación de referencia en Python ([rwalk/gsdmm](https://github.com/rwalk/gsdmm)) no está en PyPI y es Python puro, y [`tweetopic`](https://pypi.org/project/tweetopic/) exige `scikit-learn<1.4`, incompatible con el de BERTopic. Así que `GSDMMModel` es propia, en numpy y sin dependencias, y se validó contra la original en Java de los autores ([jackyin12/GSDMM](https://github.com/jackyin12/GSDMM)) y contra rwalk (octubre de 2026):
+
+- **La fórmula.** Sobre un estado real de 2.000 mensajes, la p(z|d) de 300 de ellos coincide con la de Yin con una diferencia relativa de 2e-12 (mismo argmax en los 300, incluidos los 143 con palabras repetidas), y con la de rwalk con una de 1e-13 sobre los mismos mensajes sin palabras repetidas.
+- **El comportamiento.** Con 5 corridas por implementación, sobre el dataset `Tweet` de Yin (2.472 tweets con su cluster verdadero) y sobre 5.000 mensajes del corpus: misma cantidad de clusters finales, misma curva por iteración y el mismo NMI contra los clusters verdaderos (0,868 contra 0,870 de Yin). La concordancia entre una corrida nuestra y una de la referencia es igual a la que hay entre dos corridas de la misma implementación: el azar no deja que sean idénticas.
+- **rwalk se aparta en dos puntos.** Implementa la ecuación 3 del paper, que supone cada palabra una vez por mensaje: con palabras repetidas da otra cosa. Y calcula `exp()` sin restar el máximo, así que en los mensajes largos su vector de probabilidad da cero y `numpy.random.multinomial` los manda siempre al último cluster: en el corpus, ese cluster juntaba de 800 a 980 mensajes de unas 50 palabras. Nuestra implementación sigue la ecuación 4 y calcula en logaritmos, como la de Yin.
+- **Una corrida es unas 20 veces más rápida que la de rwalk**: 10 s contra 265 s sobre los 5.000 mensajes.
 
 ## Registro de Modelos
 
@@ -79,6 +100,7 @@ Se deja una serie de inserts para agregar los modelos base a la BD:
 
 - **BTM** (Biterm Topic Model).
 - **BERTopic**, más abajo.
+- **GSDMM**, al final.
 
 ```sql
 INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
@@ -101,3 +123,15 @@ VALUES (
 ```
 
 `embeddings` y `derivar_hilos` no son hiperparámetros del algoritmo: los separa `separar_config` antes de construir el modelo.
+
+```sql
+INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
+VALUES (
+    'GSDMM',
+    '{"type": "object", "properties": {"num_topics": {"type": ["integer"], "title": "Máximo de tópicos (K)", "description": "Cota superior: los clusters que quedan vacíos se descartan, así que salen menos. Conviene que sobre.", "default": 40, "minimum": 1, "nullable": false}, "alpha": {"type": ["number"], "title": "Alpha (prior de clusters)", "description": "Más alto, más chance de que un mensaje vaya a un cluster chico o vacío.", "default": 0.1, "minimum": 0.001, "nullable": false}, "beta": {"type": ["number"], "title": "Beta (prior de palabras)", "description": "Más bajo, clusters más homogéneos y, en general, más clusters.", "default": 0.1, "minimum": 0.001, "nullable": false}, "iterations": {"type": ["integer"], "title": "Iteraciones (Gibbs)", "description": "Barridos de Gibbs sobre todo el corpus.", "default": 30, "minimum": 1, "nullable": false}, "top_n_words": {"type": ["integer"], "title": "Palabras por tópico", "description": "Palabras clave que describen cada tópico.", "default": 10, "minimum": 1, "nullable": false}, "seed": {"type": ["integer"], "title": "Semilla", "description": "Semilla de la inicialización y del muestreo, para reproducibilidad.", "default": 42, "nullable": false}, "sin_duplicados": {"type": ["boolean"], "title": "Entrenar sin mensajes repetidos", "description": "Entrena con un ejemplar de cada texto repetido y le da a cada copia el tópico de su ejemplar.", "default": false, "nullable": false}, "derivar_hilos": {"type": ["boolean"], "title": "Calcular tópicos por hilo", "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.", "default": true, "nullable": false}}, "required": ["num_topics", "alpha", "beta", "iterations", "top_n_words", "seed"]}',
+    'GSDMM - Un tópico por documento, para textos cortos (Gibbs Sampling Dirichlet Multinomial Mixture)',
+    1
+);
+```
+
+`alpha` y `beta` tienen mínimo 0.001 y no 0 porque el formulario de instancias solo entiende un mínimo inclusivo, y el modelo exige que sean mayores que 0.
