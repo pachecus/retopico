@@ -185,6 +185,35 @@ def _crp_gibbs_loop(
     return n_active, n_free
 
 
+def _extract_doc_biterms(
+    doc: Sequence[int] | NDArray[np.integer], win: int = 15
+) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
+    """Genera los pares de palabras (biterms) de un documento dentro de una ventana.
+
+    Devuelve dos arrays 1D (w1_arr, w2_arr) de tipo int32. Si el documento tiene
+    menos de 2 palabras, devuelve arrays vacíos.
+    """
+    arr = np.asarray(doc, dtype=np.int32)
+    doc_len = arr.shape[0]
+    if doc_len < 2:
+        return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32)
+
+    starts_idx = np.arange(doc_len - 1)
+    counts = np.minimum(win - 1, doc_len - 1 - starts_idx)
+    total = int(counts.sum())
+    if total == 0:
+        return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32)
+
+    i_idx = np.repeat(starts_idx, counts)
+    group_starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
+    offsets = np.arange(total) - np.repeat(group_starts, counts) + 1
+    j_idx = i_idx + offsets
+
+    w1 = arr[i_idx]
+    w2 = arr[j_idx]
+    return np.minimum(w1, w2), np.maximum(w1, w2)
+
+
 def _flatten_biterms(
     biterms_per_doc: Sequence[Sequence[Sequence[int]]],
 ) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
@@ -621,7 +650,6 @@ class BDPModel(BaseTopicModel):
             )
 
         docs_vec = btm.get_vectorized_docs(texts_list, self.vocabulary_)
-        doc_biterms = btm.get_biterms(docs_vec)
 
         n_docs = len(texts_list)
         k_topics = self.num_topics_
@@ -632,31 +660,30 @@ class BDPModel(BaseTopicModel):
         uniform = np.full(k_topics, 1.0 / k_topics, dtype=np.float64)
 
         for d_idx in range(n_docs):
-            b_list = doc_biterms[d_idx]
-            if b_list:
-                b_arr = np.asarray(b_list, dtype=np.int32)
-                w1 = b_arr[:, 0]
-                w2 = b_arr[:, 1]
-                # (K, B_d): P(z, b) = P(z) * P(w1|z) * P(w2|z)
-                p_zb = theta[:, np.newaxis] * phi[:, w1] * phi[:, w2]
-                col_sums = p_zb.sum(axis=0, keepdims=True)
-                valid_cols = col_sums > 0.0
-                if np.all(valid_cols):
-                    p_zb /= col_sums
+            vec = docs_vec[d_idx]
+            if len(vec) >= 2:
+                w1, w2 = _extract_doc_biterms(vec)
+                if len(w1) > 0:
+                    # (K, B_d): P(z, b) = P(z) * P(w1|z) * P(w2|z)
+                    p_zb = theta[:, np.newaxis] * phi[:, w1] * phi[:, w2]
+                    col_sums = p_zb.sum(axis=0, keepdims=True)
+                    valid_cols = col_sums > 0.0
+                    if np.all(valid_cols):
+                        p_zb /= col_sums
+                    else:
+                        p_zb = np.where(valid_cols, p_zb / np.where(valid_cols, col_sums, 1.0), 1.0 / k_topics)
+                    p_zd[d_idx] = p_zb.mean(axis=1)
                 else:
-                    p_zb = np.where(valid_cols, p_zb / np.where(valid_cols, col_sums, 1.0), 1.0 / k_topics)
-                p_zd[d_idx] = p_zb.mean(axis=1)
-            else:
-                vec = docs_vec[d_idx]
-                if len(vec) == 1:
-                    # Documento de una sola palabra en vocabulario: pseudo-biterm (w, w)
-                    w = int(vec[0])
-                    p_zw = theta * (phi[:, w] ** 2)
-                    s = float(p_zw.sum())
-                    p_zd[d_idx] = (p_zw / s) if s > 0.0 else uniform
-                else:
-                    # Documento vacío o completamente OOV: igual que bitermplus, usa el prior theta
                     p_zd[d_idx] = theta
+            elif len(vec) == 1:
+                # Documento de una sola palabra en vocabulario: pseudo-biterm (w, w)
+                w = int(vec[0])
+                p_zw = theta * (phi[:, w] ** 2)
+                s = float(p_zw.sum())
+                p_zd[d_idx] = (p_zw / s) if s > 0.0 else uniform
+            else:
+                # Documento vacío o completamente OOV: igual que bitermplus, usa el prior theta
+                p_zd[d_idx] = theta
 
         self._log.info(
             "bdp_transform_done",
