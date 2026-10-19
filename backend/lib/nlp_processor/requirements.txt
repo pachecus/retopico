@@ -1,2 +1,4 @@
 bitermplus==0.6.12
 numpy==1.26.4
+scikit-learn==1.9.1
+scipy==1.17.1

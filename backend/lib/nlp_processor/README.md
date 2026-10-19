@@ -17,6 +17,7 @@ El paquete exporta principalmente:
 - **`BaseTopicModel`**: Clase abstracta que define la interfaz que deben cumplir todos los modelos.
 - **`BTMModel`**: Implementación de Biterm Topic Model optimizada para textos cortos.
 - **`BERTopicModel`**: BERTopic sobre embeddings precalculados (ver más abajo).
+- **`LDAModel`**: Implementación de Latent Dirichlet Allocation (`scikit-learn`), operando por defecto con hilos concatenados (`unidad = "hilo"`).
 - **`GSDMMModel`**: GSDMM, un tópico por mensaje, implementado en numpy (ver más abajo).
 - **`obtener_clase`**: Función para instanciar dinámicamente un modelo dado su nombre registrado.
 - **`MODELOS`**: Diccionario de registro de clases de modelos disponibles.
@@ -47,7 +48,7 @@ El directorio queda con `ids.npy`, `emb.npy`, `meta.json` (modelo, dimensión, v
 - **En el cluster**, `hilos` tiene que coincidir con `--cpus-per-task`, y `HF_HOME` apuntar a un caché en el HOME. Después de la primera descarga se puede correr con `HF_HUB_OFFLINE=1`.
 - El log registra el nodo y los mensajes por segundo (`embeddings_inicio`, `embeddings_progreso`, `embeddings_completos`), para notar enseguida si un job cayó en un nodo lento.
 
-Dependencias en `requirements-bertopic.txt`, separadas de las de BTM.
+Dependencias en `requirements-bertopic.txt`, separadas de las de BTM y LDA.
 
 ## BERTopic
 
@@ -72,7 +73,15 @@ BERTopic usa el texto del pipeline para dos cosas que necesitan lo contrario:
 
 Por eso el pipeline de BERTopic (el de embeddings, en el README de `lib/preprocessing`) deja las stopwords en el texto, y la instancia las saca con `stopwords_archivo` (`spanish.txt` es el default del catálogo; la clase, sin el parámetro, no saca ninguna) solo al elegir las palabras clave. Es el `stop_words` del vectorizador de BERTopic: no cambia el texto guardado ni los embeddings.
 
-BTM y GSDMM son distintos: cuentan palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
+BTM, LDA y GSDMM son distintos: cuentan palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras), aunque `LDAModel` también permite indicar un `stopwords_archivo` opcional en el vectorizador.
+
+## LDA
+
+`LDAModel` implementa Latent Dirichlet Allocation (`CountVectorizer` + `LatentDirichletAllocation` de `scikit-learn`):
+
+- **Opera por hilo por defecto (`"unidad": "hilo"` en `params_mdl`).** Para mitigar la dispersión (*sparsity*) de los mensajes cortos de redes sociales, `ejecutar_modelo` agrupa internamente los mensajes limpios (`clean_message_mv`) por `id_t` (ordenados por `id_m` ascendente), entrena e infiere sobre los hilos concatenados y luego expande el tópico y score asignado a cada hilo hacia sus mensajes (`id_m`).
+- **Persistencia en `message_dt` y `thread_dt`.** Como `ejecutar_modelo` devuelve las asignaciones ya expandidas por `id_m` y fuerza `derivar_hilos = True` cuando `unidad == "hilo"`, `crud.guardar_resultado_modelo` guarda el score heredado del hilo en `message_dt` (`probability_mdt`) y calcula `thread_dt` (`probability_tdt`) promediando los mensajes del hilo (lo que reproduce exactamente el score del hilo, $\frac{N \cdot \text{score}}{N} = \text{score}$), sin que la capa de persistencia ni la API dependan de la unidad documental.
+- **Documentos fuera del vocabulario (OOV).** Si un documento queda con 0 términos del vocabulario luego de vectorizar (`doc_lengths == 0`), `LDAModel.transform` le asigna el tópico `-1` (`"Sin tópico"`, `is_outlier=True`) con `score = 0.0`, evitando que la distribución prior uniforme de LDA lo asigne artificialmente al tópico `0`.
 
 ## GSDMM
 
@@ -98,9 +107,7 @@ La implementación de referencia en Python ([rwalk/gsdmm](https://github.com/rwa
 
 Se deja una serie de inserts para agregar los modelos base a la BD:
 
-- **BTM** (Biterm Topic Model).
-- **BERTopic**, más abajo.
-- **GSDMM**, al final.
+- **BTM**, **BERTopic**, **LDA** y **GSDMM**.
 
 ```sql
 INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
@@ -122,7 +129,15 @@ VALUES (
 );
 ```
 
-`embeddings` y `derivar_hilos` no son hiperparámetros del algoritmo: los separa `separar_config` antes de construir el modelo.
+```sql
+INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
+VALUES (
+    'LDA',
+    '{"type": "object", "properties": {"unidad": {"title": "Unidad de documento", "description": "Qué se toma como documento para entrenar e inferir: hilo (concatena todos los mensajes limpios del hilo) o mensaje.", "default": "hilo", "enum": ["hilo", "mensaje"], "type": ["string"], "nullable": false}, "num_topics": {"title": "Cantidad de Tópicos (K)", "description": "Número de tópicos a extraer del corpus.", "default": 20, "minimum": 1, "type": ["integer"], "nullable": false}, "alpha": {"title": "Alpha (Prior Documento-Tópico)", "exclusiveMinimum": 0.0, "description": "Prior de Dirichlet documento-tópico (doc_topic_prior). Null usa 1/K.", "minimum": 0.0, "type": ["number", "null"], "nullable": true}, "beta": {"title": "Beta (Prior Tópico-Palabra)", "exclusiveMinimum": 0.0, "description": "Prior de Dirichlet tópico-palabra (topic_word_prior). Null usa 1/K.", "minimum": 0.0, "type": ["number", "null"], "nullable": true}, "max_iter": {"title": "Iteraciones máximas (EM)", "description": "Cantidad de pasadas de Expectation-Maximization sobre el corpus.", "default": 20, "minimum": 1, "type": ["integer"], "nullable": false}, "learning_method": {"title": "Método de aprendizaje", "description": "batch: usa todo el corpus en cada iteración EM. online: actualiza por mini-batches variacionales.", "default": "batch", "enum": ["batch", "online"], "type": ["string"], "nullable": false}, "learning_decay": {"title": "Tasa de decaimiento (online)", "exclusiveMinimum": 0.5, "description": "Parámetro kappa en (0.5, 1.0] que controla la velocidad de aprendizaje en modo online.", "default": 0.7, "minimum": 0.5, "maximum": 1.0, "type": ["number"], "nullable": false}, "learning_offset": {"title": "Offset de aprendizaje (online)", "exclusiveMinimum": 0.0, "description": "Parámetro tau_0 (> 0) que atenúa las primeras iteraciones en modo online.", "default": 10.0, "minimum": 0.0, "type": ["number"], "nullable": false}, "batch_size": {"title": "Tamaño de lote (online)", "description": "Cantidad de documentos por mini-batch en modo online.", "default": 128, "minimum": 1, "type": ["integer"], "nullable": false}, "min_df": {"title": "Mínimo de documentos por palabra (min_df)", "description": "En cuántos documentos (hilos) debe aparecer un término para entrar al vocabulario.", "default": 2, "minimum": 1, "type": ["integer"], "nullable": false}, "max_df": {"title": "Proporción máxima de documentos (max_df)", "exclusiveMinimum": 0.0, "description": "Fracción máxima de documentos (0.0, 1.0] en que puede aparecer un término antes de descartarse por demasiado frecuente.", "default": 0.95, "minimum": 0.0, "maximum": 1.0, "type": ["number"], "nullable": false}, "max_features": {"title": "Tamaño máximo de vocabulario", "description": "Cantidad máxima de términos más frecuentes a conservar. Null no impone límite.", "minimum": 1, "type": ["integer", "null"], "nullable": true}, "top_n_words": {"title": "Palabras por tópico", "description": "Cantidad de palabras clave principales que describen cada tópico.", "default": 10, "minimum": 1, "type": ["integer"], "nullable": false}, "stopwords_archivo": {"title": "Stopwords adicionales", "description": "Archivo opcional en lib/preprocessing/hardware (ej. spanish.txt). Null si el pipeline ya quitó las stopwords.", "type": ["string", "null"], "nullable": true}, "seed": {"title": "Semilla Random", "description": "Semilla aleatoria para reproducibilidad. Null no fija semilla.", "default": 42, "minimum": 0, "type": ["integer", "null"], "nullable": true}}, "required": ["unidad", "num_topics", "max_iter", "learning_method", "min_df", "max_df", "top_n_words"]}',
+    'Latent Dirichlet Allocation - Modelo generativo sobre hilos concatenados',
+    1
+);
+```
 
 ```sql
 INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
@@ -134,4 +149,6 @@ VALUES (
 );
 ```
 
-`alpha` y `beta` tienen mínimo 0.001 y no 0 porque el formulario de instancias solo entiende un mínimo inclusivo, y el modelo exige que sean mayores que 0.
+`unidad`, `embeddings` y `derivar_hilos` no son hiperparámetros del algoritmo: los separa `separar_config` antes de construir el modelo.
+
+En GSDMM, `alpha` y `beta` tienen mínimo 0.001 y no 0 porque el formulario de instancias solo entiende un mínimo inclusivo, y el modelo exige que sean mayores que 0.

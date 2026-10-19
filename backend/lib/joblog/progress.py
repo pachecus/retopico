@@ -33,6 +33,14 @@ _PHASE_AFTER = {
     "btm_fit_done": "Inferencia",
     "btm_model_saved": "Inferencia",
     "btm_model_loaded": "Inferencia",
+    # LDA
+    "lda_init": "LDA: vocabulario",
+    "lda_extracting_vocab": "LDA: vocabulario",
+    "lda_vocab_ready": "LDA: entrenamiento",
+    "lda_fit_start": "LDA: entrenamiento",
+    "lda_fit_done": "Inferencia",
+    "lda_model_saved": "Inferencia",
+    "lda_model_loaded": "Inferencia",
     # GSDMM
     "gsdmm_init": "GSDMM: vocabulario",
     "gsdmm_vocabulario_listo": "GSDMM: muestreo de Gibbs",
@@ -53,6 +61,7 @@ _PHASE_AFTER = {
     # Común a los modelos
     "modelo_guardado": "Inferencia",
     "btm_transform_done": "Guardando resultados",
+    "lda_transform_done": "Guardando resultados",
     "gsdmm_transform_completo": "Guardando resultados",
     "llm_transform_done": "Guardando resultados",
     "inferencia_completa": "Guardando resultados",

@@ -24,14 +24,21 @@ from .embeddings import (
     embeddings_para_ids, generar_embeddings,
 )
 from .models import (
-    BaseTopicModel, BERTopicModel, BTMModel, GSDMMModel, MODELOS, ModeloNoRegistrado, obtener_clase,
+    MODELOS,
+    BaseTopicModel,
+    BERTopicModel,
+    BTMModel,
+    GSDMMModel,
+    LDAModel,
+    ModeloNoRegistrado,
+    obtener_clase,
 )
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
     "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
     "ConfigEmbeddings", "Embeddings",
-    "ErrorDeEmbeddings", "GSDMMModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
+    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
     "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",
     "obtener_clase", "ruta_artefacto", "separar_config",
