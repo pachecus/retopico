@@ -44,17 +44,19 @@ Además de la interfaz abstracta, `ejecutar_modelo` ([`ejecucion.py`](../ejecuci
 
 ---
 
-## 3. Biterm Topic Model (BTM) con `bitermplus`
+## 3. Biterm Topic Model (BTM) y Biterm Dirichlet Process (BDP)
 
-### ¿Por qué BTM?
+### ¿Por qué modelos basados en Biterms?
 En redes sociales y foros (comentarios de YouTube, posts breves), los documentos son muy cortos. Modelos tradicionales como LDA sufren de *sparsity* severa porque asumen co-ocurrencia rica dentro de cada documento. 
 
-BTM resuelve esto modelando la co-ocurrencia de pares de palabras (**biterms**) agregados a nivel de **todo el corpus global**, generando tópicos consistentes en textos breves.
+Tanto **BTM** como **BDP** resuelven esto modelando la co-ocurrencia de pares de palabras (**biterms**) agregados a nivel de **todo el corpus global**, generando tópicos consistentes en textos breves:
+- **BTM (`btm.py`)**: Paramétrico, exige especificar la cantidad de tópicos `num_topics` ($K$) de antemano mediante un prior Dirichlet simétrico.
+- **BDP (`bdp.py`)**: No paramétrico, reemplaza el prior fijo por un **Proceso de Dirichlet** (*Chinese Restaurant Process* en un muestreador de Gibbs colapsado acelerado con `numba`), descubriendo dinámicamente la cantidad de tópicos según el parámetro de concentración `alpha` y podando micro-tópicos residuales mediante `min_biterms`.
 
-### Consideraciones técnicas para BTM:
-1. **Librería base:** Se utiliza `bitermplus` (backend optimizado en C++ / Cython).
-2. **Textos con menos de 2 palabras:** Un texto de longitud menor a 2 genera 0 biterms ($\binom{1}{2} = 0$). `BTMModel` debe manejar estos casos sin lanzar excepciones fatales ni desfasar los `id_m`.
-3. **Dependencias Docker:** La imagen de `orchestrators/processing` requiere compiladores C++ (`gcc`, `g++`) si no se encuentra un wheel binario precompilado para la versión de Python del contenedor.
+### Consideraciones técnicas para BTM y BDP:
+1. **Extracción de biterms:** Ambos modelos utilizan las utilidades de `bitermplus` (`get_words_freqs`, `get_vectorized_docs`, `get_biterms`) para garantizar consistencia exacta en el vocabulario y en los pares de palabras.
+2. **Textos con menos de 2 palabras:** Un texto de longitud menor a 2 genera 0 biterms ($\binom{1}{2} = 0$). `BTMModel` y `BDPModel` manejan estos casos sin lanzar excepciones fatales ni desfasar los `id_m`.
+3. **Dependencias Docker:** La imagen de `orchestrators/processing` requiere compiladores C++ (`gcc`, `g++`) si no se encuentra un wheel binario precompilado de `bitermplus` para la versión de Python del contenedor.
 
 ---
 
@@ -70,6 +72,7 @@ backend/lib/nlp_processor/
     ├── __init__.py              # Exporta las clases de modelos y el registro
     ├── README.md                # Este documento de contexto
     ├── base.py                  # Interfaz abstracta BaseTopicModel
+    ├── bdp.py                   # Implementación de BDPModel (Biterm Dirichlet Process)
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
     └── registro.py              # name_mdl -> clase
@@ -79,6 +82,6 @@ backend/lib/nlp_processor/
 
 ## 5. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`) y BERTopic (`bertopic_model.py`, con embeddings precalculados).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms) y BERTopic (`bertopic_model.py`, con embeddings precalculados).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y, si la instancia lo pide, por hilo (`thread_dt`). La usan el orquestador y el importador de resultados del cluster.

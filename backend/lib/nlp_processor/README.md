@@ -16,6 +16,7 @@ El paquete exporta principalmente:
 
 - **`BaseTopicModel`**: Clase abstracta que define la interfaz que deben cumplir todos los modelos.
 - **`BTMModel`**: Implementación de Biterm Topic Model optimizada para textos cortos.
+- **`BDPModel`**: Implementación no paramétrica de Biterm Dirichlet Process para textos cortos (descubre dinámicamente la cantidad de tópicos $K$).
 - **`BERTopicModel`**: BERTopic sobre embeddings precalculados (ver más abajo).
 - **`obtener_clase`**: Función para instanciar dinámicamente un modelo dado su nombre registrado.
 - **`MODELOS`**: Diccionario de registro de clases de modelos disponibles.
@@ -48,6 +49,15 @@ El directorio queda con `ids.npy`, `emb.npy`, `meta.json` (modelo, dimensión, v
 
 Dependencias en `requirements-bertopic.txt`, separadas de las de BTM.
 
+## BDP (Biterm Dirichlet Process)
+
+`BDPModel` extiende BTM reemplazando el prior Dirichlet simétrico de dimensión fija $K$ por un **Proceso de Dirichlet** (esquema *Chinese Restaurant Process* en un muestreador de Gibbs colapsado compilado con `numba`):
+
+- **Vocabulario y biterms consistentes con BTM.** Reutiliza `bitermplus` (`get_words_freqs`, `get_vectorized_docs`, `get_biterms`) sobre el texto limpio del pipeline de bolsa de palabras.
+- **Cantidad de tópicos dinámica.** Arranca con `initial_topics` y durante el muestreo abre nuevos tópicos con peso proporcional al parámetro de concentración `alpha` (hasta el tope `max_topics`) y extingue automáticamente los tópicos que quedan vacíos.
+- **Poda post-muestreo (`min_biterms`).** Al terminar las iteraciones, los micro-tópicos residuales con menos de `min_biterms` biterms se consolidan reasignando sus biterms al tópico principal más afín.
+- **Inferencia y artefacto.** `transform` infiere la matriz $P(z \mid d)$ de forma `(n_docs, K_descubiertos)` mediante la formulación *sum_b*, y `save`/`load` persisten el estado en `modelo_{id_mi}.pkl` usando únicamente tipos nativos y arreglos NumPy.
+
 ## BERTopic
 
 `BERTopicModel` agrupa mensajes por cercanía semántica: UMAP reduce los embeddings, HDBSCAN agrupa y c-TF-IDF elige las palabras clave de cada grupo. Lo que HDBSCAN no ubica queda en el tópico **-1**, que se guarda como "Sin tópico" con la marca `is_outlier_dt` (solo informativa).
@@ -71,13 +81,14 @@ BERTopic usa el texto del pipeline para dos cosas que necesitan lo contrario:
 
 Por eso el pipeline de BERTopic (el de embeddings, en el README de `lib/preprocessing`) deja las stopwords en el texto, y la instancia las saca con `stopwords_archivo` (`spanish.txt` es el default del catálogo; la clase, sin el parámetro, no saca ninguna) solo al elegir las palabras clave. Es el `stop_words` del vectorizador de BERTopic: no cambia el texto guardado ni los embeddings.
 
-BTM es distinto: cuenta palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
+BTM y BDP son distintos: cuentan palabras sin leer oraciones, así que ahí las stopwords se sacan en el pipeline (el de bolsa de palabras).
 
 ## Registro de Modelos
 
 Se deja una serie de inserts para agregar los modelos base a la BD:
 
 - **BTM** (Biterm Topic Model).
+- **BDP** (Biterm Dirichlet Process).
 - **BERTopic**, más abajo.
 
 ```sql
@@ -86,6 +97,16 @@ VALUES (
     'BTM',
     '{"type": "object", "properties": {"num_topics": {"type": ["integer"], "title": "Cantidad de Tópicos (K)", "description": "Número de tópicos a extraer del corpus.", "default": 20, "minimum": 1, "nullable": false}, "alpha": {"type": ["number", "null"], "title": "Alpha (Prior de Tópicos)", "description": "Hiperparámetro de Dirichlet para la distribución tópico-documento.", "minimum": 0.0, "nullable": true}, "beta": {"type": ["number"], "title": "Beta (Prior de Palabras)", "description": "Hiperparámetro de Dirichlet para la distribución palabra-tópico.", "default": 0.01, "minimum": 0.0, "nullable": false}, "iterations": {"type": ["integer"], "title": "Iteraciones del Muestreo (Gibbs)", "description": "Número de iteraciones de Gibbs Sampling.", "default": 1000, "minimum": 1, "nullable": false}, "top_words_m": {"type": ["integer"], "title": "Top Words (M)", "description": "Número de palabras top por tópico para cálculos internos de bitermplus.", "default": 20, "minimum": 1, "nullable": false}, "seed": {"type": ["integer"], "title": "Semilla Random", "description": "Semilla aleatoria para reproducibilidad.", "default": 42, "nullable": false}}, "required": ["num_topics", "beta", "iterations", "top_words_m"]}',
     'Biterm Topic Model - Optimizado para inferencia en textos cortos',
+    1
+);
+```
+
+```sql
+INSERT INTO model (name_mdl, params_mdl, desc_mdl, trainable_mdl)
+VALUES (
+    'BDP',
+    '{"type": "object", "properties": {"alpha": {"type": ["number"], "title": "Alpha (Concentración DP)", "description": "Parámetro de concentración del Proceso de Dirichlet. Valores más altos favorecen la creación de más tópicos.", "default": 1.0, "minimum": 0.0, "nullable": false}, "beta": {"type": ["number"], "title": "Beta (Prior de Palabras)", "description": "Hiperparámetro de Dirichlet para la distribución palabra-tópico.", "default": 0.01, "minimum": 0.0, "nullable": false}, "initial_topics": {"type": ["integer"], "title": "Tópicos Iniciales", "description": "Cantidad inicial de tópicos al comenzar el muestreo de Gibbs.", "default": 1, "minimum": 1, "nullable": false}, "max_topics": {"type": ["integer"], "title": "Tópicos Máximos (Tope)", "description": "Cota superior de tópicos activos simultáneos durante el muestreo.", "default": 100, "minimum": 1, "nullable": false}, "min_biterms": {"type": ["integer"], "title": "Mínimo de Biterms por Tópico", "description": "Umbral de poda post-muestreo: descarta micro-tópicos residuales con menos biterms que este valor.", "default": 5, "minimum": 1, "nullable": false}, "iterations": {"type": ["integer"], "title": "Iteraciones del Muestreo (Gibbs)", "description": "Número de iteraciones de Collapsed Gibbs Sampling.", "default": 1000, "minimum": 1, "nullable": false}, "top_words_m": {"type": ["integer"], "title": "Top Words (M)", "description": "Número de palabras principales por tópico.", "default": 10, "minimum": 1, "nullable": false}, "seed": {"type": ["integer"], "title": "Semilla Random", "description": "Semilla aleatoria para reproducibilidad.", "default": 42, "nullable": false}, "derivar_hilos": {"type": ["boolean"], "title": "Calcular tópicos por hilo", "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.", "default": true, "nullable": false}}, "required": ["alpha", "beta", "initial_topics", "max_topics", "min_biterms", "iterations", "top_words_m", "seed"]}',
+    'Biterm Dirichlet Process - Modelo no paramétrico para textos cortos',
     1
 );
 ```
