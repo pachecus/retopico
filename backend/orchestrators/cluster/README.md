@@ -16,7 +16,7 @@ lanzar.sh 26
 
 | Archivo | Qué hace |
 |---|---|
-| `preparar_modelos.sh <ID>` | Deja en el caché los modelos de HuggingFace de la corrida. Se corre a mano, antes de lanzar. |
+| `preparar_modelos.sh --verificar <ID>` | Dice qué modelos de HuggingFace de la corrida faltan en el caché. Con `--instalar`, deja en el caché uno subido desde la PC. |
 | `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Se corre a mano. |
 | `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
 | `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
@@ -36,10 +36,11 @@ final, dónde subir los resultados. Los pasos son:
 1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
    configuración (`run_<ID>_config.yaml`).
 2. Se suben a `~/proyect/input/` del cluster.
-3. En el login del cluster, si la tarea corre un modelo, se dejan sus modelos de
-   HuggingFace en el caché (ver "Los modelos de HuggingFace") y se lanza:
+3. Si la tarea corre un modelo que usa HuggingFace (el LLM, los embeddings de
+   BERTopic), sus modelos tienen que estar en el caché del cluster: se llevan
+   desde la PC con `scp` (ver "Los modelos de HuggingFace"). Después, en el
+   login, se lanza:
    ```bash
-   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh <ID>
    bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh <ID>
    ```
 4. Cuando terminan los jobs, se bajan los resultados de `~/proyect/output/` y se
@@ -70,7 +71,7 @@ el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
   `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  BDP, LDA y GSDMM, la carpeta `modelo/` en BERTopic y en el ETM).
+  BDP, LDA, GSDMM y LLM, la carpeta `modelo/` en BERTopic y en el ETM).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
   `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta
@@ -196,21 +197,34 @@ eso por hecho.
 
 Los nodos corren sin red (`HF_HUB_OFFLINE=1`), así que los modelos que usa una
 corrida (el LLM, el de embeddings de BERTopic) tienen que estar en `hf_cache/`
-antes de lanzar. `preparar_modelos.sh <ID>` lee cuáles son de la configuración,
-dice cuáles ya están y baja los que faltan; con BERTopic hace falta una sola vez,
-pero cada LLM nuevo que se prueba se baja aparte. `lanzar.sh` corre la misma
-revisión y no manda nada si falta alguno.
+antes de lanzar. **Se llevan desde la PC con `scp`: el cluster no los baja.** Con
+BERTopic hace falta una sola vez; cada LLM nuevo que se prueba se lleva aparte.
 
-Se corre en el login, que tiene red pero no `singularity` ni un Python que sirva
-para `huggingface_hub`: por eso baja con `curl` y arma a mano el caché (`refs/main`
-con la versión y `snapshots/<versión>/` con los archivos), que es lo que
-`transformers` resuelve sin red. Saltea los formatos que acá no se usan (ONNX,
-TensorFlow) y retoma una bajada cortada.
+1. En el login, ver cuáles faltan (`falta <modelo>`; sin salida, están todos):
+   ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh --verificar <ID>
+   ```
+   `lanzar.sh` corre la misma revisión y no manda nada si falta alguno.
+2. En la PC, con el `.venv` del proyecto, bajar cada uno que falte:
+   ```powershell
+   python -c "from huggingface_hub import snapshot_download; snapshot_download('<modelo>', local_dir=r'<carpeta>')"
+   ```
+   `<modelo>` es el id del Hub (por ejemplo `Qwen/Qwen2.5-1.5B-Instruct`) y
+   `<carpeta>`, el mismo id con `--` en vez de `/` (`Qwen--Qwen2.5-1.5B-Instruct`).
+   Los modelos con licencia (Gemma, Llama) necesitan antes `$env:HF_TOKEN="<tu token>"`,
+   de una cuenta que la haya aceptado en la página del modelo.
+3. Subir la carpeta:
+   ```powershell
+   scp -P 10022 -r <carpeta> <usuario>@cluster.uy:proyect/input/
+   ```
+4. En el login, dejarla en el caché, en el formato que `transformers` resuelve sin
+   red (`refs/main` y `snapshots/<versión>/`):
+   ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh --instalar <modelo> ~/proyect/input/<carpeta>
+   ```
 
-- **Modelos con licencia** (Gemma, Llama): antes, `export HF_TOKEN=<tu token>`, de
-  una cuenta que la haya aceptado en la página del modelo.
-- **Si el login no llega al Hub**, el script muestra los comandos para bajarlo en
-  tu PC, subirlo con `scp` y dejarlo en el caché con `--instalar`.
+`preparar_modelos.sh <ID>` sin `--verificar` intenta bajarlos desde el login con
+`curl`: no es el camino que usamos.
 
 El prompt del modelo LLM no hace falta subirlo: el YAML que exporta la API lo
 trae completo en los parámetros de la instancia, porque el catálogo de prompts no
