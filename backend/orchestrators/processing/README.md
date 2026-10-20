@@ -102,19 +102,20 @@ de lote es una elección del ejecutor, no algo que `mensajes_para_run` fije.
 
 Con `id_mi` con valor, después del preprocesamiento, `_ejecutar_modelo` lee los
 textos limpios del run (`crud.mensajes_limpios_para_run`, filtrados por snapshot,
-fechas y `id_pp`) y se los pasa a `ejecutar_modelo` de `lib/nlp_processor`. Esa
-función no sabe nada de la base: instancia la clase, entrena (guarda
+fechas, idiomas, foros y `id_pp`) y se los pasa junto con sus `id_m` e `id_t` a
+`ejecutar_modelo` de `lib/nlp_processor`. Esa función no sabe nada de la base:
+si `config.unidad == "hilo"`, agrupa los mensajes por `id_t`, entrena (guarda
 `MODELOS_DIR/modelo_{id_mi}`, un `.pkl` o un directorio según el modelo) o carga
-el modelo entrenado si `is_training_r` es falso, infiere y devuelve tópicos y
-asignaciones en memoria. Es la misma función que usa el ejecutor del cluster,
-para que un modelo dé lo mismo por los dos caminos.
+el modelo entrenado si `is_training_r` es falso, infiere y expande el tópico y
+score de cada hilo a sus mensajes (`id_m`). Es la misma función que usa el
+ejecutor del cluster, para que un modelo dé lo mismo por los dos caminos.
 
 `params_mi` de la instancia se divide en dos (`separar_config`):
 
 | Clave | Qué es |
 |---|---|
-| `unidad` | Qué es un documento. Hoy solo `mensaje`. |
-| `derivar_hilos` | Si además de `message_dt` se calcula `thread_dt` a partir de los mensajes. Por defecto `true`. |
+| `unidad` | Qué es un documento: `"mensaje"` (default en BTM y BERTopic) o `"hilo"` (default en LDA: concatena los mensajes limpios de cada `id_t` ordenados por `id_m`). |
+| `derivar_hilos` | Si además de `message_dt` se calcula `thread_dt` promediando los scores de los mensajes del hilo. Por defecto `true` (y en `unidad == "hilo"` se fuerza a `true` para que `thread_dt` reciba la asignación del hilo). |
 | `embeddings` | Modelo de HuggingFace para los modelos que necesitan embeddings (BERTopic). Se calculan sobre los textos del run y se guardan en `MODELOS_DIR/embeddings/run_{id_r}/`. |
 | cualquier otra | Hiperparámetro del algoritmo: va tal cual al constructor de la clase. |
 
@@ -123,11 +124,14 @@ Qué se guarda:
 - **`dynamic_topics`**: una fila por tópico del run, con nombre, palabras clave con
   su peso, el índice del tópico dentro del modelo y una marca de outlier. Es
   upsert por `(id_r, topic_idx_dt)`, así que reintentar no duplica.
-- **`message_dt`**: el tópico asignado a cada mensaje y su score. El score es el
-  que da el modelo: en BTM y en el ETM es P(z|d); otros modelos usan otra
-  medida, así que no son comparables entre modelos.
+- **`message_dt`**: el tópico asignado a cada mensaje y su score (`probability_mdt`).
+  El score es el que da el modelo: en BTM, LDA, GSDMM y el ETM es P(z|d); otros
+  modelos usan otra medida, así que no son comparables entre modelos. Cuando
+  `unidad == "hilo"`, cada mensaje recibe el tópico y el score asignado a su hilo.
 - **`thread_dt`**: el promedio de los scores de los mensajes del hilo asignados a
-  cada tópico. Se omite con `derivar_hilos` en falso.
+  cada tópico (cuando `unidad == "hilo"`, como todos los mensajes del hilo tienen
+  el mismo tópico y score, ese promedio coincide exactamente con la probabilidad
+  del hilo). Se omite con `derivar_hilos` en falso.
 
 Lo guarda `crud.guardar_resultado_modelo`, la misma función que usa el importador
 de resultados del cluster. Las asignaciones se asocian a los tópicos por el

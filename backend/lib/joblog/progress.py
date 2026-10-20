@@ -7,9 +7,9 @@ orquestador y de los modelos son los nombres de sus eventos: si un modelo
 suma un evento nuevo, alcanza con agregarlo a las tablas de acá.
 
 Sólo se estima el tiempo de las fases que loguean "hecho de total" (el
-preprocesamiento, las épocas del ETM). Las que son una caja negra (el Gibbs de
-BTM, la consolidación del LLM) muestran la fase y cuánto lleva, sin inventar un
-restante.
+preprocesamiento, las iteraciones de GSDMM, las épocas del ETM). Las que son
+una caja negra (el Gibbs de BTM, la consolidación del LLM) muestran la fase y
+cuánto lleva, sin inventar un restante.
 """
 
 from datetime import datetime
@@ -33,6 +33,22 @@ _PHASE_AFTER = {
     "btm_fit_done": "Inferencia",
     "btm_model_saved": "Inferencia",
     "btm_model_loaded": "Inferencia",
+    # LDA
+    "lda_init": "LDA: vocabulario",
+    "lda_extracting_vocab": "LDA: vocabulario",
+    "lda_vocab_ready": "LDA: entrenamiento",
+    "lda_fit_start": "LDA: entrenamiento",
+    "lda_fit_done": "Inferencia",
+    "lda_model_saved": "Inferencia",
+    "lda_model_loaded": "Inferencia",
+    # GSDMM
+    "gsdmm_init": "GSDMM: vocabulario",
+    "gsdmm_vocabulario_listo": "GSDMM: muestreo de Gibbs",
+    "gsdmm_iteracion": "GSDMM: muestreo de Gibbs",
+    "gsdmm_scores_inicio": "GSDMM: scores",
+    "gsdmm_fit_completo": "Inferencia",
+    "gsdmm_modelo_guardado": "Inferencia",
+    "gsdmm_modelo_cargado": "Inferencia",
     # ETM
     "etm_fit_inicio": "ETM: vocabulario",
     "etm_vectores_inicio": "ETM: vectores pre-entrenados",
@@ -57,6 +73,8 @@ _PHASE_AFTER = {
     # Común a los modelos
     "modelo_guardado": "Inferencia",
     "btm_transform_done": "Guardando resultados",
+    "lda_transform_done": "Guardando resultados",
+    "gsdmm_transform_completo": "Guardando resultados",
     "etm_transform_completo": "Guardando resultados",
     "llm_transform_done": "Guardando resultados",
     "inferencia_completa": "Guardando resultados",
@@ -68,6 +86,7 @@ _PHASE_AFTER = {
 # `preprocessing_start` (ver `_TOTAL_FROM`).
 _MEASURABLE = {
     "progreso": ("procesados", None),
+    "gsdmm_iteracion": ("iteracion", "iteraciones"),
     "etm_epoca": ("epoca", "epocas"),
     "llm_discovery_progress": ("batch", "total_batches"),
     "llm_assign_progress": ("batch", "total_batches"),
@@ -80,6 +99,7 @@ _RATE_WINDOW = 20
 
 _UNITS = {
     "progreso": "mensajes",
+    "gsdmm_iteracion": "iteraciones",
     "etm_epoca": "épocas",
     "llm_discovery_progress": "lotes",
     "llm_assign_progress": "lotes",
