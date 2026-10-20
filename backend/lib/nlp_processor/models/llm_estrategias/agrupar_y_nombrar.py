@@ -3,7 +3,9 @@ Estrategia "agrupar y nombrar": los grupos salen de los embeddings (KMeans con
 `num_topics` grupos) y el LLM sólo les pone nombre, con un pedido por grupo que
 lleva los `lote_descubrimiento` mensajes más cercanos al centro. Un grupo sin
 respuesta usable queda como "Grupo N". Inferir no usa el LLM: cada mensaje va al
-centro más cercano (coseno), y los centros se guardan en el `.pkl`.
+centro más cercano con la misma distancia que KMeans (euclídea sobre los
+embeddings normalizados), así que sobre los mismos textos da los grupos del
+entrenamiento. Los centros se guardan en el `.pkl` tal como los da KMeans.
 
 Necesita `embeddings` en la instancia: declara `REQUIERE_EMBEDDINGS` y
 `ejecutar_modelo` los calcula y los pasa.
@@ -61,6 +63,8 @@ class AgruparYNombrar(Estrategia):
         vectors = _normalize(embeddings[with_content])
         n_clusters = min(modelo.num_topics, len(with_content))
         kmeans = KMeans(n_clusters=n_clusters, random_state=modelo.seed, n_init=10).fit(vectors)
+        # Normalizados sólo para elegir los mensajes que se le muestran al LLM;
+        # para asignar se usan los de KMeans (ver `transform`).
         centers = _normalize(kmeans.cluster_centers_)
         modelo._log.info("llm_clusters_ready", clusters=n_clusters, docs=len(with_content))
 
@@ -96,7 +100,7 @@ class AgruparYNombrar(Estrategia):
             )
 
         modelo.topics_ = topics
-        modelo.estado_ = {"centros": centers}
+        modelo.estado_ = {"centros": kmeans.cluster_centers_}
         keys: list[str | None] = [None] * len(textos)
         for pos, label in enumerate(kmeans.labels_):
             keys[with_content[pos]] = topics[label]["name"].casefold()
@@ -106,8 +110,13 @@ class AgruparYNombrar(Estrategia):
         reused = reuse_fit(modelo, self._ultimo_fit, textos)
         if reused is not None:
             return reused
+        # La regla de KMeans: el centro a menor distancia euclídea. Con los vectores
+        # normalizados, |x - c|² = |x|² - 2 x·c + |c|², y |x|² es igual para todos los
+        # centros. No es el coseno con el centro normalizado: en la frontera entre dos
+        # grupos daría otro que el del entrenamiento.
         embeddings = _normalize(_embeddings(textos, kwargs))
-        nearest = (embeddings @ modelo.estado_["centros"].T).argmax(axis=1)
+        centros = np.asarray(modelo.estado_["centros"], dtype=np.float64)
+        nearest = ((centros ** 2).sum(axis=1) - 2.0 * embeddings @ centros.T).argmin(axis=1)
         names = [t["name"].casefold() for t in modelo.topics_]
         keys = [names[c] if t and t.strip() else None for c, t in zip(nearest, textos)]
         p_zd = matrix_from_keys(modelo, keys)
