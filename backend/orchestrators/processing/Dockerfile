@@ -11,6 +11,7 @@ COPY lib/preprocessing/requirements.txt lib-prep-requirements.txt
 COPY lib/nlp_processor/requirements.txt lib-nlp-requirements.txt
 COPY lib/evaluation/requirements.txt lib-eval-requirements.txt
 COPY lib/nlp_processor/requirements-bertopic.txt lib-bertopic-requirements.txt
+COPY lib/nlp_processor/requirements-llm.txt lib-llm-requirements.txt
 COPY orchestrators/processing/requirements.txt .
 
 # bitermplus (en lib-nlp-requirements.txt) contiene extensiones Cython/C++,
@@ -20,8 +21,9 @@ COPY orchestrators/processing/requirements.txt .
 #
 # lib-bertopic-requirements.txt trae torch desde el índice de PyTorch para CPU
 # (ver ese archivo): la variante de PyPI suma varios GB de CUDA que acá no se usan.
-# torch y transformers son también lo único que necesita el modelo de tópicos
-# LLM, así que no tiene dependencias propias.
+# torch y transformers son también lo que necesita el modelo de tópicos LLM con
+# un modelo local; lib-llm-requirements.txt suma google-genai, para el proveedor
+# gemini (liviano: no depende de torch).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         libgomp1 \
@@ -31,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         -r lib-nlp-requirements.txt \
         -r lib-eval-requirements.txt \
         -r lib-bertopic-requirements.txt \
+        -r lib-llm-requirements.txt \
         -r requirements.txt \
     && apt-get purge -y --auto-remove build-essential \
     && rm -rf /var/lib/apt/lists/*
