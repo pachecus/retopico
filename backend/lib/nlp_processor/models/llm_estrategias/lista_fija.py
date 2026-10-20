@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from lib import prompts_llm
 
 from .base import Estrategia
-from .comun import assign
+from .comun import assign, clean_topics
 
 if TYPE_CHECKING:
     from ..llm import LLMTopicModel
@@ -28,7 +28,8 @@ class ListaFija(Estrategia):
 
     def fit(self, modelo: LLMTopicModel, textos: list[str], **kwargs: Any) -> None:
         temas = prompts_llm.parsear_temas(modelo.prompt["fases"]["temas"]["consigna"])
-        modelo.topics_ = [{**tema, "keywords": []} for tema in temas]
+        # Sin repetidos y sin un tema llamado "Otros": ese lo agrega siempre el modelo.
+        modelo.topics_ = clean_topics([{**tema, "keywords": []} for tema in temas])
         modelo.estado_ = {}
         modelo._log.info("llm_lista_fija", topics=len(temas))
 
