@@ -126,10 +126,6 @@ services:
     build:
       context: ./backend
       dockerfile: orchestrators/processing/Dockerfile
-      args:
-        # 1 instala torch, transformers y google-genai (el modelo de tópicos
-        # LLM de lib/nlp_processor). Default 0: suma más de 1 GB a la imagen.
-        CON_LLM: ${CON_LLM:-0}
     container_name: processing_orchestrator
     restart: unless-stopped
     volumes:
@@ -145,10 +141,8 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: social_media_db
-      # Sin `:?`: sólo las usa el modelo de tópicos LLM (provider "gemini" y
-      # modelos gated como Gemma), que falla solo (con un mensaje claro) si
-      # le falta la suya.
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Sin `:?`: sólo la usa el modelo de tópicos LLM con modelos gated (Gemma,
+      # Llama), que falla solo (con un mensaje claro) si le falta.
       HF_TOKEN: ${HF_TOKEN:-}
       TZ: America/Montevideo
       # 1 prohíbe bajar modelos de HuggingFace: sólo se usan los que ya están

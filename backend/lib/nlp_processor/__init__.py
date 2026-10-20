@@ -2,7 +2,7 @@
 nlp_processor — Librería de Procesamiento de Lenguaje Natural y Modelado de Tópicos
 ===================================================================================
 Librería matemática pura encargada de modelos de tópicos
-(BTM, BERTopic, ETM, etc.) bajo la interfaz BaseTopicModel.
+(BTM, BERTopic, ETM, LLM estilo TopicGPT, etc.) bajo la interfaz BaseTopicModel.
 
 Diseño y desacoplamiento:
 -------------------------
@@ -16,8 +16,8 @@ Diseño y desacoplamiento:
 """
 
 from .ejecucion import (
-    ConfigEjecucion, ConfigEmbeddings, ResultadoModelo, ejecutar_modelo, ruta_artefacto,
-    separar_config,
+    ConfigCarga, ConfigEjecucion, ConfigEmbeddings, ResultadoModelo, ejecutar_modelo,
+    ruta_artefacto, separar_config,
 )
 from .embeddings import (
     Embeddings, ErrorDeEmbeddings, SentenceTransformerEncoder, cargar_embeddings,
@@ -32,15 +32,16 @@ from .models import (
     ETMModel,
     GSDMMModel,
     LDAModel,
+    LLMTopicModel,
     ModeloNoRegistrado,
     obtener_clase,
 )
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
-    "Asignaciones", "BaseTopicModel", "BDPModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
+    "Asignaciones", "BaseTopicModel", "BDPModel", "BERTopicModel", "BTMModel", "ConfigCarga", "ConfigEjecucion",
     "ConfigEmbeddings", "ETMModel", "Embeddings",
-    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
+    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
     "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",
     "obtener_clase", "ruta_artefacto", "separar_config",

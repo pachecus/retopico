@@ -3,6 +3,9 @@
 # porque son pesadas y BTM no las necesita: un entorno que solo corre BTM no tiene
 # por qué instalarlas.
 #
+# Cubren también al modelo de tópicos LLM (models/llm.py), que solo necesita
+# torch y transformers.
+#
 # Versiones fijas: son las verificadas en el cluster (Python 3.11, imagen
 # python:3.11-slim) el 26/09/2026. Un modelo de BTM guardado con pickle solo se
 # carga bien con las mismas versiones, así que el cluster y el orquestador local

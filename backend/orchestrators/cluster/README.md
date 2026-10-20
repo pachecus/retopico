@@ -16,7 +16,8 @@ lanzar.sh 26
 
 | Archivo | Qué hace |
 |---|---|
-| `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Es lo único que se corre a mano. |
+| `preparar_modelos.sh --verificar <ID>` | Dice qué modelos de HuggingFace de la corrida faltan en el caché. Con `--instalar`, deja en el caché uno subido desde la PC. |
+| `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Se corre a mano. |
 | `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
 | `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
 | `correo.sh` | Los correos de inicio y fin que mandan los dos ejecutores. No se corre: lo cargan sus `run.sh`. |
@@ -35,7 +36,10 @@ final, dónde subir los resultados. Los pasos son:
 1. Desde la tarjeta de la tarea en el frontend se bajan el CSV y la
    configuración (`run_<ID>_config.yaml`).
 2. Se suben a `~/proyect/input/` del cluster.
-3. En el login del cluster:
+3. Si la tarea corre un modelo que usa HuggingFace (el LLM, los embeddings de
+   BERTopic), sus modelos tienen que estar en el caché del cluster: se llevan
+   desde la PC con `scp` (ver "Los modelos de HuggingFace"). Después, en el
+   login, se lanza:
    ```bash
    bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh <ID>
    ```
@@ -67,7 +71,7 @@ el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
   `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  BDP, LDA y GSDMM, la carpeta `modelo/` en BERTopic y en el ETM).
+  BDP, LDA, GSDMM y LLM, la carpeta `modelo/` en BERTopic y en el ETM).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
   `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta
@@ -157,7 +161,7 @@ con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 ├── input/  output/  logs/
 ├── uy-social-topic-modeling/   # el clon del repo
 ├── python311.sif               # la imagen de Python de los dos ejecutores
-├── hf_cache/                   # el modelo de embeddings ya bajado
+├── hf_cache/                   # los modelos de HuggingFace ya bajados (embeddings, LLM)
 └── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
 ```
 
@@ -189,6 +193,43 @@ Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
 [modeling_standalone](../modeling_standalone/README.md). Los `.sbatch` dan todo
 eso por hecho.
 
+### Los modelos de HuggingFace
+
+Los nodos corren sin red (`HF_HUB_OFFLINE=1`), así que los modelos que usa una
+corrida (el LLM, el de embeddings de BERTopic) tienen que estar en `hf_cache/`
+antes de lanzar. **Se llevan desde la PC con `scp`: el cluster no los baja.** Con
+BERTopic hace falta una sola vez; cada LLM nuevo que se prueba se lleva aparte.
+
+1. En el login, ver cuáles faltan (`falta <modelo>`; sin salida, están todos):
+   ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh --verificar <ID>
+   ```
+   `lanzar.sh` corre la misma revisión y no manda nada si falta alguno.
+2. En la PC, con el `.venv` del proyecto, bajar cada uno que falte:
+   ```powershell
+   python -c "from huggingface_hub import snapshot_download; snapshot_download('<modelo>', local_dir=r'<carpeta>')"
+   ```
+   `<modelo>` es el id del Hub (por ejemplo `Qwen/Qwen2.5-1.5B-Instruct`) y
+   `<carpeta>`, el mismo id con `--` en vez de `/` (`Qwen--Qwen2.5-1.5B-Instruct`).
+   Los modelos con licencia (Gemma, Llama) necesitan antes `$env:HF_TOKEN="<tu token>"`,
+   de una cuenta que la haya aceptado en la página del modelo.
+3. Subir la carpeta:
+   ```powershell
+   scp -P 10022 -r <carpeta> <usuario>@cluster.uy:proyect/input/
+   ```
+4. En el login, dejarla en el caché, en el formato que `transformers` resuelve sin
+   red (`refs/main` y `snapshots/<versión>/`):
+   ```bash
+   bash ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh --instalar <modelo> ~/proyect/input/<carpeta>
+   ```
+
+`preparar_modelos.sh <ID>` sin `--verificar` intenta bajarlos desde el login con
+`curl`: no es el camino que usamos.
+
+El prompt del modelo LLM no hace falta subirlo: el YAML que exporta la API lo
+trae completo en los parámetros de la instancia, porque el catálogo de prompts no
+está en el repo.
+
 ## Relanzar
 
 Relanzar el mismo ID es seguro, y es la forma de seguir después de un corte:
@@ -218,6 +259,26 @@ porque falló una sola tarea. Para esa, `lanzar.sh <ID>` con su ID.
 Alcanzan para un rango de semanas. Para una corrida más grande no se edita el
 `.sbatch`: se lanza el job a mano con los recursos pisados, por ejemplo
 `sbatch --time=48:00:00 preprocesar.sbatch <ID>`.
+
+Para el job del modelo, `lanzar.sh` acepta `MEM_MODELO` y `TIEMPO_MODELO`, que
+pisan solo los de ese job (el del preprocesamiento queda igual):
+
+```bash
+MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash lanzar.sh <ID>
+```
+
+El LLM es el que más memoria pide. Solo los pesos ocupan unos 4 GB por cada
+1.000 millones de parámetros en `float32` y la mitad en `bfloat16` (`precision`
+en la instancia):
+
+| Modelo | `float32` | `bfloat16` | Qué pedir |
+|---|---|---|---|
+| 1B a 1,7B | 4 a 7 GB | 2 a 3,5 GB | lo de siempre |
+| 3B a 4B | 12 a 16 GB | 6 a 8 GB | `bfloat16`, o `MEM_MODELO=32G` |
+| 7B a 9B | 28 a 36 GB | 14 a 18 GB | `bfloat16` y `MEM_MODELO=32G` |
+
+Los hilos del LLM los fija el ejecutor con los núcleos del job
+(`--cpus-per-task`), aunque la instancia diga otra cosa.
 
 ## Cuándo usar los ejecutores directo
 

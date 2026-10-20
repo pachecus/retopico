@@ -20,6 +20,7 @@ PUERTO_SCP = 10022
 REMOTO_INPUT = "proyect/input/"
 REMOTO_OUTPUT = "proyect/output/"
 LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh"
+PREPARAR_MODELOS = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh"
 
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
@@ -138,6 +139,21 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             f"El que entrenó la tarea #{entrenamiento} en tu PC. Te pide la contraseña.",
         ))
 
+    preparar_modelos = []
+    if es_modelo:
+        preparar_modelos.append(Paso(
+            "Revisá los modelos de HuggingFace del cluster", EN_CLUSTER,
+            f"bash {PREPARAR_MODELOS} --verificar {id_r}",
+            nota=(
+                "Los nodos del cluster no tienen internet: los modelos que usa la tarea "
+                "(el LLM, el de embeddings) tienen que estar en el caché antes de lanzar. "
+                "Este comando solo revisa: cada uno que falte aparece como `falta <modelo>`, "
+                "y sin salida están todos (o la tarea no usa ninguno). Los que falten se "
+                "llevan desde tu PC con `scp`: el cluster no los baja. Los pasos están en "
+                "\"Los modelos de HuggingFace\", en el README del cluster."
+            ),
+        ))
+
     return [
         Paso(
             "Bajá los archivos de la tarea",
@@ -171,11 +187,18 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
                 "`echo $NOTIFICAR_A` muestra tu correo."
             ),
         ),
+        *preparar_modelos,
         Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
             nota=(
                 f"{que_lanza} Si falta algo, avisa qué antes de mandar nada. Al final dice "
                 "a qué correo van los avisos."
+                + (
+                    " El modelo corre con 16 GB de memoria y 4 horas. Para un LLM de 3B o "
+                    "más, o un corpus grande, pedí más adelante del comando: "
+                    f"`MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash {LANZAR} {id_r}`."
+                    if es_modelo else ""
+                )
             ),
         ),
         Paso(

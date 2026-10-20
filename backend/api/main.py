@@ -33,7 +33,7 @@ import jsonschema
 from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
-from lib import joblog
+from lib import joblog, prompts_llm
 from lib.resultado_modelo import (
     NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, ErrorDeSalida, leer_salida,
 )
@@ -172,6 +172,17 @@ class ModelInstanceUpdate(BaseModel):
     """Payload para actualizar una instancia de modelo existente."""
     name_mi: Optional[str] = None
     params_mi: Optional[dict] = None
+
+
+class PromptCreate(BaseModel):
+    """Payload para crear un prompt del modelo LLM. El id sale del nombre. `fases`
+    no se tipa acá a propósito: la valida `lib.prompts_llm` contra el contrato de
+    la estrategia, y devuelve todos los errores juntos y no solo el primero."""
+    nombre: str
+    estrategia: str
+    descripcion: Optional[str] = None
+    basado_en: Optional[str] = None
+    fases: dict[str, Any]
 
 
 
@@ -499,6 +510,7 @@ def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get
                 jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
             except jsonschema.exceptions.ValidationError as ve:
                 raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+        _validar_prompt_de_instancia(payload.params_mi)
 
         nuevo = crud.crear_model_instance(
             db,
@@ -530,6 +542,7 @@ def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Sessi
                     jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
                 except jsonschema.exceptions.ValidationError as ve:
                     raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+            _validar_prompt_de_instancia(payload.params_mi)
 
         actualizado = crud.modificar_model_instance(
             db,
@@ -566,6 +579,148 @@ def borrar_model_instance(id_mi: int, db: Session = Depends(get_db)):
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ── Endpoints de Prompts del modelo LLM ────────────────────────────────────────
+#
+# Los prompts son archivos YAML en lib/prompts_llm/catalogo (fuera de git, ver su
+# README), no filas de la base. Son inmutables: no hay PUT; "modificar" uno es
+# crear otro con `basado_en`.
+
+def _instancias_con_prompt(db: Session, id_prompt: str) -> list[str]:
+    """Nombres de las instancias cuyo `params_mi.prompt` es este id."""
+    return [
+        i.name_mi for i in crud.listar_model_instances(db)
+        if (i.params_mi or {}).get("prompt") == id_prompt
+    ]
+
+
+def _validar_prompt_de_instancia(params_mi: dict | None) -> None:
+    """Una instancia que nombra un prompt tiene que nombrar uno que exista: si
+    no, el run falla recién al arrancar. Solo el modelo LLM usa `prompt`."""
+    id_prompt = (params_mi or {}).get("prompt")
+    if not isinstance(id_prompt, str):
+        return
+    try:
+        prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El prompt '{id_prompt}' no está en el catálogo. Crealo o importalo antes.",
+        )
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El archivo del prompt '{id_prompt}' no es válido: {'; '.join(e.errores)}",
+        )
+
+
+@app.get("/prompts")
+def listar_prompts(db: Session = Depends(get_db)):
+    """Los prompts del catálogo, sin el texto de las fases, con las instancias que
+    usa cada uno. Un archivo roto aparece con `error` en vez de esconderse."""
+    en_uso: dict[str, list[str]] = {}
+    for i in crud.listar_model_instances(db):
+        id_prompt = (i.params_mi or {}).get("prompt")
+        if isinstance(id_prompt, str):
+            en_uso.setdefault(id_prompt, []).append(i.name_mi)
+    return [{**p, "instancias": en_uso.get(p["id"], [])} for p in prompts_llm.listar()]
+
+
+@app.get("/prompts/{id_prompt}")
+def obtener_prompt(id_prompt: str, db: Session = Depends(get_db)):
+    """Un prompt completo, con sus tres fases."""
+    try:
+        prompt = prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=409, detail=e.errores)
+    return {**prompt, "instancias": _instancias_con_prompt(db, id_prompt)}
+
+
+@app.post("/prompts", status_code=201)
+def crear_prompt(payload: PromptCreate):
+    """Crea un prompt nuevo, de cero o a partir de otro (`basado_en`). Nunca pisa uno
+    existente: con un nombre repetido devuelve 409."""
+    try:
+        prompt = prompts_llm.crear(
+            payload.nombre, payload.estrategia, payload.fases,
+            descripcion=payload.descripcion or "", basado_en=payload.basado_en,
+        )
+    except prompts_llm.PromptInvalido as e:
+        # Lista de motivos: el frontend los muestra todos juntos.
+        raise HTTPException(status_code=422, detail=e.errores)
+    except prompts_llm.PromptYaExiste as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=400, detail=f"'basado_en' no existe: {e}")
+    return {"id": prompt["id"], "mensaje": "Prompt creado correctamente"}
+
+
+@app.get("/prompt-variables")
+def variables_de_prompt():
+    """Las estrategias, con sus fases en orden y las variables que tiene que tener
+    la consigna de cada una, más cómo se explica cada estrategia y cada fase.
+    Viajan desde acá para que el frontend no repita la lista."""
+    return {
+        "estrategias": prompts_llm.ESTRATEGIAS,
+        "explicaciones": prompts_llm.EXPLICACIONES,
+        "fases": prompts_llm.FASES_INFO,
+    }
+
+
+@app.get("/prompts/{id_prompt}/yaml")
+def bajar_prompt_yaml(id_prompt: str):
+    """El archivo del prompt, para compartirlo por fuera del repo (Drive)."""
+    try:
+        prompt = prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=409, detail=e.errores)
+    return Response(
+        content=prompts_llm.a_yaml(prompt),
+        media_type="application/x-yaml",
+        headers={"Content-Disposition": f'attachment; filename="{id_prompt}.yaml"'},
+    )
+
+
+@app.post("/prompts/importar", status_code=201)
+async def importar_prompt(archivo: UploadFile = File(...)):
+    """Crea un prompt a partir del `.yaml` bajado de otro catálogo. Mismos errores
+    que `POST /prompts`; `basado_en` se descarta porque puede no estar acá."""
+    try:
+        texto = (await archivo.read()).decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="El archivo no es texto UTF-8: ¿es un .yaml?")
+    try:
+        prompt = prompts_llm.importar(texto)
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=422, detail=e.errores)
+    except prompts_llm.PromptYaExiste as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"id": prompt["id"], "mensaje": f"Prompt '{prompt['nombre']}' importado correctamente"}
+
+
+@app.delete("/prompts/{id_prompt}")
+def borrar_prompt(id_prompt: str, db: Session = Depends(get_db)):
+    """Borra un prompt, solo si ninguna instancia lo usa: una instancia que apunta a
+    un prompt borrado no se puede volver a entrenar."""
+    instancias = _instancias_con_prompt(db, id_prompt)
+    if instancias:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"No se puede borrar: lo usan las instancias {', '.join(instancias)}. "
+                "Borralas o cambiales el prompt antes."
+            ),
+        )
+    try:
+        prompts_llm.borrar(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"mensaje": "Prompt eliminado correctamente"}
 
 
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
@@ -1814,14 +1969,26 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 
     if run.id_mi is not None:
         # Lo que lee `orchestrators/modeling_standalone`: la instancia tal cual está
-        # en la base, con sus params_mi sin tocar (los separa `separar_config`).
+        # en la base, con sus params_mi sin tocar (los separa `separar_config`)...
         mi = run.model_instance_1
+        params = dict(mi.params_mi or {})
+        # ...salvo el prompt del modelo LLM: en la base es el id de un archivo del
+        # catálogo (lib/prompts_llm), que el cluster no tiene porque no se versiona.
+        # Va el prompt completo, que el modelo acepta en lugar del id.
+        if isinstance(params.get("prompt"), str):
+            try:
+                params["prompt"] = prompts_llm.leer(params["prompt"])
+            except (prompts_llm.PromptNoEncontrado, prompts_llm.PromptInvalido) as e:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"La instancia '{mi.name_mi}' usa un prompt que no se puede exportar: {e}",
+                )
         doc["modelo"] = {
             "nombre": mi.model_1.name_mdl,
             "id_mi": run.id_mi,
             "instancia": mi.name_mi,
             "entrenar": bool(run.is_training_r),
-            "params": mi.params_mi or {},
+            "params": params,
         }
         if not run.is_training_r:
             # Para que `cluster/lanzar.sh` encuentre el modelo con el que se infiere.

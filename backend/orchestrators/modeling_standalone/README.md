@@ -79,7 +79,7 @@ después de horas de embeddings.
     manifest.json     se escribe último: qué se corrió, sobre qué, host, versiones, tiempos
     topics.json       tópicos con índice, nombre, palabras con peso y marca de outlier
     assignments.csv   id_m,topic_idx,score — un mensaje por fila
-    modelo.pkl        el modelo entrenado (BTM, BDP, LDA, GSDMM); BERTopic y el ETM dejan un directorio modelo/
+    modelo.pkl        el modelo entrenado (BTM, BDP, LDA, GSDMM, LLM); BERTopic y el ETM dejan un directorio modelo/
     embeddings/       si el modelo los usa y no se pasó --embeddings
 ```
 
@@ -143,6 +143,16 @@ la red y no lo bajen todas a la vez:
 export HF_HOME=~/proyect/hf_cache
 singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
   "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
+```
+
+Con el modelo LLM, lo mismo para cada modelo de HuggingFace que use una instancia
+(si es gated, como Gemma o Llama, antes `export HF_TOKEN=<tu token>`).
+`cluster/lanzar.sh` avisa con este comando si falta:
+
+```bash
+export HF_HOME=~/proyect/hf_cache
+singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
+  "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-1.5B-Instruct')"
 ```
 
 ## Mandar una corrida

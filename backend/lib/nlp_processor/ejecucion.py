@@ -19,8 +19,10 @@ Convenciones que esperan las clases de modelo, además de `BaseTopicModel`:
 - `save(ruta)` y el método de clase `load(ruta, log=None)` serializan y restauran
   el modelo entrenado.
 - Opcionales: `REQUIERE_EMBEDDINGS = True` si `fit`/`transform` necesitan
-  `embeddings=`, y `EXTENSION_ARTEFACTO` (por defecto `".pkl"`; `""` si el modelo
-  se guarda en un directorio).
+  `embeddings=`; `ACEPTA_CONFIG_CARGA = True` si el constructor y `load` aceptan
+  `carga=` (un `ConfigCarga`: en qué dispositivo y con qué precisión cargar un
+  modelo de HuggingFace); y `EXTENSION_ARTEFACTO` (por defecto `".pkl"`; `""` si
+  el modelo se guarda en un directorio).
 """
 
 from __future__ import annotations
@@ -36,10 +38,16 @@ from .resultado import Asignaciones, normalizar_asignaciones
 
 # Claves de `params_mi` que no son hiperparámetros del algoritmo sino cómo se
 # ejecuta. Se quitan antes de instanciar el modelo.
-CLAVES_DE_EJECUCION = ("unidad", "derivar_hilos", "embeddings")
+CLAVES_DE_EJECUCION = (
+    "unidad", "derivar_hilos", "embeddings",
+    "dispositivo", "precision", "trust_remote_code", "hilos",
+)
 
 # Unidades sobre las que puede trabajar un modelo.
 UNIDADES_SOPORTADAS = ("mensaje", "hilo")
+
+DISPOSITIVOS = ("cpu", "cuda")
+PRECISIONES = ("float32", "bfloat16")
 
 
 @dataclass(frozen=True)
@@ -60,6 +68,23 @@ class ConfigEmbeddings:
 
 
 @dataclass(frozen=True)
+class ConfigCarga:
+    """Cómo se carga un modelo de HuggingFace en la máquina donde corre. No cambia
+    el resultado, por eso no se guarda con el modelo entrenado: se puede entrenar
+    con una configuración e inferir con otra.
+
+    El dispositivo nunca se elige solo: la GPU se usa sólo si se pide. `hilos` en
+    `None` deja todos los núcleos; en el cluster lo fija el ejecutor con los de
+    SLURM.
+    """
+
+    dispositivo: str = "cpu"
+    precision: str = "float32"
+    trust_remote_code: bool = False
+    hilos: int | None = None
+
+
+@dataclass(frozen=True)
 class ConfigEjecucion:
     """Cómo se ejecuta una instancia de modelo, aparte de sus hiperparámetros.
 
@@ -69,11 +94,13 @@ class ConfigEjecucion:
             de los mensajes. Por defecto `True` (y cuando `unidad == "hilo"` se
             fuerza a `True` para que `thread_dt` reciba la asignación del hilo).
         embeddings: Modelo de embeddings, para los modelos que los necesitan.
+        carga: Cómo cargar el modelo, para los que declaran `ACEPTA_CONFIG_CARGA`.
     """
 
     unidad: str = "mensaje"
     derivar_hilos: bool = True
     embeddings: ConfigEmbeddings | None = None
+    carga: ConfigCarga = ConfigCarga()
 
 
 def _config_embeddings(valor: Any) -> ConfigEmbeddings | None:
@@ -98,6 +125,29 @@ def _config_embeddings(valor: Any) -> ConfigEmbeddings | None:
     return ConfigEmbeddings(**valor)
 
 
+def _config_carga(hiperparametros: dict) -> ConfigCarga:
+    """Saca de `hiperparametros` las claves de carga y las valida."""
+    carga = ConfigCarga(
+        dispositivo=hiperparametros.pop("dispositivo", "cpu"),
+        precision=hiperparametros.pop("precision", "float32"),
+        trust_remote_code=hiperparametros.pop("trust_remote_code", False),
+        hilos=hiperparametros.pop("hilos", None),
+    )
+    if carga.dispositivo not in DISPOSITIVOS:
+        raise ValueError(f"'dispositivo' tiene que ser uno de {DISPOSITIVOS}, no {carga.dispositivo!r}.")
+    if carga.precision not in PRECISIONES:
+        raise ValueError(f"'precision' tiene que ser una de {PRECISIONES}, no {carga.precision!r}.")
+    if not isinstance(carga.trust_remote_code, bool):
+        raise ValueError(
+            f"'trust_remote_code' tiene que ser verdadero o falso, no {carga.trust_remote_code!r}."
+        )
+    if carga.hilos is not None and (
+        isinstance(carga.hilos, bool) or not isinstance(carga.hilos, int) or carga.hilos < 1
+    ):
+        raise ValueError(f"'hilos' tiene que ser un entero mayor que 0, no {carga.hilos!r}.")
+    return carga
+
+
 def separar_config(params: dict | None) -> tuple[dict, ConfigEjecucion]:
     """Divide `params_mi` en hiperparámetros del modelo y configuración de ejecución.
 
@@ -105,13 +155,15 @@ def separar_config(params: dict | None) -> tuple[dict, ConfigEjecucion]:
     tal cual al constructor de la clase; `params` no se modifica.
 
     Raises:
-        ValueError: Si `unidad`, `derivar_hilos` o `embeddings` tienen un valor no
-            válido.
+        ValueError: Si alguna clave de ejecución (`unidad`, `derivar_hilos`,
+            `embeddings`, `dispositivo`, `precision`, `trust_remote_code`,
+            `hilos`) tiene un valor no válido.
     """
     hiperparametros = dict(params or {})
     unidad = hiperparametros.pop("unidad", "mensaje")
     derivar_hilos = hiperparametros.pop("derivar_hilos", True)
     embeddings = _config_embeddings(hiperparametros.pop("embeddings", None))
+    carga = _config_carga(hiperparametros)
 
     if unidad not in UNIDADES_SOPORTADAS:
         raise ValueError(
@@ -129,6 +181,7 @@ def separar_config(params: dict | None) -> tuple[dict, ConfigEjecucion]:
         unidad=unidad,
         derivar_hilos=derivar_hilos,
         embeddings=embeddings,
+        carga=carga,
     )
 
 
@@ -319,9 +372,20 @@ def ejecutar_modelo(
         ids_modelo = list(ids)
         textos_modelo = list(texts)
 
+    # La configuración de carga sólo llega a las clases que la declaran; si una
+    # instancia de otro modelo la trae, se avisa en vez de ignorarla callada.
+    extra_carga: dict[str, Any] = {}
+    if getattr(clase, "ACEPTA_CONFIG_CARGA", False):
+        extra_carga["carga"] = config.carga
+    elif config.carga != ConfigCarga():
+        log.warning(
+            "config_carga_ignorada",
+            detalle=f"{clase.__name__} no usa dispositivo, precision, trust_remote_code ni hilos.",
+        )
+
     if entrenar:
         log.info("entrenamiento_inicio", hiperparametros=hiperparametros)
-        modelo = clase(**hiperparametros, log=log)
+        modelo = clase(**hiperparametros, log=log, **extra_carga)
     else:
         if not ruta.exists():
             raise FileNotFoundError(
@@ -329,7 +393,7 @@ def ejecutar_modelo(
                 "Primero hay que correr un run de entrenamiento con esa instancia."
             )
         log.info("modelo_cargando", ruta=str(ruta))
-        modelo = clase.load(ruta, log=log)
+        modelo = clase.load(ruta, log=log, **extra_carga)
 
     extra: dict[str, Any] = {}
     if requiere_embeddings:

@@ -90,7 +90,94 @@ Se comparó con `embedded-topic-model` 1.2.1, que también es un port de la refe
 
 ---
 
-## 5. Estructura de Archivos del Módulo
+## 5. LLM Topic Model (estilo TopicGPT)
+
+`LLMTopicModel` (`name_mdl = "LLM"`) no estima distribuciones de palabras: le
+pide a un LLM de HuggingFace que **lea los mensajes, proponga tópicos y
+clasifique cada mensaje**. Cumple `BaseTopicModel`, así que el orquestador lo
+entrena, lo guarda en `.pkl` y persiste sus resultados igual que a BTM.
+
+Tres cosas se eligen por separado, porque son lo que se experimenta:
+
+- **Qué se le dice**: el prompt, un archivo del catálogo de
+  [`lib/prompts_llm`](../../prompts_llm/README.md), con la consigna y de 0 a N
+  ejemplos de cada fase.
+- **Con qué forma**: la estrategia del prompt (`llm_estrategias/`), que decide
+  qué pedidos se hacen y en qué orden.
+- **De a cuánto**: `lote_descubrimiento`, `lote_asignacion` y `sample_size`.
+
+### La estrategia `topicgpt`
+
+Adaptada de *TopicGPT* (Pham et al., NAACL 2024):
+
+1. **Descubrimiento** (`fit`). Una muestra al azar de `sample_size` mensajes,
+   de a `lote_descubrimiento`, junto con los tópicos encontrados hasta ese
+   momento (los 100 más frecuentes). El LLM reusa uno o propone uno nuevo.
+2. **Consolidación** (`fit`). Un único pedido con todos los candidatos y en
+   cuántos lotes apareció cada uno; devuelve como máximo `num_topics`. Si la
+   respuesta no es válida se reintenta una vez; si vuelve a fallar, el run
+   termina en ERROR.
+3. **Asignación** (`transform`). Cada mensaje a un tópico o a "Otros", de a
+   `lote_asignacion`. Los que el LLM no devuelve se reintentan una vez y, si
+   siguen sin respuesta, van a "Otros" (evento `llm_assign_failed_docs`). Los
+   vacíos van directo a "Otros", sin gastar un pedido.
+
+En el `.pkl` quedan la configuración, el prompt completo y la **lista de
+tópicos** (no el LLM): una inferencia posterior clasifica con esa misma lista.
+
+### En qué se diferencia de BTM
+
+| | BTM | LLM |
+|---|---|---|
+| `transform()` | Matriz de probabilidades $P(z \mid d)$ | Matriz **one-hot** |
+| Cantidad de tópicos | Exactamente `num_topics` | **Como máximo** `num_topics`, **más "Otros"** en la última columna |
+| Palabras de `get_topics()` | Las más probables, con su peso | Las **escribe el LLM**, todas con peso 1.0; alguna puede no estar en el corpus (importa para las métricas de coherencia) |
+| Determinismo | Con `seed`, sí | Con `temperature=0`, casi |
+
+Conviene darle la salida de un pipeline de LLM: **"3.1. LLM"** (texto sin
+transformar) o **"3.2. LLM"** (con el ruido etiquetado). Con la de bolsa de
+palabras entiende mucho peor los mensajes.
+
+### Parámetros (`params_mi`)
+
+| Parámetro | Default | Qué hace |
+|---|---|---|
+| `model` | obligatorio | Id del modelo en HuggingFace Hub, instruct o base. |
+| `prompt` | obligatorio | Id de un prompt del catálogo. |
+| `prompt_format` | `auto` | `chat` (instruct), `completion` (base) o `auto` (ver `llm_hf.py`). |
+| `num_topics` | 20 | Máximo de tópicos finales (K), sin contar "Otros". |
+| `sample_size` | 500 | Mensajes que se leen para descubrir. 0 = todos. |
+| `lote_descubrimiento`, `lote_asignacion` | 20 | Mensajes por pedido. 1 = de a uno; 0 = todos en uno. Más grande es más rápido, pero un modelo chico se pierde. |
+| `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
+| `max_new_tokens` | 2048 | Límite de la respuesta. |
+| `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
+| `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. |
+
+### Costo
+
+Con `topicgpt`, los pedidos al LLM son `sample_size / lote_descubrimiento` + 1 +
+`mensajes / lote_asignacion`, más los reintentos. En CPU es lento: como
+referencia, Qwen 2.5 de 1,5B tardó unos 14 segundos por lote de 20 mensajes en
+un nodo del cluster (8 núcleos). Los pesos ocupan unos 4 GB por cada 1.000
+millones de parámetros en `float32`, y la mitad en `bfloat16`.
+
+### Dónde corre
+
+En el orquestador de `orchestrators/processing` (Docker) y en el cluster con
+`orchestrators/modeling_standalone`; los dos llaman a `ejecutar_modelo`. Usa
+`torch` y `transformers`, las mismas dependencias de BERTopic
+(`requirements-bertopic.txt`), importadas adentro de las funciones.
+
+- **Docker:** el modelo se baja la primera vez y queda en el volumen
+  `modelos_cache`. Los gated (Gemma, Llama) necesitan `HF_TOKEN`.
+- **Cluster:** los nodos no tienen red, así que el modelo tiene que estar en el
+  caché antes de lanzar. Lo revisa y lo baja `cluster/preparar_modelos.sh` (ver
+  `orchestrators/cluster/README.md`). El prompt viaja completo dentro del YAML
+  que exporta la API.
+
+---
+
+## 6. Estructura de Archivos del Módulo
 
 ```
 backend/lib/nlp_processor/
@@ -109,13 +196,17 @@ backend/lib/nlp_processor/
     ├── etm.py                   # Implementación de ETMModel (PyTorch, ver ../README.md)
     ├── gsdmm.py                 # Implementación de GSDMMModel (numpy, ver ../README.md)
     ├── lda.py                   # Implementación de LDAModel (scikit-learn)
+    ├── llm.py                   # LLMTopicModel (estilo TopicGPT)
+    ├── llm_estrategias/         # Qué pedidos se le hacen al LLM y en qué orden
+    ├── llm_hf.py                # Carga y generación con un modelo de HuggingFace
     └── registro.py              # name_mdl -> clase
 ```
 
 ---
 
-## 6. Estado Actual
+## 7. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores) y ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores), ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado) y LLM (`llm.py`, ver sección 5).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
-3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.
+3. **`models/llm.py`:** `LLMTopicModel` con cualquier modelo de HuggingFace. Probado con un LLM simulado y con corridas reales de Qwen 2.5 de 1,5B, en Docker y en el cluster.
+4. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

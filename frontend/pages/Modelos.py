@@ -101,6 +101,41 @@ st.markdown(
 
 render_sidebar()
 
+
+def _selector_de_prompt(label: str, ayuda: str, st_key: str, inicial: str | None) -> str | None:
+    """Un parámetro marcado `"x-catalogo": "prompts"` en el schema (el `prompt` del
+    modelo LLM) se elige de los prompts del catálogo, no se escribe a mano.
+    Devuelve el id elegido, o None si el catálogo está vacío o no se pudo leer."""
+    prompts, err = fetch("/prompts")
+    if err:
+        st.error(f"{label}: no se pudo leer el catálogo de prompts: {err}")
+        return None
+    # Con la estrategia a la vista: es la forma del proceso que va a usar la instancia.
+    validos = {p["id"]: f"{p['nombre']} ({p['id']}) · estrategia {p.get('estrategia')}"
+               for p in prompts if "error" not in p}
+    if not validos:
+        st.warning(
+            f"{label}: no hay prompts en el catálogo. Creá o importá uno en la página "
+            "Prompts y volvé.",
+            icon="⚠️",
+        )
+        st.page_link("pages/Prompts.py", label="📝 Ir a Prompts")
+        return None
+    if st.session_state.get(st_key) not in validos:
+        st.session_state[st_key] = inicial if inicial in validos else next(iter(validos))
+    elegido = st.selectbox(
+        label, list(validos), format_func=lambda i: validos[i], help=ayuda, key=st_key,
+    )
+    # Qué hace la estrategia del prompt elegido, en una línea; el detalle está en
+    # la página Prompts.
+    estrategia = next(p.get("estrategia") for p in prompts if p["id"] == elegido)
+    formato, _ = fetch("/prompt-variables")
+    resumen = ((formato or {}).get("explicaciones", {}).get(estrategia) or {}).get("resumen")
+    if resumen:
+        st.caption(f"Estrategia **{estrategia}**: {resumen} El detalle, en la página 📝 Prompts.")
+    return elegido
+
+
 # ── Contenido ─────────────────────────────────────────────────────────────────
 st.title("🧠 Modelado — Algoritmos e Instancias")
 st.markdown(
@@ -288,6 +323,12 @@ with tab_instancias:
                         
                         label = f"{p_title} {'*' if is_required else ''}"
                         st_key = f"inst_p_{p_key}"
+
+                        if p_val.get("x-catalogo") == "prompts":
+                            val = _selector_de_prompt(label, p_desc, st_key, p_val.get("default"))
+                            if val is not None:
+                                inst_params_payload[p_key] = val
+                            continue
                         
                         if p_type in ["integer", "number"]:
                             step_val = 1 if p_type == "integer" else 0.1
@@ -500,6 +541,12 @@ with tab_instancias:
                         initial_val = saved_params.get(p_key)
                         if initial_val is None and "default" in p_val:
                             initial_val = p_val["default"]
+
+                        if p_val.get("x-catalogo") == "prompts":
+                            val = _selector_de_prompt(label, p_desc, st_key, initial_val)
+                            if val is not None:
+                                ie_params_payload[p_key] = val
+                            continue
                             
                         if p_type in ["integer", "number"]:
                             step_val = 1 if p_type == "integer" else 0.1

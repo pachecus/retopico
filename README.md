@@ -22,6 +22,7 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - [`preprocessing/`](backend/lib/preprocessing/README.md) — los pasos de limpieza de texto y los pipelines.
     - [`nlp_processor/`](backend/lib/nlp_processor/README.md) — los modelos de tópicos y los embeddings.
       - [`models/`](backend/lib/nlp_processor/models/README.md) — el contrato de un modelo y sus decisiones de diseño.
+    - [`prompts_llm/`](backend/lib/prompts_llm/README.md) — los prompts del modelo LLM, que se crean y eligen desde el front.
     - [`evaluation/`](backend/lib/evaluation/README.md) — las métricas de calidad de un run.
     - [`joblog/`](backend/lib/joblog/README.md) — el log de las corridas.
     - [`resultado_modelo/`](backend/lib/resultado_modelo/README.md) — el formato del resultado de un modelo del cluster.
@@ -45,7 +46,8 @@ backend/
 ├── lib/                  # Librerías compartidas: se importan, no son contenedores
 │   ├── db_manager/        # Único acceso a la base (modelos, migraciones, CRUD)
 │   ├── preprocessing/     # Limpieza de texto: pasos que se encadenan en un pipeline
-│   ├── nlp_processor/     # Modelos de tópicos (BTM, BDP, BERTopic, LDA, GSDMM, ETM) y embeddings
+│   ├── nlp_processor/     # Modelos de tópicos (BTM, BDP, BERTopic, LDA, GSDMM, ETM, LLM) y embeddings
+│   ├── prompts_llm/       # Prompts del modelo LLM: un YAML por prompt, fuera de git
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
 │   ├── scrapers/          # Un módulo por red social
@@ -121,7 +123,7 @@ logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
 del job y tiene portados los siete: **YouTube**, **GameOver Uruguay**,
 **Reddit**, **UruguayMilitaria**, **Montevideo Portal**, **ForoBolso** y **X**.
 `processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM,
-BDP, BERTopic, LDA, GSDMM y ETM).
+BDP, BERTopic, LDA, GSDMM, ETM y LLM).
 
 Lo pesado se puede correr en el cluster: al encolar, "Ejecutar en el cluster" deja
 la corrida fuera del orquestador local; se exporta, se lanza con un solo comando
@@ -174,7 +176,7 @@ flowchart LR
     F -->|scraping| M
     M -->|se fija| S
     S -->|preprocesamiento<br/>un pipeline de pasos| V
-    V -->|modelo de tópicos<br/>BTM, BDP, BERTopic, LDA, GSDMM o ETM| T
+    V -->|modelo de tópicos<br/>BTM, BDP, BERTopic, LDA, GSDMM, ETM o LLM| T
     T -->|evaluación| E
     T --> P
     E --> P
