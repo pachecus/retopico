@@ -108,8 +108,9 @@ def _crp_gibbs_loop(
     np.random.seed(seed)
     num_biterms = w1_arr.shape[0]
     v_beta = float(vocab_size) * beta
-    # Peso de abrir un tópico nuevo: alpha * beta^2 / ((V * beta) * (V * beta + 1))
-    new_topic_weight = (alpha * beta) / (float(vocab_size) * (v_beta + 1.0))
+    # Peso de abrir un tópico nuevo: alpha * beta * (beta + igual) / ((V * beta) * (V * beta + 1)),
+    # con `igual` = 1 si las dos palabras del biterm son la misma (ver el paso 2).
+    new_topic_base = (alpha * beta) / (v_beta * (v_beta + 1.0))
 
     cum_weights = np.empty(max_topics + 1, dtype=np.float64)
 
@@ -136,20 +137,23 @@ def _crp_gibbs_loop(
                 free_slots[n_free] = old_slot
                 n_free += 1
 
-            # 2. Calcular pesos no normalizados para los tópicos activos
+            # 2. Calcular pesos no normalizados para los tópicos activos. Las dos
+            # palabras se sacan una tras otra del mismo tópico: si son la misma, la
+            # segunda ya cuenta la primera, y su conteo lleva un +1.
+            igual = 1.0 if w1 == w2 else 0.0
             total_weight = 0.0
             for idx in range(n_active):
                 s = active_slots[idx]
                 nz_s = float(n_z[s])
                 denom = (2.0 * nz_s + v_beta) * (2.0 * nz_s + v_beta + 1.0)
-                numer = nz_s * (float(n_wz[s, w1]) + beta) * (float(n_wz[s, w2]) + beta)
+                numer = nz_s * (float(n_wz[s, w1]) + beta) * (float(n_wz[s, w2]) + beta + igual)
                 total_weight += numer / denom
                 cum_weights[idx] = total_weight
 
             # Posibilidad de abrir un nuevo tópico si no se alcanzó el tope
             can_open_new = n_active < max_topics and n_free > 0
             if can_open_new:
-                total_weight += new_topic_weight
+                total_weight += new_topic_base * (beta + igual)
                 cum_weights[n_active] = total_weight
 
             # 3. Muestrear tópico proporcionalmente a los pesos acumulados
@@ -454,10 +458,11 @@ class BDPModel(BaseTopicModel):
                     w2 = w2_arr[i]
                     nz_k = n_z[kept_arr].astype(np.float64)
                     denom = (2.0 * nz_k + v_beta) * (2.0 * nz_k + v_beta + 1.0)
+                    igual = 1.0 if w1 == w2 else 0.0
                     numer = (
                         nz_k
                         * (n_wz[kept_arr, w1].astype(np.float64) + self.beta)
-                        * (n_wz[kept_arr, w2].astype(np.float64) + self.beta)
+                        * (n_wz[kept_arr, w2].astype(np.float64) + self.beta + igual)
                     )
                     best_k = int(kept_arr[int(np.argmax(numer / denom))])
                     z[i] = best_k
