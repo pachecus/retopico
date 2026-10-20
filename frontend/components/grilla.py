@@ -20,6 +20,7 @@ from components.cluster import (
     HOST_SCP,
     HOST_SSH,
     LANZAR,
+    PREPARAR_MODELOS,
     PUERTO_SCP,
     REMOTO_INPUT,
     REMOTO_OUTPUT,
@@ -289,6 +290,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
             f"for id in {' '.join(str(i) for i in resto)}; do "
             f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done"
         )
+    lanzar.append(f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done")
     lanzar.append(f"for id in {lista}; do bash {LANZAR} $id; done")
 
     nota_lanzar = (
@@ -297,6 +299,10 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
             "La segunda enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
             if resto else ""
         )
+        + "Después revisa que los modelos de HuggingFace que usan las tareas (el LLM, los "
+        "embeddings) estén en el caché: cada uno que falte aparece como `falta <modelo>`, "
+        "y se lleva desde tu PC con `scp` (ver \"Los modelos de HuggingFace\" en el README "
+        "del cluster); el cluster no los baja. "
         + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
         f"sigue con la próxima. Para relanzar una, `bash {LANZAR} <id>` con su id: "
         "volver a pegar el bloque manda de nuevo todas, también las que ya están en la "
