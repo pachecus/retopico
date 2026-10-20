@@ -67,11 +67,11 @@ el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
   `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  la carpeta `modelo/` en BERTopic).
+  LDA y GSDMM, la carpeta `modelo/` en BERTopic y en el ETM).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
-  `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta de
-  BERTopic, que el job descomprime antes de usar.
+  `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta
+  (BERTopic, ETM), que el job descomprime antes de usar.
 - **Para inferir en tu PC con un modelo entrenado en el cluster:** cada
   entrenamiento deja además `run_<ID>_modelo_entrenado.zip`, y la tarjeta de esa
   tarea (ya terminada) tiene "Traer el modelo entrenado a tu PC": el `scp` para
@@ -160,6 +160,19 @@ con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 ├── hf_cache/                   # el modelo de embeddings ya bajado
 └── wheels/repaired/            # el wheel de bitermplus (solo para el setup)
 ```
+
+Para entrenar un ETM con `embeddings_palabras: archivo`, además, el archivo de
+vectores dentro del clon, en `backend/lib/nlp_processor/vectores/` (no se
+versiona; ver el [README de nlp_processor](../../lib/nlp_processor/README.md#vectores-pre-entrenados-embeddings_palabras-archivo)).
+Se sube una vez desde la PC (el directorio no viene con el clon, porque git no
+versiona directorios vacíos):
+
+```bash
+ssh <usuario>@<login del cluster> 'mkdir -p ~/proyect/uy-social-topic-modeling/backend/lib/nlp_processor/vectores'
+scp cc.es.300.vec.gz <usuario>@<login del cluster>:~/proyect/uy-social-topic-modeling/backend/lib/nlp_processor/vectores/
+```
+
+Una inferencia no lo necesita: los vectores quedan dentro del modelo entrenado.
 
 Para los correos de los jobs, tu dirección exportada una vez en el `~/.bashrc`
 del cluster (opcional; cada uno pone la suya en su cuenta):

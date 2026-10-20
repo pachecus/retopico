@@ -1782,8 +1782,8 @@ def mensajes_para_run(session: Session, run: Run):
 def mensajes_limpios_para_run(session: Session, run: Run):
     """Textos ya preprocesados que le corresponden a un run de modelado.
 
-    Devuelve pares `(id_m, clean_message_mv)` desde `message_versions`,
-    aplicando los mismos filtros de scope que `mensajes_para_run`:
+    Devuelve filas `(id_m, id_t, clean_message_mv)` desde `message_versions` y
+    `messages`, aplicando los mismos filtros de scope que `mensajes_para_run`:
 
     - Snapshot (`run.id_ss`): corta por `id_m <= max_id_m_ss`.
     - Fechas (`params_r['fecha_inicio'/'fecha_fin']`): corta por `date_m` del
@@ -1796,16 +1796,21 @@ def mensajes_limpios_para_run(session: Session, run: Run):
       sobrevivieron al preprocesamiento no aportan biterms ni embeddings.
 
     El orquestador materializa con `.all()` y desempaqueta:
-        rows = crud.mensajes_limpios_para_run(session, run).all()
-        ids   = [r.id_m for r in rows]
-        texts = [r.clean_message_mv for r in rows]
+        rows     = crud.mensajes_limpios_para_run(session, run).all()
+        ids      = [r.id_m for r in rows]
+        ids_hilo = [r.id_t for r in rows]
+        texts    = [r.clean_message_mv for r in rows]
 
     No usa yield_per: el modelo necesita el corpus entero en memoria para
     calcular la matriz de co-ocurrencias. Si el corpus fuera demasiado grande
     para RAM habrá que revisar esta decisión.
     """
     query = (
-        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
+        session.query(
+            MessageVersion.id_m,
+            Message.id_t,
+            MessageVersion.clean_message_mv,
+        )
         .join(Message, Message.id_m == MessageVersion.id_m)
         .filter(MessageVersion.id_pp == run.id_pp)
         .filter(
@@ -2230,8 +2235,8 @@ def guardar_asignaciones_hilos(
     """Guarda la distribución tópico-hilo en `thread_dt`.
 
     `asignaciones` es una lista de `(id_t, id_dt, probabilidad)`. El llamador
-    calcula el promedio de `probability_mdt` de los mensajes de cada hilo y
-    lo pasa ya agregado; este CRUD solo inserta.
+    calcula el promedio de `probability_mdt` de los mensajes de cada hilo;
+    este CRUD solo inserta.
 
     Usa upsert para ser seguro a reintentos, igual que
     `guardar_asignaciones_mensajes`.
@@ -2275,12 +2280,23 @@ def guardar_resultado_modelo(
       dividida por la cantidad de mensajes del hilo que tienen asignación.
 
     Raises:
-        ValueError: Si alguna asignación usa un tópico que no está en `topicos`,
-            o algún `id_m` no existe en esta base (un resultado hecho sobre otra
-            copia del corpus). Se chequea antes de escribir nada.
+        ValueError: Si hay IDs de mensaje duplicados en `asignaciones`, si alguna
+            asignación usa un tópico que no está en `topicos`, o algún `id_m` no
+            existe en esta base (un resultado hecho sobre otra copia del corpus).
+            Se chequea antes de escribir nada.
 
     No hace commit. Devuelve cuántas filas se guardaron de cada cosa.
     """
+    ids_m = [int(id_m) for id_m, _, _ in asignaciones]
+    if len(set(ids_m)) != len(ids_m):
+        duplicados = sorted(
+            {id_m for id_m, cnt in Counter(ids_m).items() if cnt > 1}
+        )
+        raise ValueError(
+            f"Las asignaciones contienen IDs de mensaje duplicados "
+            f"(por ejemplo {duplicados[:5]})."
+        )
+
     declarados = {int(t["topic_id"]) for t in topicos}
     sin_declarar = sorted({int(idx) for _, idx, _ in asignaciones} - declarados)
     if sin_declarar:
@@ -2289,7 +2305,6 @@ def guardar_resultado_modelo(
             "los tópicos del resultado. Resultado inconsistente."
         )
 
-    ids_m = [int(id_m) for id_m, _, _ in asignaciones]
     id_m_a_id_t = hilos_de_mensajes(session, ids_m)
     faltan = [id_m for id_m in ids_m if id_m not in id_m_a_id_t]
     if faltan:

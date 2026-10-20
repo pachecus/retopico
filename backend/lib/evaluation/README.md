@@ -111,9 +111,10 @@ partir de su fila de `dynamic_topics`:
 usan estas dos y no `words` directo, para comparar siempre en minúsculas.
 
 **Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
-en BTM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las palabras
-guardadas (las top 10), no la distribución entera. Un método que los use tiene
-que normalizar dentro de cada tópico y no comparar el valor crudo entre modelos.
+en BTM y en el ETM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las
+palabras guardadas (las top 10), no la distribución entera. Un método que los use
+tiene que normalizar dentro de cada tópico y no comparar el valor crudo entre
+modelos.
 
 Los tópicos guardados antes de que existiera `keywords_dt` la tienen en NULL:
 sus palabras siguen saliendo de `name_dt` (concatenadas con `", "` y cortadas a

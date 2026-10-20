@@ -201,8 +201,8 @@ MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
 
 def _modelo_en_pc(id_mi: int) -> Optional[Path]:
     """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
-    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
-    dependencias de los modelos para preguntarle la extensión a la clase."""
+    carpeta en BERTopic y el ETM. Se prueban las dos porque esta imagen no tiene
+    las dependencias de los modelos para preguntarle la extensión a la clase."""
     for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
         if ruta.exists():
             return ruta
@@ -463,7 +463,7 @@ def listar_model_instances(db: Session = Depends(get_db)):
 @app.get("/model-instances/{id_mi}/modelo-entrenado")
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
     """El modelo entrenado de la instancia, para inferir con él en el cluster. La
-    carpeta de BERTopic va comprimida."""
+    carpeta (BERTopic, ETM) va comprimida."""
     if db.get(ModelInstance, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)
@@ -743,7 +743,7 @@ def _generar_csv_mensajes(
         # de `exportar_mensajes_filtrados`).
         contexto = crud.mapa_contexto_threads(session)
 
-        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje"])
+        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje", "id_t"])
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
@@ -761,7 +761,7 @@ def _generar_csv_mensajes(
         filas_en_buffer = 0
         for fila in query.yield_per(2000):
             thread, foro, red_social = contexto.get(fila.id_t, ("", "", ""))
-            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m])
+            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m, fila.id_t])
             filas_en_buffer += 1
             # Se junta un lote de filas antes de flushear la respuesta:
             # emitir un chunk HTTP por fila desperdicia I/O de red.
@@ -1996,7 +1996,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 @app.get("/runs/{id_r}/exportar/textos")
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
-    CSV `id_m,mensaje_procesado` con los textos ya limpios de la corrida: la
+    CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la
     entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
 
     409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
@@ -2029,11 +2029,11 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
         writer = csv.writer(buffer)
         try:
             corrida = crud.obtener_run(session, id_r)
-            writer.writerow(["id_m", "mensaje_procesado"])
+            writer.writerow(["id_m", "mensaje_procesado", "id_t"])
             query = crud.mensajes_limpios_para_run(session, corrida).execution_options(stream_results=True)
             filas = 0
             for fila in query.yield_per(2000):
-                writer.writerow([fila.id_m, fila.clean_message_mv])
+                writer.writerow([fila.id_m, fila.clean_message_mv, fila.id_t])
                 filas += 1
                 if filas % 500 == 0:
                     yield buffer.getvalue()
@@ -2266,8 +2266,11 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(status_code=409, detail="No corresponde a esta corrida: " + "; ".join(problemas) + ".")
 
     # `derivar_hilos` se lee de la instancia en la base, que es la fuente de verdad,
-    # con el mismo default que `separar_config` (verdadero salvo que diga false).
-    derivar_hilos = (mi.params_mi or {}).get("derivar_hilos", True) is not False
+    # con las reglas de `separar_config`: verdadero salvo que diga false, y siempre
+    # verdadero con `unidad = "hilo"`. Se replican porque la API no importa
+    # `lib.nlp_processor` (su imagen no tiene numpy).
+    params = mi.params_mi or {}
+    derivar_hilos = params.get("unidad") == "hilo" or params.get("derivar_hilos", True) is not False
     try:
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
