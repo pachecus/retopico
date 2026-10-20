@@ -56,6 +56,18 @@ class LLMTopicModel(BaseTopicModel):
     # `ejecutar_modelo` le pasa `carga=` (dispositivo, precisión, hilos...).
     ACEPTA_CONFIG_CARGA = True
 
+    @classmethod
+    def requiere_embeddings(cls, hiperparametros: dict[str, Any]) -> bool:
+        """Si `fit`/`transform` necesitan `embeddings=`: depende de la estrategia
+        del prompt (ver `ejecucion.ejecutar_modelo`). Un prompt que no se puede
+        leer da False: el error aparece al construir el modelo, con su mensaje."""
+        prompt = hiperparametros.get("prompt")
+        try:
+            estrategia = (prompt if isinstance(prompt, dict) else prompts_llm.leer(prompt))["estrategia"]
+            return getattr(type(obtener_estrategia(estrategia)), "REQUIERE_EMBEDDINGS", False)
+        except (LookupError, ValueError, KeyError, TypeError):
+            return False
+
     def __init__(
         self,
         model: str,
@@ -146,6 +158,7 @@ class LLMTopicModel(BaseTopicModel):
             lote_descubrimiento=lote_descubrimiento,
             lote_asignacion=lote_asignacion,
             prompt_format=prompt_format,
+            **self.estrategia.describir(self),
         )
 
     def _config(self) -> dict[str, Any]:

@@ -8,6 +8,7 @@ lista cerrada de tópicos en lotes, con reintento y "Otros".
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -80,6 +81,31 @@ def clean_topics(topics: list, limit: int | None = None) -> list[dict[str, Any]]
     return final if limit is None else final[:limit]
 
 
+_NUMERO_INICIAL = re.compile(r"^\d+[.)]\s*")
+_CUENTA_FINAL = re.compile(r"\s*\(\d+(?: mensajes?)?\)$")
+
+
+def resolve_reference(text: Any, known: set[str]) -> str | None:
+    """La clave de `known` (nombres o títulos en `casefold`) a la que se refiere
+    `text`, o None si no se refiere a ninguna.
+
+    El LLM a veces devuelve el nombre tal como se le mostró en la lista: con el
+    número del principio (``3. Fútbol``), la cuenta del final (``Fútbol (40
+    mensajes)``) o la descripción (``Fútbol: partidos``). Si no hay coincidencia
+    exacta, se prueba sin eso.
+    """
+    base = " ".join(str(text or "").split()).casefold()
+    if base in known:
+        return base
+    sin_cuenta = _CUENTA_FINAL.sub("", base)
+    sin_numero = _NUMERO_INICIAL.sub("", sin_cuenta)
+    sin_descripcion = _CUENTA_FINAL.sub("", sin_numero.partition(":")[0].strip())
+    for variante in (sin_cuenta, sin_numero, sin_descripcion):
+        if variante in known:
+            return variante
+    return None
+
+
 def numbered_topics(topics: list[dict[str, Any]]) -> str:
     """Los tópicos numerados desde 1, como los ve el LLM al asignar."""
     return "\n".join(f"{i}. {t['name']}: {t['description']}" for i, t in enumerate(topics, start=1))
@@ -134,6 +160,41 @@ def copied_example(data: Any, examples: list[tuple[str, str]]) -> bool:
         ):
             return True
     return False
+
+
+def matrix_from_keys(modelo: LLMTopicModel, keys: list[str | None]) -> NDArray[np.floating]:
+    """Matriz one-hot a partir del tópico de cada texto, dado por la clave de su
+    nombre (en minúsculas); None, o una clave que ya no está, va a "Otros"."""
+    columns = {t["name"].casefold(): i for i, t in enumerate(modelo.topics_)}
+    other_column = len(modelo.topics_)
+    p_zd = np.zeros((len(keys), other_column + 1))
+    for i, key in enumerate(keys):
+        p_zd[i, columns.get(key, other_column) if key is not None else other_column] = 1.0
+    return p_zd
+
+
+def keys_from_matrix(modelo: LLMTopicModel, p_zd: NDArray[np.floating]) -> list[str | None]:
+    """La inversa de `matrix_from_keys`: la clave del tópico de cada fila, o
+    None si es "Otros"."""
+    keys = [t["name"].casefold() for t in modelo.topics_]
+    return [keys[c] if c < len(keys) else None for c in p_zd.argmax(axis=1)]
+
+
+def reuse_fit(modelo: LLMTopicModel, cache: tuple | None, textos: list[str]) -> NDArray[np.floating] | None:
+    """Si `textos` son los mismos del último `fit` (el `transform` que lo sigue
+    en un entrenamiento), la matriz de las asignaciones de ese fit; si no, None.
+    `cache` es ``(textos, claves)``, lo que guarda la estrategia al entrenar."""
+    if cache is None or cache[0] != tuple(textos):
+        return None
+    p_zd = matrix_from_keys(modelo, cache[1])
+    modelo._log.info(
+        "llm_transform_done",
+        total_docs=len(textos),
+        other=int(p_zd[:, -1].sum()),
+        reused_from_fit=True,
+        secs=modelo._log.segundos,
+    )
+    return p_zd
 
 
 def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -> NDArray[np.floating]:

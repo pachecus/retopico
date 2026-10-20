@@ -8,11 +8,21 @@ una (fases y variables) está en `lib/prompts_llm.ESTRATEGIAS`, y su lógica ac�
 
 from __future__ import annotations
 
+from .agrupar_y_nombrar import AgruparYNombrar
 from .base import Estrategia
+from .etiquetar_y_agrupar import EtiquetarYAgrupar
+from .lista_fija import ListaFija
 from .topicgpt import TopicGPT
+from .topicgpt_con_refinamiento import TopicGPTConRefinamiento
+from .una_pasada import UnaPasada
 
 ESTRATEGIAS: dict[str, type[Estrategia]] = {
     TopicGPT.nombre: TopicGPT,
+    UnaPasada.nombre: UnaPasada,
+    EtiquetarYAgrupar.nombre: EtiquetarYAgrupar,
+    ListaFija.nombre: ListaFija,
+    TopicGPTConRefinamiento.nombre: TopicGPTConRefinamiento,
+    AgruparYNombrar.nombre: AgruparYNombrar,
 }
 
 

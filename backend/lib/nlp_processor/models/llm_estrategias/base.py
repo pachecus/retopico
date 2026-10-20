@@ -20,9 +20,15 @@ if TYPE_CHECKING:
 
 
 class Estrategia(ABC):
-    """Una forma de descubrir tópicos y asignar mensajes con un LLM."""
+    """Una forma de descubrir tópicos y asignar mensajes con un LLM.
+
+    Si necesita los embeddings de los mensajes, declara
+    `REQUIERE_EMBEDDINGS = True`: `ejecutar_modelo` los calcula y los pasa como
+    `embeddings=` (una matriz, una fila por texto) a `fit` y `transform`.
+    """
 
     nombre: str
+    REQUIERE_EMBEDDINGS = False
 
     @abstractmethod
     def fit(self, modelo: LLMTopicModel, textos: list[str], **kwargs: Any) -> None:
@@ -35,3 +41,7 @@ class Estrategia(ABC):
     def transform(self, modelo: LLMTopicModel, textos: list[str], **kwargs: Any) -> NDArray[np.floating]:
         """Matriz one-hot ``(len(textos), len(modelo.topics_) + 1)``; la última
         columna es "Otros"."""
+
+    def describir(self, modelo: LLMTopicModel) -> dict[str, Any]:
+        """Lo que conviene dejar en el log al arrancar. Por defecto, nada."""
+        return {}
