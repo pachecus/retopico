@@ -28,8 +28,10 @@ fail() {
 }
 
 # Los ids de HuggingFace del bloque `modelo.params` del YAML que exporta la API:
-# `model` (solo en el modelo LLM) y `embeddings`, como texto o como mapa con
-# `modelo:`. Alcanza con awk porque las claves van siempre con la misma sangría.
+# `model` (solo en el modelo LLM, y no con `proveedor: gemini`, que no es de
+# HuggingFace) y `embeddings`, como texto o como mapa con `modelo:`. Alcanza con
+# awk porque las claves van siempre con la misma sangría. `model` se decide al
+# final porque `proveedor` puede venir antes o después.
 modelos_de() {
     awk '
         /^modelo:/ { m = 1; next }
@@ -39,11 +41,14 @@ modelos_de() {
         m && p && /^  [^ ]/ { p = 0 }
         !(m && p) { next }
         /^    [^ ]/ { e = 0 }
-        llm && index($0, "    model: ") == 1 { print substr($0, 12); hay = 1 }
+        llm && index($0, "    model: ") == 1 { modelo_llm = substr($0, 12); hay = 1 }
+        llm && index($0, "    proveedor: ") == 1 { v = tolower(substr($0, 16)); gsub(/[^a-z]/, "", v); gemini = (v == "gemini") }
         index($0, "    embeddings: ") == 1 { print substr($0, 17) }
         $0 == "    embeddings:" { e = 1 }
         e && index($0, "      modelo: ") == 1 { print substr($0, 15) }
-        END { if (llm && !hay) print "SIN-MODELO" }
+        END {
+            if (llm && !gemini) print (hay ? modelo_llm : "SIN-MODELO")
+        }
     ' "$1" | tr -d "'\"\r" | awk 'NF && $1 != "null" && $1 != "~" && $1 !~ /^[.\/~]/' | sort -u
 }
 
