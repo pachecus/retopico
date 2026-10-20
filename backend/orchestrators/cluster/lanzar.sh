@@ -56,7 +56,7 @@ fi
 # caché antes de lanzar, o el job espera en la cola para fallar al arrancar.
 if [[ ${MODELA} -eq 1 ]]; then
     bash "${SCRIPT_DIR}/preparar_modelos.sh" --verificar "${ID}" \
-        || fail "faltan esos modelos en ${PROYECTO}/hf_cache, y los nodos no tienen red. Para dejarlos: bash ${SCRIPT_DIR}/preparar_modelos.sh ${ID}"
+        || fail "faltan esos modelos en ${PROYECTO}/hf_cache, y los nodos no tienen red. Llevalos desde tu PC con scp: ver \"Los modelos de HuggingFace\" en ${SCRIPT_DIR}/README.md"
 fi
 
 MODELO_ENTRENADO=""
