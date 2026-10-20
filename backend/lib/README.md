@@ -10,7 +10,7 @@ orquestadores las importan en su propio proceso.
 | [`db_manager/`](db_manager/README.md) | El único acceso a la base: modelos, migraciones y todas las lecturas y escrituras. | La API, los dos orquestadores y `scrapers`. |
 | [`scrapers/`](scrapers/README.md) | Un scraper por red social, sobre una base común. | El orquestador de scraping. |
 | [`preprocessing/`](preprocessing/README.md) | Los pasos de limpieza de texto que se encadenan en un pipeline. | El orquestador de procesamiento y [`processing_standalone`](../orchestrators/processing_standalone/README.md). |
-| [`nlp_processor/`](nlp_processor/README.md) | Los modelos de tópicos (BTM, BERTopic, LDA, GSDMM, ETM) y el cálculo de embeddings. | El orquestador de procesamiento y [`modeling_standalone`](../orchestrators/modeling_standalone/README.md). |
+| [`nlp_processor/`](nlp_processor/README.md) | Los modelos de tópicos (BTM, BDP, BERTopic, LDA, GSDMM, ETM) y el cálculo de embeddings. | El orquestador de procesamiento y [`modeling_standalone`](../orchestrators/modeling_standalone/README.md). |
 | [`evaluation/`](evaluation/README.md) | Las métricas de calidad sobre los tópicos de un run. | El orquestador de procesamiento. |
 | [`joblog/`](joblog/README.md) | El log de cada corrida, en JSON Lines, y el progreso que se calcula de él. | Los orquestadores, los ejecutores del cluster y la API, que lo sirve al frontend. |
 | [`resultado_modelo/`](resultado_modelo/README.md) | El formato en archivos del resultado de un modelo corrido en el cluster. | `modeling_standalone`, que lo escribe, y la API, que lo lee. |
