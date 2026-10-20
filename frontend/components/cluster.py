@@ -142,15 +142,15 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
     preparar_modelos = []
     if es_modelo:
         preparar_modelos.append(Paso(
-            "Dejá los modelos de HuggingFace en el cluster", EN_CLUSTER,
-            f"bash {PREPARAR_MODELOS} {id_r}",
+            "Revisá los modelos de HuggingFace del cluster", EN_CLUSTER,
+            f"bash {PREPARAR_MODELOS} --verificar {id_r}",
             nota=(
-                "Los nodos del cluster no tienen internet: revisa que los modelos que usa "
-                "la tarea (el LLM, el de embeddings) estén en el caché y baja los que "
-                "falten. Si ya están, o la tarea no usa ninguno, no hace nada. Los que "
-                "piden aceptar una licencia (Gemma, Llama) necesitan antes "
-                "`export HF_TOKEN=<tu token>`. Si el cluster no puede bajar alguno, el "
-                "mismo comando te da los pasos para llevarlo desde tu PC."
+                "Los nodos del cluster no tienen internet: los modelos que usa la tarea "
+                "(el LLM, el de embeddings) tienen que estar en el caché antes de lanzar. "
+                "Este comando solo revisa: cada uno que falte aparece como `falta <modelo>`, "
+                "y sin salida están todos (o la tarea no usa ninguno). Los que falten se "
+                "llevan desde tu PC con `scp`: el cluster no los baja. Los pasos están en "
+                "\"Los modelos de HuggingFace\", en el README del cluster."
             ),
         ))
 

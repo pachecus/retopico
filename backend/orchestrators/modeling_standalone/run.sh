@@ -123,7 +123,7 @@ run_setup() {
         -r "${SCRIPT_DIR}/requirements.txt"
 
     log "comprobando que todo importa"
-    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
+    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, gensim, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
     log "setup terminado. Recordá usar la misma SINGULARITY_IMAGE en las corridas."
 }
 

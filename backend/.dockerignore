@@ -19,3 +19,6 @@
 # Datos locales de varios GB.
 **/dumps/
 **/exports/
+
+# Vectores pre-entrenados del ETM (más de 1 GB): llegan por el bind-mount de lib/.
+**/vectores/

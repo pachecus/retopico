@@ -32,7 +32,7 @@ export SINGULARITY_IMAGE="${PROYECTO}/python311.sif"
 INFERENCIA=()
 if [[ -n "${MODELO_ENTRENADO}" ]]; then
     if [[ "${MODELO_ENTRENADO}" == *.zip ]]; then
-        # Una carpeta de BERTopic subida desde una PC llega comprimida.
+        # Una carpeta (BERTopic, ETM) subida desde una PC llega comprimida.
         rm -rf "${MODELO_ENTRENADO%.zip}"
         singularity exec "${SINGULARITY_IMAGE}" python3 -m zipfile \
             -e "${MODELO_ENTRENADO}" "$(dirname "${MODELO_ENTRENADO}")"

@@ -1,5 +1,7 @@
 # Pasar el corpus a otra base
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El corpus lo recolecta una sola máquina; lo analiza el equipo entero. Cada
 persona corre sus `run` de preprocesamiento y modelado sobre su propia base, así
 que lo que hay que repartir son **los mensajes, no las conclusiones**.
@@ -22,16 +24,19 @@ python -m lib.db_manager.corpus_io verificar
 | `forum` | `preprocessing`, `preprocessing_pipeline` |
 | `thread` | `model`, `model_instance` |
 | `messages` | `evaluation` |
-| `snapshot` | |
+| `snapshot` | y el resto de las tablas de análisis |
 
 Esa división no es arbitraria: es **quién escribe cada tabla**. El corpus lo
 escribe una sola máquina, la que scrapea. El análisis lo escribe cada uno en su
 base. De ahí sale todo lo demás.
 
+`schedule` tampoco viaja, aunque no sea de análisis: los horarios de scraping
+son de la máquina que recolecta.
+
 ## Del lado de quien recolecta
 
 1. **Creá el snapshot** del corte que querés repartir. Desde el frontend, en la
-   pestaña Snapshots. Tarda unos segundos porque cuenta el corpus entero.
+   pestaña Snapshots.
 2. **Exportá** con ese número de snapshot. El `.zip` cae en
    `backend/lib/db_manager/exports/`, que git ignora. Con `--salida` elegís otra
    ruta.
@@ -39,9 +44,19 @@ base. De ahí sale todo lo demás.
    va por el sistema — más abajo está el por qué.
 
 Si es la segunda vez o más, agregá `--desde <snapshot anterior>` y el archivo
-lleva sólo los mensajes nuevos. Sobre el corpus de 2019 —1,2 millones de
-mensajes— un export completo pesa unos 125 MB; un incremental pesa lo que haya
-crecido.
+lleva sólo los mensajes nuevos.
+
+Los exports hechos hasta octubre de 2026, uno por año del corpus:
+
+| Snapshot | Modo | Mensajes en el archivo | Acumulado | Tamaño |
+|---|---|---|---|---|
+| 2019 | completo | 1.223.575 | 1.223.575 | 125 MB |
+| 2020 | incremental | 1.629.717 | 2.853.292 | 162 MB |
+| 2021 | incremental | 2.077.367 | 4.930.659 | 191 MB |
+| 2022 | incremental | 1.960.263 | 6.890.922 | 180 MB |
+| 2023 | incremental | 3.120.871 | 10.011.793 | 214 MB |
+| 2024 | incremental | 2.933.812 | 12.945.605 | 232 MB |
+| 2025 | incremental | 1.967.547 | 14.913.152 | 191 MB |
 
 ## Del lado de quien analiza
 
@@ -51,8 +66,7 @@ crecido.
    con el que generó el archivo, el import se niega de entrada — no entra a
    medias y después no se nota.
 3. **Importá**: `python -m lib.db_manager.corpus_io importar <archivo>.zip`.
-   Va tabla por tabla y avisa cuántas filas escribió en cada una; con el corpus
-   de 2019 tarda unos minutos, la mayor parte en `messages`.
+   Va tabla por tabla y avisa cuántas filas escribió en cada una.
 4. **Al terminar corre `verificar` solo**, y te muestra cada snapshot con su
    conteo esperado y el presente. Si dice `ok`, tu copia tiene exactamente lo
    mismo que el origen para ese corte.
@@ -68,8 +82,8 @@ Si te pasan más de un archivo (uno completo y después incrementales), importal
 en tu base, y si no lo está el import se niega en vez de dejarte un hueco.
 
 Podés correr `verificar` en cualquier momento, no sólo después de importar — es
-de sólo lectura y no tarda nada, así que sirve para chequear el estado de tu base
-antes de arrancar un `run`.
+de sólo lectura, así que sirve para chequear el estado de tu base antes de
+arrancar un `run`.
 
 ## Por qué un import es inofensivo
 
@@ -129,14 +143,14 @@ congelar. Contar las filas por debajo del corte y comparar es exacto. Eso es
 ## Por qué no hay un botón en el frontend
 
 Porque no es un problema de interfaz, es un **trabajo asincrónico**. Las dos
-operaciones tardan varios minutos y mueven más de 100 MB, y el request/response
+operaciones son largas y mueven más de 100 MB, y el request/response
 de HTTP es la forma equivocada para eso. Concretamente: la API no tiene volumen
 de escritura donde dejar el zip, el timeout del frontend es de 180 segundos, y
 bajar 125 MB por Streamlit los materializa dos veces en memoria. El archivo
 además crece con cada año del corpus.
 
 Un `.zip` se comparte por los medios que ya se usan para compartir archivos, y un
-batch de varios minutos vive bien en una terminal.
+batch largo vive bien en una terminal.
 
 Lo que **sí** tiene sentido llevar al frontend es `verificar`: "¿mi copia está
 completa?" es una consulta, no una transferencia. Si algún día se quiere la

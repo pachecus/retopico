@@ -36,8 +36,8 @@ TAMAÑO_LOTE = 1000
 # Se crea en runtime igual que LOGS_DIR en lib/joblog: el volumen Docker
 # se monta encima de la imagen y se llevaría puesto cualquier mkdir del build.
 # Convención de nombre: modelo_{id_mi} más la extensión de la clase (`.pkl`, o
-# un directorio para BERTopic) — uno por instancia; el run de entrenamiento pisa
-# el anterior de la misma instancia. Los embeddings van en
+# un directorio para BERTopic y el ETM) — uno por instancia; el run de
+# entrenamiento pisa el anterior de la misma instancia. Los embeddings van en
 # `embeddings/run_{id_r}/`, uno por run.
 MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/app/modelos"))
 
@@ -110,8 +110,8 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
     """
     mi = run.model_instance_1
     name_mdl = mi.model_1.name_mdl
-    hiperparams, config = separar_config(mi.params_mi)
     clase = obtener_clase(name_mdl)
+    hiperparams, config = separar_config(mi.params_mi)
     ruta = ruta_artefacto(MODELOS_DIR, run.id_mi, clase)
 
     entrenamiento = mi.training_run_1
@@ -130,14 +130,16 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
         log.warning("modelo_sin_corpus",
                     detalle="No hay textos limpios para este run/pipeline/scope.")
         return
+    ids      = [r.id_m for r in rows]
+    ids_hilo = [r.id_t for r in rows]
+    texts    = [r.clean_message_mv for r in rows]
 
-    ids   = [r.id_m for r in rows]
-    texts = [r.clean_message_mv for r in rows]
-    log.info("corpus_cargado", documentos=len(texts), nombre_mdl=name_mdl)
+    log.info("corpus_cargado", documentos=len(texts), unidad=config.unidad, nombre_mdl=name_mdl)
 
     # ── Entrenar / cargar e inferir ──────────────────────────────────────────
     resultado = ejecutar_modelo(
         clase, hiperparams, texts, ids,
+        ids_hilo=ids_hilo,
         entrenar=run.is_training_r, ruta_artefacto=ruta, config=config,
         directorio_embeddings=MODELOS_DIR / "embeddings" / f"run_{run.id_r}", log=log,
     )

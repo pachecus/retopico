@@ -1,14 +1,16 @@
 # orchestrators/modeling_standalone
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Ejecutor de modelos de tópicos para el cluster, donde no hay base, API ni
 frontend. Es un job de una sola pasada: lee un CSV de textos ya preprocesados y un
 YAML con el modelo, corre el modelo y deja una **carpeta de resultado** que después
 se importa en la base.
 
-Es el hermano de `processing_standalone` (misma disciplina: CSV y YAML, `JobLog`,
+Es el hermano de [`processing_standalone`](../processing_standalone/README.md) (misma disciplina: CSV y YAML, `JobLog`,
 exit codes, validación al arrancar, Singularity) y el análogo sin base de
-`_ejecutar_modelo` en `orchestrators/processing`. Los dos llaman a la misma función,
-`ejecutar_modelo` de `lib/nlp_processor`, así que **un modelo da lo mismo por
+`_ejecutar_modelo` en [`orchestrators/processing`](../processing/README.md). Los dos llaman a la misma función,
+`ejecutar_modelo` de [`lib/nlp_processor`](../../lib/nlp_processor/README.md), así que **un modelo da lo mismo por
 cualquiera de los dos caminos**: el orquestador local para pruebas chicas, el
 cluster para lo pesado.
 
@@ -32,15 +34,20 @@ correr este ejecutor a mano.
 
 ## Entrada
 
-**CSV**: `id_m` más una columna de texto, por defecto `mensaje_procesado` (la que
-agrega `processing_standalone`); se cambia con `--columna-texto`. El resto de las
-columnas se ignora.
+**CSV**: `id_m` (más `id_t` cuando el modelo opera con `unidad: hilo`, como LDA por
+defecto) y una columna de texto, por defecto `mensaje_procesado` (la que agrega
+`processing_standalone` o exporta `/runs/{id_r}/exportar/textos`); se cambia con
+`--columna-texto`. El resto de las columnas se ignora.
 
+- Con `unidad: mensaje`: cada fila no vacía es un documento identificado por `id_m`.
+- Con `unidad: hilo`: `ejecutar_modelo` agrupa internamente las filas no vacías por
+  `id_t` (ordenadas por `id_m` ascendente y concatenadas con un espacio) y luego
+  expande las asignaciones de cada hilo a sus mensajes (`id_m`).
 - Las filas con texto vacío se omiten y se cuentan (`omitidos_vacios`): un mensaje
   que no sobrevivió al preprocesamiento no aporta nada, igual que en
   `crud.mensajes_limpios_para_run`.
-- Las filas malformadas (más campos que el encabezado, `id_m` que no es un entero)
-  se omiten, se cuentan y quedan en el log.
+- Las filas malformadas (más campos que el encabezado, `id_m` o `id_t` que no es un
+  entero) se omiten, se cuentan y quedan en el log.
 - Un `id_m` repetido es un error (código 2): los embeddings se alinean por id.
 - Se lee entero en memoria: el modelo necesita el corpus completo.
 
@@ -71,8 +78,8 @@ después de horas de embeddings.
 <--salida>/
     manifest.json     se escribe último: qué se corrió, sobre qué, host, versiones, tiempos
     topics.json       tópicos con índice, nombre, palabras con peso y marca de outlier
-    assignments.csv   id,topic_idx,score — un mensaje por fila
-    modelo.pkl        el modelo entrenado (BTM); BERTopic deja un directorio modelo/
+    assignments.csv   id_m,topic_idx,score — un mensaje por fila
+    modelo.pkl        el modelo entrenado (BTM, BDP, LDA, GSDMM, LLM); BERTopic y el ETM dejan un directorio modelo/
     embeddings/       si el modelo los usa y no se pasó --embeddings
 ```
 
@@ -80,10 +87,6 @@ El formato lo definen `escribir_salida` y `leer_salida`
 ([`lib/resultado_modelo/__init__.py`](../../lib/resultado_modelo/__init__.py)): el importador
 lee con la misma función con la que se escribe. **Una carpeta sin `manifest.json`
 es una corrida que no terminó** y no se importa.
-
-**No se calcula `thread_dt`**: acá no está la relación mensaje-hilo. Si la
-instancia tiene `derivar_hilos`, el importador lo calcula a partir de
-`assignments.csv`.
 
 Una carpeta con un resultado completo no se pisa (código 1) salvo con
 `--sobrescribir`. En ese caso el manifiesto viejo se borra al empezar, para que si
@@ -129,7 +132,9 @@ cd ~/proyect/uy-social-topic-modeling/backend/orchestrators/modeling_standalone
 SINGULARITY_IMAGE=~/proyect/python311.sif WHEELHOUSE=~/proyect/wheels/repaired bash run.sh --setup
 ```
 
-Termina importando todo; si algo falla, el mensaje de `pip` dice qué.
+Termina importando todo; si algo falla, el mensaje de `pip` dice qué. Un venv armado
+antes de que el ETM tuviera skip-gram no tiene gensim: volver a correr `--setup`, que
+instala lo que falte sin rehacer lo demás.
 
 **3. Bajar el modelo de embeddings una vez**, para que las corridas no dependan de
 la red y no lo bajen todas a la vez:
@@ -227,4 +232,4 @@ código 143.
 
 `main.py` (entrypoint), `config.py` (el YAML) y `csv_io.py` (el CSV). No es un
 paquete: `run.sh` invoca `main.py` como script y los otros dos se importan por
-nombre. Las pruebas están en `backend/tests/orchestrators/test_modeling_standalone.py`.
+nombre.

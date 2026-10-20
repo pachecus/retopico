@@ -56,7 +56,7 @@ fi
 # caché antes de lanzar, o el job espera en la cola para fallar al arrancar.
 if [[ ${MODELA} -eq 1 ]]; then
     bash "${SCRIPT_DIR}/preparar_modelos.sh" --verificar "${ID}" \
-        || fail "faltan esos modelos en ${PROYECTO}/hf_cache, y los nodos no tienen red. Para dejarlos: bash ${SCRIPT_DIR}/preparar_modelos.sh ${ID}"
+        || fail "faltan esos modelos en ${PROYECTO}/hf_cache, y los nodos no tienen red. Llevalos desde tu PC con scp: ver \"Los modelos de HuggingFace\" en ${SCRIPT_DIR}/README.md"
 fi
 
 MODELO_ENTRENADO=""
@@ -79,9 +79,9 @@ if [[ ${MODELA} -eq 1 && "$(de_modelo entrenar)" == "false" ]]; then
     done
     if [[ -z "${MODELO_ENTRENADO}" ]]; then
         if [[ "$(de_modelo entrenamiento_en_cluster)" == "true" ]]; then
-            fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO}, pero no está en ${PROYECTO}/output/run_${ENTRENO}_modelo/ (¿se borró?). Si lo trajiste a tu PC, subilo a ${PROYECTO}/input/ como modelo_${ID_MI}.pkl (o modelo_${ID_MI}.zip si es BERTopic)."
+            fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO}, pero no está en ${PROYECTO}/output/run_${ENTRENO}_modelo/ (¿se borró?). Si lo trajiste a tu PC, subilo a ${PROYECTO}/input/ como modelo_${ID_MI}.pkl (o modelo_${ID_MI}.zip si es una carpeta: BERTopic, ETM)."
         fi
-        fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO} en una PC, y no está en ${PROYECTO}/input/: subilo con el comando que da el frontend (modelo_${ID_MI}.pkl, o modelo_${ID_MI}.zip si es BERTopic)."
+        fail "la corrida es de inferencia con el modelo que entrenó la corrida ${ENTRENO} en una PC, y no está en ${PROYECTO}/input/: subilo con el comando que da el frontend (modelo_${ID_MI}.pkl, o modelo_${ID_MI}.zip si es una carpeta: BERTopic, ETM)."
     fi
 fi
 

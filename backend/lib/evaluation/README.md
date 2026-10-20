@@ -1,5 +1,7 @@
 # evaluation
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Evaluación de los tópicos que genera un run de modelo. Librería pura: **no toca
 la base**. El orquestador de procesamiento arma la entrada con `crud`, llama al
 gestor y guarda lo que devuelve en `evaluation.results_ev`.
@@ -33,8 +35,8 @@ absoluto de "bueno"; sirven para comparar runs sobre el mismo corpus.
 **Minúsculas.** Los textos y las palabras de los tópicos se comparan en
 minúsculas (`tokenize` y `Topic.top_words`, en `input.py`). El pipeline de
 embeddings conserva las mayúsculas y BERTopic guarda sus palabras clave en
-minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes del run 47
-cuando aparece en 72, y la coherencia y la cobertura de BERTopic daban más
+minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes de un run de
+BERTopic cuando aparece en 72 (medido en octubre de 2026), y la coherencia y la cobertura de BERTopic daban más
 bajas de lo que son.
 
 **El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
@@ -59,7 +61,7 @@ de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versió
 2 es la de las minúsculas y el grupo sin tópico fuera del global.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
-Dockerfile de `orchestrators/processing`.
+Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
 
 ## Agregar un método
 
@@ -109,9 +111,10 @@ partir de su fila de `dynamic_topics`:
 usan estas dos y no `words` directo, para comparar siempre en minúsculas.
 
 **Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
-en BTM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las palabras
-guardadas (las top 10), no la distribución entera. Un método que los use tiene
-que normalizar dentro de cada tópico y no comparar el valor crudo entre modelos.
+en BTM y en el ETM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las
+palabras guardadas (las top 10), no la distribución entera. Un método que los use
+tiene que normalizar dentro de cada tópico y no comparar el valor crudo entre
+modelos.
 
 Los tópicos guardados antes de que existiera `keywords_dt` la tienen en NULL:
 sus palabras siguen saliendo de `name_dt` (concatenadas con `", "` y cortadas a
@@ -141,15 +144,17 @@ Qué lleva la ficha (las claves son los nombres de las columnas de origen):
 |---|---|
 | `author` | El autor del run; si no tiene, el `USUARIO` del `.env` de quien exporta. |
 | `run`, `snapshot`, `pipeline` | Los datos del run, su corte del corpus y los pasos de preprocesamiento en orden, con sus parámetros. |
+| `sources` | Las fuentes del run si filtra por foro (`params_r.foros`): por cada red, `name_sm`, los nombres de los foros que entraron (`forums`) y cuántos tiene (`total`). `null` si entraron todos. |
 | `model`, `model_instance` | El modelo y la instancia, con sus parámetros. |
-| `training_run` | Si el run es de inferencia: `run`, `snapshot` y `pipeline` del que entrenó la instancia. |
+| `training_run` | Si el run es de inferencia: `run`, `sources`, `snapshot` y `pipeline` del que entrenó la instancia. |
 | `topics` | Los tópicos del run, con su `id_dt` de origen. |
 | `evaluations` | `name_em` y `results_ev` de las terminadas, sin tocar. |
 | `skipped_evaluations` | Las que no entraron por no estar terminadas. |
 
 Los tópicos viajan porque los resultados los nombran por `id_dt`, y esos ids
 sólo existen en la base de origen: quien lee la ficha los resuelve contra su
-propia lista `topics`.
+propia lista `topics`. Por lo mismo `sources` lleva nombres: los `id_f` de
+`params_r.foros` tampoco son los de quien importa.
 
 Lo importado se guarda en `imported_run`, que no tiene claves foráneas: no hace
 falta tener el pipeline, la instancia ni los mensajes del original. Al importar:
