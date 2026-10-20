@@ -4,9 +4,11 @@ Forma del resultado de un modelo de tópicos
 Propósito:
 ----------
 `BaseTopicModel.transform()` devuelve `Any` a propósito: cada algoritmo entrega
-lo que le es natural. Los que trabajan con distribuciones (BTM, LDA, ETM)
+lo que le es natural. Los que trabajan con distribuciones (BTM, LDA)
 devuelven una matriz `(n_docs, n_topics)`; los que asignan un tópico por
-documento (BERTopic, GSDMM) devuelven una etiqueta con algún score.
+documento (BERTopic, GSDMM) devuelven una etiqueta con algún score. El ETM
+también trabaja con distribuciones, pero devuelve `Asignaciones` porque manda al
+-1 los documentos sin palabras de su vocabulario.
 
 Quien consume el resultado (el orquestador, el ejecutor del cluster) necesita
 una sola forma para guardarlo. `normalizar_asignaciones` acepta las dos y
@@ -17,9 +19,9 @@ Agregar un modelo nuevo no exige tocar nada de esto: alcanza con que su
 
 Nota sobre el score:
 --------------------
-Su significado depende del modelo. En BTM es la probabilidad P(z|d) del tópico
-asignado; en GSDMM, la p(z|d) de su condicional, renormalizada sobre los clusters
-con documentos; en BERTopic es la fuerza de pertenencia al grupo. Se guarda tal cual en
+Su significado depende del modelo. En BTM y en el ETM es la probabilidad P(z|d)
+del tópico asignado; en GSDMM, la p(z|d) de su condicional, renormalizada sobre
+los clusters con documentos; en BERTopic es la fuerza de pertenencia al grupo. Se guarda tal cual en
 `message_dt.probability_mdt`, así que no se pueden comparar entre modelos.
 """
 

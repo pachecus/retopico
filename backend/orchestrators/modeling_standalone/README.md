@@ -79,7 +79,7 @@ después de horas de embeddings.
     manifest.json     se escribe último: qué se corrió, sobre qué, host, versiones, tiempos
     topics.json       tópicos con índice, nombre, palabras con peso y marca de outlier
     assignments.csv   id_m,topic_idx,score — un mensaje por fila
-    modelo.pkl        el modelo entrenado (BTM, LDA, GSDMM); BERTopic deja un directorio modelo/
+    modelo.pkl        el modelo entrenado (BTM, LDA, GSDMM); BERTopic y el ETM dejan un directorio modelo/
     embeddings/       si el modelo los usa y no se pasó --embeddings
 ```
 
@@ -132,7 +132,9 @@ cd ~/proyect/uy-social-topic-modeling/backend/orchestrators/modeling_standalone
 SINGULARITY_IMAGE=~/proyect/python311.sif WHEELHOUSE=~/proyect/wheels/repaired bash run.sh --setup
 ```
 
-Termina importando todo; si algo falla, el mensaje de `pip` dice qué.
+Termina importando todo; si algo falla, el mensaje de `pip` dice qué. Un venv armado
+antes de que el ETM tuviera skip-gram no tiene gensim: volver a correr `--setup`, que
+instala lo que falte sin rehacer lo demás.
 
 **3. Bajar el modelo de embeddings una vez**, para que las corridas no dependan de
 la red y no lo bajen todas a la vez:

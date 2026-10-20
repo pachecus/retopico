@@ -201,8 +201,8 @@ MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
 
 def _modelo_en_pc(id_mi: int) -> Optional[Path]:
     """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
-    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
-    dependencias de los modelos para preguntarle la extensión a la clase."""
+    carpeta en BERTopic y el ETM. Se prueban las dos porque esta imagen no tiene
+    las dependencias de los modelos para preguntarle la extensión a la clase."""
     for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
         if ruta.exists():
             return ruta
@@ -463,7 +463,7 @@ def listar_model_instances(db: Session = Depends(get_db)):
 @app.get("/model-instances/{id_mi}/modelo-entrenado")
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
     """El modelo entrenado de la instancia, para inferir con él en el cluster. La
-    carpeta de BERTopic va comprimida."""
+    carpeta (BERTopic, ETM) va comprimida."""
     if db.get(ModelInstance, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)

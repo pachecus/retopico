@@ -10,6 +10,7 @@ from .bertopic_model import BERTopicModel
 from .btm import BTMModel
 from .lda import LDAModel
 from .gsdmm import GSDMMModel
+from .etm import ETMModel
 
 
 class ModeloNoRegistrado(Exception):
@@ -24,6 +25,7 @@ MODELOS: dict[str, type[BaseTopicModel]] = {
     "bertopic": BERTopicModel,
     "lda": LDAModel,
     "gsdmm": GSDMMModel,
+    "etm": ETMModel,
 }
 
 

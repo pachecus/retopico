@@ -125,8 +125,8 @@ Qué se guarda:
   su peso, el índice del tópico dentro del modelo y una marca de outlier. Es
   upsert por `(id_r, topic_idx_dt)`, así que reintentar no duplica.
 - **`message_dt`**: el tópico asignado a cada mensaje y su score (`probability_mdt`).
-  El score es el que da el modelo: en BTM, LDA y GSDMM es P(z|d); otros modelos
-  usan otra medida, así que no son comparables entre modelos. Cuando
+  El score es el que da el modelo: en BTM, LDA, GSDMM y el ETM es P(z|d); otros
+  modelos usan otra medida, así que no son comparables entre modelos. Cuando
   `unidad == "hilo"`, cada mensaje recibe el tópico y el score asignado a su hilo.
 - **`thread_dt`**: el promedio de los scores de los mensajes del hilo asignados a
   cada tópico (cuando `unidad == "hilo"`, como todos los mensajes del hilo tienen
@@ -157,10 +157,11 @@ el reset diario, porque no es recurrente.
 
 ## A tener en cuenta
 
-- **La imagen es pesada.** Las dependencias de `nlp_processor` (torch,
-  sentence-transformers, bertopic) son parte de por qué este orquestador tiene
-  imagen propia. `torch` se instala desde el índice de PyTorch para CPU: sin GPU,
-  la variante de PyPI suma varios GB de CUDA que no se usan.
+- **La imagen es pesada.** Las dependencias de `nlp_processor` (torch, que
+  usan BERTopic y el ETM, sentence-transformers, bertopic) son parte de por qué
+  este orquestador tiene imagen propia. `torch` se instala desde el índice de
+  PyTorch para CPU: sin GPU, la variante de PyPI suma varios GB de CUDA que no se
+  usan.
 - **Los modelos entrenados y los embeddings quedan en `modelos/`** (dentro de esta
   carpeta, por el bind-mount; ignorada por git). Los embeddings pesan: ~1,5 GB por
   millón de mensajes con un modelo de 384 dimensiones, uno por corrida.

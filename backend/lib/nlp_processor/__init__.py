@@ -2,7 +2,7 @@
 nlp_processor — Librería de Procesamiento de Lenguaje Natural y Modelado de Tópicos
 ===================================================================================
 Librería matemática pura encargada de modelos de tópicos
-(BTM, BERTopic, LDA, etc.) bajo la interfaz BaseTopicModel.
+(BTM, BERTopic, ETM, etc.) bajo la interfaz BaseTopicModel.
 
 Diseño y desacoplamiento:
 -------------------------
@@ -28,6 +28,7 @@ from .models import (
     BaseTopicModel,
     BERTopicModel,
     BTMModel,
+    ETMModel,
     GSDMMModel,
     LDAModel,
     ModeloNoRegistrado,
@@ -37,7 +38,7 @@ from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
     "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
-    "ConfigEmbeddings", "Embeddings",
+    "ConfigEmbeddings", "ETMModel", "Embeddings",
     "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
     "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",

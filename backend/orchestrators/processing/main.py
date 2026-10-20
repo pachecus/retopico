@@ -36,8 +36,8 @@ TAMAÑO_LOTE = 1000
 # Se crea en runtime igual que LOGS_DIR en lib/joblog: el volumen Docker
 # se monta encima de la imagen y se llevaría puesto cualquier mkdir del build.
 # Convención de nombre: modelo_{id_mi} más la extensión de la clase (`.pkl`, o
-# un directorio para BERTopic) — uno por instancia; el run de entrenamiento pisa
-# el anterior de la misma instancia. Los embeddings van en
+# un directorio para BERTopic y el ETM) — uno por instancia; el run de
+# entrenamiento pisa el anterior de la misma instancia. Los embeddings van en
 # `embeddings/run_{id_r}/`, uno por run.
 MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/app/modelos"))
 

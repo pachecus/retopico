@@ -81,8 +81,9 @@ eventos. Si un modelo suma un evento nuevo, alcanza con agregarlo a las tablas
 de `progress.py`.
 
 Sólo estima el tiempo restante de las fases que loguean «hecho de total», como
-el preprocesamiento. Las que son una caja negra, como el muestreo de Gibbs de
-BTM, muestran la fase y cuánto lleva, sin inventar un restante.
+el preprocesamiento o las épocas del ETM. Las que son una caja negra, como el
+muestreo de Gibbs de BTM, muestran la fase y cuánto lleva, sin inventar un
+restante.
 
 ## El reporte de salud
 

@@ -14,11 +14,13 @@ Modelos disponibles:
 - `BERTopicModel`: BERTopic, con embeddings precalculados.
 - `LDAModel`: Latent Dirichlet Allocation.
 - `GSDMMModel`: GSDMM, un tópico por documento.
+- `ETMModel`: Embedded Topic Model.
 """
 
 from .base import BaseTopicModel
 from .bertopic_model import BERTopicModel
 from .btm import BTMModel
+from .etm import ETMModel
 from .gsdmm import GSDMMModel
 from .lda import LDAModel
 from .registro import MODELOS, ModeloNoRegistrado, obtener_clase
@@ -27,6 +29,7 @@ __all__ = [
     "BaseTopicModel",
     "BERTopicModel",
     "BTMModel",
+    "ETMModel",
     "GSDMMModel",
     "LDAModel",
     "MODELOS",

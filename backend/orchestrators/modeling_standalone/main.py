@@ -41,7 +41,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 # resultado y para cargar el modelo después en un entorno igual.
 PAQUETES = (
     "numpy", "bitermplus", "bertopic", "sentence-transformers", "transformers",
-    "torch", "umap-learn", "hdbscan", "scikit-learn",
+    "torch", "umap-learn", "hdbscan", "scikit-learn", "gensim",
 )
 
 
