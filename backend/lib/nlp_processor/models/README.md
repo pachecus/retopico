@@ -106,6 +106,13 @@ Tres cosas se eligen por separado, porque son lo que se experimenta:
   qué pedidos se hacen y en qué orden.
 - **De a cuánto**: `lote_descubrimiento`, `lote_asignacion` y `sample_size`.
 
+Hay seis estrategias: `topicgpt` (abajo), `topicgpt_con_refinamiento`,
+`una_pasada`, `etiquetar_y_agrupar`, `lista_fija` y `agrupar_y_nombrar` (esta
+agrupa con embeddings y necesita `embeddings` en la instancia). Qué hace cada
+una, sus fases y sus variables están en
+[`lib/prompts_llm`](../../prompts_llm/README.md), y la explicación también se ve
+en la página Prompts.
+
 ### La estrategia `topicgpt`
 
 Adaptada de *TopicGPT* (Pham et al., NAACL 2024):
