@@ -9,6 +9,10 @@ de a cuánto, `lote_descubrimiento`, `lote_asignacion` y `sample_size`. Esta
 clase valida los parámetros, guarda y carga, y le presta a la estrategia las
 herramientas comunes.
 
+Quién responde lo define `proveedor`: un modelo local de HuggingFace (`llm_hf.py`)
+o Gemini por su API (`llm_gemini.py`). Los dos reciben la misma consigna y los
+mismos ejemplos, así que un mismo prompt sirve para comparar los dos.
+
 Diferencias con BTM:
 - La asignación es dura: la matriz de `transform` es one-hot.
 - Siempre hay un tópico más, "Otros", en la última columna.
@@ -36,6 +40,7 @@ from lib import prompts_llm
 from .base import BaseTopicModel, sin_log
 from .llm_estrategias import obtener as obtener_estrategia
 from .llm_estrategias.comun import OTHER_TOPIC_NAME, merge_objects
+from .llm_gemini import GeminiGenerator
 from .llm_hf import PROMPT_FORMATS, HFGenerator
 
 if TYPE_CHECKING:
@@ -48,6 +53,9 @@ if TYPE_CHECKING:
 # respuesta, se la tome como eco del prompt. Más corto daría falsos positivos
 # con nombres de tópicos o mensajes breves.
 _MIN_ECHO_CHARS = 40
+
+# Quién responde: un modelo local de HuggingFace o Gemini por su API.
+PROVEEDORES = ("huggingface", "gemini")
 
 
 class LLMTopicModel(BaseTopicModel):
@@ -81,13 +89,16 @@ class LLMTopicModel(BaseTopicModel):
         temperature: float = 0.0,
         seed: int | None = 42,
         prompt_format: str = "auto",
+        proveedor: str = "huggingface",
+        pausa_segundos: float | None = None,
         log: JobLog | None = None,
         carga: ConfigCarga | None = None,
     ) -> None:
         """No carga el LLM todavía.
 
         Args:
-            model: Id del modelo en HuggingFace Hub.
+            model: Id del modelo: en HuggingFace Hub, o de Gemini (ej.
+                ``gemini-flash-lite-latest``) con ``proveedor="gemini"``.
             prompt: Id de un prompt del catálogo, o el prompt completo (lo que
                 manda la exportación al cluster, que no tiene el catálogo). El
                 texto queda guardado en el ``.pkl``.
@@ -98,9 +109,13 @@ class LLMTopicModel(BaseTopicModel):
                 a uno; 0 = todos en un solo pedido.
             max_chars_per_message: Recorte de cada mensaje dentro del prompt.
             prompt_format: ``"auto"``, ``"chat"`` o ``"completion"`` (ver
-                `llm_hf.py`).
+                `llm_hf.py`). Sólo con HuggingFace.
+            proveedor: ``"huggingface"`` (un modelo local) o ``"gemini"`` (la
+                API de Google; ver `llm_gemini.py`).
+            pausa_segundos: Pausa entre pedidos a Gemini, para no pasar la cuota
+                por minuto. ``None`` usa la del nivel gratuito. Sólo con Gemini.
             carga: Dónde y cómo cargar el LLM. Es de la máquina, no del
-                modelo: no se guarda en el ``.pkl``.
+                modelo: no se guarda en el ``.pkl``. Sólo con HuggingFace.
 
         Raises:
             ValueError: Parámetro inválido, incluido un prompt que no cumple el
@@ -108,7 +123,7 @@ class LLMTopicModel(BaseTopicModel):
             LookupError: El id de prompt no está en el catálogo.
         """
         if not model:
-            raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub).")
+            raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub o de Gemini).")
         for name, value, minimum in (
             ("num_topics", num_topics, 1),
             ("sample_size", sample_size, 0),
@@ -121,6 +136,10 @@ class LLMTopicModel(BaseTopicModel):
                 raise ValueError(f"{name} debe ser >= {minimum}, recibió {value}.")
         if prompt_format not in PROMPT_FORMATS:
             raise ValueError(f"prompt_format debe ser uno de {PROMPT_FORMATS}, recibió {prompt_format!r}.")
+        if proveedor not in PROVEEDORES:
+            raise ValueError(f"proveedor debe ser uno de {PROVEEDORES}, recibió {proveedor!r}.")
+        if pausa_segundos is not None and pausa_segundos < 0:
+            raise ValueError(f"pausa_segundos debe ser >= 0, recibió {pausa_segundos}.")
 
         self.model = model
         self.num_topics = num_topics
@@ -132,6 +151,8 @@ class LLMTopicModel(BaseTopicModel):
         self.temperature = temperature
         self.seed = seed
         self.prompt_format = prompt_format
+        self.proveedor = proveedor
+        self.pausa_segundos = pausa_segundos
         if isinstance(prompt, dict):
             prompts_llm.validar(prompt)
             self.prompt = prompt
@@ -141,7 +162,7 @@ class LLMTopicModel(BaseTopicModel):
         self._log: JobLog | Any = log or sin_log
         self._carga = carga
 
-        self._generate: HFGenerator | None = None
+        self._generate: HFGenerator | GeminiGenerator | None = None
         # Estado aprendido en fit(): se guarda en el .pkl. `estado_` es lo
         # propio de cada estrategia (ej. los candidatos de TopicGPT).
         self.topics_: list[dict[str, Any]] | None = None
@@ -158,8 +179,32 @@ class LLMTopicModel(BaseTopicModel):
             lote_descubrimiento=lote_descubrimiento,
             lote_asignacion=lote_asignacion,
             prompt_format=prompt_format,
+            proveedor=proveedor,
             **self.estrategia.describir(self),
         )
+        self._avisar_parametros_ignorados()
+
+    def _avisar_parametros_ignorados(self) -> None:
+        """Cada proveedor usa sus parámetros: si la instancia trae los del otro, se
+        avisa en vez de ignorarlos callado."""
+        if self.proveedor == "gemini":
+            from ..ejecucion import ConfigCarga
+
+            ignorados = ["prompt_format"] if self.prompt_format != "auto" else []
+            # `hilos` no cuenta: en el cluster lo pone siempre el ejecutor, con los
+            # núcleos de SLURM, aunque la instancia no lo pida.
+            por_defecto = ConfigCarga()
+            if self._carga is not None and (
+                self._carga.dispositivo, self._carga.precision, self._carga.trust_remote_code,
+            ) != (por_defecto.dispositivo, por_defecto.precision, por_defecto.trust_remote_code):
+                ignorados.append("dispositivo, precision y trust_remote_code")
+        else:
+            ignorados = ["pausa_segundos"] if self.pausa_segundos is not None else []
+        if ignorados:
+            self._log.warning(
+                "llm_parametros_ignorados", proveedor=self.proveedor, parametros=ignorados,
+                detail="Ese proveedor no los usa.",
+            )
 
     def _config(self) -> dict[str, Any]:
         """Hiperparámetros del constructor, para serializar y restaurar."""
@@ -177,6 +222,8 @@ class LLMTopicModel(BaseTopicModel):
             "temperature": self.temperature,
             "seed": self.seed,
             "prompt_format": self.prompt_format,
+            "proveedor": self.proveedor,
+            "pausa_segundos": self.pausa_segundos,
         }
 
     # ------------------------------------------------------------------
@@ -202,10 +249,16 @@ class LLMTopicModel(BaseTopicModel):
         que salga sin ejemplos se acepta, aunque coincida: ya no hay qué copiar.
         """
         if self._generate is None:
-            self._generate = HFGenerator(
-                self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
-                carga=self._carga,
-            )
+            if self.proveedor == "gemini":
+                self._generate = GeminiGenerator(
+                    self.model, self.max_new_tokens, self.temperature, self._log,
+                    pausa_segundos=self.pausa_segundos, seed=self.seed,
+                )
+            else:
+                self._generate = HFGenerator(
+                    self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
+                    carga=self._carga,
+                )
         # Fuera del try de `_ask_once`: un error de configuración (ej. "chat" en
         # un modelo sin plantilla) también es ValueError y no tiene que pasar
         # por respuesta inválida.

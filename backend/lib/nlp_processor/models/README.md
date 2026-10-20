@@ -93,11 +93,15 @@ Se comparó con `embedded-topic-model` 1.2.1, que también es un port de la refe
 ## 5. LLM Topic Model (estilo TopicGPT)
 
 `LLMTopicModel` (`name_mdl = "LLM"`) no estima distribuciones de palabras: le
-pide a un LLM de HuggingFace que **lea los mensajes, proponga tópicos y
-clasifique cada mensaje**. Cumple `BaseTopicModel`, así que el orquestador lo
+pide a un LLM (un modelo local de HuggingFace, o Gemini por su API) que **lea
+los mensajes, proponga tópicos y clasifique cada mensaje**. Cumple `BaseTopicModel`, así que el orquestador lo
 entrena, lo guarda en `.pkl` y persiste sus resultados igual que a BTM.
 
-Tres cosas se eligen por separado, porque son lo que se experimenta:
+Cuatro cosas se eligen por separado, porque son lo que se experimenta:
+
+- **Quién responde**: `proveedor`, un modelo local de HuggingFace
+  (`llm_hf.py`) o Gemini (`llm_gemini.py`). Los dos reciben la misma consigna y
+  los mismos ejemplos, así que un mismo prompt sirve para comparar los dos.
 
 - **Qué se le dice**: el prompt, un archivo del catálogo de
   [`lib/prompts_llm`](../../prompts_llm/README.md), con la consigna y de 0 a N
@@ -145,20 +149,45 @@ Conviene darle la salida de un pipeline de LLM: **"3.1. LLM"** (texto sin
 transformar) o **"3.2. LLM"** (con el ruido etiquetado). Con la de bolsa de
 palabras entiende mucho peor los mensajes.
 
+### Gemini (`proveedor: gemini`)
+
+`GeminiGenerator` le pide la respuesta a la API de Google (`google-genai`) y la
+devuelve como texto, igual que el generador local. **Manda el texto de los
+mensajes a Google**, necesita `GEMINI_API_KEY` y red en cada pedido.
+
+- **Respuesta en JSON forzado** (`response_mime_type`) y **filtros de seguridad
+  apagados**: en comentarios de redes bloquean mensajes que no tienen nada de malo.
+- **Reintentos**: 5, con espera exponencial, ante errores transitorios (saturación
+  503, cuota por minuto 429) y respuestas vacías.
+- **Cuota diaria**: si se agota, el run no se corta: espera y vuelve a probar
+  cada hora, con un aviso en el log cada 15 minutos (`llm_gemini_cuota_latido`).
+- **Pausa entre pedidos** (`pausa_segundos`, 3.5 por defecto, la del nivel
+  gratuito), para no pasar la cuota por minuto.
+- **Una respuesta vacía o bloqueada** después de los reintentos cuenta como una
+  respuesta inválida: el lote se reintenta y lo que siga sin respuesta va a
+  "Otros", como con un modelo local. Un error que no es de la respuesta (red,
+  clave, modelo inexistente) corta el run.
+
+Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
+`trust_remote_code`) no aplican: si la instancia los trae, el log lo avisa
+(`llm_parametros_ignorados`).
+
 ### Parámetros (`params_mi`)
 
 | Parámetro | Default | Qué hace |
 |---|---|---|
-| `model` | obligatorio | Id del modelo en HuggingFace Hub, instruct o base. |
+| `proveedor` | `huggingface` | `huggingface` (un modelo local) o `gemini` (la API de Google). |
+| `model` | obligatorio | Con `huggingface`, el id en HuggingFace Hub, instruct o base. Con `gemini`, el id del modelo de Gemini (ej. `gemini-flash-lite-latest`). |
 | `prompt` | obligatorio | Id de un prompt del catálogo. |
-| `prompt_format` | `auto` | `chat` (instruct), `completion` (base) o `auto` (ver `llm_hf.py`). |
+| `prompt_format` | `auto` | `chat` (instruct), `completion` (base) o `auto` (ver `llm_hf.py`). Solo con `huggingface`. |
+| `pausa_segundos` | 3.5 | Segundos entre pedidos a Gemini. Solo con `gemini`. |
 | `num_topics` | 20 | Máximo de tópicos finales (K), sin contar "Otros". |
 | `sample_size` | 500 | Mensajes que se leen para descubrir. 0 = todos. |
 | `lote_descubrimiento`, `lote_asignacion` | 20 | Mensajes por pedido. 1 = de a uno; 0 = todos en uno. Más grande es más rápido, pero un modelo chico se pierde. |
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
 | `max_new_tokens` | 2048 | Límite de la respuesta. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
-| `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. |
+| `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 
 ### Costo
 
@@ -168,19 +197,26 @@ referencia, Qwen 2.5 de 1,5B tardó unos 14 segundos por lote de 20 mensajes en
 un nodo del cluster (8 núcleos). Los pesos ocupan unos 4 GB por cada 1.000
 millones de parámetros en `float32`, y la mitad en `bfloat16`.
 
+Con Gemini la cantidad de pedidos es la misma, y el tiempo lo ponen la API y la
+pausa entre pedidos, no la máquina. La cuota diaria del nivel gratuito es baja:
+un corpus grande puede llevar más de un día, que el run espera solo.
+
 ### Dónde corre
 
 En el orquestador de `orchestrators/processing` (Docker) y en el cluster con
-`orchestrators/modeling_standalone`; los dos llaman a `ejecutar_modelo`. Usa
-`torch` y `transformers`, las mismas dependencias de BERTopic
-(`requirements-bertopic.txt`), importadas adentro de las funciones.
+`orchestrators/modeling_standalone`; los dos llaman a `ejecutar_modelo`. Con un
+modelo local usa `torch` y `transformers`, las mismas dependencias de BERTopic
+(`requirements-bertopic.txt`); con Gemini, `google-genai`
+(`requirements-llm.txt`). Todas se importan adentro de las funciones.
 
-- **Docker:** el modelo se baja la primera vez y queda en el volumen
-  `modelos_cache`. Los gated (Gemma, Llama) necesitan `HF_TOKEN`.
-- **Cluster:** los nodos no tienen red, así que el modelo tiene que estar en el
-  caché antes de lanzar. Lo revisa y lo baja `cluster/preparar_modelos.sh` (ver
-  `orchestrators/cluster/README.md`). El prompt viaja completo dentro del YAML
-  que exporta la API.
+- **Docker:** el modelo local se baja la primera vez y queda en el volumen
+  `modelos_cache`. Los gated (Gemma, Llama) necesitan `HF_TOKEN`. Gemini
+  necesita `GEMINI_API_KEY` en el `.env`, que compose le pasa al orquestador.
+- **Cluster:** el modelo local tiene que estar en el caché de HuggingFace antes
+  de lanzar: se lleva desde la PC con `scp` (ver "Los modelos de HuggingFace" en
+  `orchestrators/cluster/README.md`). Un modelo de Gemini no va en ese caché.
+  `run.sh` carga el `.env` de la raíz del repo (`GEMINI_API_KEY`). El prompt
+  viaja completo dentro del YAML que exporta la API.
 
 ---
 
