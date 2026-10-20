@@ -1,0 +1,7 @@
+# El proveedor "gemini" del modelo de tópicos LLM (models/llm_gemini.py): la API
+# de Google, sin torch. El proveedor "huggingface" usa torch y transformers, que
+# están en requirements-bertopic.txt.
+#
+# Se importa adentro de las funciones: `import lib.nlp_processor` funciona igual
+# sin esto, y sólo lo pide una instancia con `proveedor: gemini`.
+google-genai==2.25.0
