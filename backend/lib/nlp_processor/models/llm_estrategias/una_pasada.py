@@ -20,7 +20,7 @@ from numpy.typing import NDArray
 from lib import prompts_llm
 
 from .base import Estrategia
-from .comun import OTHER_TOPIC_NAME, assign, clean_topics, topics_from
+from .comun import OTHER_TOPIC_NAME, assign, clean_topics, resolve_reference, topics_from
 
 if TYPE_CHECKING:
     from ..llm import LLMTopicModel
@@ -160,6 +160,8 @@ class UnaPasada(Estrategia):
             if key == OTHER_TOPIC_NAME.casefold():
                 result[position] = None
                 continue
+            # "1. Fútbol" o "Fútbol: partidos" es uno que ya está, copiado de la lista.
+            key = resolve_reference(name, set(topics)) or key
             topics.setdefault(key, {"name": name, "description": "", "keywords": []})
             result[position] = key
         return result

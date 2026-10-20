@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 
 from lib import prompts_llm
 
-from .comun import assign, clean_topics, keys_from_matrix, reuse_fit, topics_from
+from .comun import assign, clean_topics, keys_from_matrix, resolve_reference, reuse_fit, topics_from
 from .topicgpt import TopicGPT
 
 if TYPE_CHECKING:
@@ -111,8 +111,9 @@ class TopicGPTConRefinamiento(TopicGPT):
                 if new_key in old_keys:
                     old_to_new.setdefault(new_key, new_key)  # se mantiene
                 for old in raw.get("reemplaza") or []:
-                    old_key = str(old or "").strip().casefold()
-                    if old_key in old_keys:
+                    # Puede venir como se mostró: "Fútbol (40 mensajes)".
+                    old_key = resolve_reference(old, old_keys)
+                    if old_key is not None:
                         old_to_new.setdefault(old_key, new_key)
             return topics, old_to_new
         return None

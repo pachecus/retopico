@@ -8,6 +8,7 @@ lista cerrada de tópicos en lotes, con reintento y "Otros".
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -78,6 +79,31 @@ def clean_topics(topics: list, limit: int | None = None) -> list[dict[str, Any]]
             )),
         })
     return final if limit is None else final[:limit]
+
+
+_NUMERO_INICIAL = re.compile(r"^\d+[.)]\s*")
+_CUENTA_FINAL = re.compile(r"\s*\(\d+(?: mensajes?)?\)$")
+
+
+def resolve_reference(text: Any, known: set[str]) -> str | None:
+    """La clave de `known` (nombres o títulos en `casefold`) a la que se refiere
+    `text`, o None si no se refiere a ninguna.
+
+    El LLM a veces devuelve el nombre tal como se le mostró en la lista: con el
+    número del principio (``3. Fútbol``), la cuenta del final (``Fútbol (40
+    mensajes)``) o la descripción (``Fútbol: partidos``). Si no hay coincidencia
+    exacta, se prueba sin eso.
+    """
+    base = " ".join(str(text or "").split()).casefold()
+    if base in known:
+        return base
+    sin_cuenta = _CUENTA_FINAL.sub("", base)
+    sin_numero = _NUMERO_INICIAL.sub("", sin_cuenta)
+    sin_descripcion = _CUENTA_FINAL.sub("", sin_numero.partition(":")[0].strip())
+    for variante in (sin_cuenta, sin_numero, sin_descripcion):
+        if variante in known:
+            return variante
+    return None
 
 
 def numbered_topics(topics: list[dict[str, Any]]) -> str:

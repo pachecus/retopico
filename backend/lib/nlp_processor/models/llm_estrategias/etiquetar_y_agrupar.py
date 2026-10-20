@@ -17,7 +17,10 @@ from numpy.typing import NDArray
 from lib import prompts_llm
 
 from .base import Estrategia
-from .comun import assign, clean_topics, keys_from_matrix, matrix_from_keys, reuse_fit, topics_from
+from .comun import (
+    assign, clean_topics, keys_from_matrix, matrix_from_keys, resolve_reference, reuse_fit,
+    topics_from,
+)
 
 if TYPE_CHECKING:
     from ..llm import LLMTopicModel
@@ -26,6 +29,12 @@ if TYPE_CHECKING:
 # miles de mensajes salen miles de títulos y no entrarían en el contexto: los
 # mensajes de los que quedan afuera se asignan en el paso 3.
 MAX_ETIQUETAS = 300
+
+# Para estimar el largo de la respuesta de la agrupación, que repite cada título
+# dentro de `etiquetas`: tokens por título y por tópico (nombre, descripción y
+# palabras clave). Es una cuenta gruesa, para avisar antes de etiquetar.
+TOKENS_POR_ETIQUETA = 10
+TOKENS_POR_TOPICO = 60
 
 
 class EtiquetarYAgrupar(Estrategia):
@@ -38,6 +47,19 @@ class EtiquetarYAgrupar(Estrategia):
         return {"sample_size_ignorado": True}
 
     def fit(self, modelo: LLMTopicModel, textos: list[str], **kwargs: Any) -> None:
+        # La agrupación llega después de etiquetar todo el corpus: si su respuesta no
+        # entra en `max_new_tokens` se corta y el run falla al final. Se avisa antes.
+        con_contenido = sum(1 for t in textos if t and t.strip())
+        estimados = (min(MAX_ETIQUETAS, con_contenido) * TOKENS_POR_ETIQUETA
+                     + modelo.num_topics * TOKENS_POR_TOPICO)
+        if estimados > modelo.max_new_tokens:
+            modelo._log.warning(
+                "llm_agrupacion_puede_no_entrar",
+                detail="La respuesta de la agrupación repite los títulos y puede no entrar en "
+                       "max_new_tokens: si se corta, el run falla después de etiquetar todo.",
+                tokens_estimados=estimados,
+                max_new_tokens=modelo.max_new_tokens,
+            )
         labels = self._label(modelo, textos)  # posición -> título (en minúsculas)
         if not labels:
             raise RuntimeError(
@@ -140,6 +162,8 @@ class EtiquetarYAgrupar(Estrategia):
             if not topics:
                 continue
             kept = {t["name"].casefold() for t in topics}
+            # El LLM a veces copia el título como se le mostró, con la cuenta ("(12)").
+            known = {label.casefold(): label for label, _ in shown}
             label_to_topic: dict[str, str] = {}
             for raw in raw_topics:
                 if not isinstance(raw, dict):
@@ -148,11 +172,13 @@ class EtiquetarYAgrupar(Estrategia):
                 if key not in kept or not isinstance(raw.get("etiquetas"), list):
                     continue
                 for label in raw["etiquetas"]:
-                    label = " ".join(str(label or "").split()).strip().lower()
+                    found = resolve_reference(label, set(known))
+                    label = known[found] if found else " ".join(str(label or "").split()).strip().lower()
                     if label:
                         label_to_topic.setdefault(label, key)
             return topics, label_to_topic
         raise RuntimeError(
             "El LLM no devolvió una agrupación válida (dos intentos). Revisar el log: "
-            "'llm_invalid_response'."
+            "'llm_invalid_response'. Si la respuesta se cortó, subir max_new_tokens: "
+            "repite cada título dentro de 'etiquetas' (ver 'llm_agrupacion_puede_no_entrar')."
         )
