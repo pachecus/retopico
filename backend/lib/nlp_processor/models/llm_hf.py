@@ -34,10 +34,11 @@ PROMPT_FORMATS = ("auto", "chat", "completion")
 _THINK_BLOCK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=1)
 def _load_local_model(model_id: str, device: str, dtype: str, trust_remote_code: bool):
-    """Carga tokenizer + modelo una sola vez por combinación de argumentos y los
-    deja en memoria: lo caro es la carga, no cada pedido.
+    """Carga tokenizer + modelo una sola vez y los deja en memoria: lo caro es la
+    carga, no cada pedido. Solo el último: el orquestador no se reinicia entre
+    corridas, y cada LLM distinto que quedara cargado ocuparía varios GB.
     """
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer

@@ -258,16 +258,33 @@ class LLMTopicModel(BaseTopicModel):
 
         if not values:
             raise ValueError(f"la respuesta no trae JSON válido: {raw[:200]!r}")
-        if len(values) == 1:
-            value = values[0]
-            if isinstance(value, list) and value and all(
-                isinstance(v, dict) and len(v) == 1 for v in value
-            ):
+        # Una respuesta es un objeto o una lista de objetos. Lo demás es texto que
+        # pasa por JSON: el `[1]` de "el mensaje [1] habla de...", un número suelto.
+        answers = [
+            v for v in values
+            if isinstance(v, dict) or (isinstance(v, list) and any(isinstance(x, dict) for x in v))
+        ]
+        if not answers:
+            return values[0]
+        if len(answers) == 1:
+            value = answers[0]
+            if isinstance(value, list) and value and all(LLMTopicModel._is_fragment(v) for v in value):
                 return merge_objects(value)
             return value
-        if all(isinstance(v, dict) for v in values):
-            return merge_objects(values)
-        return values[0]
+        if all(isinstance(v, dict) for v in answers):
+            return merge_objects(answers)
+        return answers[0]
+
+    @staticmethod
+    def _is_fragment(value: Any) -> bool:
+        """Si `value` es un pedazo de una respuesta partida en objetos de una clave:
+        una asignación (``{"3": 1}``) o un envoltorio (``{"topics": [...]}``). Un
+        tópico con una sola clave (``{"name": "Fútbol"}``) no lo es: unirlos con
+        los demás perdería la lista."""
+        if not isinstance(value, dict) or len(value) != 1:
+            return False
+        ((key, inner),) = value.items()
+        return str(key).strip().isdigit() or isinstance(inner, (list, dict))
 
     def _phase(self, name: str) -> tuple[str, list[tuple[str, str]]]:
         """La consigna de una fase y sus ejemplos ``(entrada, respuesta)``."""
@@ -377,6 +394,8 @@ class LLMTopicModel(BaseTopicModel):
             "words": [(OTHER_TOPIC_NAME.lower(), 1.0)],
             "name": OTHER_TOPIC_NAME,
             "description": "Mensajes que no corresponden a ninguno de los tópicos anteriores.",
+            # Es el grupo sin tópico: la evaluación lo deja fuera de los promedios.
+            "is_outlier": True,
         })
         return topics
 
