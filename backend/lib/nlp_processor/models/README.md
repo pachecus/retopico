@@ -40,17 +40,23 @@ Además de la interfaz abstracta, `ejecutar_modelo` ([`ejecucion.py`](../ejecuci
 - El modelo **asume que los textos ya llegan limpios y normalizados** desde el orquestador. El modelo no ejecuta limpieza de expresiones regulares, URLs o stopwords generales en crudo (salvo el control de vocabulario interno como `min_df`/`max_df`/`max_features` del vectorizador).
 
 ### E. Serialización de Artefactos de Modelo
-- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM, LDA y GSDMM con `pickle` (`modelo_{id_mi}.pkl`), BERTopic y el ETM con safetensors en un directorio (`modelo_{id_mi}/`). El pickle de GSDMM solo trae arrays de numpy, el vocabulario y los hiperparámetros. Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
+- Los modelos entrenados se serializan y se guardan en disco mediante `ejecutar_modelo`: BTM, BDP, LDA y GSDMM con `pickle` (`modelo_{id_mi}.pkl`), BERTopic y el ETM con safetensors en un directorio (`modelo_{id_mi}/`). El pickle de GSDMM solo trae arrays de numpy, el vocabulario y los hiperparámetros. Un pickle solo se carga bien con las mismas versiones de Python y de las dependencias con las que se guardó: si un modelo se entrena en un entorno (el cluster) y se carga en otro (el orquestador local), los `requirements` tienen que coincidir. Esto permite que posteriores corridas de inferencia sobre la misma instancia de modelo puedan cargar el estado entrenado y clasificar textos de manera consistente, sin necesidad de re-entrenar.
 
 ---
 
-## 3. Biterm Topic Model (BTM) y Latent Dirichlet Allocation (LDA)
+## 3. Biterm Topic Model (BTM), Biterm Dirichlet Process (BDP) y Latent Dirichlet Allocation (LDA)
 
-### ¿Por qué BTM por mensaje y LDA por hilo?
+### ¿Por qué BTM y BDP por mensaje, y LDA por hilo?
 En redes sociales y foros (comentarios de YouTube, posts breves), los mensajes individuales son muy cortos. Modelos tradicionales como LDA sufren de *sparsity* severa cuando se aplican a mensajes sueltos porque asumen co-ocurrencia rica dentro de cada documento:
 
 - **BTM (`BTMModel`)** resuelve esto operando sobre `unidad = "mensaje"` pero modelando la co-ocurrencia de pares de palabras (**biterms**) agregados a nivel de **todo el corpus global** (`bitermplus`).
+- **BDP (`BDPModel`)** también opera sobre `unidad = "mensaje"` con los biterms de todo el corpus, pero es no paramétrico: reemplaza el prior fijo por un **Proceso de Dirichlet** (*Chinese Restaurant Process* en un muestreador de Gibbs colapsado acelerado con `numba`), descubriendo dinámicamente la cantidad de tópicos según el parámetro de concentración `alpha` y podando micro-tópicos residuales mediante `min_biterms`.
 - **LDA (`LDAModel`)** resuelve la dispersión operando por defecto sobre `unidad = "hilo"`: todos los mensajes limpios de un mismo hilo (`id_t`) dentro del alcance del run se concatenan en orden de `id_m` para formar un único documento con contexto léxico suficiente (`scikit-learn`).
+
+### Consideraciones técnicas para BTM y BDP:
+1. **Extracción de biterms:** Ambos modelos utilizan las utilidades de `bitermplus` (`get_words_freqs`, `get_vectorized_docs`, `get_biterms`) para garantizar consistencia exacta en el vocabulario y en los pares de palabras.
+2. **Textos con menos de 2 palabras:** Un texto de longitud menor a 2 genera 0 biterms ($\binom{1}{2} = 0$). `BTMModel` y `BDPModel` manejan estos casos sin lanzar excepciones fatales ni desfasar los `id_m`.
+3. **Dependencias Docker:** La imagen de `orchestrators/processing` requiere compiladores C++ (`gcc`, `g++`) si no se encuentra un wheel binario precompilado de `bitermplus` para la versión de Python del contenedor.
 
 ---
 
@@ -97,6 +103,7 @@ backend/lib/nlp_processor/
     ├── README.md                # Este documento de contexto
     ├── _stopwords.py            # Lectura compartida de listas de stopwords
     ├── base.py                  # Interfaz abstracta BaseTopicModel y _SinLog
+    ├── bdp.py                   # Implementación de BDPModel (Biterm Dirichlet Process)
     ├── bertopic_model.py        # Implementación de BERTopicModel (ver ../README.md)
     ├── btm.py                   # Implementación de BTMModel (bitermplus)
     ├── etm.py                   # Implementación de ETMModel (PyTorch, ver ../README.md)
@@ -109,6 +116,6 @@ backend/lib/nlp_processor/
 
 ## 6. Estado Actual
 
-1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores) y ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado).
+1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores) y ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

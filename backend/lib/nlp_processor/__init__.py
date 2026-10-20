@@ -26,6 +26,7 @@ from .embeddings import (
 from .models import (
     MODELOS,
     BaseTopicModel,
+    BDPModel,
     BERTopicModel,
     BTMModel,
     ETMModel,
@@ -37,7 +38,7 @@ from .models import (
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
-    "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
+    "Asignaciones", "BaseTopicModel", "BDPModel", "BERTopicModel", "BTMModel", "ConfigEjecucion",
     "ConfigEmbeddings", "ETMModel", "Embeddings",
     "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",

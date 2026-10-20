@@ -11,6 +11,7 @@ Modelos disponibles:
 --------------------
 - `BaseTopicModel`: Interfaz abstracta común.
 - `BTMModel`: Biterm Topic Model.
+- `BDPModel`: Biterm Dirichlet Process (no paramétrico).
 - `BERTopicModel`: BERTopic, con embeddings precalculados.
 - `LDAModel`: Latent Dirichlet Allocation.
 - `GSDMMModel`: GSDMM, un tópico por documento.
@@ -18,6 +19,7 @@ Modelos disponibles:
 """
 
 from .base import BaseTopicModel
+from .bdp import BDPModel
 from .bertopic_model import BERTopicModel
 from .btm import BTMModel
 from .etm import ETMModel
@@ -27,6 +29,7 @@ from .registro import MODELOS, ModeloNoRegistrado, obtener_clase
 
 __all__ = [
     "BaseTopicModel",
+    "BDPModel",
     "BERTopicModel",
     "BTMModel",
     "ETMModel",

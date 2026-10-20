@@ -33,6 +33,15 @@ _PHASE_AFTER = {
     "btm_fit_done": "Inferencia",
     "btm_model_saved": "Inferencia",
     "btm_model_loaded": "Inferencia",
+    # BDP
+    "bdp_init": "BDP: vocabulario",
+    "bdp_extracting_vocab": "BDP: vocabulario",
+    "bdp_vocab_ready": "BDP: biterms",
+    "bdp_biterms_ready": "BDP: muestreo de Gibbs",
+    "bdp_gibbs_start": "BDP: muestreo de Gibbs",
+    "bdp_fit_done": "Inferencia",
+    "bdp_model_saved": "Inferencia",
+    "bdp_model_loaded": "Inferencia",
     # LDA
     "lda_init": "LDA: vocabulario",
     "lda_extracting_vocab": "LDA: vocabulario",
@@ -73,6 +82,7 @@ _PHASE_AFTER = {
     # Común a los modelos
     "modelo_guardado": "Inferencia",
     "btm_transform_done": "Guardando resultados",
+    "bdp_transform_done": "Guardando resultados",
     "lda_transform_done": "Guardando resultados",
     "gsdmm_transform_completo": "Guardando resultados",
     "etm_transform_completo": "Guardando resultados",

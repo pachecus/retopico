@@ -125,7 +125,7 @@ Qué se guarda:
   su peso, el índice del tópico dentro del modelo y una marca de outlier. Es
   upsert por `(id_r, topic_idx_dt)`, así que reintentar no duplica.
 - **`message_dt`**: el tópico asignado a cada mensaje y su score (`probability_mdt`).
-  El score es el que da el modelo: en BTM, LDA, GSDMM y el ETM es P(z|d); otros
+  El score es el que da el modelo: en BTM, BDP, LDA, GSDMM y el ETM es P(z|d); otros
   modelos usan otra medida, así que no son comparables entre modelos. Cuando
   `unidad == "hilo"`, cada mensaje recibe el tópico y el score asignado a su hilo.
 - **`thread_dt`**: el promedio de los scores de los mensajes del hilo asignados a

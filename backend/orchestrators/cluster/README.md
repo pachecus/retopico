@@ -67,7 +67,7 @@ el cluster:
 
 - **Entrenado en el cluster:** `lanzar.sh` lo busca en la salida de esa tarea,
   `~/proyect/output/run_<tarea de entrenamiento>_modelo/` (`modelo.pkl` en BTM,
-  LDA y GSDMM, la carpeta `modelo/` en BERTopic y en el ETM).
+  BDP, LDA y GSDMM, la carpeta `modelo/` en BERTopic y en el ETM).
 - **Entrenado en tu PC:** los pasos de la tarjeta suman bajarlo (de la carpeta
   `modelos/` del orquestador, vía la API) y subirlo a `~/proyect/input/` como
   `modelo_<instancia>.pkl`, o `modelo_<instancia>.zip` si es una carpeta
