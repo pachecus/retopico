@@ -1,5 +1,7 @@
 # prompts_llm
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Los prompts del modelo de tópicos LLM (`lib/nlp_processor/models/llm.py`). Viven en
 archivos y no en el código porque cambian mucho más que el método: se crean, se
 eligen y se borran desde el front.
