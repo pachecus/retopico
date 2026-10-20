@@ -200,6 +200,23 @@ bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standa
   explicación todavía: si la primera línea de progreso es baja, conviene saberlo
   temprano.
 
+## Variables de entorno (`.env`)
+
+Los modelos que lo necesitan (hoy el LLM con `proveedor: gemini`, con
+`GEMINI_API_KEY`) leen la clave del entorno. En Docker la inyecta compose, pero
+en el cluster nadie lee el `.env`
+por sí solo, así que `run.sh` carga el de la raíz del repo antes de lanzar Python
+(`cargar_env`, en `../cluster/entorno.sh`; Singularity hereda el entorno):
+
+- Alcanza con copiar el `.env` a la raíz del repo en el cluster
+  (`~/proyect/uy-social-topic-modeling/.env`). Otra ruta: `ENV_FILE=...`.
+- Se lee línea por línea, sin `source`: los valores pueden ir entre comillas y
+  traer espacios o `$`, y los finales de línea de Windows (CRLF) no molestan.
+- Una variable ya exportada en el entorno tiene prioridad sobre la del `.env`.
+- Sin `.env`, la corrida sigue con un aviso en el log: solo falla si el modelo
+  necesita una variable que falta.
+- El log lista los nombres cargados, nunca los valores.
+
 ## Correos
 
 Con `NOTIFICAR_A` seteada, `run.sh` avisa al arrancar y al terminar, con el mismo

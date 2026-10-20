@@ -21,6 +21,7 @@ lanzar.sh 26
 | `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
 | `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
 | `correo.sh` | Los correos de inicio y fin que mandan los dos ejecutores. No se corre: lo cargan sus `run.sh`. |
+| `entorno.sh` | Carga el `.env` de la raíz del repo (ej. `GEMINI_API_KEY`) en el entorno del job. No se corre: lo carga `modeling_standalone/run.sh`. |
 
 Ninguno se edita por corrida: todo sale del ID.
 
