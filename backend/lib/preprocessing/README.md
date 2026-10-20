@@ -402,7 +402,18 @@ y los textos queden en `message_versions` como los de los otros modelos.
 pipeline:
   name: 3. LLM
   steps:
-  - modulo: identity
+  - modulo: clean_noise
+    quitar_urls: true
+    quitar_menciones: true
+    quitar_puntuacion: false
+    quitar_simbolos: false
+    minusculas: false
+    fecha_hora: etiquetar
+    digitos: etiquetar
+    hashtags_libreria: camelcase
+    emoji_accion: etiquetar
+    emoji_formato: texto
+    emoji_libreria: emoji
 ```
 
 ### Qué cambió respecto de la primera versión
@@ -706,6 +717,18 @@ VALUES (
     'Saca URLs y menciones, protege fechas/horas y números, separa hashtags por mayúsculas y reemplaza emojis por su descripción en español como texto. No pasa a minúsculas. Pensada para BERTopic y LLMs.',
     '2.0.0',
     '{"modulo": "clean_noise", "quitar_urls": true, "quitar_menciones": true, "quitar_puntuacion": true, "fecha_hora": "proteger", "digitos": "proteger", "hashtags_libreria": "camelcase", "emoji_accion": "etiquetar", "emoji_formato": "texto", "emoji_libreria": "emoji"}'
+);
+
+-- clean_noise: variante que etiqueta en vez de borrar. Saca URLs y menciones,
+-- reemplaza fechas/horas, números y emojis por etiquetas, y separa hashtags
+-- por mayúsculas.
+INSERT INTO preprocessing (name_p, date_p, desc_p, version_p, params_p)
+VALUES (
+    'Limpieza de ruido (etiquetado)',
+    CURRENT_TIMESTAMP,
+    'Saca URLs y menciones. Reemplaza fechas/horas por etq_fecha/etq_hora, números por etq_num y emojis por su descripción en español. Separa hashtags por mayúsculas (camelcase). No saca puntuación ni símbolos ni pasa a minúsculas.',
+    '3.0.0',
+    '{"modulo": "clean_noise", "quitar_urls": true, "quitar_menciones": true, "quitar_puntuacion": false, "quitar_simbolos": false, "minusculas": false, "fecha_hora": "etiquetar", "digitos": "etiquetar", "hashtags_libreria": "camelcase", "emoji_accion": "etiquetar", "emoji_formato": "texto", "emoji_libreria": "emoji"}'
 );
 
 ```
