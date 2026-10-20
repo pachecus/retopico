@@ -400,7 +400,14 @@ y los textos queden en `message_versions` como los de los otros modelos.
 
 ```yaml
 pipeline:
-  name: 3. LLM
+  name: 3.1. LLM
+  steps:
+  - modulo: identity
+```
+
+```yaml
+pipeline:
+  name: 3.2. LLM
   steps:
   - modulo: clean_noise
     quitar_urls: true
