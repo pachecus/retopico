@@ -2,7 +2,7 @@
 nlp_processor — Librería de Procesamiento de Lenguaje Natural y Modelado de Tópicos
 ===================================================================================
 Librería matemática pura encargada de modelos de tópicos
-(BTM, LLM estilo TopicGPT, BERTopic, LDA, etc.) bajo la interfaz BaseTopicModel.
+(BTM, BERTopic, ETM, LLM estilo TopicGPT, etc.) bajo la interfaz BaseTopicModel.
 
 Diseño y desacoplamiento:
 -------------------------
@@ -24,16 +24,24 @@ from .embeddings import (
     embeddings_para_ids, generar_embeddings,
 )
 from .models import (
-    BaseTopicModel, BERTopicModel, BTMModel, LLMTopicModel, MODELOS, ModeloNoRegistrado,
+    MODELOS,
+    BaseTopicModel,
+    BDPModel,
+    BERTopicModel,
+    BTMModel,
+    ETMModel,
+    GSDMMModel,
+    LDAModel,
+    LLMTopicModel,
+    ModeloNoRegistrado,
     obtener_clase,
 )
 from .resultado import Asignaciones, normalizar_asignaciones
 
 __all__ = [
-    "Asignaciones", "BaseTopicModel", "BERTopicModel", "BTMModel", "ConfigCarga",
-    "ConfigEjecucion",
-    "ConfigEmbeddings", "Embeddings",
-    "ErrorDeEmbeddings", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
+    "Asignaciones", "BaseTopicModel", "BDPModel", "BERTopicModel", "BTMModel", "ConfigCarga", "ConfigEjecucion",
+    "ConfigEmbeddings", "ETMModel", "Embeddings",
+    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
     "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",
     "obtener_clase", "ruta_artefacto", "separar_config",

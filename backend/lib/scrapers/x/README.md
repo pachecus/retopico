@@ -1,5 +1,7 @@
 # lib/scrapers/x
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **cuenta**, el hilo un **tweet** de esa cuenta y los mensajes las
 **respuestas** a ese tweet. Las cuentas se leen de `forum`: `external_id_f` es
 el handle —acepta `elpaisuy`, `@elpaisuy` y `x.com/elpaisuy`— y `name_f` el
@@ -62,6 +64,8 @@ dedicada al proyecto, no personal.
 | respuestas a un tweet | **sí** | 150 / 15 min |
 | enumerar los tweets de una cuenta en una ventana | **no** | 50 / 15 min |
 
+Cuotas medidas en septiembre de 2026.
+
 La tercera necesita búsqueda, y ahí X sólo responde a un navegador de verdad.
 Por eso el catálogo va por Playwright y el resto por HTTP.
 
@@ -74,7 +78,7 @@ devuelve el mismo JSON. Así que el contenedor no necesita display virtual.
 50 pedidos cada 15 minutos son **uno cada 18 segundos**: la restricción nunca fue
 la pausa de cortesía. Una franja de dos horas da unos 400 pedidos.
 
-Medido: recorrer la timeline de una cuenta hacia atrás hasta 2019 cuesta ~210
+Medido en septiembre de 2026: recorrer la timeline de una cuenta hacia atrás hasta 2019 cuesta ~210
 pedidos, porque no acepta un rango de fechas. Por eso el catálogo sale de la
 búsqueda, que va directo al día pedido.
 

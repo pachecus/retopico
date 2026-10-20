@@ -212,8 +212,8 @@ MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
 
 def _modelo_en_pc(id_mi: int) -> Optional[Path]:
     """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
-    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
-    dependencias de los modelos para preguntarle la extensión a la clase."""
+    carpeta en BERTopic y el ETM. Se prueban las dos porque esta imagen no tiene
+    las dependencias de los modelos para preguntarle la extensión a la clase."""
     for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
         if ruta.exists():
             return ruta
@@ -474,7 +474,7 @@ def listar_model_instances(db: Session = Depends(get_db)):
 @app.get("/model-instances/{id_mi}/modelo-entrenado")
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
     """El modelo entrenado de la instancia, para inferir con él en el cluster. La
-    carpeta de BERTopic va comprimida."""
+    carpeta (BERTopic, ETM) va comprimida."""
     if db.get(ModelInstance, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)
@@ -743,6 +743,36 @@ def _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max):
         raise HTTPException(status_code=400, detail="prob_min no puede ser mayor que prob_max")
 
 
+def _validar_foros_de_run(db: Session, params: dict) -> None:
+    """Rechaza un `params_r["foros"]` con el que el run no correría sobre lo
+    que dice.
+
+    Sin la clave no hay nada que validar: entran todos los foros. Con la clave,
+    la lista vacía es un run sin mensajes, y un `id_f` que no existe es uno que
+    arranca con menos fuentes de las elegidas sin que nada lo avise.
+    """
+    if "foros" not in params:
+        return
+    foros = params["foros"]
+    # `bool` es subclase de `int`: sin excluirlo, `[true]` pasaría como el foro 1.
+    if not isinstance(foros, list) or not all(
+        isinstance(f, int) and not isinstance(f, bool) for f in foros
+    ):
+        raise HTTPException(status_code=400, detail="foros debe ser una lista de id_f")
+    if not foros:
+        raise HTTPException(
+            status_code=400,
+            detail="foros no puede estar vacío: el run no tendría mensajes. "
+                   "Para incluir todos los foros, no mandar la clave.",
+        )
+    faltan = crud.foros_inexistentes(db, foros)
+    if faltan:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No existen los foros con id_f {', '.join(map(str, faltan))}",
+        )
+
+
 @app.get("/mensajes/idiomas")
 def listar_idiomas(db: Session = Depends(get_db)):
     """Códigos de idioma detectados en el corpus, para armar el filtro.
@@ -769,6 +799,7 @@ def contar_mensajes(
     idiomas: Optional[list[str]] = Query(default=None),
     prob_min: Optional[float] = None,
     prob_max: Optional[float] = None,
+    foros: Optional[list[int]] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """
@@ -781,10 +812,16 @@ def contar_mensajes(
     idiomas, rango de probabilidad— porque su razón de ser es anticipar cuántos
     mensajes va a devolver ese muestreo. Si aceptara menos, el número mostrado
     sería el de otro universo.
+
+    `foros` es el filtro de fuentes de un run (`id_f` incluidos), repetido para
+    pedir varios (`?foros=3&foros=4`). Está acá y no en el muestreo porque este
+    conteo también anticipa cuántos mensajes va a tener una tarea al encolarla.
+    Sin el parámetro, todos los foros.
     """
     _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
     total = crud.contar_mensajes_filtrados(
-        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+        foros=foros,
     )
     return {"cantidad": total}
 
@@ -836,6 +873,7 @@ def _generar_csv_mensajes(
     idiomas=None,
     prob_min=None,
     prob_max=None,
+    foros=None,
 ):
     """
     Generador compartido por `/mensajes/exportar` y
@@ -860,13 +898,14 @@ def _generar_csv_mensajes(
         # de `exportar_mensajes_filtrados`).
         contexto = crud.mapa_contexto_threads(session)
 
-        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje"])
+        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje", "id_t"])
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
 
         query = crud.exportar_mensajes_filtrados(
-            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+            foros=foros,
         )
         # `stream_results=True` le pide al driver (pymysql) un cursor
         # server-side: sin esto, `.yield_per()` no sirve de mucho porque
@@ -877,7 +916,7 @@ def _generar_csv_mensajes(
         filas_en_buffer = 0
         for fila in query.yield_per(2000):
             thread, foro, red_social = contexto.get(fila.id_t, ("", "", ""))
-            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m])
+            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m, fila.id_t])
             filas_en_buffer += 1
             # Se junta un lote de filas antes de flushear la respuesta:
             # emitir un chunk HTTP por fila desperdicia I/O de red.
@@ -1547,6 +1586,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     # otro 400 con el detalle aplanado a string.
     params = payload.params_r or {}
     _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
+    _validar_foros_de_run(db, params)
     try:
         if payload.is_training_r and payload.id_mi is not None:
             instancia = db.get(ModelInstance, payload.id_mi)
@@ -1831,6 +1871,7 @@ def _cobertura_de_run(db: Session, run) -> dict:
     cobertura = crud.cobertura_preprocesamiento(
         db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
         **crud.run_language_filters(run),
+        **crud.run_forum_filter(run),
     )
     total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
     return {
@@ -1858,8 +1899,8 @@ def cobertura_run(id_r: int, db: Session = Depends(get_db)):
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
     CSV con el universo de mensajes que le corresponden a esta corrida —
-    scope de `run.id_ss` + el rango de fechas y el filtro de idioma/confianza
-    de `run.params_r`, sin filtro de red social — para llevar al cluster junto con
+    scope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y
+    los foros de `run.params_r` — para llevar al cluster junto con
     `GET /runs/{id_r}/exportar/yaml`.
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
@@ -1878,6 +1919,7 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
         _generar_csv_mensajes(
             fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
@@ -2070,6 +2112,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         crud.contar_ids_en_alcance(
             db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         )
         for i in range(0, len(ids), TAMANO_LOTE)
     )
@@ -2078,7 +2121,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             status_code=409,
             detail=(
                 f"{len(ids) - en_alcance} de los {len(ids)} mensajes del CSV no son de "
-                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot o idioma, o no "
+                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot, idioma o foros, o no "
                 "están en esta base). "
                 "¿Es el CSV de otra corrida? No se importó nada."
             ),
@@ -2120,7 +2163,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 @app.get("/runs/{id_r}/exportar/textos")
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
-    CSV `id_m,mensaje_procesado` con los textos ya limpios de la corrida: la
+    CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la
     entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
 
     409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
@@ -2153,11 +2196,11 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
         writer = csv.writer(buffer)
         try:
             corrida = crud.obtener_run(session, id_r)
-            writer.writerow(["id_m", "mensaje_procesado"])
+            writer.writerow(["id_m", "mensaje_procesado", "id_t"])
             query = crud.mensajes_limpios_para_run(session, corrida).execution_options(stream_results=True)
             filas = 0
             for fila in query.yield_per(2000):
-                writer.writerow([fila.id_m, fila.clean_message_mv])
+                writer.writerow([fila.id_m, fila.clean_message_mv, fila.id_t])
                 filas += 1
                 if filas % 500 == 0:
                     yield buffer.getvalue()
@@ -2390,8 +2433,11 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(status_code=409, detail="No corresponde a esta corrida: " + "; ".join(problemas) + ".")
 
     # `derivar_hilos` se lee de la instancia en la base, que es la fuente de verdad,
-    # con el mismo default que `separar_config` (verdadero salvo que diga false).
-    derivar_hilos = (mi.params_mi or {}).get("derivar_hilos", True) is not False
+    # con las reglas de `separar_config`: verdadero salvo que diga false, y siempre
+    # verdadero con `unidad = "hilo"`. Se replican porque la API no importa
+    # `lib.nlp_processor` (su imagen no tiene numpy).
+    params = mi.params_mi or {}
+    derivar_hilos = params.get("unidad") == "hilo" or params.get("derivar_hilos", True) is not False
     try:
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,

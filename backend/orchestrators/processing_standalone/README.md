@@ -1,5 +1,7 @@
 # orchestrators/processing_standalone
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Ejecutor de preprocesamiento para correr en el cluster contratado para cargas
 pesadas, donde **no** se levanta el resto de la infraestructura: no hay
 MariaDB, no hay `lib.db_manager`, no hay API ni frontend. Es un job de una
@@ -9,9 +11,9 @@ sola pasada (CSV in, CSV out), no un daemon: arranca, procesa, termina.
 contra la base — este ejecutor es paralelo, no lo reemplaza. Comparte con él
 `lib.preprocessing.apply()` (sin tocar) y `lib.joblog.JobLog` (reusado tal
 cual); lo único que cambia es de dónde sale el pipeline (archivo en vez de
-catálogo) y los mensajes (CSV en vez de la tabla `message`).
+catálogo) y los mensajes (CSV en vez de la tabla `messages`).
 
-## Flujo de trabajo en el cluster
+## Correr el ejecutor a mano, fuera de una tarea
 
 > [!NOTE]
 > Para correr una **tarea del sistema** (encolada con "Ejecutar en el
@@ -61,7 +63,7 @@ Un ejemplo de `sbatch` con lo que vamos a mandar las tareas es:
 # que run.sh no llega a avisar: si el job falla antes de arrancar, o si se
 # está por quedar sin tiempo (TIME_LIMIT_90 = al 90% de --time).
 #SBATCH --mail-type=FAIL,TIME_LIMIT_90
-#SBATCH --mail-user=cristhian.rossi@fing.edu.uy
+#SBATCH --mail-user=tu.usuario@fing.edu.uy
 #SBATCH --output=slurm-%A_%a.out
 
 # Ejecuta run_28_config.yaml, run_29_config.yaml y run_30_config.yaml, cada
@@ -88,7 +90,7 @@ LOGS_DIR="${PROYECTO_DIR}/logs"
 
 # Correo de inicio (datos del job + config) y de fin (resumen + datos del job
 # + config). Dejarlo vacío para no recibirlos.
-NOTIFICAR_A="cristhian.rossi@fing.edu.uy"
+NOTIFICAR_A="tu.usuario@fing.edu.uy"
 # Tamaño máximo (MB, ya comprimido) del CSV de salida adjunto al correo de fin.
 ADJUNTO_MAX_MB=10
 
@@ -266,7 +268,7 @@ Hay que esperar a que asigne el nodo (el prompt cambia al hostname del nodo
 de cómputo, no el del login).
 
 El setup de este ejecutor entra en esos 30 minutos, pero si en la misma sesión
-también armás el de `modeling_standalone` (que instala torch y tarda más), SLURM
+también armás el de [`modeling_standalone`](../modeling_standalone/README.md) (que instala torch y tarda más), SLURM
 la corta a la mitad. Para tener más tiempo, pedí la sesión con `srun`:
 
 ```bash
@@ -350,7 +352,7 @@ imagen).
 Con `--setup` (sólo en un trabajo interactivo): crea el virtualenv en
 `.venv/`, instala `lib/preprocessing/requirements.txt` más
 `requirements.txt` de esta carpeta (`PyYAML`) y descarga los datos y modelos
-(ver "Setup inicial del cluster"). No instala nada de `lib/db_manager` ni
+(ver "Setup inicial del cluster"). No instala nada de [`lib/db_manager`](../../lib/db_manager/README.md) ni
 de scraping, ni las dependencias de LLM: este ejecutor sólo preprocesa.
 
 En una corrida:
@@ -407,7 +409,7 @@ antes de encolar un backfill. Solo se soporta YAML, no los dos formatos: dos
 formatos conviviendo es una fuente de inconsistencia que no aporta nada acá.
 
 Estructura, equivalente standalone de `preprocessing` + `pipeline_sequence` +
-`params_p` (ver `lib/preprocessing/README.md`):
+`params_p` (ver [`lib/preprocessing/README.md`](../../lib/preprocessing/README.md)):
 
 ```yaml
 pipeline:
@@ -490,7 +492,7 @@ Solo `id_m` y `mensaje` se usan para procesar. El resto de las columnas
 así, y no un CSV de salida solo con `id_m,mensaje_procesado`, para no perder
 trazabilidad una vez que el CSV sale de la base — sin esas columnas, un
 archivo de salida aislado no dice de qué mensaje salió cada línea sin volver
-a cruzar contra la tabla `message`.
+a cruzar contra la tabla `messages`.
 
 **Salida:**
 
@@ -589,6 +591,6 @@ si hace falta comparar corridas.
 - No cambia la firma ni el comportamiento de `apply()`, `from_db_steps()`, ni
   de ningún paso en `lib/preprocessing/steps/*.py`.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
-  fuera de la base (ver `orchestrators/processing/README.md`): el archivo de
+  fuera de la base (ver [`orchestrators/processing/README.md`](../processing/README.md)): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
   que hace `params_p` hoy.

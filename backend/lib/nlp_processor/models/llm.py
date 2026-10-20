@@ -33,8 +33,7 @@ from numpy.typing import NDArray
 
 from lib import prompts_llm
 
-from .base import BaseTopicModel
-from .btm import _null_log
+from .base import BaseTopicModel, sin_log
 from .llm_estrategias import obtener as obtener_estrategia
 from .llm_estrategias.comun import OTHER_TOPIC_NAME, merge_objects
 from .llm_hf import PROMPT_FORMATS, HFGenerator
@@ -127,7 +126,7 @@ class LLMTopicModel(BaseTopicModel):
         else:
             self.prompt = prompts_llm.leer(prompt)
         self.estrategia = obtener_estrategia(self.prompt["estrategia"])
-        self._log: JobLog | Any = log or _null_log
+        self._log: JobLog | Any = log or sin_log
         self._carga = carga
 
         self._generate: HFGenerator | None = None
