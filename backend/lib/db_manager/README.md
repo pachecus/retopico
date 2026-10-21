@@ -127,7 +127,7 @@ Dos cosas de esa sección no son detalles de implementación sino reglas:
   corrida siguiente arrancaría desde una marca que miente y esos mensajes no se
   recuperarían nunca — no es corrupción, es pérdida silenciosa.
 - **El filtro de la ventana vive acá y no en cada scraper.** Es *la* regla que
-  define el corpus, y repartirla entre siete implementaciones es garantizar que
+  define el corpus, y repartirla entre seis implementaciones es garantizar que
   alguna quede distinta.
 
 Y una que sorprende: `insertar_mensajes` compara **cantidades**, no presencia.

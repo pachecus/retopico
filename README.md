@@ -14,7 +14,6 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - **[`scrapers/`](backend/lib/scrapers/README.md)** — la base común de los scrapers y su contrato.
       - [`youtube/`](backend/lib/scrapers/youtube/README.md) ·
         [`reddit/`](backend/lib/scrapers/reddit/README.md) ·
-        [`x/`](backend/lib/scrapers/x/README.md) ·
         [`montevideoportal/`](backend/lib/scrapers/montevideoportal/README.md) ·
         [`gameover/`](backend/lib/scrapers/gameover/README.md) ·
         [`uruguaymilitaria/`](backend/lib/scrapers/uruguaymilitaria/README.md) ·
@@ -120,8 +119,8 @@ próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
 logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
-del job y tiene portados los siete: **YouTube**, **GameOver Uruguay**,
-**Reddit**, **UruguayMilitaria**, **Montevideo Portal**, **ForoBolso** y **X**.
+del job y tiene portados los seis: **YouTube**, **GameOver Uruguay**,
+**Reddit**, **UruguayMilitaria**, **Montevideo Portal** y **ForoBolso**.
 `processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM,
 BDP, BERTopic, LDA, GSDMM, ETM y LLM).
 

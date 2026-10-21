@@ -12,7 +12,7 @@ import streamlit as st
 from components.api import fetch
 
 # Los tres estados de una red frente a la selección, con el símbolo y el color
-# con que se muestran. `✕` y no `X`: hay una red que se llama X.
+# con que se muestran.
 TODOS = "todos"
 ALGUNOS = "algunos"
 NINGUNO = "ninguno"

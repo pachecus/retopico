@@ -77,8 +77,8 @@ por foro, para elegir sueltos. El estado de la red se lee en el símbolo:
 | `−` | Entran algunos (dice cuántos). |
 | `✕` | No entra ninguno. |
 
-Es `✕` y no `X` porque hay una red que se llama X. La cola, la ficha "Cómo se
-hizo" de Tópicos y la vista de una grilla muestran el mismo resumen en una línea.
+La cola, la ficha "Cómo se hizo" de Tópicos y la vista de una grilla muestran
+el mismo resumen en una línea.
 
 Si no se descarta nada, la tarea se guarda sin filtro de fuentes —como las
 anteriores a este selector— y corre sobre todo lo que haya. Las redes retiradas
