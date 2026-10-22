@@ -88,8 +88,9 @@ class AdaptadorYouTube:
         tirar horas de trabajo.
         """
         try:
-            return self._cli.comentarios(
+            lectura = self._cli.comentarios(
                 hilo.external_id, ventana, cortar=self._corrida.vencido)
+            return lectura.mensajes, lectura.completo
         except CuotaSinKeys as e:
             self._corrida.pedir_corte(base.CuotaAgotada(str(e)))
             return [], False
