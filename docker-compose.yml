@@ -102,17 +102,6 @@ services:
       # exigirlas cortaría el `up` de todo el sistema. El scraper de YouTube
       # falla solo, y sólo él, si le faltan.
       YT_API_KEY_1: ${YT_API_KEY_1:-}
-      # Opcionales. Cada una tiene que ser de un proyecto de Google Cloud
-      # distinto: la cuota diaria es por proyecto, así que dos keys del mismo
-      # proyecto comparten cupo y no suman nada.
-      YT_API_KEY_2: ${YT_API_KEY_2:-}
-      YT_API_KEY_3: ${YT_API_KEY_3:-}
-      YT_API_KEY_4: ${YT_API_KEY_4:-}
-      YT_API_KEY_5: ${YT_API_KEY_5:-}
-      YT_API_KEY_6: ${YT_API_KEY_6:-}
-      YT_API_KEY_7: ${YT_API_KEY_7:-}
-      YT_API_KEY_8: ${YT_API_KEY_8:-}
-      YT_API_KEY_9: ${YT_API_KEY_9:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
       # medianoche hora uruguaya.
       TZ: America/Montevideo
