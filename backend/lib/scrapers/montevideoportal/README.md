@@ -54,8 +54,7 @@ Anda con un POST pelado: **sin navegador, sin cookies, sin sesión, sin
 `Referer`**. Son 10 comentarios por página y no hay forma de pedir otra cantidad.
 `order=F` es fecha descendente y es el default; `order=C` ordena por valoración.
 
-Por eso este scraper es de `requests`, como GameOver o ForoBolso, y no de
-navegador como X.
+Por eso este scraper es de `requests`, como GameOver o ForoBolso.
 
 ## La ficha cuesta un pedido, y se paga una sola vez
 
@@ -227,7 +226,7 @@ Las dos mitades salen de la sonda, sin un pedido extra. Ninguna sola alcanza:
   el par no puede quedarse quieto con actividad nueva.
 
 Una **edición** sin comentario nuevo no mueve ninguno de los dos y no se detecta:
-el mismo límite que las otras seis redes.
+el mismo límite que las otras cinco redes.
 
 ## Hay que deduplicar por id, y no es teórico
 

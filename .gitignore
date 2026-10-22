@@ -1,6 +1,5 @@
 .env
 .venv
-x_session.json
 __pycache__/
 backups/
 exports/

@@ -4,8 +4,8 @@
 
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
 logs. El ejecutor despacha a [`lib/scrapers`](../../lib/scrapers/README.md) según la red social del job.
-**Están portados los siete: YouTube, GameOver Uruguay, Reddit,
-UruguayMilitaria, Montevideo Portal, ForoBolso y X.**
+**Están portados los seis: YouTube, GameOver Uruguay, Reddit,
+UruguayMilitaria, Montevideo Portal y ForoBolso.**
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
@@ -20,7 +20,7 @@ Importa [`lib/db_manager`](../../lib/db_manager/README.md) y `lib/scrapers`.
 
 ## Qué se recolecta
 
-Una **ventana de un año**, la misma para las siete redes, guardada en la tabla
+Una **ventana de un año**, la misma para las seis redes, guardada en la tabla
 `config`. Se recolecta 2019 entero, se congela un snapshot, se pasa a 2020, y
 así hasta el presente.
 
@@ -91,7 +91,7 @@ Tres cosas que conviene tener claras antes de usarlo:
   —`al_dia` exige que la marca sea posterior a `ventana_cambiada_en`—, así que
   el catálogo se reabre entero. Es deliberado, es lo que hace que un año nuevo
   se recolecte de verdad, y volver para atrás paga exactamente lo mismo.
-- **La ventana es una sola para las siete redes.** Volver a 2020 hace que
+- **La ventana es una sola para las seis redes.** Volver a 2020 hace que
   *todos* los scrapers re-recorran sus foros de 2020, aunque lo que interese sea
   uno solo. No hay backfill por foro: mientras tanto, lo práctico es pausar los
   schedules de las otras redes y volver a habilitarlos después.

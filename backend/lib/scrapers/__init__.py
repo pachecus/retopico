@@ -22,7 +22,7 @@ Las que no entran en ese molde le pasan su propio recorrido a `correr()` por el
 parámetro `caminar`, y heredan igual el contrato de las tres salidas.
 
 Portados: YouTube, GameOver Uruguay, Reddit, UruguayMilitaria, Montevideo
-Portal, Forobolso y X.
+Portal y Forobolso.
 """
 
 from . import lang_detect
@@ -40,8 +40,7 @@ from .base import (
 )
 from .registro import SCRAPERS, ScraperNoRegistrado, obtener
 from . import (
-    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, x,
-    youtube,
+    forobolso, gameover, montevideoportal, reddit, uruguaymilitaria, youtube,
 )
 
 __all__ = [

@@ -10,13 +10,8 @@ COPY lib/db_manager/requirements.txt lib-requirements.txt
 COPY orchestrators/scraping/requirements.txt .
 RUN pip install --no-cache-dir -r lib-requirements.txt -r requirements.txt
 
-# El navegador del scraper de X. En su propia capa y despues de pip: cambiar un
-# scraper no tiene por que volver a bajar 400 MB de Chromium.
-RUN playwright install --with-deps chromium
-
-# Las de `lib/scrapers` van DESPUES de Chromium, y no arriba junto a las otras,
-# por el mismo motivo que esa capa existe: sumarlas al pip de arriba invalidaria
-# la capa del navegador y cada cambio volveria a bajar los 400 MB.
+# Las de `lib/scrapers` también salen de su propio requirements.txt, por el
+# mismo motivo que las de db_manager.
 COPY lib/scrapers/requirements.txt lib-scrapers-requirements.txt
 RUN pip install --no-cache-dir -r lib-scrapers-requirements.txt
 
