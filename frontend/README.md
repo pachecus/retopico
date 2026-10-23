@@ -64,6 +64,7 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 | `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
+| `components/comparison.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
 
 ## Las fuentes de una tarea
 
