@@ -266,7 +266,7 @@ def tar_de_resultados(nombre: str) -> str:
 def carpeta_resultados(nombre: str) -> str:
     """Dónde quedan en la PC los resultados de la grilla, relativo a la carpeta
     local: cada grilla en la suya, para no llenar la de descargas."""
-    return f"{slug(nombre)}\\output"
+    return slug(nombre)
 
 
 def comando_extraer(nombre: str, carpeta: str) -> str:
@@ -335,31 +335,34 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         _local(carpeta, comprimido),
     ]
 
-    lanzar = [
+    # Un bloque por comando, para copiarlos y correrlos de a uno.
+    lanzar = [(
+        "Extrae las configuraciones (con `tar`: el login no tiene `unzip`).",
         f"tar -xf ~/{REMOTO_INPUT}{comprimido} -C ~/{REMOTO_INPUT}",
-    ]
+    )]
     if resto:
-        lanzar.append(
+        lanzar.append((
+            "Enlaza el CSV con el nombre de cada tarea, sin copiarlo.",
             f"for id in {' '.join(str(i) for i in resto)}; do "
-            f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done"
-        )
-    lanzar.append(f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done")
-    lanzar.append(f"for id in {lista}; do bash {LANZAR} $id; done")
+            f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done",
+        ))
+    lanzar.append((
+        "Revisa que los modelos de HuggingFace de las tareas (el LLM, los embeddings) "
+        "estén en el caché: cada uno que falte aparece como `falta <modelo>`, y se lleva "
+        "desde tu PC con `scp` (ver \"Los modelos de HuggingFace\" en el README del "
+        "cluster); el cluster no los baja.",
+        f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done",
+    ))
+    lanzar.append((
+        "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y sigue "
+        "con la próxima.",
+        f"for id in {lista}; do bash {LANZAR} $id; done",
+    ))
 
     nota_lanzar = (
-        "La primera línea extrae las configuraciones en el cluster (con `tar`: el login no tiene `unzip`). "
-        + (
-            "La segunda enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
-            if resto else ""
-        )
-        + "Después revisa que los modelos de HuggingFace que usan las tareas (el LLM, los "
-        "embeddings) estén en el caché: cada uno que falte aparece como `falta <modelo>`, "
-        "y se lleva desde tu PC con `scp` (ver \"Los modelos de HuggingFace\" en el README "
-        "del cluster); el cluster no los baja. "
-        + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
-        f"sigue con la próxima. Para relanzar una, `bash {LANZAR} <id>` con su id: "
-        "volver a pegar el bloque manda de nuevo todas, también las que ya están en la "
-        "cola, y los dos jobs de una misma tarea escriben la misma salida."
+        f"Para relanzar una, `bash {LANZAR} <id>` con su id: volver a correr el último "
+        "comando manda de nuevo todas, también las que ya están en la cola, y los dos "
+        "jobs de una misma tarea escriben la misma salida."
     )
 
     return [
@@ -370,8 +373,7 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         ),
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
-            "Lanzá toda la grilla", EN_CLUSTER, "\n".join(lanzar),
-            nota=nota_lanzar,
+            "Lanzá toda la grilla", EN_CLUSTER, comandos=lanzar, nota=nota_lanzar,
         ),
         Paso(
             "Mirá cómo va", EN_CLUSTER,
@@ -391,10 +393,16 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
             ),
         ),
         Paso(
-            "Bajalos", EN_PC,
-            f"New-Item -ItemType Directory -Force {_local(carpeta, salida)} | Out-Null\n"
-            f"scp -P {PUERTO_SCP} {destino}:{REMOTO_OUTPUT}{tar} {_local(carpeta, salida)}",
-            "powershell",
-            f"Te pide la contraseña. El TAR queda en `{salida}`, la carpeta de esta grilla.",
+            "Bajalos", EN_PC, lenguaje="powershell",
+            comandos=[
+                (
+                    f"Crea `{salida}`, la carpeta de esta grilla, si no existe.",
+                    f"New-Item -ItemType Directory -Force {_local(carpeta, salida)} | Out-Null",
+                ),
+                (
+                    "Baja el TAR con los resultados ahí. Te pide la contraseña.",
+                    f"scp -P {PUERTO_SCP} {destino}:{REMOTO_OUTPUT}{tar} {_local(carpeta, salida)}",
+                ),
+            ],
         ),
     ]

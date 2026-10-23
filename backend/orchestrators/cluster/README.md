@@ -114,7 +114,7 @@ grilla da los pasos para todas juntas, con los mismos `lanzar.sh` y `.sbatch`:
    bloque sigue con la próxima.
 4. Al terminar, `tar` junta los `run_<ID>_modelo.zip` en `grilla_<nombre>.tar`;
    si alguna falló, avisa que no encuentra su `.zip` y junta las demás. Un `scp`
-   lo baja a `<nombre>\output\`, dentro de la carpeta local, para no llenarla
+   lo baja a `<nombre>\`, dentro de la carpeta local, para no llenarla
    con los resultados de cada grilla. Desde la página de la grilla se importa
    el `.tar` entero, sin descomprimirlo, o los `.zip` sueltos después de
    extraerlos; en los dos casos cada uno va a su tarea por el ID del nombre.

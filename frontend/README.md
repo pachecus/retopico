@@ -134,7 +134,7 @@ paso: el `grilla_<nombre>.tar` entero, que se lee en memoria sin descomprimirlo
 (`grilla.zips_de_tar`), o los `run_<id>_modelo.zip` sueltos, para importar solo
 algunos. El TAR de una grilla grande pasa los 200 MB que Streamlit acepta por
 defecto: el `Dockerfile` sube el límite a 2 GB. En la PC, el TAR se baja a
-`<nombre>\output\` dentro de `CLUSTER_CARPETA_LOCAL`, una carpeta por grilla; lo
+`<nombre>\` dentro de `CLUSTER_CARPETA_LOCAL`, una carpeta por grilla; lo
 que se baja desde el navegador (el CSV y las configuraciones) sigue yendo a la
 carpeta de descargas, porque el navegador no deja elegir otra.
 

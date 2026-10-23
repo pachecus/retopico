@@ -38,6 +38,8 @@ class Paso:
     comando: str | None = None
     lenguaje: str = "bash"
     nota: str | None = None
+    # (qué hace, comando): un bloque por comando, para copiarlos de a uno.
+    comandos: list[tuple[str, str]] = field(default_factory=list)
     # (archivo, endpoint que lo exporta)
     descargas: list[tuple[str, str]] = field(default_factory=list)
     # (sufijo, archivo, extensión, endpoint que lo importa, ayuda, por qué está bloqueado o None)
@@ -277,6 +279,9 @@ def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
             col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)
     if paso.comando:
         st.code(paso.comando, language=paso.lenguaje)
+    for explicacion, comando in paso.comandos:
+        st.caption(explicacion)
+        st.code(comando, language=paso.lenguaje)
     if paso.importar:
         for col, spec in zip(st.columns(len(paso.importar)), paso.importar):
             with col:
