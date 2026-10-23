@@ -75,6 +75,11 @@ class Adaptador(Protocol):
         cuota consumida, páginas pedidas, lo que sea. Si no está, no se agrega
         nada."""
 
+    def guardado(self, hilo: Hilo) -> dict:
+        """Opcional. Argumentos extra para `Corrida.guardar()` del hilo que
+        `mensajes()` acaba de leer, como `rango` o `forzar`. Si no está, se
+        guarda como siempre."""
+
     def mensajes(self, hilo: Hilo, ventana: tuple[datetime, datetime]
                  ) -> tuple[list[Mensaje], bool]:
         """`(mensajes, completo)`. La ventana es una ayuda para no acumular lo
@@ -333,8 +338,9 @@ def _recorrer_foro(corrida: Corrida, adaptador: Adaptador, foro: Foro) -> None:
 
         mensajes, completo = adaptador.mensajes(hilo, corrida.ventana)
         limpio = limpio and completo
+        extra = adaptador.guardado(hilo) if hasattr(adaptador, "guardado") else {}
         corrida.guardar(id_t, mensajes, completo, hilo.revision,
-                        foro=foro.nombre, hilo=hilo.nombre[:60])
+                        foro=foro.nombre, hilo=hilo.nombre[:60], **extra)
 
         # Recién ahora: lo que la fuente alcanzó a bajar ya está commiteado.
         if corrida.corte is not None:

@@ -414,6 +414,71 @@ def hilos_del_foro(session: Session, id_f: int) -> dict[str, tuple]:
     )
     return {f.external_id_t: (f.id_t, f.last_update_t, f.external_rev_t) for f in filas}
 
+
+def _hilos_a_refrescar(session: Session, id_sm: int, antes_de: datetime):
+    """Hilos de la red con mensajes guardados cuya última lectura completa es
+    anterior a `antes_de`, o que no tienen ninguna."""
+    con_mensajes = (
+        select(Message.id_m).where(Message.id_t == Thread.id_t).exists()
+    )
+    return (
+        session.query(Thread)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm,
+                Thread.external_id_t.isnot(None),
+                or_(Thread.last_update_t.is_(None),
+                    Thread.last_update_t < antes_de),
+                con_mensajes)
+    )
+
+
+def hilos_a_refrescar(session: Session, id_sm: int,
+                      antes_de: datetime) -> list[tuple]:
+    """`[(id_t, external_id_t, name_t, external_rev_t)]` para releer, del que
+    hace más que no se lee al más reciente; los que no tienen marca, primero.
+
+    Un hilo sin mensajes no entra: no hay nada guardado que refrescar, y si
+    tiene algo nuevo lo trae la recolección.
+    """
+    return [
+        (h.id_t, h.external_id_t, h.name_t, h.external_rev_t)
+        for h in (_hilos_a_refrescar(session, id_sm, antes_de)
+                  .order_by(Thread.last_update_t.isnot(None),
+                            Thread.last_update_t, Thread.id_t)
+                  .all())
+    ]
+
+
+def contar_hilos_a_refrescar(session: Session, id_sm: int,
+                             antes_de: datetime) -> int:
+    """Lo mismo que `hilos_a_refrescar`, contado."""
+    return _hilos_a_refrescar(session, id_sm, antes_de).count()
+
+
+def rango_recolectado(session: Session, id_sm: int) -> tuple[datetime, datetime]:
+    """`[inicio, fin)` en UTC de los años que la red ya tiene recolectados.
+
+    Va del inicio de `anio_inicio_corpus` al fin del año más alto entre la
+    ventana actual y el mensaje más nuevo guardado de la red. No depende de
+    dónde esté parada la ventana: si se la vuelve a un año anterior, lo ya
+    recolectado de los años siguientes sigue adentro.
+    """
+    piso = int(_valor_config(session, "anio_inicio_corpus"))
+    _, fin_ventana = ventana_del_corpus(session)
+    mas_nuevo = (
+        session.query(func.max(Message.date_m))
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .scalar()
+    )
+    fin = fin_ventana
+    if mas_nuevo is not None:
+        # `date_m` es UTC: el año uruguayo del mensaje es el de UTC menos 3 h.
+        anio = (mas_nuevo - _OFFSET_UY).year
+        fin = max(fin, datetime(anio + 1, 1, 1) + _OFFSET_UY)
+    return datetime(piso, 1, 1) + _OFFSET_UY, fin
+
 # --- Creación ---
 
 def crear_thread(session: Session, id_f: int, name_t: str, last_update_t):
