@@ -12,11 +12,10 @@ que es quien decide cuándo corre cada uno. Acá vive el cómo.
 | [`gameover/`](gameover/README.md) | Subforo, tema, post | HTML del foro | `recorrer()` |
 | [`uruguaymilitaria/`](uruguaymilitaria/README.md) | Subforo, tema, post | HTML del foro | `recorrer()` |
 | [`forobolso/`](forobolso/README.md) | Categoría, tema, post | API de NodeBB | `recorrer()` |
-| [`x/`](x/README.md) | Cuenta, tweet, respuesta | API interna y navegador | `recorrer()` |
 | [`reddit/`](reddit/README.md) | Subreddit, post, comentario | Dumps y API de Arctic Shift | Propio |
 | [`montevideoportal/`](montevideoportal/README.md) | Sección, artículo, comentario | Endpoints JSON del portal | Propio |
 
-Las siete guardan en las mismas tres tablas —`forum`, `thread` y `messages`—,
+Las seis guardan en las mismas tres tablas —`forum`, `thread` y `messages`—,
 así que el resto del sistema no distingue de qué red viene un mensaje.
 
 ## El contrato con el orquestador
