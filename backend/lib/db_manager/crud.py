@@ -2685,9 +2685,10 @@ def listar_snapshots(session: Session):
 def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
     """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
 
-    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
-    un cache que no se recalcula: si se borran mensajes por debajo del corte,
-    miente. El COUNT tarda unos segundos. No hace commit.
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` no
+    se recalcula: lo baja `borrar_mensajes` cuando borra por debajo del corte, y
+    un borrado por otro camino lo deja mintiendo. El COUNT tarda unos segundos.
+    No hace commit.
     """
     max_id_m = session.query(func.max(Message.id_m)).scalar()
     if max_id_m is None:

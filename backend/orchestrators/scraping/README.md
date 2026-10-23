@@ -274,6 +274,19 @@ mensajes anteriores a esa detección. Es idempotente y reanudable:
 docker compose exec scraping_orchestrator python backfill_idioma.py
 ```
 
+## Videos de YouTube frenados
+
+Cuando una lectura de YouTube borraría demasiado de un video, el scraper no lo
+toca y lo registra en el log como `hilo_frenado`, con su `id_t`; el resumen de
+la corrida los cuenta en `hilos_frenados`. Se revisan a mano, en este mismo
+contenedor:
+
+```bash
+docker compose run --rm scraping_orchestrator python -m lib.scrapers.youtube.revisar <id_t>
+```
+
+Qué muestra y cómo decidir está en el [README de YouTube](../../lib/scrapers/youtube/README.md#revisar-un-video-frenado).
+
 ## Lo que la tabla `schedule` todavía no cubre
 
 Una red social ya puede tener varios schedules, pero `id_sm` sigue siendo
