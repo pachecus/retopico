@@ -150,7 +150,24 @@ ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
 nombre. Lo que hace cada cálculo está en `components/comparison.py`.
 
 **Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
-`source_flow` no está: es descriptiva, no tiene un número para comparar.
+`source_flow` no está: es descriptiva, no tiene un número para comparar. Una
+casilla que no se tocó sigue a la selección: queda marcada si algún run
+elegido tiene esa evaluación, en cualquier estado, y si ninguno tiene
+ninguna, quedan todas. Una vez tocada, manda lo que se eligió.
+
+**Evaluar lo que falta.** Sobre los runs elegidos y las métricas marcadas, dos
+botones, cada uno con un popover que lista qué se va a encolar:
+
+- **▶️ Evaluar lo que falta** encola las que no se calcularon o quedaron en
+  ERROR o INTERRUPTED.
+- **🔁 Recalcular las de versión vieja** aparece con un aviso de versión y
+  recalcula con `force` las de los runs propios: el resultado nuevo pisa al
+  viejo.
+
+Los importados no entran: sus mensajes no están en esta base. Mientras haya
+alguna en cola o corriendo, un panel lo cuenta y, cuando terminan, recarga la
+página con los resultados nuevos. Las que terminan en ERROR quedan contadas;
+el motivo está en la pestaña Calidad de Tópicos.
 
 **Los avisos** dicen qué hace que los runs no sean del todo comparables, sin
 impedir la comparación:
@@ -194,6 +211,7 @@ que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 | Cola de tareas | 5 s |
 | Log en vivo | 3 s |
 | Evaluaciones de un run, en Tópicos | 5 s |
+| Evaluaciones en cola, en Comparar runs (sólo mientras haya alguna) | 5 s |
 | Dashboard | 10 s |
 
 Un detalle que cuesta una tarde si se pasa por alto: **todo lo que el fragment
