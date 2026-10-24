@@ -25,6 +25,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
+| 📈 Comparar runs | Poner lado a lado una grilla entera o runs sueltos, propios o importados, con las métricas que se elijan. Avisa si los runs no son comparables entre sí. Ver [Comparar runs](#comparar-runs). |
 | 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | 🔢 Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
 | 📝 Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
@@ -136,6 +137,51 @@ Ese número sale de la evaluación `topic_diversity`, como en el Dashboard:
 terminada está en Tópicos. Borrar la grilla borra solo las tareas sin resultado
 (INTERRUPTED o ERROR) y sus instancias. Las terminadas se quedan, porque la API
 no deja borrar una tarea con tópicos.
+
+## Comparar runs
+
+Los runs se eligen de dos maneras, y se suman: una grilla, que trae todas sus
+tareas terminadas, y runs sueltos, propios o importados (📥). Las grillas son
+sólo las propias: las de un importado no se agrupan.
+
+De cada run se usa su ficha (`GET /runs/{id_r}/exportar/ficha`, o la guardada
+de un importado). Un run propio sin ninguna evaluación terminada no tiene
+ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
+nombre. Lo que hace cada cálculo está en `components/comparison.py`.
+
+**Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
+`source_flow` no está: es descriptiva, no tiene un número para comparar.
+
+**Los avisos** dicen qué hace que los runs no sean del todo comparables, sin
+impedir la comparación:
+
+| Aviso | Cuándo |
+| --- | --- |
+| Snapshot | Corren sobre cortes distintos del corpus, o uno sobre la base entera. |
+| Mensajes del snapshot | El snapshot se llama igual pero tiene otra cantidad de mensajes: pasa con un importado. |
+| Filtros del corpus | Otras fechas, idiomas o confianza. Son las claves de `params_r` que lee `crud.mensajes_para_run`; `grilla` y `cluster` no cuentan. |
+| Fuentes | Otras redes o foros. Se comparan por nombre: los `id_f` de un importado son los de otra base. |
+| Pipeline / Pasos del pipeline | Otro preprocesamiento, o uno con el mismo nombre y otros pasos. |
+| Versión / Parámetros de un método | El resultado se calculó con otro criterio o con otros parámetros. Los propios se recalculan; los importados, su autor. |
+| Métricas con pesos entre modelos | `topic_similarity` y `coherence_npmi_weighted` usan los pesos de las palabras, que cada modelo calcula a su manera. |
+| Entrenamiento o inferencia | Sólo informa. |
+
+**La tabla** tiene una fila por run. Con un solo modelo, cada hiperparámetro
+que cambia entre los runs es una columna y los que valen igual en todos van
+aparte. Con varios modelos las claves no se comparten, así que una sola
+columna muestra, en cada fila, los que cambian entre los runs de su mismo
+modelo. La configuración de ejecución que no cambia el resultado (`hilos`,
+`dispositivo`, `precision`, `derivar_hilos`, `trust_remote_code`) no aparece;
+`unidad` y `embeddings` sí. Un hiperparámetro que la instancia no escribió se
+compara con su default del schema del modelo.
+
+El mejor valor de cada métrica va en verde, según si es mejor más alto o más
+bajo. Una celda **None** es una métrica sin evaluar: Streamlit no deja
+mostrar otra cosa sin pasar los números a texto, y la tabla se ordena por
+ellos. **—** es un hiperparámetro que el run no tiene.
+
+El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
+y el corpus de cada run.
 
 ## Lo que se refresca solo
 
