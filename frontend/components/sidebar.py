@@ -55,6 +55,7 @@ def render_sidebar() -> None:
         st.markdown("**Gestión de Modelos**")
         st.page_link("pages/Tareas.py",    label="⚙️ Tareas")
         st.page_link("pages/Topicos.py",   label="🖧 Tópicos")
+        st.page_link("pages/Comparar.py",  label="📈 Comparar runs")
         st.page_link("pages/Modelos.py",   label="🧠 Modelos")
         st.page_link("pages/Grilla.py",    label="🔢 Grid search")
         st.page_link("pages/Prompts.py",   label="📝 Prompts")

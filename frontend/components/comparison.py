@@ -158,6 +158,7 @@ def own_run(run: dict, ficha: dict | None = None, evaluations: list[dict] | None
     return {
         "key": (OWN, run["id_r"]),
         "label": f"#{run['id_r']} · {model_name or '—'} · {instance_name or run.get('desc_r') or '—'}",
+        "short": f"#{run['id_r']}",
         "imported": False,
         "evaluable": run.get("id_mi") is not None and run.get("status_r") == "FINISHED",
         "has_ficha": bool(ficha),
@@ -188,6 +189,7 @@ def imported_run(row: dict) -> dict:
         "key": (IMPORTED, row["id_ir"]),
         "label": (f"📥 {row['author_ir']} · #{row['origin_id_r_ir']} · "
                   f"{model['name_mdl'] or '—'} · {mi['name_mi'] or row.get('desc_ir') or '—'}"),
+        "short": f"📥 {row['author_ir']} #{row['origin_id_r_ir']}",
         "imported": True,
         "evaluable": False,
         "has_ficha": True,
@@ -223,6 +225,20 @@ def varying_hyperparams(runs: list[dict]) -> tuple[list[str], dict]:
         else:
             fixed[key] = runs[0]["hyperparams"][key]
     return varying, fixed
+
+
+def varying_by_model(runs: list[dict]) -> dict[str, list[str]]:
+    """`{modelo: claves que cambian entre los runs de ese modelo}`.
+
+    Con modelos distintos casi ninguna clave se comparte (`num_topics` de BTM,
+    `min_cluster_size` de BERTopic) y `varying_hyperparams` sobre todos junta
+    decenas. Por modelo quedan las que de verdad distinguen a un run de sus
+    pares. Un modelo con un solo run elegido no tiene ninguna.
+    """
+    by_model: dict[str, list[dict]] = {}
+    for run in runs:
+        by_model.setdefault(run["model"], []).append(run)
+    return {model: varying_hyperparams(group)[0] for model, group in by_model.items()}
 
 
 # ── Métricas ──────────────────────────────────────────────────────────────────
@@ -271,24 +287,33 @@ def _groups(runs: list[dict], value_of, text_of) -> list[dict]:
     return sorted(groups.values(), key=lambda g: -len(g["runs"]))
 
 
-def _text(value) -> str:
-    """Un valor para leer en un aviso: un dict como `clave = valor · ...`."""
+def value_text(value) -> str:
+    """Un valor para leer en un aviso o una celda: un dict como
+    `clave = valor · ...`, `None` como `null` (igual que en el grid search)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
     if isinstance(value, dict):
-        return " · ".join(f"{k} = {_text(v)}" for k, v in value.items()) or "—"
+        return " · ".join(f"{k} = {value_text(v)}" for k, v in value.items()) or "—"
     if isinstance(value, list):
-        return ", ".join(_text(v) for v in value)
+        return ", ".join(value_text(v) for v in value)
     return str(value)
 
 
-def _sources_text(sources: list[dict] | None) -> str:
-    """Igual que `sources.texto_fuentes`, en texto plano."""
+
+def sources_text(sources: list[dict] | None) -> str:
+    """Las fuentes de un run en una línea, en texto plano: sólo las redes que
+    entran, con cuántos foros si no son todos. Las que no aparecen no entran."""
     if sources is None:
         return "todas"
     parts = []
     for red in sources:
         included, total = len(red["forums"]), red["total"]
-        parts.append(f"{red['name_sm']} {'todos' if included == total else f'{included} de {total}'}")
-    return " · ".join(parts)
+        if included:
+            parts.append(f"{red['name_sm']} ({'todos' if included == total else f'{included} de {total}'})")
+    return " · ".join(parts) or "ninguna"
+
 
 
 def _warning(level: str, aspect: str, message: str, groups: list[dict], **extra) -> dict:
@@ -310,7 +335,7 @@ def comparability(runs: list[dict], methods: list[str]) -> list[dict]:
     """
     warnings = []
 
-    def check(level, aspect, message, value_of, text_of=_text, **extra):
+    def check(level, aspect, message, value_of, text_of=value_text, **extra):
         groups = _groups(runs, value_of, text_of)
         if len(groups) > 1:
             warnings.append(_warning(level, aspect, message, groups, **extra))
@@ -333,11 +358,11 @@ def comparability(runs: list[dict], methods: list[str]) -> list[dict]:
     check(WARNING, "Filtros del corpus",
           "Los runs filtran distinto por fecha, idioma o confianza.",
           lambda run: run["corpus"]["filters"],
-          lambda filters: _text(filters) if filters else "sin filtros")
+          lambda filters: value_text(filters) if filters else "sin filtros")
     check(WARNING, "Fuentes",
           "Los runs no incluyen las mismas redes y foros.",
           lambda run: run["corpus"]["sources"],
-          _sources_text)
+          sources_text)
     check(WARNING, "Pipeline",
           "Los runs no usan el mismo preprocesamiento.",
           lambda run: run["corpus"]["pipeline"]["name"])
@@ -349,7 +374,7 @@ def comparability(runs: list[dict], methods: list[str]) -> list[dict]:
               "El pipeline se llama igual pero sus pasos o parámetros no coinciden.",
               lambda run: run["corpus"]["pipeline"]["steps"],
               lambda steps: " → ".join(
-                  f"{name} {version}" + (f" ({_text(params)})" if params else "")
+                  f"{name} {version}" + (f" ({value_text(params)})" if params else "")
                   for name, version, params in steps))
 
     for name_em in methods:
@@ -360,30 +385,43 @@ def comparability(runs: list[dict], methods: list[str]) -> list[dict]:
         groups = _groups(with_method, lambda run: versions[run["key"]],
                          lambda version: f"versión {version}")
         if len(groups) > 1:
-            outdated = [run["key"] for run in with_method
-                        if run["evaluable"] and versions[run["key"]] != newest]
+            old = [run for run in with_method if versions[run["key"]] != newest]
+            outdated = [run["key"] for run in old if run["evaluable"]]
+            if len(outdated) == len(old):
+                fix = "Recalculá los de la versión vieja."
+            elif outdated:
+                fix = ("Recalculá los propios de la versión vieja; los importados los tiene "
+                       "que recalcular su autor.")
+            else:
+                fix = "La versión vieja es de runs importados: los tiene que recalcular su autor."
             warnings.append(_warning(
                 WARNING, f"Versión de {name_em}",
                 "El método cambió de criterio entre un cálculo y otro: los números no se "
-                "comparan. Recalculá los de la versión vieja.",
+                f"comparan. {fix}",
                 groups, method=name_em, outdated=outdated,
             ))
         groups = _groups(with_method, lambda run: run["results"][name_em].get("params"),
-                         lambda params: _text(params) if params else "sin parámetros")
+                         lambda params: value_text(params) if params else "sin parámetros")
         if len(groups) > 1:
             warnings.append(_warning(
                 WARNING, f"Parámetros de {name_em}",
                 "El método se calculó con parámetros distintos.", groups, method=name_em,
             ))
-        if name_em in WEIGHTED_METHODS:
-            groups = _groups(with_method, lambda run: run["model"], _text)
-            if len(groups) > 1:
-                warnings.append(_warning(
-                    WARNING, f"{name_em} entre modelos",
-                    "Usa los pesos de las palabras, que cada modelo calcula a su manera "
-                    "(P(w|z) en BTM, c-TF-IDF en BERTopic): entre modelos distintos no se compara.",
-                    groups, method=name_em,
-                ))
+
+    # Uno solo para todas las métricas con pesos elegidas: el motivo es el mismo.
+    weighted = [name for name in methods if name in WEIGHTED_METHODS]
+    if weighted:
+        with_weights = [run for run in runs if any(name in run["results"] for name in weighted)]
+        groups = _groups(with_weights, lambda run: run["model"], value_text)
+        if len(groups) > 1:
+            warnings.append(_warning(
+                WARNING, "Métricas con pesos entre modelos",
+                f"{' y '.join(f'`{name}`' for name in weighted)} "
+                f"{'usa' if len(weighted) == 1 else 'usan'} los pesos de las palabras, "
+                "que cada modelo calcula a su manera (P(w|z) en BTM y el ETM, c-TF-IDF en "
+                "BERTopic): entre modelos distintos no se comparan.",
+                groups, methods=weighted,
+            ))
 
     check(INFO, "Entrenamiento o inferencia",
           "Un run de inferencia evalúa otros textos con los tópicos de su instancia.",
