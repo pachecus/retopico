@@ -51,6 +51,15 @@ BETTER = {
     "coherence_npmi_weighted": "high",
 }
 
+# El valor global que daría el azar, donde lo hay: la línea de referencia de
+# los gráficos. Mismos valores que `NPMI_RANDOM` y `LIFT_RANDOM` de
+# `topic_quality`.
+RANDOM = {
+    "coherence_npmi": 0.0,
+    "coherence_npmi_weighted": 0.0,
+    "assignment_coverage": 1.0,
+}
+
 # Los niveles de un aviso: `warning` puede invalidar la comparación, `info`
 # sólo conviene saberlo.
 WARNING, INFO = "warning", "info"
@@ -270,6 +279,62 @@ def best_runs(runs: list[dict], name_em: str) -> list[tuple]:
         return []
     best = (max if better == "high" else min)(value for value, _ in values)
     return [key for value, key in values if value == best]
+
+
+def pareto_front(runs: list[dict], x_name: str, y_name: str) -> list[tuple]:
+    """Las claves de los runs que ningún otro supera en las dos métricas a la
+    vez, ordenadas por la primera: el frente de Pareto.
+
+    Un run domina a otro si es al menos igual de bueno en las dos y mejor en
+    una, según `BETTER`. Una métrica sin lado bueno no tiene frente: vacía.
+    Los runs sin alguno de los dos valores quedan afuera.
+    """
+    bx, by = BETTER.get(x_name), BETTER.get(y_name)
+    if bx is None or by is None:
+        return []
+    # Todo a "más es mejor": así dominar es comparar con >=.
+    sx, sy = (1 if bx == "high" else -1), (1 if by == "high" else -1)
+    points = [(run["key"], global_value(run, x_name), global_value(run, y_name)) for run in runs]
+    points = [(key, x, y) for key, x, y in points if x is not None and y is not None]
+
+    def dominated(x, y):
+        return any(sx * ox >= sx * x and sy * oy >= sy * y and (ox, oy) != (x, y)
+                   for _, ox, oy in points)
+
+    front = [(key, x) for key, x, y in points if not dominated(x, y)]
+    return [key for key, _ in sorted(front, key=lambda p: p[1])]
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def hyperparam_points(runs: list[dict], x_key: str, color_key: str | None,
+                      methods: list[str]) -> tuple[list[dict], bool]:
+    """`(puntos, x_numérico)` para graficar las métricas contra un
+    hiperparámetro: un punto por run que tiene la clave, con `x`, `color` (el
+    valor de `color_key` como texto, o None) y el valor global de cada método.
+
+    El eje es numérico si todos los valores lo son (`null` no cuenta: un
+    `alpha=null` es "automático", no un número). Si no, va por categorías, con
+    los valores como texto.
+    """
+    with_key = [run for run in runs if x_key in run["hyperparams"]]
+    numeric = bool(with_key) and all(_is_number(run["hyperparams"][x_key]) for run in with_key)
+    points = []
+    for run in with_key:
+        x = run["hyperparams"][x_key]
+        points.append({
+            "key": run["key"],
+            "short": run["short"],
+            "label": run["label"],
+            "model": run["model"],
+            "imported": run["imported"],
+            "x": x if numeric else value_text(x),
+            "color": value_text(run["hyperparams"].get(color_key)) if color_key else None,
+            **{name: global_value(run, name) for name in methods},
+        })
+    return points, numeric
 
 
 # ── Evaluaciones que faltan ───────────────────────────────────────────────────

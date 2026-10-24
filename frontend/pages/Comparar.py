@@ -14,7 +14,9 @@ import os
 import sys
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -45,7 +47,53 @@ OTHER_GROUP = "Otras"
 # verde que el lado "mejor" de las escalas de `topic_quality`.
 BEST_CELL_STYLE = "background-color: #93c47d; color: #0f172a; font-weight: 600"
 
+PLOTLY_TEMPLATE = "plotly_dark"
+# Paleta categórica para el fondo oscuro, validada contra daltonismo (ΔE ≥ 8
+# entre vecinos) y no la de `sankey.PALETTE`, que no pasa: su verde y su
+# naranja se confunden. Con todos los pares a la vista (un scatter) ni esta
+# alcanza más allá de tres colores, así que en los scatters el modelo lleva
+# además su símbolo.
+SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"]
+SYMBOLS = ["circle", "square", "diamond", "triangle-up", "x", "star", "hexagon"]
+# Cada modelo tiene siempre el mismo color, elija quien elija qué runs: el
+# color sigue al modelo, no a su posición en la selección.
+MODEL_ORDER = ["BTM", "BERTopic", "ETM", "LDA", "GSDMM", "BDP", "LLM"]
+INK, MUTED, GRID, PLOT_BG = "#f0efec", "#898781", "#2c2c2a", "#111111"
+# Los pares que la guía de métricas pide leer juntos.
+PAIRS = {
+    "Coherencia contra diversidad": ("coherence_npmi", "topic_diversity"),
+    "Coherencia contra lift": ("coherence_npmi", "assignment_coverage"),
+    "Coherencia contra similitud": ("coherence_npmi", "topic_similarity"),
+}
+OTHER_PAIR = "Otro par…"
+# Los otros dos gráficos se leen solos; este no.
+PAIRS_GUIDE = """
+Cada punto es un run, ubicado según sus valores en las dos métricas. Los ejes dicen
+de qué lado es mejor cada una.
+
+- **La línea discontinua blanca es el frente de Pareto.** Une los runs que ningún
+  otro supera en las dos métricas a la vez, y son los que llevan etiqueta. Un run
+  queda afuera si otro es al menos igual de bueno en las dos y mejor en una.
+- **El frente no elige un ganador.** Dice entre cuáles conviene elegir, según cuánto
+  pese cada métrica: uno puede tener la mejor coherencia y el otro el mejor lift.
+  Si un run supera a todos, el frente es ese punto solo y no hay línea.
+- **El tramo entre dos puntos del frente no significa nada en sí:** sólo los une en
+  orden. Un run que cayera sobre la línea no estaría por eso en el frente.
+- **Las líneas punteadas grises («azar»)** marcan lo que daría el azar en la métrica
+  de ese eje, en las que lo tienen: NPMI 0 y lift 1. Diversidad y similitud no.
+
+Para qué sirve: un run puede inflar una métrica a costa de la otra (buena coherencia
+repitiendo las mismas palabras en todos los tópicos). Mirarlas juntas lo deja a la
+vista; por eso los atajos son los pares que la guía de métricas pide leer juntos.
+"""
+NO_COLOR = "— una sola línea —"
+
 st.markdown(CSS_COMUN, unsafe_allow_html=True)
+# `CSS_COMUN` aclara `p`, `label` y `span` pero no los ítems de lista, que
+# quedarían oscuros sobre el fondo: el detalle de los avisos y la guía de Pares.
+# Igual que en Prompts.
+st.markdown('<style>div[data-testid="stMarkdownContainer"] li { color:#cbd5e1; }</style>',
+            unsafe_allow_html=True)
 render_sidebar()
 
 st.title("📈 Comparar runs")
@@ -377,68 +425,313 @@ styled = (
     .apply(_highlight, subset=metric_columns)
     .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
 )
-st.dataframe(
-    styled,
-    hide_index=True,
-    use_container_width=True,
-    column_config={
-        "Run": st.column_config.TextColumn(width="large"),
-        **{_metric_title(name): st.column_config.Column(
-            help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}") for name in chosen},
-    },
-)
-st.caption(
-    "🟩 El mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
-    "incluidos). **None** es una métrica sin evaluar y **—**, un hiperparámetro que el run "
-    "no tiene."
-)
-if single_model and fixed:
-    with st.expander(f"Hiperparámetros iguales en todos ({len(fixed)})"):
-        st.markdown(" · ".join(f"`{k} = {cmp.value_text(v)}`" for k, v in fixed.items()))
-elif "Hiperparámetros" in table:
-    st.caption(
-        "Con modelos distintos los hiperparámetros no comparten claves: cada fila muestra "
-        "los que cambian entre los runs de su mismo modelo. Todos están en el CSV."
-    )
-elif not single_model:
-    st.caption(
-        "Con modelos distintos los hiperparámetros no comparten claves, y ningún modelo tiene "
-        "más de un run elegido para comparar los suyos. Todos están en el CSV."
-    )
-if not chosen:
-    st.caption("Marcá al menos una métrica para ver sus valores.")
+tab_table, tab_bars, tab_hyper, tab_pairs = st.tabs(
+    ["📋 Tabla", "📊 Por métrica", "📈 Contra hiperparámetro", "⚖️ Pares"])
 
-# ── CSV ───────────────────────────────────────────────────────────────────────
-all_keys = list(dict.fromkeys(key for run in compared for key in run["hyperparams"]))
-csv_rows = []
-for run in compared:
-    origin, id_ = run["key"]
-    corpus = run["corpus"]
-    csv_row = {
-        "origen": origin,
-        "id": id_,
-        "run": run["label"],
-        "modelo": run["model"],
-        "instancia": run["instance"],
-        "grilla": run["grid"],
-        "tipo": "entrenamiento" if run["is_training"] else "inferencia",
-        "fecha": run["date"],
-        "topicos": cmp.topic_count(run),
-        "snapshot": (corpus["snapshot"] or {}).get("name"),
-        "filtros": cmp.value_text(corpus["filters"]) if corpus["filters"] else "",
-        "fuentes": cmp.sources_text(corpus["sources"]),
-        "pipeline": corpus["pipeline"]["name"],
-    }
-    csv_row.update({name: cmp.global_value(run, name) for name in chosen})
-    csv_row.update({
-        key: cmp.value_text(run["hyperparams"][key]) if key in run["hyperparams"] else ""
-        for key in all_keys
-    })
-    csv_rows.append(csv_row)
-st.download_button(
-    "⬇️ Descargar CSV",
-    data=pd.DataFrame(csv_rows).to_csv(index=False).encode("utf-8"),
-    file_name=f"comparacion_{slug(grid) if grid != NO_GRID else 'runs'}.csv",
-    mime="text/csv",
-    help="La tabla con todos los hiperparámetros y el corpus de cada run.",
-)
+with tab_table:
+    st.dataframe(
+        styled,
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            "Run": st.column_config.TextColumn(width="large"),
+            **{_metric_title(name): st.column_config.Column(
+                help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}") for name in chosen},
+        },
+    )
+    st.caption(
+        "🟩 El mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
+        "incluidos). **None** es una métrica sin evaluar y **—**, un hiperparámetro que el run "
+        "no tiene."
+    )
+    if single_model and fixed:
+        with st.expander(f"Hiperparámetros iguales en todos ({len(fixed)})"):
+            st.markdown(" · ".join(f"`{k} = {cmp.value_text(v)}`" for k, v in fixed.items()))
+    elif "Hiperparámetros" in table:
+        st.caption(
+            "Con modelos distintos los hiperparámetros no comparten claves: cada fila muestra "
+            "los que cambian entre los runs de su mismo modelo. Todos están en el CSV."
+        )
+    elif not single_model:
+        st.caption(
+            "Con modelos distintos los hiperparámetros no comparten claves, y ningún modelo tiene "
+            "más de un run elegido para comparar los suyos. Todos están en el CSV."
+        )
+    if not chosen:
+        st.caption("Marcá al menos una métrica para ver sus valores.")
+
+    # ── CSV ───────────────────────────────────────────────────────────────────
+    all_keys = list(dict.fromkeys(key for run in compared for key in run["hyperparams"]))
+    csv_rows = []
+    for run in compared:
+        origin, id_ = run["key"]
+        corpus = run["corpus"]
+        csv_row = {
+            "origen": origin,
+            "id": id_,
+            "run": run["label"],
+            "modelo": run["model"],
+            "instancia": run["instance"],
+            "grilla": run["grid"],
+            "tipo": "entrenamiento" if run["is_training"] else "inferencia",
+            "fecha": run["date"],
+            "topicos": cmp.topic_count(run),
+            "snapshot": (corpus["snapshot"] or {}).get("name"),
+            "filtros": cmp.value_text(corpus["filters"]) if corpus["filters"] else "",
+            "fuentes": cmp.sources_text(corpus["sources"]),
+            "pipeline": corpus["pipeline"]["name"],
+        }
+        csv_row.update({name: cmp.global_value(run, name) for name in chosen})
+        csv_row.update({
+            key: cmp.value_text(run["hyperparams"][key]) if key in run["hyperparams"] else ""
+            for key in all_keys
+        })
+        csv_rows.append(csv_row)
+    st.download_button(
+        "⬇️ Descargar CSV",
+        data=pd.DataFrame(csv_rows).to_csv(index=False).encode("utf-8"),
+        file_name=f"comparacion_{slug(grid) if grid != NO_GRID else 'runs'}.csv",
+        mime="text/csv",
+        help="La tabla con todos los hiperparámetros y el corpus de cada run.",
+    )
+
+
+# ── Gráficos ──────────────────────────────────────────────────────────────────
+def _model_index(model: str | None) -> int:
+    """La posición fija de un modelo en `SERIES` y `SYMBOLS`. Uno que no está en
+    `MODEL_ORDER` toma la que sigue, por orden alfabético, y si hubiera más
+    modelos que colores se repetiría: hoy son siete."""
+    others = sorted(m for m in {run["model"] for run in compared} if m and m not in MODEL_ORDER)
+    order = MODEL_ORDER + others
+    return (order.index(model) if model in order else len(order)) % len(SERIES)
+
+
+def _direction(name: str) -> str:
+    better = cmp.BETTER.get(name)
+    if better is None:
+        return "sin lado bueno"
+    return "más es mejor" if better == "high" else "menos es mejor"
+
+
+def _style(fig: go.Figure, height: int) -> go.Figure:
+    """Lo que comparten los tres: tema oscuro, grilla tenue, leyenda arriba."""
+    # El fondo del dibujo va explícito: es contra el que se validó `SERIES`, y
+    # así no depende de que la plantilla gane sobre el tema de Streamlit.
+    fig.update_layout(
+        template=PLOTLY_TEMPLATE, height=height, paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor=PLOT_BG, font=dict(color=INK),
+        margin=dict(l=10, r=10, t=60, b=10),
+        legend=dict(orientation="h", yanchor="bottom", y=1.04, x=0, title=None),
+        hoverlabel=dict(align="left"),
+    )
+    fig.update_xaxes(gridcolor=GRID, zeroline=False)
+    fig.update_yaxes(gridcolor=GRID, zeroline=False)
+    return fig
+
+
+def _random_line(fig: go.Figure, name: str, axis: str = "y", **where) -> None:
+    """La línea punteada del valor de azar de una métrica, si tiene."""
+    if name not in cmp.RANDOM:
+        return
+    add = fig.add_hline if axis == "y" else fig.add_vline
+    add(cmp.RANDOM[name], line_dash="dot", line_width=1, line_color=MUTED,
+        annotation_text="azar", annotation_font_color=MUTED, **where)
+
+
+def _grid_of(names: list[str], axis_titles: bool = False) -> tuple[go.Figure, int, int]:
+    """Una grilla de hasta 3 paneles por fila, uno por métrica. Con título en
+    el eje x hace falta más aire entre filas: si no, se pisa con el título del
+    panel de abajo."""
+    cols = min(len(names), 3)
+    rows_n = -(-len(names) // cols)
+    spacing = (0.36 if axis_titles else 0.22) / rows_n if rows_n > 1 else 0.1
+    fig = make_subplots(rows=rows_n, cols=cols, subplot_titles=[_metric_title(n) for n in names],
+                        vertical_spacing=spacing, horizontal_spacing=0.07)
+    return fig, rows_n, cols
+
+
+def bars_section() -> None:
+    """Un panel por métrica, cada uno con su eje: las escalas no se mezclan."""
+    plotted = [name for name in chosen
+               if any(cmp.global_value(run, name) is not None for run in compared)]
+    if not plotted:
+        st.info("Ninguna de las métricas marcadas tiene valores en estos runs.", icon="📭")
+        return
+    fig, rows_n, cols = _grid_of(plotted)
+    for i, name in enumerate(plotted):
+        row, col = i // cols + 1, i % cols + 1
+        winners = set(cmp.best_runs(compared, name))
+        runs_with = [run for run in compared if cmp.global_value(run, name) is not None]
+        fig.add_trace(go.Bar(
+            x=[run["short"] for run in runs_with],
+            y=[cmp.global_value(run, name) for run in runs_with],
+            marker=dict(
+                color=[SERIES[_model_index(run["model"])] for run in runs_with],
+                line=dict(color=[INK if run["key"] in winners else "rgba(0,0,0,0)"
+                                 for run in runs_with], width=2),
+                cornerradius=4,
+            ),
+            customdata=[run["label"] for run in runs_with],
+            hovertemplate="%{customdata}<br><b>%{y:.4f}</b><extra></extra>",
+            showlegend=False,
+        ), row=row, col=col)
+        _random_line(fig, name, row=row, col=col)
+    # La leyenda de los modelos, una sola vez para todos los paneles.
+    for model in sorted({run["model"] for run in compared}, key=_model_index):
+        fig.add_trace(go.Bar(x=[None], y=[None], name=model,
+                             marker_color=SERIES[_model_index(model)]), row=1, col=1)
+    fig.update_layout(bargap=0.25)
+    st.plotly_chart(_style(fig, 300 * rows_n + 80), use_container_width=True, theme=None)
+    st.caption("La barra con borde es la mejor de cada métrica y la línea punteada, el valor "
+               "que daría el azar. Cada panel tiene su propio eje: las alturas no se comparan "
+               "entre paneles.")
+
+
+def hyperparam_section() -> None:
+    """Cada métrica contra un hiperparámetro que cambia entre los runs."""
+    options = {model: keys for model, keys in by_model.items() if keys}
+    if not options:
+        st.info("Ningún hiperparámetro cambia entre los runs elegidos de un mismo modelo. "
+                "Elegí una grilla, o runs del mismo modelo con distintos hiperparámetros.",
+                icon="📭")
+        return
+    col_model, col_x, col_color = st.columns(3)
+    if len(options) > 1:
+        model = col_model.selectbox("Modelo", list(options), key="cmp_hp_model",
+                                    help="Con modelos distintos los hiperparámetros no se comparten.")
+    else:
+        model = next(iter(options))
+        col_model.markdown(f"**Modelo**  \n{model}")
+    keys = options[model]
+    runs_model = [run for run in compared if run["model"] == model]
+    x_key = col_x.selectbox(
+        "Hiperparámetro en el eje x", keys, key=f"cmp_hp_x_{model}",
+        help="Cómo cambia cada métrica a medida que cambia este hiperparámetro.")
+    # Para separar, sólo los que tienen pocos valores: más líneas que colores no se leen.
+    color_keys = [k for k in keys if k != x_key and len(
+        {cmp.value_text(run["hyperparams"].get(k)) for run in runs_model}) <= len(SERIES)]
+    color_key = col_color.selectbox(
+        "Separar en líneas por", [NO_COLOR, *color_keys], key=f"cmp_hp_color_{model}",
+        help="Otro hiperparámetro: una línea, con su color, por cada valor que toma. Sirve "
+             "para ver si el del eje x cambia las métricas igual con cada valor de este. "
+             "Solo aparecen los que toman hasta 7 valores.")
+    color_key = None if color_key == NO_COLOR else color_key
+
+    plotted = [name for name in chosen
+               if sum(1 for run in runs_model if cmp.global_value(run, name) is not None) >= 2]
+    if not plotted:
+        st.info("Hacen falta al menos dos runs con valor en alguna métrica marcada.", icon="📭")
+        return
+    points, numeric = cmp.hyperparam_points(runs_model, x_key, color_key, plotted)
+    df = pd.DataFrame(points)
+    groups = sorted(df["color"].unique(), key=str) if color_key else [None]
+
+    fig, rows_n, cols = _grid_of(plotted, axis_titles=True)
+    for i, name in enumerate(plotted):
+        row, col = i // cols + 1, i % cols + 1
+        for g, group in enumerate(groups):
+            part = df if group is None else df[df["color"] == group]
+            part = part[part[name].notna()]
+            if part.empty:
+                continue
+            color = SERIES[g % len(SERIES)]
+            legend = f"{color_key} = {group}" if color_key else name
+            # Una línea por el promedio de cada x y un punto por run: con dos
+            # runs en el mismo x, la línea no zigzaguea entre ellos.
+            mean = part.groupby("x", sort=numeric)[name].mean().reset_index()
+            fig.add_trace(go.Scatter(
+                x=mean["x"], y=mean[name], mode="lines", line=dict(color=color, width=2),
+                name=legend, legendgroup=legend, showlegend=bool(color_key) and i == 0,
+                hoverinfo="skip",
+            ), row=row, col=col)
+            fig.add_trace(go.Scatter(
+                x=part["x"], y=part[name], mode="markers",
+                marker=dict(color=color, size=10, line=dict(color=PLOT_BG, width=2)),
+                name=legend, legendgroup=legend, showlegend=False,
+                customdata=part[["label"]],
+                hovertemplate=(f"%{{customdata[0]}}<br>{x_key} = %{{x}}"
+                               "<br><b>%{y:.4f}</b><extra></extra>"),
+            ), row=row, col=col)
+        _random_line(fig, name, row=row, col=col)
+    fig.update_xaxes(title_text=x_key, type=None if numeric else "category")
+    st.plotly_chart(_style(fig, 340 * rows_n + 80), use_container_width=True, theme=None)
+    left_out = len(runs_model) - len(points)
+    st.caption("Cada punto es un run; la línea une el promedio de los runs con el mismo valor."
+               + (f" {left_out} run(s) de {model} no tienen `{x_key}` y no aparecen."
+                  if left_out else ""))
+
+
+def pairs_section() -> None:
+    """Una métrica contra otra, con el frente de Pareto."""
+    available = {label: pair for label, pair in PAIRS.items() if all(n in chosen for n in pair)}
+    choice = st.radio("Par", [*available, OTHER_PAIR], horizontal=True, key="cmp_pair")
+    if choice == OTHER_PAIR:
+        if len(chosen) < 2:
+            st.info("Marcá al menos dos métricas para cruzarlas.", icon="👆")
+            return
+        col_x, col_y = st.columns(2)
+        x_name = col_x.selectbox("Eje x", chosen, format_func=_metric_title, key="cmp_pair_x")
+        y_name = col_y.selectbox("Eje y", [n for n in chosen if n != x_name],
+                                 format_func=_metric_title, key="cmp_pair_y")
+    else:
+        x_name, y_name = available[choice]
+    both = [run for run in compared if cmp.global_value(run, x_name) is not None
+            and cmp.global_value(run, y_name) is not None]
+    if len(both) < 2:
+        st.info(f"Hacen falta al menos dos runs con **{_metric_title(x_name)}** y "
+                f"**{_metric_title(y_name)}**.", icon="📭")
+        return
+    front = cmp.pareto_front(both, x_name, y_name)
+    by_key = {run["key"]: run for run in both}
+
+    fig = go.Figure()
+    if len(front) > 1:
+        fig.add_trace(go.Scatter(
+            x=[cmp.global_value(by_key[k], x_name) for k in front],
+            y=[cmp.global_value(by_key[k], y_name) for k in front],
+            mode="lines", line=dict(color=INK, width=2, dash="dash"),
+            name="Frente de Pareto", hoverinfo="skip",
+        ))
+    for model in sorted({run["model"] for run in both}, key=_model_index):
+        color = SERIES[_model_index(model)]
+        for imported in (False, True):
+            part = [run for run in both if run["model"] == model and run["imported"] == imported]
+            if not part:
+                continue
+            fig.add_trace(go.Scatter(
+                x=[cmp.global_value(run, x_name) for run in part],
+                y=[cmp.global_value(run, y_name) for run in part],
+                mode="markers+text",
+                # Etiqueta sólo en los del frente: en todos se pisarían.
+                text=[run["short"] if run["key"] in front else "" for run in part],
+                textposition="top center", textfont=dict(color=INK, size=11),
+                marker=dict(color=color, size=12,
+                            symbol=SYMBOLS[_model_index(model)] + ("-open" if imported else ""),
+                            line=dict(color=color if imported else PLOT_BG, width=2)),
+                name=f"{model} (importado)" if imported else model,
+                customdata=[run["label"] for run in part],
+                hovertemplate=(f"%{{customdata}}<br>{_metric_title(x_name)}: <b>%{{x:.4f}}</b>"
+                               f"<br>{_metric_title(y_name)}: <b>%{{y:.4f}}</b><extra></extra>"),
+            ))
+    _random_line(fig, x_name, axis="x")
+    _random_line(fig, y_name, axis="y")
+    fig.update_xaxes(title_text=f"{_metric_title(x_name)} · {_direction(x_name)}")
+    fig.update_yaxes(title_text=f"{_metric_title(y_name)} · {_direction(y_name)}")
+    st.plotly_chart(_style(fig, 540), use_container_width=True, theme=None)
+    if front:
+        st.caption("Con etiqueta, los runs del frente de Pareto: ningún otro es mejor en las dos "
+                   f"métricas a la vez ({', '.join(by_key[k]['short'] for k in front)})."
+                   + (" Un símbolo vacío es un run importado." if any(r["imported"] for r in both)
+                      else ""))
+    else:
+        st.caption("Alguna de las dos métricas no tiene un lado bueno: no hay frente de Pareto.")
+    with st.expander("Cómo leer este gráfico"):
+        st.markdown(PAIRS_GUIDE)
+
+
+with tab_bars:
+    bars_section()
+with tab_hyper:
+    hyperparam_section()
+with tab_pairs:
+    pairs_section()
