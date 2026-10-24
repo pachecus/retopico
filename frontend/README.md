@@ -24,8 +24,8 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | Página | Para qué |
 | --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
-| 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
-| 📈 Comparar runs | Poner lado a lado una grilla entera o runs sueltos, propios o importados, con las métricas que se elijan. Avisa si los runs no son comparables entre sí. Ver [Comparar runs](#comparar-runs). |
+| 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. Su pestaña «📈 Comparar runs» abre esa página con el run elegido. |
+| 📈 Comparar runs | Poner lado a lado una o más grillas enteras y runs sueltos, propios o importados, con las métricas que se elijan. Avisa si los runs no son comparables entre sí. Ver [Comparar runs](#comparar-runs). |
 | 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | 🔢 Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
 | 📝 Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
@@ -133,16 +133,18 @@ No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
 
 La vista de una grilla muestra el estado de cada tarea y cuántos tópicos sacó.
 Ese número sale de la evaluación `topic_diversity`, como en el Dashboard:
-`run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, cada tarea
-terminada está en Tópicos. Borrar la grilla borra solo las tareas sin resultado
+`run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, «📈 Comparar
+esta grilla» abre [Comparar runs](#comparar-runs) con sus tareas terminadas, y
+cada una sigue estando en Tópicos. Borrar la grilla borra solo las tareas sin resultado
 (INTERRUPTED o ERROR) y sus instancias. Las terminadas se quedan, porque la API
 no deja borrar una tarea con tópicos.
 
 ## Comparar runs
 
-Los runs se eligen de dos maneras, y se suman: una grilla, que trae todas sus
-tareas terminadas, y runs sueltos, propios o importados (📥). Las grillas son
-sólo las propias: las de un importado no se agrupan.
+Los runs se eligen de dos maneras, y se suman sin repetir: grillas, una o
+más, que traen todas sus tareas terminadas, y runs sueltos, propios o
+importados (📥). Las grillas son sólo las propias: las de un importado no se
+agrupan.
 
 De cada run se usa su ficha (`GET /runs/{id_r}/exportar/ficha`, o la guardada
 de un importado). Un run propio sin ninguna evaluación terminada no tiene
