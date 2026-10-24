@@ -66,6 +66,7 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
 | `components/comparison.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
+| `components/comparison_guide.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
 
 ## Las fuentes de una tarea
 
@@ -152,7 +153,8 @@ ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
 nombre. Lo que hace cada cálculo está en `components/comparison.py`.
 
 **Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
-`source_flow` no está: es descriptiva, no tiene un número para comparar. Una
+`source_flow` no está: es descriptiva, no tiene un número para comparar. Tampoco
+las ubicaciones del mapa (`topic_embedding_*`), que tienen su pestaña. Una
 casilla que no se tocó sigue a la selección: queda marcada si algún run
 elegido tiene esa evaluación, en cualquier estado, y si ninguno tiene
 ninguna, quedan todas. Una vez tocada, manda lo que se eligió.
@@ -203,18 +205,26 @@ El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
 y el corpus de cada run.
 
 **Los gráficos** van en pestañas al lado de la tabla, con las métricas
-marcadas:
+marcadas. Los nombres son cortos para que las diez entren en una fila. Debajo de
+cada gráfico que no se lee solo (todos menos la tabla, las barras por métrica y
+«Cómo se hizo») hay un expander «Cómo leer este gráfico»: qué buscar y qué no
+concluir.
 
 | Pestaña | Qué muestra |
 | --- | --- |
-| 📊 Por métrica | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift 1). |
-| 📈 Contra hiperparámetro | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
-| ⚖️ Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea que los une. Debajo, un expander explica cómo leerlo. |
-| 🩺 Por tópico | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`topic_quality.topic_rows`): un box plot por run para cada métrica con valor por tópico (el lift, en escala logarítmica); un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
+| 📊 Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift 1). |
+| 📈 Hiperparámetros | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
+| ⚖️ Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea que los une. |
+| 🩺 Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`topic_quality.topic_rows`): un box plot por run para cada métrica con valor por tópico (el lift, en escala logarítmica); un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
 | 🧾 Cómo se hizo | Una columna por run y una fila por aspecto: el run, el corpus, cada hiperparámetro y cada evaluación. Resalta las filas que difieren; un hiperparámetro se compara sólo entre los runs que lo tienen, para que mezclar modelos no resalte todo. «Solo lo que cambia» esconde el resto. |
+| 🏅 Posiciones | En qué puesto queda cada run en cada métrica (`comparison.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
+| 🧭 Paralelas | Coordenadas paralelas: un eje por métrica, con lo mejor arriba (los de «menos es mejor», marcados con ↓, dados vuelta), y una línea por run. Con un solo modelo, antes van los hiperparámetros numéricos que cambian. Se filtra arrastrando sobre un eje. Un run sin todas las métricas marcadas no entra: la línea se cortaría. |
+| 🔗 Parejas | Cómo se corresponden los tópicos de dos runs (`comparison.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
+| 🗺️ Mapa | Los tópicos de todos los runs elegidos en un mismo espacio, en 3D o 2D, con el modelo de embeddings que se elija (`topic_embedding_*`, ver «Ubicación de los tópicos» en el README de `lib/evaluation`). La proyección es PCA de los vectores de todos juntos, así que si cambia la selección cambia el mapa; dice cuánta varianza explican los ejes. El botón «Calcular el mapa» encola la variante para los runs que no la tienen. |
 
 Cada modelo tiene siempre el mismo color (`MODEL_ORDER`), elija quien elija qué
-runs. La paleta no es la de `sankey.PALETTE`: esa no pasa el chequeo de
+runs, salvo en el Mapa: ahí el color es el del run y el símbolo el del modelo,
+porque lo que importa es separar los runs. La paleta no es la de `sankey.PALETTE`: esa no pasa el chequeo de
 daltonismo (su verde y su naranja se confunden), y la de acá sí, entre colores
 vecinos. En un scatter todos los colores quedan juntos y ninguna paleta de siete
 alcanza, así que ahí el modelo lleva además su símbolo, y un importado, el

@@ -27,6 +27,7 @@ methods/*.py                  funciones puras (data, params) -> dict
 | `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. |
 | `topic_similarity` | `topics` | Coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 (no comparten palabras) a 1 (mismas palabras, mismos pesos). `value` es el promedio de todos los pares; por tópico, la similitud con el que más se le parece. Baja = los tópicos no se pisan. **Usa los pesos.** |
 | `coherence_npmi_weighted` | `topics`, `texts` | La NPMI de `coherence_npmi`, pero cada par de palabras pesa según el peso de las dos en el tópico. Guarda también el promedio sin pesos (`unweighted`) sobre los mismos tópicos. **Usa los pesos.** |
+| `topic_embedding_minilm`, `topic_embedding_mpnet` | `topics` | **No son métricas:** ubican cada tópico en un espacio de embeddings común a todos los runs y modelos, para el mapa de tópicos de la página de comparación. Ver [Ubicación de los tópicos](#ubicación-de-los-tópicos). |
 
 Coherencia y diversidad se leen juntas: un modelo puede tener buena coherencia
 repitiendo las mismas palabras en todos los tópicos. Ninguna tiene un umbral
@@ -62,6 +63,39 @@ de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versió
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
 Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
+
+## Ubicación de los tópicos
+
+`topic_embedding_*` guarda en `per_topic` un vector por tópico: el promedio de
+los embeddings de sus top 10 palabras, ponderado por el peso de cada una y
+normalizado. Como todos los modelos guardan palabras con pesos, deja a los
+tópicos de BTM, BERTopic, el ETM, LDA, GSDMM y BDP en el mismo espacio. El
+espacio propio de cada modelo no sirve para eso: BERTopic promedia embeddings de
+mensajes y el resto usa el vocabulario de cada run.
+
+| `name_em` | Modelo | Dimensiones |
+|---|---|---|
+| `topic_embedding_minilm` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, el de BERTopic | 384 |
+| `topic_embedding_mpnet` | `sentence-transformers/paraphrase-multilingual-mpnet-base-v2`: más lento, en general separa mejor | 768 |
+
+Es una variante por modelo (ver [Variantes](#agregar-un-método)), así que los
+vectores de los dos conviven en un run. Sumar otro modelo es otro decorador en
+`methods/topic_embedding.py` y su fila en el catálogo.
+
+- **No hay valor global:** `global` dice el modelo, las dimensiones y cuántos
+  tópicos se ubicaron. Las páginas no la muestran como métrica: Tópicos la saca
+  de su panel de evaluaciones, y la página de comparación la calcula y la
+  dibuja en su pestaña Mapa.
+- **El modelo** se carga con `SentenceTransformerEncoder` de
+  `lib/nlp_processor` (sentence-transformers ya está en la imagen por BERTopic),
+  una vez por proceso. La primera vez que se usa, el orquestador lo baja a la
+  caché de HuggingFace (`/cache/huggingface`, en el volumen `modelos_cache`);
+  con `HF_HUB_OFFLINE=1` tiene que estar ahí antes.
+- **Pesa:** con 768 dimensiones y 200 tópicos el resultado pasa 1 MB, y viaja en
+  la ficha del run. Cada componente se guarda con 4 decimales.
+- **Las palabras se embeben sueltas,** sin contexto: «banco» es el mismo vector
+  en un tópico de finanzas y en uno de plazas.
+- Saltea el grupo sin tópico y los tópicos sin palabras (`detail.skipped`).
 
 ## Agregar un método
 
@@ -186,4 +220,8 @@ INSERT INTO evaluation_method (name_em, desc_em) VALUES
 INSERT INTO evaluation_method (name_em, desc_em) VALUES
   ('topic_similarity', 'Similitud coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 a 1; baja = no se pisan.'),
   ('coherence_npmi_weighted', 'Coherencia NPMI con cada par de palabras ponderado por su peso en el tópico. De -1 a 1.');
+
+INSERT INTO evaluation_method (name_em, desc_em) VALUES
+  ('topic_embedding_minilm', 'Ubicación de cada tópico en el espacio de embeddings de paraphrase-multilingual-MiniLM-L12-v2: el promedio de sus top 10 palabras, ponderado por su peso. Para el mapa de tópicos.'),
+  ('topic_embedding_mpnet', 'Ubicación de cada tópico en el espacio de embeddings de paraphrase-multilingual-mpnet-base-v2: el promedio de sus top 10 palabras, ponderado por su peso. Para el mapa de tópicos.');
 ```
