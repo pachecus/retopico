@@ -30,6 +30,7 @@ from components.cluster import (
     espera_en_cluster,
     usuario_cluster,
 )
+from components.comparison import PRESELECT, preselection
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -507,6 +508,12 @@ def render_grillas() -> None:
         use_container_width=True,
         hide_index=True,
     )
+
+    # Métricas y gráficos de las tareas, una al lado de la otra: en Comparar runs.
+    if st.button("📈 Comparar esta grilla", key="gr_comparar", disabled=not terminadas,
+                 help="Abre Comparar runs con las tareas terminadas de la grilla."):
+        st.session_state[PRESELECT] = preselection(grids=[elegida])
+        st.switch_page("pages/Comparar.py")
 
     # Las que la API deja borrar: sin resultado. Una FINISHED tiene tópicos.
     borrables = [r for r in tareas if r["status_r"] in ("INTERRUPTED", "ERROR")]

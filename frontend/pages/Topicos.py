@@ -15,7 +15,8 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
   entrenó su instancia, y con qué parámetros corrió cada evaluación.
 - Guía de métricas: qué mide cada método y cómo leerlo (ver
   `components/metric_guide.py`).
-- Comparar runs: pendiente.
+- Comparar runs: un botón que abre la página de comparación con este run ya
+  elegido (ver `pages/Comparar.py`).
 
 Nada se calcula acá: todo se lee de `results_ev` y de la ficha del run.
 
@@ -40,6 +41,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, subir_archivo
+from components.comparison import IMPORTED, OWN, PRESELECT, preselection
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
 from components.sidebar import render_sidebar
@@ -983,7 +985,7 @@ def guide_section():
 # ── Pestañas ──────────────────────────────────────────────────────────────────
 tab_quality, tab_charts, tab_topics, tab_setup, tab_guide, tab_compare = st.tabs([
     "📏 Calidad", "📊 Gráficos", "🩺 Tópicos", "🧾 Cómo se hizo",
-    "📚 Guía de métricas", "🚧 Comparar runs",
+    "📚 Guía de métricas", "📈 Comparar runs",
 ])
 
 with tab_quality:
@@ -1008,12 +1010,15 @@ with tab_guide:
     guide_section()
 
 with tab_compare:
-    st.info(
-        "**Próximamente.** Comparar este run contra otro: la diferencia en cada métrica "
-        "y cómo cambian sus tópicos.  \nLas métricas sólo se comparan entre runs sobre el "
-        "mismo corpus (mismo snapshot y mismos filtros).",
-        icon="🚧",
+    st.markdown(
+        "Para ponerlo al lado de otros runs —sueltos, propios o importados, o una grilla "
+        "entera— está la página **📈 Comparar runs**: las métricas que elijas en una tabla y "
+        "en gráficos, qué pasa tópico por tópico y cómo se hizo cada uno. Avisa si los runs "
+        "no son comparables entre sí (otro snapshot, otros filtros, otro pipeline)."
     )
+    if st.button("📈 Comparar este run con otros", key=f"comparar_{run_key}"):
+        st.session_state[PRESELECT] = preselection(runs=[(IMPORTED if imported else OWN, run_id)])
+        st.switch_page("pages/Comparar.py")
 
 st.divider()
 st.caption(

@@ -1,10 +1,10 @@
 """
 Página: Comparar runs.
 
-Pone lado a lado los runs que se eligen —una grilla entera, runs sueltos o
-los dos, propios o importados— y muestra sólo las métricas marcadas. Si algo
-hace que los runs no sean comparables (otro corpus, otro pipeline, otra versión
-de un método), lo avisa sin impedir la comparación.
+Pone lado a lado los runs que se eligen —una o más grillas enteras, runs
+sueltos o todo junto, propios o importados— y muestra sólo las métricas
+marcadas. Si algo hace que los runs no sean comparables (otro corpus, otro
+pipeline, otra versión de un método), lo avisa sin impedir la comparación.
 
 Nada se calcula acá: todo sale de la ficha de cada run y de sus `results_ev`
 (ver `components/comparison.py`).
@@ -39,7 +39,6 @@ st.set_page_config(
 # Las fichas no cambian mientras se compara: alcanza con pedirlas una vez por
 # minuto, igual que `cargar_redes`.
 CACHE_TTL = 60
-NO_GRID = "— ninguna —"
 # Los grupos de la guía que no tienen un número para comparar.
 DESCRIPTIVE = {"source_flow"}
 OTHER_GROUP = "Otras"
@@ -100,7 +99,7 @@ render_sidebar()
 
 st.title("📈 Comparar runs")
 st.markdown(
-    "Elegí una **grilla** o **runs sueltos** —propios o importados— y las **métricas** que "
+    "Elegí una o más **grillas** o **runs sueltos** —propios o importados— y las **métricas** que "
     "querés ver. Si los runs no son comparables entre sí, la página te dice por qué."
 )
 st.divider()
@@ -164,18 +163,25 @@ if not options:
 
 # ── 1. Qué runs ───────────────────────────────────────────────────────────────
 st.subheader("1. Qué runs")
-# Un run que ya no está (borrado, un importado que se quitó) rompería el multiselect.
+# Lo que dejó elegido otra página (Tópicos, Grid search). Se aplica antes de
+# dibujar los selectores: después Streamlit no deja tocar su valor.
+if (preset := st.session_state.pop(cmp.PRESELECT, None)) is not None:
+    st.session_state["cmp_grids"] = preset["grids"]
+    st.session_state["cmp_runs"] = preset["runs"]
+# Un run o una grilla que ya no está (borrado, un importado que se quitó)
+# rompería el multiselect.
 if "cmp_runs" in st.session_state:
     st.session_state["cmp_runs"] = [k for k in st.session_state["cmp_runs"] if k in options]
-if st.session_state.get("cmp_grid") not in [NO_GRID, *grids]:
-    st.session_state.pop("cmp_grid", None)
+if "cmp_grids" in st.session_state:
+    st.session_state["cmp_grids"] = [g for g in st.session_state["cmp_grids"] if g in grids]
 
 col_grid, col_runs = st.columns([1, 2])
-grid = col_grid.selectbox(
-    "Grilla",
-    options=[NO_GRID, *grids],
-    format_func=lambda g: g if g == NO_GRID else f"{g} — {len(grids[g])} tarea(s)",
-    key="cmp_grid",
+chosen_grids = col_grid.multiselect(
+    "Grillas",
+    options=list(grids),
+    format_func=lambda g: f"{g} — {len(grids[g])} tarea(s)",
+    key="cmp_grids",
+    placeholder="Elegí una o más grillas",
     help="Entran todas sus tareas terminadas.",
 )
 loose = col_runs.multiselect(
@@ -184,20 +190,21 @@ loose = col_runs.multiselect(
     format_func=options.get,
     key="cmp_runs",
     placeholder="Elegí uno o más runs",
-    help="Se suman a los de la grilla. 📥 = importado de otra base.",
+    help="Se suman a los de las grillas. 📥 = importado de otra base.",
 )
 
-selected = []
-if grid != NO_GRID:
-    grid_runs = sorted(grids[grid], key=lambda r: r["id_r"])
-    selected = [(cmp.OWN, r["id_r"]) for r in grid_runs if r["id_r"] in finished]
-    left_out = len(grid_runs) - len(selected)
-    if left_out:
-        col_grid.caption(f"{left_out} tarea(s) de la grilla todavía no terminaron y no entran.")
+selected, left_out = [], 0
+for name in chosen_grids:
+    grid_runs = sorted(grids[name], key=lambda r: r["id_r"])
+    done = [(cmp.OWN, r["id_r"]) for r in grid_runs if r["id_r"] in finished]
+    left_out += len(grid_runs) - len(done)
+    selected += [key for key in done if key not in selected]
+if left_out:
+    col_grid.caption(f"{left_out} tarea(s) de las grillas todavía no terminaron y no entran.")
 selected += [key for key in loose if key not in selected]
 
 if not selected:
-    st.info("Elegí una grilla o al menos un run para empezar.", icon="👆")
+    st.info("Elegí al menos una grilla o un run para empezar.", icon="👆")
     st.stop()
 
 # Los datos de cada run, en la forma común de `comparison`.
@@ -493,7 +500,7 @@ with tab_table:
     st.download_button(
         "⬇️ Descargar CSV",
         data=pd.DataFrame(csv_rows).to_csv(index=False).encode("utf-8"),
-        file_name=f"comparacion_{slug(grid) if grid != NO_GRID else 'runs'}.csv",
+        file_name=f"comparacion_{slug(chosen_grids[0]) if len(chosen_grids) == 1 else 'runs'}.csv",
         mime="text/csv",
         help="La tabla con todos los hiperparámetros y el corpus de cada run.",
     )

@@ -292,6 +292,8 @@ else:
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")
+    st.page_link("pages/Comparar.py", label="Comparar en detalle →",
+                 help="Elegir qué runs y qué métricas, con gráficos y avisos de comparabilidad.")
 
 st.markdown("**Cobertura de preprocesamiento**")
 coverage = load_coverage()[0] or []
@@ -325,6 +327,7 @@ st.subheader("🚀 Accesos rápidos")
 PAGES = [
     ("pages/Tareas.py", "⚙️ Tareas", "Encolar corridas y seguir la cola."),
     ("pages/Topicos.py", "🖧 Tópicos", "Tópicos de un run y sus evaluaciones."),
+    ("pages/Comparar.py", "📈 Comparar runs", "Métricas de varios runs, lado a lado."),
     ("pages/Modelos.py", "🧠 Modelos", "Algoritmos e instancias."),
     ("pages/Pipelines.py", "🔀 Pipelines", "Recetas de preprocesamiento y sandbox."),
     ("pages/Mensajes.py", "💬 Mensajes", "Resumen del corpus, muestreo y estadísticas."),

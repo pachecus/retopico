@@ -62,6 +62,18 @@ RANDOM = {
     "assignment_coverage": 1.0,
 }
 
+# Dónde otra página deja lo que Comparar runs tiene que abrir ya elegido. No
+# es la clave de un widget: Streamlit borra el estado de los widgets que no se
+# dibujaron en la página anterior, y la página lo copia a los suyos al arrancar.
+PRESELECT = "cmp_preselect"
+
+
+def preselection(grids: list[str] | None = None, runs: list[tuple] | None = None) -> dict:
+    """Lo que se guarda en `st.session_state[PRESELECT]` antes de
+    `st.switch_page("pages/Comparar.py")`: grillas, runs sueltos o las dos
+    cosas. Los runs son claves `(OWN, id_r)` o `(IMPORTED, id_ir)`."""
+    return {"grids": list(grids or []), "runs": list(runs or [])}
+
 # Los niveles de un aviso: `warning` puede invalidar la comparación, `info`
 # sólo conviene saberlo.
 WARNING, INFO = "warning", "info"
