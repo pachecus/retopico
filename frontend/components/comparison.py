@@ -15,8 +15,9 @@ snapshot y el pipeline sólo por nombre.
 """
 
 import json
+import math
 
-from .topic_quality import ALERTS, topic_rows
+from .topic_quality import ALERTS, SIMILARITY_OVERLAP, topic_rows
 
 OWN = "propio"
 IMPORTED = "importado"
@@ -410,6 +411,183 @@ def topic_sizes(run: dict) -> tuple[list[dict], float | None]:
     outlier = next((row["share"] for row in rows if row["is_outlier"]), None)
     topics = sorted((row for row in rows if not row["is_outlier"]), key=lambda r: -r["share"])
     return topics, outlier
+
+
+# ── Posiciones ────────────────────────────────────────────────────────────────
+def ranks(runs: list[dict], methods: list[str]) -> dict[tuple, dict[str, int]]:
+    """`{clave: {name_em: puesto}}`: en qué puesto queda cada run en cada
+    método, el 1 el mejor según `BETTER`. Los empates comparten puesto y el
+    siguiente salta (1, 1, 3). Un método sin lado bueno no entra; un run sin
+    valor en un método no tiene puesto en él."""
+    table: dict[tuple, dict[str, int]] = {run["key"]: {} for run in runs}
+    for name in methods:
+        better = BETTER.get(name)
+        if better is None:
+            continue
+        values = [(global_value(run, name), run["key"]) for run in runs]
+        values = [(v, k) for v, k in values if v is not None]
+        sign = -1 if better == "high" else 1
+        for key in table:
+            mine = next((v for v, k in values if k == key), None)
+            if mine is not None:
+                table[key][name] = 1 + sum(1 for v, _ in values if sign * v < sign * mine)
+    return table
+
+
+# ── Parejas de tópicos entre dos runs ─────────────────────────────────────────
+# Desde qué similitud dos tópicos de runs distintos cuentan como pareja: el
+# mismo umbral que la alerta "Parecido a otro" dentro de un run.
+PAIR_THRESHOLD = SIMILARITY_OVERLAP
+
+
+def topic_weights(topic: dict, top_n: int = 10) -> dict[str, float]:
+    """`{palabra: peso}` de las top-N de un tópico de la ficha, en minúsculas y
+    sin repetir, como `Topic.top_weights` en `lib/evaluation`. Sin pesos (los
+    guardados antes de `keywords_dt`), todas pesan 1."""
+    keywords = topic.get("keywords_dt")
+    if keywords:
+        top: dict[str, float] = {}
+        for word, weight in [pair[:2] for pair in keywords[:top_n] if pair]:
+            top.setdefault(str(word).lower(), float(weight or 0))
+        if any(w > 0 for w in top.values()):
+            return top
+    words = [w for w in (topic.get("name_dt") or "").split(", ") if w][:top_n]
+    return dict.fromkeys((w.lower() for w in words), 1.0)
+
+
+def _cosine(a: dict, b: dict) -> float:
+    dot = sum(a[w] * b[w] for w in a if w in b)
+    na, nb = math.sqrt(sum(v * v for v in a.values())), math.sqrt(sum(v * v for v in b.values()))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def _dense_cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def topic_matching(run_a: dict, run_b: dict, embedding: str | None = None) -> dict:
+    """Cómo se corresponden los tópicos de dos runs.
+
+    La similitud entre un tópico de A y uno de B es el coseno de los pesos de
+    sus top 10 palabras (el criterio de `topic_similarity`, entre runs), o el de
+    sus vectores centrados si se pasa `embedding`, una variante
+    `topic_embedding_*` que tienen los dos runs. El grupo sin tópico no entra.
+
+    Devuelve `{"a", "b", "matrix", "pairs_a", "pairs_b", "mutual"}`: los
+    tópicos de A (filas de `topic_rows`) de mayor a menor, los de B ordenados
+    para que cada pareja quede cerca de la diagonal, la matriz A×B, para cada
+    tópico su mejor pareja del otro lado (`{"topic", "match", "value",
+    "shared"}`), y las parejas de A que además son la mejor de su tópico de B.
+    """
+    def topics_of(run):
+        rows = [r for r in run_topics(run) if not r["is_outlier"]]
+        # Sin `source_flow` no hay tamaño: el orden queda el de los tópicos.
+        rows.sort(key=lambda r: -(r["share"] or 0))
+        by_id = {str(t["id_dt"]): t for t in run["topics"] or []}
+        return rows, by_id
+
+    rows_a, by_id_a = topics_of(run_a)
+    rows_b, by_id_b = topics_of(run_b)
+    if embedding:
+        vec_a = {k: v["vector"] for k, v in run_a["results"][embedding]["per_topic"].items()}
+        vec_b = {k: v["vector"] for k, v in run_b["results"][embedding]["per_topic"].items()}
+        rows_a = [r for r in rows_a if r["id_dt"] in vec_a]
+        rows_b = [r for r in rows_b if r["id_dt"] in vec_b]
+        # Centrados en el promedio de los tópicos de los dos runs: los promedios
+        # de palabras apuntan todos para el mismo lado, y sin centrar dos tópicos
+        # cualquiera dan un coseno de 0.7 u 0.8. Centrados, los que no tienen
+        # nada que ver quedan cerca de 0 y vale el mismo umbral que con palabras.
+        all_vectors = [*vec_a.values(), *vec_b.values()]
+        mean = [sum(column) / len(all_vectors) for column in zip(*all_vectors)]
+        vec_a = {k: [x - m for x, m in zip(v, mean)] for k, v in vec_a.items()}
+        vec_b = {k: [x - m for x, m in zip(v, mean)] for k, v in vec_b.items()}
+        similarity = lambda ra, rb: _dense_cosine(vec_a[ra["id_dt"]], vec_b[rb["id_dt"]])  # noqa: E731
+    else:
+        w_a = {r["id_dt"]: topic_weights(by_id_a.get(r["id_dt"], {"name_dt": ", ".join(r["words"])}))
+               for r in rows_a}
+        w_b = {r["id_dt"]: topic_weights(by_id_b.get(r["id_dt"], {"name_dt": ", ".join(r["words"])}))
+               for r in rows_b}
+        similarity = lambda ra, rb: _cosine(w_a[ra["id_dt"]], w_b[rb["id_dt"]])  # noqa: E731
+
+    matrix = [[similarity(ra, rb) for rb in rows_b] for ra in rows_a]
+
+    # Las columnas, en el orden de la mejor pareja de cada fila; las que no son
+    # la mejor de nadie, al final por tamaño.
+    order: list[int] = []
+    for row in matrix:
+        if row:
+            best = max(range(len(row)), key=row.__getitem__)
+            if best not in order:
+                order.append(best)
+    order += [j for j in range(len(rows_b)) if j not in order]
+    rows_b = [rows_b[j] for j in order]
+    matrix = [[row[j] for j in order] for row in matrix]
+
+    def best_pairs(rows, others, values):
+        pairs = []
+        for i, row in enumerate(rows):
+            if not others:
+                break
+            j = max(range(len(others)), key=lambda j: values(i, j))
+            pairs.append({"topic": row, "match": others[j], "value": round(values(i, j), 4),
+                          "shared": [w for w in row["words"][:10] if w in others[j]["words"][:10]]})
+        return pairs
+
+    pairs_a = best_pairs(rows_a, rows_b, lambda i, j: matrix[i][j])
+    pairs_b = best_pairs(rows_b, rows_a, lambda i, j: matrix[j][i])
+    # Mutuas: cada uno es el más parecido del otro y pasan el umbral. Contar
+    # sólo un lado engaña: si los tópicos de A son casi todos iguales, todos
+    # encuentran pareja en el mismo tópico de B.
+    best_of_b = {p["topic"]["id_dt"]: p["match"]["id_dt"] for p in pairs_b}
+    mutual = [p for p in pairs_a if p["value"] >= PAIR_THRESHOLD
+              and best_of_b.get(p["match"]["id_dt"]) == p["topic"]["id_dt"]]
+    return {"a": rows_a, "b": rows_b, "matrix": matrix,
+            "pairs_a": pairs_a, "pairs_b": pairs_b, "mutual": mutual}
+
+
+# ── Mapa de tópicos ───────────────────────────────────────────────────────────
+EMBEDDING_PREFIX = "topic_embedding_"
+
+
+def is_embedding(name_em: str) -> bool:
+    """Si un método es una variante del mapa y no una métrica: no tiene un
+    número para comparar, así que no va en la tabla ni en los gráficos."""
+    return name_em.startswith(EMBEDDING_PREFIX)
+
+
+def embedding_points(runs: list[dict], variant: str) -> list[dict]:
+    """Un punto por tópico de los runs que tienen la variante: `{"key",
+    "row", "vector"}`, con la fila de `topic_rows` para el hover y el tamaño."""
+    points = []
+    for run in runs:
+        per_topic = (run["results"].get(variant) or {}).get("per_topic") or {}
+        rows = {r["id_dt"]: r for r in run_topics(run)}
+        for id_dt, value in per_topic.items():
+            row = rows.get(id_dt) or {"id_dt": id_dt, "number": None, "words": value.get("words", []),
+                                      "share": None, "is_outlier": False}
+            points.append({"key": run["key"], "row": row, "vector": value["vector"]})
+    return points
+
+
+def project(vectors: list[list[float]], dims: int = 3) -> tuple[list[list[float]], list[float]]:
+    """`(coordenadas, varianza)`: los vectores proyectados juntos con PCA a
+    `dims` ejes, y qué fracción de la varianza explica cada eje.
+
+    Juntos, porque el mapa tiene sentido sólo si todos los tópicos comparten
+    ejes: si cambia la selección, cambia el mapa. Con numpy y no UMAP: no
+    agrega dependencias al frontend y da siempre lo mismo.
+    """
+    import numpy as np
+
+    x = np.asarray(vectors, dtype=float)
+    x = x - x.mean(axis=0)
+    _, s, vt = np.linalg.svd(x, full_matrices=False)
+    dims = min(dims, vt.shape[0])
+    coords = x @ vt[:dims].T
+    total = float((s ** 2).sum()) or 1.0
+    return coords.tolist(), [float(v) / total for v in (s[:dims] ** 2)]
 
 
 # ── Cómo se hizo ──────────────────────────────────────────────────────────────

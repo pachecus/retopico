@@ -41,7 +41,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, subir_archivo
-from components.comparison import IMPORTED, OWN, PRESELECT, preselection
+from components.comparison import IMPORTED, OWN, PRESELECT, is_embedding, preselection
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
 from components.sidebar import render_sidebar
@@ -386,6 +386,15 @@ def evaluations_panel():
             icon="📭",
         )
         return
+
+    # Las ubicaciones del mapa de tópicos no son métricas: se calculan y se miran
+    # en Comparar runs. Acá su detalle volcaría cientos de KB de vectores.
+    map_variants = [m for m in methods if is_embedding(m["name_em"])]
+    methods = [m for m in methods if not is_embedding(m["name_em"])]
+    if map_variants:
+        st.caption("Las ubicaciones para el mapa de tópicos ("
+                   + ", ".join(f"`{m['name_em']}`" for m in map_variants)
+                   + ") se calculan desde la pestaña Mapa de 📈 Comparar runs.")
 
     by_method = {ev["id_em"]: ev for ev in evaluations}
     for m in methods:
