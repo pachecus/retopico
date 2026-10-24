@@ -16,6 +16,8 @@ snapshot y el pipeline sólo por nombre.
 
 import json
 
+from .topic_quality import ALERTS, topic_rows
+
 OWN = "propio"
 IMPORTED = "importado"
 
@@ -335,6 +337,132 @@ def hyperparam_points(runs: list[dict], x_key: str, color_key: str | None,
             **{name: global_value(run, name) for name in methods},
         })
     return points, numeric
+
+
+# ── Por tópico ────────────────────────────────────────────────────────────────
+# Método → la clave de `topic_rows` con su valor en cada tópico.
+PER_TOPIC = {
+    "coherence_npmi": "npmi",
+    "coherence_npmi_weighted": "npmi_weighted",
+    "coherence_cv": "cv",
+    "assignment_coverage": "lift",
+    "topic_similarity": "similarity",
+    "topic_diversity": "exclusive_words",
+}
+# El azar por tópico, para la línea de referencia: el mismo que el global.
+RANDOM_PER_TOPIC = {"npmi": 0.0, "npmi_weighted": 0.0, "lift": 1.0}
+
+
+def run_topics(run: dict) -> list[dict]:
+    """Las filas de `topic_quality.topic_rows` de un run, con el grupo sin
+    tópico incluido (`is_outlier`): son las mismas que muestra Tópicos."""
+    return topic_rows(run["results"], run["topics"])
+
+
+def _alert_possible(results: dict, alert: str) -> bool:
+    """Si el run tiene las evaluaciones que hacen falta para que la alerta se
+    dispare. Sin ellas no es que no la tenga: no se puede saber. El criterio de
+    cada una está en `topic_quality.topic_alerts`."""
+    has = results.__contains__
+    return {
+        "random": has("assignment_coverage"),
+        "catchall": has("assignment_coverage") and has("topic_diversity"),
+        "incoherent": has("coherence_npmi"),
+        "similar": has("topic_similarity"),
+        "template": has("assignment_coverage"),
+        # Las palabras evaluadas salen de una coherencia o de la diversidad.
+        "few_words": any(map(has, ("coherence_npmi", "coherence_cv",
+                                   "coherence_npmi_weighted", "topic_diversity"))),
+        "marginal": has("source_flow") or has("assignment_coverage"),
+    }[alert]
+
+
+def alert_counts(run: dict) -> dict:
+    """`{"topics": K, alerta: tópicos con ella o None, "any": tópicos con
+    alguna}` de un run, sin el grupo sin tópico. None es que el run no tiene la
+    evaluación que esa alerta necesita."""
+    rows = [row for row in run_topics(run) if not row["is_outlier"]]
+    counts = {"topics": len(rows)}
+    for alert in ALERTS:
+        counts[alert] = (sum(1 for row in rows if alert in row["alerts"])
+                         if _alert_possible(run["results"], alert) else None)
+    counts["any"] = sum(1 for row in rows if row["alerts"])
+    return counts
+
+
+def topic_sizes(run: dict) -> tuple[list[dict], float | None]:
+    """`(tópicos, sin_tópico)`: las filas con `share` (el % de los mensajes del
+    run) de mayor a menor, sin el grupo sin tópico, y el % de ese grupo (None
+    si el run no lo tiene)."""
+    rows = [row for row in run_topics(run) if row["share"] is not None]
+    outlier = next((row["share"] for row in rows if row["is_outlier"]), None)
+    topics = sorted((row for row in rows if not row["is_outlier"]), key=lambda r: -r["share"])
+    return topics, outlier
+
+
+# ── Cómo se hizo ──────────────────────────────────────────────────────────────
+def setup_rows(runs: list[dict]) -> list[dict]:
+    """Lo que hace distinto a cada run, una fila por aspecto:
+    `{"group", "aspect", "values": {clave: texto}, "differs"}`.
+
+    Cada hiperparámetro y cada evaluación es una fila aparte, para que el
+    resaltado diga exactamente qué cambia. Un run que no tiene un
+    hiperparámetro o una evaluación muestra "—".
+    """
+    def row(group, aspect, value_of, among=None):
+        """`among` acota con qué runs se decide si la fila difiere."""
+        values = {run["key"]: value_of(run) for run in runs}
+        compared_values = {values[run["key"]] for run in runs if among is None or among(run)}
+        return {"group": group, "aspect": aspect, "values": values,
+                "differs": len(compared_values) > 1}
+
+    def snapshot(run):
+        snap = run["corpus"]["snapshot"]
+        if not snap:
+            return "sin snapshot (toda la base)"
+        return f"{snap['name']} ({snap['messages']:,} mensajes)" if snap["messages"] else snap["name"]
+
+    def steps(run):
+        steps_ = run["corpus"]["pipeline"]["steps"]
+        if steps_ is None:
+            return "—"
+        return " → ".join(f"{name} {version}" + (f" ({value_text(params)})" if params else "")
+                          for name, version, params in steps_)
+
+    def evaluation(name):
+        def text(run):
+            result = run["results"].get(name)
+            if result is None:
+                return run["status"].get(name) or "—"
+            params = result.get("params")
+            return f"versión {result.get('version')}" + (f" · {value_text(params)}" if params else "")
+        return text
+
+    rows = [
+        row("Run", "Modelo", lambda run: run["model"] or "—"),
+        row("Run", "Instancia", lambda run: run["instance"] or "—"),
+        row("Run", "Tipo", lambda run: "entrenamiento" if run["is_training"] else "inferencia"),
+        row("Run", "Fecha", lambda run: str(run["date"] or "—").replace("T", " ")[:16]),
+        row("Run", "Grilla", lambda run: run["grid"] or "—"),
+        row("Run", "Origen", lambda run: "importado" if run["imported"] else "propio"),
+        row("Corpus", "Snapshot", snapshot),
+        row("Corpus", "Filtros", lambda run: value_text(run["corpus"]["filters"]) if run["corpus"]["filters"]
+            else "sin filtros"),
+        row("Corpus", "Fuentes", lambda run: sources_text(run["corpus"]["sources"])),
+        row("Corpus", "Pipeline", lambda run: run["corpus"]["pipeline"]["name"] or "—"),
+        row("Corpus", "Pasos del pipeline", steps),
+    ]
+    # Un hiperparámetro difiere si cambia entre los runs que lo tienen. Con
+    # modelos distintos, que uno no lo tenga es otro modelo, no otra decisión:
+    # contarlo resaltaría casi todas las filas.
+    keys = list(dict.fromkeys(key for run in runs for key in run["hyperparams"]))
+    rows += [row("Hiperparámetro", key,
+                 lambda run, key=key: value_text(run["hyperparams"][key])
+                 if key in run["hyperparams"] else "—",
+                 among=lambda run, key=key: key in run["hyperparams"]) for key in keys]
+    methods = list(dict.fromkeys(name for run in runs for name in (*run["results"], *run["status"])))
+    rows += [row("Evaluación", name, evaluation(name)) for name in methods]
+    return rows
 
 
 # ── Evaluaciones que faltan ───────────────────────────────────────────────────

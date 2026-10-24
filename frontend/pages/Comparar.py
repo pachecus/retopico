@@ -26,7 +26,7 @@ from components.grilla import agrupar, slug
 from components.metric_guide import GROUPS, GUIDE
 from components.sidebar import render_sidebar
 from components.sources import cargar_redes, fuentes_de_params
-from components.topic_quality import METHOD_HINTS
+from components.topic_quality import ALERTS, METHOD_HINTS, METRICS
 from components.ui import CSS_COMUN
 
 st.set_page_config(
@@ -46,6 +46,8 @@ OTHER_GROUP = "Otras"
 # Fondo verde y texto oscuro: se lee igual con la tabla clara o oscura. Mismo
 # verde que el lado "mejor" de las escalas de `topic_quality`.
 BEST_CELL_STYLE = "background-color: #93c47d; color: #0f172a; font-weight: 600"
+# Las filas de «Cómo se hizo» donde los runs no coinciden.
+DIFF_ROW_STYLE = "background-color: #fde68a; color: #0f172a"
 
 PLOTLY_TEMPLATE = "plotly_dark"
 # Paleta categórica para el fondo oscuro, validada contra daltonismo (ΔE ≥ 8
@@ -425,8 +427,9 @@ styled = (
     .apply(_highlight, subset=metric_columns)
     .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
 )
-tab_table, tab_bars, tab_hyper, tab_pairs = st.tabs(
-    ["📋 Tabla", "📊 Por métrica", "📈 Contra hiperparámetro", "⚖️ Pares"])
+tab_table, tab_bars, tab_hyper, tab_pairs, tab_topics, tab_setup = st.tabs(
+    ["📋 Tabla", "📊 Por métrica", "📈 Contra hiperparámetro", "⚖️ Pares",
+     "🩺 Por tópico", "🧾 Cómo se hizo"])
 
 with tab_table:
     st.dataframe(
@@ -735,3 +738,181 @@ with tab_hyper:
     hyperparam_section()
 with tab_pairs:
     pairs_section()
+
+
+# ── Por tópico ────────────────────────────────────────────────────────────────
+def _topic_label(row: dict) -> str:
+    return f"T{row['number']} · {', '.join(row['words'][:5])}"
+
+
+def distribution_section() -> None:
+    """Un box plot por run y por métrica, con cada tópico como un punto."""
+    keys = [cmp.PER_TOPIC[name] for name in chosen if name in cmp.PER_TOPIC]
+    rows_by_run = {run["key"]: [r for r in cmp.run_topics(run) if not r["is_outlier"]]
+                   for run in compared}
+    keys = [k for k in keys if any(r[k] is not None for rows in rows_by_run.values() for r in rows)]
+    if not keys:
+        st.info("Ninguna de las métricas marcadas tiene valores por tópico en estos runs. "
+                "`source_flow` no tiene: es descriptiva.", icon="📭")
+        return
+    cols = min(len(keys), 3)
+    rows_n = -(-len(keys) // cols)
+    fig = make_subplots(rows=rows_n, cols=cols, subplot_titles=[METRICS[k][0] for k in keys],
+                        vertical_spacing=0.22 / rows_n if rows_n > 1 else 0.1,
+                        horizontal_spacing=0.07)
+    for i, key in enumerate(keys):
+        row_i, col_i = i // cols + 1, i % cols + 1
+        # El lift va en escala logarítmica, como en Tópicos: los tópicos de
+        # emojis llegan a 40 y aplastarían al resto. Un cero no entra en el log.
+        log = key == "lift"
+        for run in compared:
+            topics = [r for r in rows_by_run[run["key"]]
+                      if r[key] is not None and (not log or r[key] > 0)]
+            if not topics:
+                continue
+            color = SERIES[_model_index(run["model"])]
+            fig.add_trace(go.Box(
+                y=[r[key] for r in topics], name=run["short"],
+                boxpoints="all", jitter=0.4, pointpos=0,
+                marker=dict(color=color, size=6, opacity=0.8), line=dict(color=color, width=2),
+                fillcolor="rgba(0,0,0,0)",
+                text=[_topic_label(r) for r in topics],
+                hovertemplate=f"{run['label']}<br>%{{text}}<br><b>%{{y:.4f}}</b><extra></extra>",
+                showlegend=False,
+            ), row=row_i, col=col_i)
+        if log:
+            # Marcas en 1-2-5: las de plotly en log repiten 2..9 en cada década.
+            values = [r[key] for rows in rows_by_run.values() for r in rows if r[key] and r[key] > 0]
+            ticks = [m * 10 ** e for e in range(-2, 5) for m in (1, 2, 5)]
+            if values:
+                ticks = [t for t in ticks if min(values) / 2 <= t <= max(values) * 2]
+            fig.update_yaxes(type="log", tickvals=ticks, ticktext=[f"{t:g}" for t in ticks],
+                             row=row_i, col=col_i)
+        if key in cmp.RANDOM_PER_TOPIC:
+            fig.add_hline(cmp.RANDOM_PER_TOPIC[key], line_dash="dot", line_width=1,
+                          line_color=MUTED, row=row_i, col=col_i)
+    for model in sorted({run["model"] for run in compared}, key=_model_index):
+        fig.add_trace(go.Box(y=[None], name=model, marker_color=SERIES[_model_index(model)],
+                             showlegend=True), row=1, col=1)
+    st.plotly_chart(_style(fig, 320 * rows_n + 80), use_container_width=True, theme=None)
+    st.caption("Cada punto es un tópico; la caja va del primer al tercer cuartil y la raya del "
+               "medio es la mediana. La línea punteada es el azar. El lift va en escala "
+               "logarítmica. El grupo sin tópico no entra.")
+
+
+def alerts_section() -> None:
+    """Qué parte de los tópicos de cada run cae en cada alerta."""
+    counts = {run["key"]: cmp.alert_counts(run) for run in compared}
+    with_topics = [run for run in compared if counts[run["key"]]["topics"]]
+    if not with_topics:
+        st.info("Ninguno de los runs elegidos tiene evaluaciones por tópico.", icon="📭")
+        return
+    columns = [*ALERTS, "any"]
+    labels = [ALERTS[a][0] for a in ALERTS] + ["Con alguna"]
+    z, text = [], []
+    for run in with_topics:
+        c = counts[run["key"]]
+        z.append([None if c[a] is None else 100 * c[a] / c["topics"] for a in columns])
+        text.append(["sin evaluar" if c[a] is None else f"{100 * c[a] / c['topics']:.0f}% ({c[a]})"
+                     for a in columns])
+    fig = go.Figure(go.Heatmap(
+        z=z, x=labels, y=[run["short"] for run in with_topics],
+        text=text, texttemplate="%{text}", textfont=dict(color=INK, size=12),
+        customdata=[[run["label"]] * len(columns) for run in with_topics],
+        hovertemplate="%{customdata}<br>%{x}: %{text}<extra></extra>",
+        # Una sola tinta, de oscura (pocos) a clara (muchos): es una cantidad.
+        colorscale=[[0, "#1d2b3e"], [1, "#2a78d6"]], zmin=0, zmax=100,
+        colorbar=dict(title="% de tópicos", ticksuffix="%"), xgap=2, ygap=2,
+    ))
+    fig.update_yaxes(autorange="reversed", type="category")
+    fig = _style(fig, 60 * len(with_topics) + 160)
+    fig.update_xaxes(side="top", showgrid=False)
+    fig.update_yaxes(showgrid=False)
+    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.caption("Un tópico puede tener varias alertas: las filas no suman 100 %. «Sin evaluar» es "
+               "que al run le falta la evaluación que esa alerta necesita. Qué mide cada alerta "
+               "está en la Guía de métricas de 🖧 Tópicos.")
+
+
+def sizes_section() -> None:
+    """La porción de mensajes de cada tópico, de mayor a menor, por run."""
+    sizes = {run["key"]: cmp.topic_sizes(run) for run in compared}
+    with_sizes = [run for run in compared if sizes[run["key"]][0]]
+    if not with_sizes:
+        st.info("Hace falta `source_flow` o `assignment_coverage` para saber cuántos mensajes "
+                "tiene cada tópico.", icon="📭")
+        return
+    fig = go.Figure()
+    seen: dict[str, int] = {}
+    dashes = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
+    for run in with_sizes:
+        topics, outlier = sizes[run["key"]]
+        # El color es el del modelo; dos runs del mismo modelo se distinguen por
+        # el trazo y por la leyenda.
+        n = seen.get(run["model"], 0)
+        seen[run["model"]] = n + 1
+        name = run["short"] + (f" (sin tópico: {outlier:.1f} %)" if outlier else "")
+        fig.add_trace(go.Scatter(
+            x=list(range(1, len(topics) + 1)), y=[t["share"] for t in topics],
+            mode="lines+markers", name=name,
+            line=dict(color=SERIES[_model_index(run["model"])], width=2, dash=dashes[n % len(dashes)]),
+            marker=dict(size=6),
+            text=[_topic_label(t) for t in topics],
+            hovertemplate=f"{run['label']}<br>%{{text}}<br><b>%{{y:.2f}} %</b> de los mensajes"
+                          "<extra></extra>",
+        ))
+    fig.update_xaxes(title_text="Tópico, del más grande al más chico")
+    fig.update_yaxes(title_text="% de los mensajes del run", ticksuffix=" %")
+    st.plotly_chart(_style(fig, 460), use_container_width=True, theme=None)
+    st.caption("Si una línea arranca muy arriba, un tópico se quedó con buena parte de los "
+               "mensajes. Con K distintos las líneas tienen largos distintos. El grupo sin "
+               "tópico no entra en la línea; su porción va en la leyenda.")
+
+
+def topics_section() -> None:
+    st.markdown("**Distribución por tópico**")
+    distribution_section()
+    st.markdown("**Alertas por run**")
+    alerts_section()
+    st.markdown("**Tamaño de los tópicos**")
+    sizes_section()
+
+
+# ── Cómo se hizo ──────────────────────────────────────────────────────────────
+def setup_section() -> None:
+    rows = cmp.setup_rows(compared)
+    only_diff = st.toggle("Solo lo que cambia", key="cmp_setup_diff")
+    if only_diff:
+        rows = [row for row in rows if row["differs"]]
+    if not rows:
+        st.info("Los runs elegidos se hicieron igual en todo lo que muestra esta tabla.", icon="🟰")
+        return
+    # Las columnas van por la etiqueta corta; dos importados de la misma persona
+    # con el mismo id de origen se distinguen por el orden.
+    headers, used = [], set()
+    for run in compared:
+        header = run["short"]
+        while header in used:
+            header += "·"
+        used.add(header)
+        headers.append(header)
+    df = pd.DataFrame([{"Grupo": row["group"], "Aspecto": row["aspect"],
+                        **{h: row["values"][run["key"]] for h, run in zip(headers, compared)}}
+                       for row in rows])
+    differs = [row["differs"] for row in rows]
+    styled = df.style.apply(
+        lambda r: [DIFF_ROW_STYLE if differs[r.name] else ""] * len(r), axis=1)
+    st.dataframe(styled, hide_index=True, use_container_width=True,
+                 height=min(38 * len(rows) + 40, 800),
+                 column_config={"Grupo": st.column_config.TextColumn(width="medium"),
+                                "Aspecto": st.column_config.TextColumn(width="medium")})
+    st.caption("🟨 Las filas donde los runs no coinciden. Un hiperparámetro se compara entre los "
+               "runs que lo tienen: «—» es que el run es de otro modelo, o de una instancia de "
+               "antes de que existiera. En una evaluación, «—» es que no se calculó y un estado "
+               "(READY, ERROR), que todavía no terminó bien.")
+
+
+with tab_topics:
+    topics_section()
+with tab_setup:
+    setup_section()
