@@ -185,7 +185,8 @@ st.caption(
 
 # ── 2. Qué métricas ───────────────────────────────────────────────────────────
 st.subheader("2. Qué métricas")
-catalog = [m["name_em"] for m in fetch("/evaluation-methods")[0] or []]
+method_ids = {m["name_em"]: m["id_em"] for m in fetch("/evaluation-methods")[0] or []}
+catalog = list(method_ids)
 in_guide = {name for names in GROUPS.values() for name in names}
 metric_groups = {
     group: [n for n in names if n not in DESCRIPTIVE and n in catalog]
@@ -195,19 +196,26 @@ metric_groups = {
 metric_groups[OTHER_GROUP] = [n for n in catalog if n not in in_guide and n not in DESCRIPTIVE]
 metric_groups = {group: names for group, names in metric_groups.items() if names}
 
-present = {name for run in compared for name in run["results"]}
+# Lo que algún run elegido tiene, terminado o no: una en cola o con error
+# también cuenta, para que siga a la vista mientras corre o hasta reintentarla.
+present = {name for run in compared for name in (*run["results"], *run["status"])}
+# Una casilla que nunca se tocó sigue a la selección: marcada si algún run
+# elegido tiene la métrica. Si se fijara la primera vez que se dibuja, elegir
+# los runs de a uno dejaría desmarcadas las que no tenía el primero. Si ningún
+# run tiene evaluaciones, todas: si no, no habría nada para "Evaluar lo que falta".
+touched = st.session_state.setdefault("cmp_metrics_touched", set())
 chosen = []
 for group, names in metric_groups.items():
     st.markdown(f"**{group}**")
     columns = st.columns(min(len(names), 5))
     for i, name in enumerate(names):
         key = f"cmp_metric_{name}"
-        # Arranca marcada si algún run la tiene. Después manda lo que se elija.
-        st.session_state.setdefault(key, name in present)
-        missing = "" if name in present else " Ninguno de los runs elegidos la tiene."
+        if name not in touched:
+            st.session_state[key] = name in present or not present
+        nobody = "" if name in present else " Ninguno de los runs elegidos la tiene."
         if columns[i % len(columns)].checkbox(
-            _metric_title(name), key=key,
-            help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}.{missing}",
+            _metric_title(name), key=key, on_change=touched.add, args=(name,),
+            help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}.{nobody}",
         ):
             chosen.append(name)
 
@@ -232,6 +240,91 @@ if warnings:
                 f"- `{group['value']}`: {', '.join(short[k] for k in group['runs'])}"
                 for group in w["groups"]
             ))
+
+# ── Evaluar lo que falta ──────────────────────────────────────────────────────
+def enqueue(items: list[tuple], force: bool) -> None:
+    """Encola cada `(clave, name_em)` y recarga. Un error no corta el resto:
+    queda anotado para mostrarlo después del rerun."""
+    errors = []
+    for (_, id_r), name in items:
+        _, err = fetch(f"/runs/{id_r}/evaluations", method="POST",
+                       payload={"id_em": method_ids[name], "force": force})
+        if err:
+            errors.append(f"#{id_r} · `{name}`: {err}")
+    # Lo que se recalcula pisa un resultado: la ficha cacheada quedaría vieja.
+    load_ficha.clear()
+    st.session_state["cmp_enqueued"] = (len(items) - len(errors), errors)
+    st.rerun()
+
+
+def _by_run(items: list[tuple]) -> str:
+    """Lo que se va a encolar, una línea por run."""
+    grouped: dict[tuple, list[str]] = {}
+    for key, name in items:
+        grouped.setdefault(key, []).append(f"`{name}`")
+    return "\n".join(f"- **{short[key]}**: {', '.join(names)}" for key, names in grouped.items())
+
+
+def confirm(label: str, items: list[tuple], force: bool, key: str, note: str) -> None:
+    with st.popover(f"{label} ({len(items)})", help="Pide confirmación."):
+        st.markdown(note)
+        st.markdown(_by_run(items))
+        if st.button(f"Encolar {len(items)}", type="primary", key=key):
+            enqueue(items, force)
+
+
+@st.fragment(run_every="5s")
+def status_panel(tracked_runs: list[dict], methods: list[str]) -> None:
+    """Cuántas de las evaluaciones elegidas siguen en cola o corriendo. Cuando
+    no queda ninguna, recarga la página entera para que la tabla muestre los
+    resultados nuevos.
+
+    Todo lo que usa entra por argumento: cuando el fragment se refresca solo,
+    el resto de la página no corre (ver "Lo que se refresca solo" en el README).
+    """
+    evaluations_now = fetch("/evaluations")[0] or []
+    statuses = {(ev["id_r"], ev["name_em"]): ev["status_ev"] for ev in evaluations_now}
+    counts = cmp.status_counts(tracked_runs, methods, statuses)
+    ready, running = counts.get("READY", 0), counts.get("RUNNING", 0)
+    if ready or running:
+        st.info(f"⏳ **{ready}** en cola · **{running}** corriendo. La tabla se actualiza "
+                "sola cuando terminen.", icon="⚙️")
+    else:
+        load_ficha.clear()
+        st.rerun()
+
+
+if notice := st.session_state.pop("cmp_enqueued", None):
+    queued, errors = notice
+    if queued:
+        st.success("Se encoló 1 evaluación." if queued == 1 else f"Se encolaron {queued} evaluaciones.")
+    for error in errors:
+        st.error(f"No se pudo encolar {error}")
+
+missing = cmp.missing_evaluations(compared, chosen)
+outdated = cmp.outdated_evaluations(warnings)
+counts = cmp.status_counts(compared, chosen)
+if missing or outdated:
+    col_missing, col_outdated, _ = st.columns([1, 1, 2])
+    if missing:
+        with col_missing:
+            confirm("▶️ Evaluar lo que falta", missing, force=False, key="cmp_enqueue_missing",
+                    note="Se encolan las que no se calcularon o quedaron con error. El "
+                         "orquestador de procesamiento las toma de a una.")
+    if outdated:
+        with col_outdated:
+            confirm("🔁 Recalcular las de versión vieja", outdated, force=True,
+                    key="cmp_enqueue_outdated",
+                    note="Se recalculan con el criterio actual del método y el resultado "
+                         "nuevo pisa al viejo.")
+if missing_imported := cmp.missing_imported(compared, chosen):
+    st.caption(f"📥 A los runs importados les faltan {missing_imported} evaluación(es). "
+               "Solo las puede calcular su autor, en su base.")
+if counts.get("READY") or counts.get("RUNNING"):
+    status_panel([run for run in compared if not run["imported"]], chosen)
+if errored := counts.get("ERROR"):
+    st.caption(f"❌ {errored} evaluación(es) terminaron con error. El motivo está en la "
+               "pestaña Calidad de 🖧 Tópicos; «Evaluar lo que falta» las reintenta.")
 
 # ── 4. Tabla ──────────────────────────────────────────────────────────────────
 st.subheader("Resultados")
@@ -275,10 +368,14 @@ def _highlight(column: pd.Series) -> list[str]:
 # `Column` y no `NumberColumn`, que pisa el formato del Styler. Una celda vacía
 # se ve como "None" igual: Streamlit no usa `na_rep`. Las métricas quedan como
 # números para que la tabla se pueda ordenar por ellas.
+# Una columna sin ningún valor (un run sin evaluar) queda en `object` con `None`,
+# y `"{:.4f}".format(None)` revienta: como float, el vacío es NaN.
+numeric = [*metric_columns, "Tópicos"]
+table[numeric] = table[numeric].astype(float)
 styled = (
     table.style
     .apply(_highlight, subset=metric_columns)
-    .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"})
+    .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
 )
 st.dataframe(
     styled,

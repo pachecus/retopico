@@ -272,6 +272,55 @@ def best_runs(runs: list[dict], name_em: str) -> list[tuple]:
     return [key for value, key in values if value == best]
 
 
+# ── Evaluaciones que faltan ───────────────────────────────────────────────────
+# Los estados de una evaluación que no hace falta volver a encolar: terminada,
+# o en camino. ERROR e INTERRUPTED sí, y la API los acepta como reintento.
+PENDING = ("READY", "RUNNING")
+SETTLED = ("FINISHED", *PENDING)
+
+
+def missing_evaluations(runs: list[dict], methods: list[str]) -> list[tuple]:
+    """`[(clave, name_em), ...]`: lo que se puede encolar entre los runs
+    propios evaluables y los métodos elegidos. Sin calcular, en ERROR o en
+    INTERRUPTED."""
+    return [(run["key"], name) for run in runs if run["evaluable"] for name in methods
+            if run["status"].get(name) not in SETTLED]
+
+
+def missing_imported(runs: list[dict], methods: list[str]) -> int:
+    """Cuántas evaluaciones de los métodos elegidos les faltan a los runs
+    importados. No se pueden calcular acá: sus mensajes no están en esta base."""
+    return sum(1 for run in runs if run["imported"] for name in methods
+               if name not in run["results"])
+
+
+def outdated_evaluations(warnings: list[dict]) -> list[tuple]:
+    """`[(clave, name_em), ...]`: los resultados propios con una versión más
+    vieja que la más nueva entre los runs comparados, de los avisos de versión
+    de `comparability`."""
+    return [(key, w["method"]) for w in warnings
+            if w["aspect"].startswith("Versión de ") for key in w.get("outdated", [])]
+
+
+def status_counts(runs: list[dict], methods: list[str],
+                  statuses: dict[tuple, str] | None = None) -> dict[str, int]:
+    """Cuántas evaluaciones de los runs propios y los métodos elegidos están en
+    cada estado. `statuses` es `{(id_r, name_em): status_ev}` de un `/evaluations`
+    más nuevo que el de la carga; sin él, se usa el de cada run."""
+    counts: dict[str, int] = {}
+    for run in runs:
+        if run["imported"]:
+            continue
+        for name in methods:
+            if statuses is None:
+                status = run["status"].get(name)
+            else:
+                status = statuses.get((run["key"][1], name))
+            if status:
+                counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
 # ── Comparabilidad ────────────────────────────────────────────────────────────
 def _groups(runs: list[dict], value_of, text_of) -> list[dict]:
     """Los runs agrupados por un valor: `[{"value": texto, "runs": [clave, ...]}]`,
