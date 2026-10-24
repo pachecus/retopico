@@ -200,6 +200,24 @@ ellos. **—** es un hiperparámetro que el run no tiene.
 El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
 y el corpus de cada run.
 
+**Los gráficos** van en pestañas al lado de la tabla, con las métricas
+marcadas:
+
+| Pestaña | Qué muestra |
+| --- | --- |
+| 📊 Por métrica | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift 1). |
+| 📈 Contra hiperparámetro | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
+| ⚖️ Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea que los une. Debajo, un expander explica cómo leerlo. |
+
+Cada modelo tiene siempre el mismo color (`MODEL_ORDER`), elija quien elija qué
+runs. La paleta no es la de `sankey.PALETTE`: esa no pasa el chequeo de
+daltonismo (su verde y su naranja se confunden), y la de acá sí, entre colores
+vecinos. En un scatter todos los colores quedan juntos y ninguna paleta de siete
+alcanza, así que ahí el modelo lleva además su símbolo, y un importado, el
+símbolo vacío. Los gráficos usan su plantilla oscura (`theme=None`) y no el tema
+de Streamlit, que les pondría un fondo claro contra el que la paleta no se
+validó.
+
 ## Lo que se refresca solo
 
 Nada del backend es sincrónico: encolar una corrida devuelve enseguida y el
