@@ -611,7 +611,18 @@ def render_grillas() -> None:
             "borralo antes. No hace falta descomprimir el TAR: se sube directo al cluster."
         )
 
-    pasos = grilla.armar_pasos_lote(elegida, pendientes, usuario or "<tu_usuario>", carpeta_local())
+    # Las que usan el mismo modelo de embeddings los calculan una sola vez en el
+    # cluster: el bloque de lanzar las encadena.
+    instancias, _ = fetch("/model-instances")
+    params_por_mi = {i["id_mi"]: i.get("params_mi") or {} for i in instancias or []}
+    embeddings = {
+        r["id_r"]: params_por_mi.get(r.get("id_mi"), {}).get("embeddings")
+        for r in tareas if r["id_r"] in pendientes
+    }
+    pasos = grilla.armar_pasos_lote(
+        elegida, pendientes, usuario or "<tu_usuario>", carpeta_local(),
+        comparten=grilla.grupos_por_embeddings(pendientes, embeddings),
+    )
     for numero, paso in enumerate(pasos, 2):
         _render_paso(numero, paso, pendientes[0])
 

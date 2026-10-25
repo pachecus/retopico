@@ -10,6 +10,7 @@ Acá va lo que no dibuja: leer los valores, combinarlos, nombrarlos y armar los
 pasos del lote. La página es `pages/Grilla.py`.
 """
 
+import json
 import math
 import re
 from itertools import product
@@ -29,8 +30,10 @@ from components.cluster import (
 )
 
 CLAVE_GRILLA = "grilla"
-# Cada combinación es un job en el cluster y un .zip para importar.
-MAX_COMBINACIONES = 50
+# Cada combinación es un job en el cluster y un .zip para importar. Es un freno
+# contra una grilla de miles por error, no un límite del cluster: crear la grilla y
+# preparar sus archivos va de a una tarea, así que una grande tarda minutos.
+MAX_COMBINACIONES = 512
 # `name_mi` es String(100).
 MAX_NOMBRE = 100
 NULO = "null"
@@ -264,13 +267,38 @@ def id_de_resultado(archivo: str) -> int | None:
     return int(coincide.group(1)) if coincide else None
 
 
-def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) -> list[Paso]:
+def grupos_por_embeddings(ids: list[int], embeddings: dict[int, object]) -> list[list[int]]:
+    """Las tareas que usan el mismo modelo de embeddings, de a grupos de dos o más.
+
+    `embeddings` es el valor de `embeddings` en la instancia de cada tarea (`None` si
+    el modelo no usa). Como todas comparten corpus y pipeline, las de un grupo
+    embeben los mismos textos con el mismo modelo, y en el cluster lo calculan una
+    sola vez.
+    """
+    grupos: dict[str, list[int]] = {}
+    for id_r in ids:
+        valor = embeddings.get(id_r)
+        if valor:
+            grupos.setdefault(json.dumps(valor, sort_keys=True), []).append(id_r)
+    return [grupo for grupo in grupos.values() if len(grupo) > 1]
+
+
+def armar_pasos_lote(
+    nombre: str, ids: list[int], usuario: str, carpeta: str,
+    comparten: list[list[int]] | None = None,
+) -> list[Paso]:
     """Los pasos entre bajar los archivos e importar, para toda la grilla junta.
     Supone el preprocesamiento completo: al cluster va solo el modelo.
 
     Todas las tareas comparten corpus y pipeline, así que el CSV de textos es el
     mismo: se sube el de la primera y en el cluster se enlaza para el resto.
+
+    `comparten` son los grupos de tareas con el mismo modelo de embeddings (ver
+    `grupos_por_embeddings`). De cada grupo se lanza primero una, que calcula los
+    embeddings, y las demás esperan a que termine bien: lanzadas juntas, escribirían
+    a la vez el mismo directorio.
     """
+    comparten = comparten or []
     primero, resto = ids[0], ids[1:]
     destino = f"{usuario}@{HOST_SCP}"
     lista = " ".join(str(i) for i in ids)
@@ -291,7 +319,15 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
             f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done"
         )
     lanzar.append(f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done")
-    lanzar.append(f"for id in {lista}; do bash {LANZAR} $id; done")
+    agrupadas = {id_r for grupo in comparten for id_r in grupo}
+    sueltas = [i for i in ids if i not in agrupadas]
+    if sueltas:
+        lanzar.append(f"for id in {' '.join(str(i) for i in sueltas)}; do bash {LANZAR} $id; done")
+    for cabeza, *siguen in comparten:
+        lanzar.append(
+            f"bash {LANZAR} {cabeza} && for id in {' '.join(str(i) for i in siguen)}; do "
+            f"DEPENDE_DE=$(cat ~/proyect/logs/modelo-{cabeza}.job) bash {LANZAR} $id; done"
+        )
 
     nota_lanzar = (
         "La primera línea extrae las configuraciones en el cluster (con `tar`: el login no tiene `unzip`). "
@@ -307,6 +343,15 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         f"sigue con la próxima. Para relanzar una, `bash {LANZAR} <id>` con su id: "
         "volver a pegar el bloque manda de nuevo todas, también las que ya están en la "
         "cola, y los dos jobs de una misma tarea escriben la misma salida."
+        + (
+            " Las tareas con el mismo modelo de embeddings van en una línea cada grupo: "
+            "la primera calcula los embeddings y las demás arrancan cuando termina bien, "
+            "con los embeddings ya hechos. Si la primera falla, SLURM cancela las demás: "
+            "relanzá la primera y, cuando termine, las otras. Relanzar una de las "
+            "otras mientras la primera sigue corriendo la pone a calcular lo mismo a la "
+            f"vez: en ese caso, `DEPENDE_DE=<job de la primera> bash {LANZAR} <id>`."
+            if comparten else ""
+        )
     )
 
     return [
