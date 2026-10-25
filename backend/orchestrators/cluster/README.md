@@ -111,7 +111,9 @@ grilla da los pasos para todas juntas, con los mismos `lanzar.sh` y `.sbatch`:
 3. Un solo `scp` sube los dos. En el login, el bloque que da la página extrae el
    `.tar`, enlaza el CSV con el nombre de cada tarea (`ln`, sin copiarlo) y llama
    a `lanzar.sh` con cada ID. Si a una le falta algo, `lanzar.sh` lo dice y el
-   bloque sigue con la próxima.
+   bloque sigue con la próxima. Las tareas que usan el mismo modelo de embeddings
+   (en BERTopic, todas las combinaciones con el mismo `embeddings`) van encadenadas,
+   una línea por grupo (ver abajo).
 4. Al terminar, `tar` junta los `run_<ID>_modelo.zip` en `grilla_<nombre>.tar`;
    si alguna falló, avisa que no encuentra su `.zip` y junta las demás. Se baja
    con un `scp` y los `.zip` se importan todos juntos desde la página de la
@@ -119,6 +121,36 @@ grilla da los pasos para todas juntas, con los mismos `lanzar.sh` y `.sbatch`:
 
 `<nombre>` es el de la grilla en minúsculas, con lo que no sea letra o número
 cambiado por `-`.
+
+### Los embeddings se calculan una vez por grupo
+
+Todas las tareas de una grilla embeben los mismos textos, así que las que usan el
+mismo modelo de embeddings necesitan los mismos vectores: el mismo texto con el
+mismo modelo da siempre el mismo vector (ver "Embeddings" en el README de
+`lib/nlp_processor`). `modelo.sbatch` los guarda en `~/proyect/embeddings/`, un
+subdirectorio por modelo y textos, y una tarea que encuentra el cálculo hecho lo
+reutiliza. Con bge-m3, que en CPU calcula unos pocos mensajes por segundo, son
+horas por grilla que no se repiten.
+
+Dos tareas que calculan el mismo subdirectorio a la vez lo romperían. Por eso, de
+cada grupo, el bloque lanza primero una tarea y las demás con
+`DEPENDE_DE=<su job>`: arrancan recién cuando la primera terminó bien, con los
+embeddings hechos. `lanzar.sh` anota el job de cada tarea en
+`~/proyect/logs/modelo-<ID>.job`, que es de donde el bloque lo lee.
+
+- **Si la primera falla**, SLURM cancela las demás del grupo. Se relanza la
+  primera (`bash lanzar.sh <ID>`: si los embeddings quedaron a medias, se
+  retoman) y, cuando termine, las demás.
+- **Para relanzar una de las demás mientras la primera sigue corriendo**,
+  `DEPENDE_DE=$(cat ~/proyect/logs/modelo-<ID de la primera>.job) bash lanzar.sh <ID>`.
+  Sin eso, se pondría a calcular los mismos embeddings a la vez.
+- **El espacio**: cada cálculo pesa unos 4 KB por mensaje con un modelo de 1024
+  dimensiones (bge-m3), unos 260 MB para una semana de 64 mil mensajes, y la mitad
+  con MiniLM. No se borran solos: `du -sh ~/proyect/embeddings/*` dice cuánto ocupa
+  cada uno, y se pueden borrar cuando ya no se va a correr nada sobre esos textos.
+
+Va en el HOME y no en `/scratch` porque `/scratch` es de cada nodo, y las tareas
+de un grupo caen en nodos distintos.
 
 ## Nombres de archivo
 
@@ -135,6 +167,8 @@ solo lo que dejó el preprocesamiento.
 | `run_<ID>_modelo/` | `~/proyect/output/` | Resultado completo del modelo (incluye el modelo entrenado) |
 | `run_<ID>_modelo.zip` | `~/proyect/output/` | Lo que se importa: `manifest.json`, `topics.json` y `assignments.csv` |
 | `preproc-<ID>-<job>.out`, `modelo-<ID>-<job>.out` | `~/proyect/logs/` | Logs de SLURM |
+| `modelo-<ID>.job` | `~/proyect/logs/` | El job del modelo de la corrida, para que otra lo espere (`DEPENDE_DE`) |
+| `<modelo>_<huella>/` | `~/proyect/embeddings/` | Embeddings de unos textos con un modelo, compartidos entre las corridas que embeben lo mismo |
 | `grilla_<nombre>_configs.tar` | `~/proyect/input/` | Las configuraciones de todas las tareas de una grilla |
 | `grilla_<nombre>.tar` | `~/proyect/output/` | Los `run_<ID>_modelo.zip` de una grilla, para bajarlos juntos |
 
@@ -214,6 +248,14 @@ BERTopic hace falta una sola vez; cada LLM nuevo que se prueba se lleva aparte.
    `<carpeta>`, el mismo id con `--` en vez de `/` (`Qwen--Qwen2.5-1.5B-Instruct`).
    Los modelos con licencia (Gemma, Llama) necesitan antes `$env:HF_TOKEN="<tu token>"`,
    de una cuenta que la haya aceptado en la página del modelo.
+
+   Muchos repos traen los mismos pesos en varios formatos, y `snapshot_download`
+   los baja todos: `paraphrase-multilingual-mpnet-base-v2` ocupa 3,2 GB entre
+   `model.safetensors`, `pytorch_model.bin` y `tf_model.h5`, cuando con uno alcanza.
+   Si la carpeta del modelo en el Hub tiene `model.safetensors`, se saltean los demás
+   agregando `ignore_patterns=['pytorch_model.bin', '*.h5', '*.msgpack', 'onnx/*', '*.onnx', 'openvino/*']`
+   a la llamada. Si solo tiene `pytorch_model.bin` (como `BAAI/bge-m3`), ese no se
+   saltea: `ignore_patterns=['onnx/*', '*.onnx']`.
 3. Subir la carpeta:
    ```powershell
    scp -P 10022 -r <carpeta> <usuario>@cluster.uy:proyect/input/
