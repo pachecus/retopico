@@ -38,7 +38,9 @@ TAMAÑO_LOTE = 1000
 # Convención de nombre: modelo_{id_mi} más la extensión de la clase (`.pkl`, o
 # un directorio para BERTopic y el ETM) — uno por instancia; el run de
 # entrenamiento pisa el anterior de la misma instancia. Los embeddings van en
-# `embeddings/run_{id_r}/`, uno por run.
+# `embeddings/<modelo>_<huella>/`, uno por modelo de embeddings y textos: los runs
+# que embeben lo mismo (las tareas de una grilla) los calculan una sola vez. Este
+# orquestador corre los runs de a uno, así que dos nunca calculan el mismo a la vez.
 MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/app/modelos"))
 
 
@@ -160,7 +162,7 @@ def _ejecutar_modelo(run, log: JobLog, session) -> None:
         clase, hiperparams, texts, ids,
         ids_hilo=ids_hilo,
         entrenar=is_training, ruta_artefacto=ruta, config=config,
-        directorio_embeddings=MODELOS_DIR / "embeddings" / f"run_{id_r}", log=log,
+        directorio_embeddings=MODELOS_DIR / "embeddings", compartir_embeddings=True, log=log,
     )
     asig = resultado.asignaciones
 
@@ -211,9 +213,9 @@ def _load_evaluation_input(run, requires: frozenset[str], session) -> Evaluation
     if "source_counts" in requires:
         data.source_counts = crud.topic_counts_by_source(session, run.id_r)
     if "embeddings" in requires:
-        # Los embeddings no están en la base: quedan en `.npy` por run
-        # (`MODELOS_DIR/embeddings/run_{id_r}`, ver lib/nlp_processor). Cargarlos
-        # para evaluar todavía no está hecho.
+        # Los embeddings no están en la base: quedan en `.npy` por modelo y textos
+        # (`MODELOS_DIR/embeddings/`, ver lib/nlp_processor). Cargarlos para
+        # evaluar todavía no está hecho.
         raise NotImplementedError("Todavía no hay embeddings calculados para evaluar")
     return data
 

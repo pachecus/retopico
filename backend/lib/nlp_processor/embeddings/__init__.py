@@ -13,6 +13,7 @@ from .almacen import (
     Encoder,
     ErrorDeEmbeddings,
     cargar_embeddings,
+    directorio_compartido,
     embeddings_para_ids,
     generar_embeddings,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "ErrorDeEmbeddings",
     "SentenceTransformerEncoder",
     "cargar_embeddings",
+    "directorio_compartido",
     "embeddings_para_ids",
     "generar_embeddings",
 ]
