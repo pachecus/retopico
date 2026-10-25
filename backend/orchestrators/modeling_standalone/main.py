@@ -137,7 +137,7 @@ def procesar(args: Namespace) -> Path:
     def crear_encoder(cfg):
         return SentenceTransformerEncoder(
             cfg.modelo, normalizar=cfg.normalizar, max_seq_length=cfg.max_seq_length,
-            batch_size=cfg.batch_size, hilos=hilos,
+            batch_size=cfg.batch_size, hilos=hilos, largos=cfg.largos,
         )
 
     # Los hilos de la máquina mandan sobre los que traiga la instancia: en el
@@ -151,7 +151,8 @@ def procesar(args: Namespace) -> Path:
         config.clase, config.hiperparametros, corpus.textos, corpus.ids,
         ids_hilo=corpus.ids_hilo,
         entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=ejecucion,
-        directorio_embeddings=directorio_embeddings, crear_encoder=crear_encoder, log=log,
+        directorio_embeddings=directorio_embeddings,
+        compartir_embeddings=args.embeddings_compartidos, crear_encoder=crear_encoder, log=log,
     )
 
     fin = datetime.now()
@@ -171,6 +172,7 @@ def procesar(args: Namespace) -> Path:
                 "filas_malformadas": corpus.filas_malformadas,
             },
             "embeddings": str(directorio_embeddings) if config.ejecucion.embeddings else None,
+            "embeddings_compartidos": args.embeddings_compartidos,
             "host": socket.gethostname(),
             "hilos": hilos,
             "versiones": _versiones(),
@@ -199,6 +201,10 @@ def _parse_args(argv: list[str]) -> Namespace:
     parser.add_argument("--embeddings", type=Path, default=None,
                         help="Carpeta de los embeddings (por defecto <salida>/embeddings). "
                              "Si ya tiene el cálculo, se reutiliza; si está a medias, se retoma.")
+    parser.add_argument("--embeddings-compartidos", action="store_true",
+                        help="--embeddings es una carpeta común a varias corridas: cada cálculo va "
+                             "a un subdirectorio por modelo y textos, y las corridas que embeben lo "
+                             "mismo lo calculan una sola vez. No lanzar a la vez dos que lo comparten.")
     parser.add_argument("--modelo-entrenado", type=Path, default=None,
                         help="Modelo a usar cuando 'modelo.entrenar' es false.")
     parser.add_argument("--hilos", type=int, default=None,

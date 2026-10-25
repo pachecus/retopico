@@ -26,6 +26,10 @@ MODELO_ENTRENADO="${3:-}"
 SALIDA="${PROYECTO}/output/run_${ID}_modelo"
 ZIP="${PROYECTO}/output/run_${ID}_modelo.zip"
 ZIP_ENTRENADO="${PROYECTO}/output/run_${ID}_modelo_entrenado.zip"
+# Común a todas las corridas: las que embeben los mismos textos con el mismo modelo
+# (las combinaciones de una grilla) calculan una sola vez. En el HOME y no en
+# /scratch porque lo leen jobs que caen en nodos distintos.
+EMBEDDINGS="${EMBEDDINGS_DIR:-${PROYECTO}/embeddings}"
 
 export SINGULARITY_IMAGE="${PROYECTO}/python311.sif"
 
@@ -51,7 +55,7 @@ bash "${REPO}/backend/orchestrators/modeling_standalone/run.sh" \
     --input "${ENTRADA}" \
     --config "${PROYECTO}/input/run_${ID}_config.yaml" \
     --salida "${SALIDA}" \
-    --embeddings "/scratch/${USER}/emb_run_${ID}" \
+    --embeddings "${EMBEDDINGS}" --embeddings-compartidos \
     --sobrescribir \
     ${INFERENCIA[@]+"${INFERENCIA[@]}"}
 
