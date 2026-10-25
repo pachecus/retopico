@@ -41,12 +41,16 @@ from .resultado import Asignaciones, normalizar_asignaciones
 # Claves de `params_mi` que no son hiperparámetros del algoritmo sino cómo se
 # ejecuta. Se quitan antes de instanciar el modelo.
 CLAVES_DE_EJECUCION = (
-    "unidad", "derivar_hilos", "embeddings",
+    "unidad", "derivar_hilos", "embeddings", "embeddings_largos",
     "dispositivo", "precision", "trust_remote_code", "hilos",
 )
 
 # Unidades sobre las que puede trabajar un modelo.
 UNIDADES_SOPORTADAS = ("mensaje", "hilo")
+
+# Qué hacer con un texto más largo de lo que lee el modelo de embeddings (ver
+# `embeddings.encoder_hf`).
+LARGOS = ("cortar", "promediar")
 
 DISPOSITIVOS = ("cpu", "cuda")
 PRECISIONES = ("float32", "bfloat16")
@@ -61,12 +65,16 @@ class ConfigEmbeddings:
         normalizar: Si los vectores se normalizan a norma 1.
         max_seq_length: Tokens máximos por texto; `None` deja el del modelo.
         batch_size: Textos por lote dentro del modelo.
+        largos: Qué hacer con un texto que pasa de `max_seq_length`: `"cortar"`
+            (el modelo lee el principio) o `"promediar"` (se parte en tramos y el
+            vector es el promedio de los tramos).
     """
 
     modelo: str
     normalizar: bool = False
     max_seq_length: int | None = None
     batch_size: int = 64
+    largos: str = "cortar"
 
 
 @dataclass(frozen=True)
@@ -105,7 +113,11 @@ class ConfigEjecucion:
     carga: ConfigCarga = ConfigCarga()
 
 
-def _config_embeddings(valor: Any) -> ConfigEmbeddings | None:
+def _config_embeddings(valor: Any, largos: Any = None) -> ConfigEmbeddings | None:
+    """La configuración de `embeddings`, con `embeddings_largos` (que en la
+    instancia va aparte, porque el formulario no edita un objeto) adentro."""
+    if largos is not None and largos not in LARGOS:
+        raise ValueError(f"'embeddings_largos' tiene que ser uno de {LARGOS}, no {largos!r}.")
     if valor is None:
         return None
     if isinstance(valor, str):
@@ -119,11 +131,15 @@ def _config_embeddings(valor: Any) -> ConfigEmbeddings | None:
             "'embeddings' tiene que ser el nombre de un modelo de HuggingFace o un "
             "objeto con al menos 'modelo'."
         )
-    desconocidas = set(valor) - {"modelo", "normalizar", "max_seq_length", "batch_size"}
+    desconocidas = set(valor) - {"modelo", "normalizar", "max_seq_length", "batch_size", "largos"}
     if desconocidas:
         raise ValueError(
             f"'embeddings' tiene claves desconocidas: {sorted(desconocidas)}."
         )
+    if largos is not None:
+        valor = {**valor, "largos": largos}
+    if valor.get("largos", "cortar") not in LARGOS:
+        raise ValueError(f"'largos' tiene que ser uno de {LARGOS}, no {valor['largos']!r}.")
     return ConfigEmbeddings(**valor)
 
 
@@ -158,13 +174,15 @@ def separar_config(params: dict | None) -> tuple[dict, ConfigEjecucion]:
 
     Raises:
         ValueError: Si alguna clave de ejecución (`unidad`, `derivar_hilos`,
-            `embeddings`, `dispositivo`, `precision`, `trust_remote_code`,
-            `hilos`) tiene un valor no válido.
+            `embeddings`, `embeddings_largos`, `dispositivo`, `precision`,
+            `trust_remote_code`, `hilos`) tiene un valor no válido.
     """
     hiperparametros = dict(params or {})
     unidad = hiperparametros.pop("unidad", "mensaje")
     derivar_hilos = hiperparametros.pop("derivar_hilos", True)
-    embeddings = _config_embeddings(hiperparametros.pop("embeddings", None))
+    embeddings = _config_embeddings(
+        hiperparametros.pop("embeddings", None), hiperparametros.pop("embeddings_largos", None)
+    )
     carga = _config_carga(hiperparametros)
 
     if unidad not in UNIDADES_SOPORTADAS:
@@ -274,6 +292,7 @@ def _encoder_por_defecto(config: ConfigEmbeddings):
         normalizar=config.normalizar,
         max_seq_length=config.max_seq_length,
         batch_size=config.batch_size,
+        largos=config.largos,
     )
 
 
@@ -303,6 +322,7 @@ def ejecutar_modelo(
     ruta_artefacto: Path,
     config: ConfigEjecucion | None = None,
     directorio_embeddings: str | Path | None = None,
+    compartir_embeddings: bool = False,
     crear_encoder: Callable[[ConfigEmbeddings], Any] | None = None,
     log: Any = None,
 ) -> ResultadoModelo:
@@ -329,6 +349,12 @@ def ejecutar_modelo(
         directorio_embeddings: Dónde se guardan los embeddings (`.npy`). Si ya hay
             un cálculo del mismo modelo sobre los mismos ids, se reutiliza; si hay
             uno incompleto, se retoma.
+        compartir_embeddings: Si es verdadero, `directorio_embeddings` es una base
+            común a varios runs y cada cálculo va a su propio subdirectorio, con el
+            nombre del modelo y una huella de los textos (ver
+            `embeddings.directorio_compartido`): los runs que embeben lo mismo
+            calculan una sola vez. Dos runs que calculan el mismo a la vez se pisan,
+            así que no se lanzan juntos.
         crear_encoder: Construye el encoder a partir de `config.embeddings`. Por
             defecto, `SentenceTransformerEncoder`. Solo para reemplazarlo en pruebas.
         log: Un `JobLog`, o `None` para no registrar nada.
@@ -402,8 +428,17 @@ def ejecutar_modelo(
 
     extra: dict[str, Any] = {}
     if requiere_embeddings:
-        from .embeddings import generar_embeddings
+        from .embeddings import directorio_compartido, generar_embeddings
 
+        if compartir_embeddings:
+            cfg = config.embeddings
+            directorio_embeddings = directorio_compartido(
+                directorio_embeddings, cfg.modelo, ids_modelo, textos_modelo,
+                normalizar=cfg.normalizar, max_seq_length=cfg.max_seq_length,
+                largos=cfg.largos,
+            )
+        log.info("embeddings_directorio", directorio=str(directorio_embeddings),
+                 compartido=compartir_embeddings)
         encoder = (crear_encoder or _encoder_por_defecto)(config.embeddings)
         calculados = generar_embeddings(
             textos_modelo, ids_modelo, directorio_embeddings, encoder, log=log
