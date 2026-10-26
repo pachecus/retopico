@@ -5,8 +5,8 @@ en `llm_hf.py`. Así las estrategias y los prompts del catálogo sirven igual co
 un modelo local que con Gemini.
 
 Habla con la API de Google (`google-genai`): manda el texto de los mensajes a
-Google, necesita `GEMINI_API_KEY` y red en cada pedido, y tiene cuotas. Además
-de pedir:
+Google, necesita al menos una key (`GEMINI_API_KEY` y/o `GEMINI_API_KEYS`, ver
+`leer_claves`) y red en cada pedido, y tiene cuotas. Además de pedir:
 
 - Fuerza la respuesta en JSON (`response_mime_type`) y apaga los filtros de
   seguridad: en comentarios de redes bloquean mensajes que no tienen nada de malo.
@@ -18,9 +18,12 @@ de pedir:
 - Reintenta con backoff exponencial los errores transitorios (saturación 5xx,
   cuota por minuto 429, red) y las respuestas vacías. Los demás errores 4xx (clave
   inválida, modelo inexistente) cortan enseguida: reintentarlos no los arregla.
-- Si se agota la cuota diaria, espera y vuelve a probar cada hora, con un aviso
-  en el log cada 15 minutos, en vez de cortar el run. Si después de
-  `MAX_ESPERA_CUOTA_DIARIA` sigue agotada (un modelo con cuota 0), corta.
+- Si se agota la cuota diaria de una key, pasa enseguida a la siguiente y sigue
+  con ella hasta que se agote también. Con todas agotadas, espera y vuelve a
+  probarlas cada hora, con un aviso en el log cada 15 minutos, en vez de cortar
+  el run. Si después de `MAX_ESPERA_CUOTA_DIARIA` siguen agotadas (un modelo con
+  cuota 0), corta. La cuota es por proyecto de Google Cloud, no por key: dos
+  keys del mismo proyecto la comparten y no suman nada.
 - Deja una pausa entre pedidos (`pausa_segundos`) para no pasar la cuota por minuto.
 
 Una respuesta bloqueada por contenido (no cambia al repetirla) o vacía después de
@@ -45,8 +48,8 @@ from .llm_hf import _with_examples
 # los pedidos por minuto.
 PAUSA_POR_DEFECTO = 3.5
 REINTENTOS = 5
-# Con la cuota diaria agotada, cada cuánto se vuelve a probar y cada cuánto se
-# avisa en el log que la corrida sigue viva.
+# Con la cuota diaria agotada en todas las keys, cada cuánto se vuelve a probar
+# y cada cuánto se avisa en el log que la corrida sigue viva.
 SONDEO_CUOTA_DIARIA = 3600.0
 LATIDO_CUOTA_DIARIA = 900.0
 # Cuánto se espera, como mucho, a que vuelva la cuota diaria antes de cortar.
@@ -71,6 +74,19 @@ class RespuestaVaciaGemini(ValueError):
 
 class RespuestaBloqueadaGemini(RespuestaVaciaGemini):
     """Sin texto por el contenido del pedido: repetirlo da lo mismo."""
+
+
+def leer_claves() -> list[str]:
+    """Las keys de Gemini: `GEMINI_API_KEY` primero y después las de
+    `GEMINI_API_KEYS`, separadas por comas. Sin vacías ni repetidas, en orden.
+    Conviene una por proyecto de Google Cloud: la cuota es del proyecto."""
+    crudas = [os.environ.get("GEMINI_API_KEY") or ""]
+    crudas += (os.environ.get("GEMINI_API_KEYS") or "").split(",")
+    claves: list[str] = []
+    for clave in (c.strip() for c in crudas):
+        if clave and clave not in claves:
+            claves.append(clave)
+    return claves
 
 
 def _codigo(error: Exception) -> int | None:
@@ -109,8 +125,12 @@ class GeminiGenerator:
     `load()` y llamarlo con la consigna y los ejemplos.
 
     No se conecta al construirse: el cliente se crea en `load()`, que también
-    revisa la librería y la clave, así los errores de configuración aparecen al
+    revisa la librería y las keys, así los errores de configuración aparecen al
     arrancar y no en el primer lote.
+
+    Con varias keys usa una hasta que se le agota la cuota diaria y recién ahí
+    pasa a la siguiente (cada una con su cliente, creado al usarla por primera
+    vez). Los logs nombran la key por su posición, nunca por su valor.
     """
 
     def __init__(
@@ -130,18 +150,23 @@ class GeminiGenerator:
         self.temperature = temperature
         self.pausa_segundos = PAUSA_POR_DEFECTO if pausa_segundos is None else max(0.0, float(pausa_segundos))
         self._log = log
-        self._cliente = None
+        self._genai = None
         self._types = None
+        self._claves: list[str] = []
+        self._clientes: dict[int, Any] = {}
+        # La key en uso y las que agotaron la cuota diaria (por posición).
+        self._actual = 0
+        self._agotadas: set[int] = set()
         self._ultimo_pedido: float | None = None
 
     def load(self) -> None:
-        """Crea el cliente.
+        """Lee las keys y crea el cliente de la primera.
 
         Raises:
             ImportError: Falta `google-genai`.
-            RuntimeError: Falta `GEMINI_API_KEY`.
+            RuntimeError: No hay ninguna key (`GEMINI_API_KEY` ni `GEMINI_API_KEYS`).
         """
-        if self._cliente is not None:
+        if self._types is not None:
             return
         try:
             from google import genai
@@ -151,15 +176,47 @@ class GeminiGenerator:
                 "El proveedor 'gemini' necesita google-genai (lib/nlp_processor/"
                 "requirements-llm.txt), que no está instalado en este entorno."
             ) from error
-        clave = (os.environ.get("GEMINI_API_KEY") or "").strip()
-        if not clave:
+        claves = leer_claves()
+        if not claves:
             raise RuntimeError(
-                "El proveedor 'gemini' necesita la variable de entorno GEMINI_API_KEY "
-                "(una key de Google AI Studio, en el .env de la raíz del repo)."
+                "El proveedor 'gemini' necesita una key de Google AI Studio en la variable "
+                "de entorno GEMINI_API_KEY, o varias, separadas por comas, en GEMINI_API_KEYS "
+                "(en el .env de la raíz del repo)."
             )
-        self._cliente = genai.Client(api_key=clave)
+        self._genai = genai
+        self._claves = claves
+        self._cliente()
         self._types = types
-        self._log.info("llm_gemini_listo", model=self.model_id, pausa_segundos=self.pausa_segundos)
+        self._log.info(
+            "llm_gemini_listo", model=self.model_id, claves=len(claves), pausa_segundos=self.pausa_segundos,
+        )
+
+    def _cliente(self):
+        """El cliente de la key en uso; se crea la primera vez que se la usa."""
+        if self._actual not in self._clientes:
+            self._clientes[self._actual] = self._genai.Client(api_key=self._claves[self._actual])
+        return self._clientes[self._actual]
+
+    def _posicion(self, indice: int) -> str:
+        """Cómo se nombra una key en el log: "2/3", nunca su valor."""
+        return f"{indice + 1}/{len(self._claves)}"
+
+    def _rotar(self) -> bool:
+        """Marca la key en uso como agotada y pasa a la siguiente que no lo esté.
+        False si no queda ninguna."""
+        self._agotadas.add(self._actual)
+        for paso in range(1, len(self._claves)):
+            indice = (self._actual + paso) % len(self._claves)
+            if indice not in self._agotadas:
+                self._log.warning(
+                    "llm_gemini_rotar_clave", detail="Se agotó la cuota diaria de una key: se "
+                    "sigue con la siguiente.", agotada=self._posicion(self._actual),
+                    nueva=self._posicion(indice),
+                    disponibles=len(self._claves) - len(self._agotadas),
+                )
+                self._actual = indice
+                return True
+        return False
 
     def _config(self, max_tokens: int):
         types = self._types
@@ -191,7 +248,7 @@ class GeminiGenerator:
     def _pedir(self, prompt: str, max_tokens: int) -> str:
         """Un pedido. Levanta `RespuestaVaciaGemini` si no vuelve texto."""
         self._pausar()
-        respuesta = self._cliente.models.generate_content(
+        respuesta = self._cliente().models.generate_content(
             model=self.model_id, contents=prompt, config=self._config(max_tokens),
         )
         try:
@@ -244,25 +301,33 @@ class GeminiGenerator:
                     continue
                 if _es_permanente(error):
                     raise RuntimeError(
-                        f"Gemini ('{self.model_id}') rechazó el pedido ({_codigo(error)}); reintentar "
-                        f"no lo arregla: {error}"
+                        f"Gemini ('{self.model_id}') rechazó el pedido ({_codigo(error)}) con la key "
+                        f"{self._posicion(self._actual)}; reintentar no lo arregla: {error}"
                     ) from error
                 if _es_cuota_diaria(error):
+                    # No cuenta como intento: la cuota vuelve sola, y cortar acá
+                    # perdería todo lo que ya se hizo. Si queda otra key, se sigue
+                    # con ella sin esperar.
+                    if self._rotar():
+                        continue
                     if esperado_cuota >= MAX_ESPERA_CUOTA_DIARIA:
                         raise RuntimeError(
-                            f"La cuota diaria de Gemini ('{self.model_id}') sigue agotada después de "
-                            f"{MAX_ESPERA_CUOTA_DIARIA / 3600:.0f} horas: puede ser un modelo sin cuota "
-                            f"en este nivel. Último error: {error}"
+                            f"La cuota diaria de Gemini ('{self.model_id}') sigue agotada en todas "
+                            f"las keys ({len(self._claves)}) después de "
+                            f"{MAX_ESPERA_CUOTA_DIARIA / 3600:.0f} horas: puede ser un modelo sin "
+                            f"cuota en este nivel. Último error: {error}"
                         ) from error
-                    # No cuenta como intento: la cuota vuelve sola, y cortar acá
-                    # perdería todo lo que ya se hizo.
                     self._log.warning(
-                        "llm_gemini_cuota_diaria", detail="Se agotó la cuota diaria: se vuelve "
-                        "a probar en una hora.", espera_segundos=SONDEO_CUOTA_DIARIA,
+                        "llm_gemini_cuota_diaria", detail="Se agotó la cuota diaria de todas las "
+                        "keys: se vuelve a probar en una hora.", claves=len(self._claves),
+                        espera_segundos=SONDEO_CUOTA_DIARIA,
                     )
                     self._esperar_cuota()
                     esperado_cuota += SONDEO_CUOTA_DIARIA
-                    self._log.info("llm_gemini_cuota_reanudada")
+                    # Se vuelven a probar todas, empezando por la última que falló:
+                    # la que tenga cuota de nuevo sigue el run.
+                    self._agotadas.clear()
+                    self._log.info("llm_gemini_cuota_reanudada", clave=self._posicion(self._actual))
                     continue
                 if intento >= REINTENTOS:
                     if isinstance(error, RespuestaVaciaGemini):

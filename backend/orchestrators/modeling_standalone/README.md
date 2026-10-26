@@ -203,7 +203,7 @@ bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standa
 ## Variables de entorno (`.env`)
 
 Los modelos que lo necesitan (hoy el LLM con `proveedor: gemini`, con
-`GEMINI_API_KEY`) leen la clave del entorno. En Docker la inyecta compose, pero
+`GEMINI_API_KEY` y, si hay más keys, `GEMINI_API_KEYS`) leen la clave del entorno. En Docker la inyecta compose, pero
 en el cluster nadie lee el `.env`
 por sí solo, así que `run.sh` carga el de la raíz del repo antes de lanzar Python
 (`cargar_env`, en `../cluster/entorno.sh`; Singularity hereda el entorno):
