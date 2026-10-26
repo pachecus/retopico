@@ -12,7 +12,7 @@ assignees: ''
 
 
 ## Configuración
-<!-- Completar con los datos del experimento. Lo de abajo es el ejemplo de exp1. -->
+<!-- Completar con los datos del experimento. -->
 - **Id:** `expX`
 - **Método:** Que se hace (grid search u otro metodo)
 - **Redes:** todas
