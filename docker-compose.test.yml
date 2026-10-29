@@ -50,6 +50,8 @@ services:
     # catálogo de prompts, los modelos entrenados, los exports) aunque se equivoque.
     volumes:
       - ./backend:/backend:ro
+      # Lo único escribible: donde queda el reporte de coverage.
+      - ./backend/tests/cobertura:/backend/tests/cobertura
     working_dir: /backend
     environment:
       DB_USER: tests

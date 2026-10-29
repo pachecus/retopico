@@ -21,7 +21,7 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
-| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, modelos de tópicos (LDA, BTM, GSDMM, BDP) y los dos ejecutores del cluster: sus módulos y el script entero, con sus códigos de salida y la reanudación. | No |
+| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings y los dos ejecutores del cluster: sus módulos y el script entero, con sus códigos de salida y la reanudación. | No |
 | `db/` | Que el snapshot esté completo y que los catálogos de la base coincidan con lo que hay en código. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
@@ -64,6 +64,20 @@ docker compose -f docker-compose.test.yml run --rm tests pytest tests/api/test_r
 
 Desde Git Bash, anteponé `MSYS_NO_PATHCONV=1` si pasás rutas que empiezan con `/`.
 
+## Coverage
+
+```bash
+docker compose -f docker-compose.test.yml run --rm tests sh -c "mkdir -p /tmp/coverage && coverage run -m pytest -q; coverage combine -q; coverage html; coverage json; coverage report"
+```
+
+El reporte queda en `backend/tests/cobertura/` (git lo ignora): `html/index.html`
+tiene cada archivo con las líneas sin cubrir resaltadas, y `coverage.json` lo
+mismo para procesarlo. La configuración está en `backend/.coveragerc`: lista
+cada carpeta por separado, para que también aparezca en 0% lo que ningún test
+importa. Por ahora quedan fuera del reporte los scrapers y su orquestador, el
+frontend y las herramientas de consola de `db_manager` (`backup`, `corpus_io` y
+`menu`).
+
 ## Qué tener en cuenta
 
 - **Lo que crean los tests queda en la base de prueba.** Cada test usa nombres
@@ -75,9 +89,13 @@ Desde Git Bash, anteponé `MSYS_NO_PATHCONV=1` si pasás rutas que empiezan con 
   Los tests que los necesitan se saltean si no están.
 - **Los prompts se prueban sobre una copia del catálogo** (fixture
   `catalogo_de_prompts`): crear o borrar un prompt desde un test no toca el real.
-- **Modelos que no se prueban:** BERTopic, ETM y LLM, porque necesitan bajar
-  modelos de HuggingFace o vectores pre-entrenados. Los tests corren con
-  `HF_HUB_OFFLINE=1`.
+- **Los modelos pesados se prueban con dobles** (`dobles.py`), sin bajar nada
+  (los tests corren con `HF_HUB_OFFLINE=1`): BERTopic con un encoder de
+  embeddings falso, el ETM con vectores de palabras chicos escritos en el
+  momento, y el LLM con un generador falso que responde cada fase de cada
+  estrategia. El corpus de prueba tiene dos temas que no comparten palabras, así
+  que se puede comprobar que cada modelo los separa. Lo que no se prueba es la
+  conexión real con HuggingFace y con la API de Gemini.
 - **Los ejecutores standalone se corren en otro proceso**, como en el cluster
   (`correr_script` en `conftest.py`). Sus módulos se importan con `modulos_de`,
   porque las dos carpetas tienen `config.py`, `csv_io.py` y `main.py` y en un

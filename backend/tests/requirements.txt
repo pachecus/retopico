@@ -2,3 +2,5 @@
 pytest==8.3.5
 # httpx: lo necesita el TestClient de FastAPI.
 httpx==0.28.1
+# coverage: el reporte de qué código ejercitan los tests (ver tests/README.md).
+coverage==7.10.0
