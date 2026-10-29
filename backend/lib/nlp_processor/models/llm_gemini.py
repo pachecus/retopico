@@ -15,6 +15,8 @@ Google, necesita al menos una key (`GEMINI_API_KEY` y/o `GEMINI_API_KEYS`, ver
   la respuesta, y una asignación (unos 12 tokens por mensaje) se quedaría vacía.
   Los que no razonan (ej. `gemini-flash-lite-latest`) rechazan la opción con un
   400: ahí se sigue sin ella.
+- Al cargar valida cada key con una consulta de metadatos del modelo: si la API
+  rechaza alguna, corta nombrándola por su posición (ej. "2/4"), nunca por su valor.
 - Reintenta con backoff exponencial los errores transitorios (saturación 5xx,
   cuota por minuto 429, red) y las respuestas vacías. Los demás errores 4xx (clave
   inválida, modelo inexistente) cortan enseguida: reintentarlos no los arregla.
@@ -160,11 +162,12 @@ class GeminiGenerator:
         self._ultimo_pedido: float | None = None
 
     def load(self) -> None:
-        """Lee las keys y crea el cliente de la primera.
+        """Lee las keys y valida cada una (ver `_validar_claves`).
 
         Raises:
             ImportError: Falta `google-genai`.
-            RuntimeError: No hay ninguna key (`GEMINI_API_KEY` ni `GEMINI_API_KEYS`).
+            RuntimeError: No hay ninguna key (`GEMINI_API_KEY` ni `GEMINI_API_KEYS`),
+                o la API rechaza alguna.
         """
         if self._types is not None:
             return
@@ -185,11 +188,45 @@ class GeminiGenerator:
             )
         self._genai = genai
         self._claves = claves
-        self._cliente()
+        self._validar_claves()
         self._types = types
         self._log.info(
             "llm_gemini_listo", model=self.model_id, claves=len(claves), pausa_segundos=self.pausa_segundos,
         )
+
+    def _validar_claves(self) -> None:
+        """Prueba cada key con una consulta de metadatos del modelo (no es un pedido
+        de generación). Una key rechazada corta enseguida, nombrada por su posición:
+        mejor ahora que a mitad de un run largo, cuando la rotación llegue a ella.
+        Un error de red, 5xx o 429 no prueba que la key esté mal: se avisa y sigue.
+
+        Raises:
+            RuntimeError: Una key que la API rechaza (inválida, sin acceso al modelo).
+        """
+        for indice, clave in enumerate(self._claves):
+            self._actual = indice
+            try:
+                self._cliente().models.get(model=self.model_id)
+            except Exception as error:
+                # El mensaje de la API no debería traer la key, pero por las dudas no se la deja pasar.
+                detalle = str(error).replace(clave, "<key>")[:300]
+                if _codigo(error) == 404:
+                    raise RuntimeError(
+                        f"El modelo '{self.model_id}' no existe para Gemini (404), probado con la key "
+                        f"{self._posicion(indice)}: revisar el id del modelo. Respuesta de la API: {detalle}"
+                    ) from None
+                if _es_permanente(error):
+                    raise RuntimeError(
+                        f"La key {self._posicion(indice)} de Gemini es inválida o no tiene acceso a "
+                        f"'{self.model_id}' ({_codigo(error)}): corregirla o sacarla del .env "
+                        f"(GEMINI_API_KEY / GEMINI_API_KEYS). Respuesta de la API: {detalle}"
+                    ) from None
+                self._log.warning(
+                    "llm_gemini_validacion_omitida", detail="No se pudo validar una key (error "
+                    "transitorio): se sigue y el pedido real la reintenta.",
+                    clave=self._posicion(indice), error=detalle,
+                )
+        self._actual = 0
 
     def _cliente(self):
         """El cliente de la key en uso; se crea la primera vez que se la usa."""

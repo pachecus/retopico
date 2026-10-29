@@ -164,6 +164,10 @@ mensajes a Google**, necesita al menos una key y red en cada pedido.
   pasa a la siguiente, sin esperar (`llm_gemini_rotar_clave`). La cuota es **por
   proyecto de Google Cloud, no por key**: cada key tiene que ser de un proyecto
   distinto, o no suma nada. El log nombra las keys por su posición ("2/3").
+  Al cargar se valida cada key con una consulta de metadatos del modelo (no gasta
+  cuota de generación): si la API rechaza una, el run corta enseguida diciendo cuál
+  ("la key 2/4 es inválida"). Un error de red o de saturación en esa consulta solo
+  avisa (`llm_gemini_validacion_omitida`).
 - **Cuota diaria**: si se agota en todas las keys, el run no se corta: espera y
   vuelve a probarlas cada hora, con un aviso en el log cada 15 minutos
   (`llm_gemini_cuota_latido`). Después de 48 horas así, corta.
