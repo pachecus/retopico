@@ -11,6 +11,7 @@ pasos del lote. La página es `pages/Grilla.py`.
 """
 
 import io
+import json
 import math
 import re
 import tarfile
@@ -31,8 +32,10 @@ from components.cluster import (
 )
 
 CLAVE_GRILLA = "grilla"
-# Cada combinación es un job en el cluster y un .zip para importar.
-MAX_COMBINACIONES = 50
+# Cada combinación es un job en el cluster y un .zip para importar. Es un freno
+# contra una grilla de miles por error, no un límite del cluster: crear la grilla y
+# preparar sus archivos va de a una tarea, así que una grande tarda minutos.
+MAX_COMBINACIONES = 512
 # `name_mi` es String(100).
 MAX_NOMBRE = 100
 NULO = "null"
@@ -316,13 +319,38 @@ def zips_de_tar(contenido: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
     return zips, avisos
 
 
-def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) -> list[Paso]:
+def grupos_por_embeddings(ids: list[int], embeddings: dict[int, object]) -> list[list[int]]:
+    """Las tareas que usan el mismo modelo de embeddings, de a grupos de dos o más.
+
+    `embeddings` es el valor de `embeddings` en la instancia de cada tarea (`None` si
+    el modelo no usa). Como todas comparten corpus y pipeline, las de un grupo
+    embeben los mismos textos con el mismo modelo, y en el cluster lo calculan una
+    sola vez.
+    """
+    grupos: dict[str, list[int]] = {}
+    for id_r in ids:
+        valor = embeddings.get(id_r)
+        if valor:
+            grupos.setdefault(json.dumps(valor, sort_keys=True), []).append(id_r)
+    return [grupo for grupo in grupos.values() if len(grupo) > 1]
+
+
+def armar_pasos_lote(
+    nombre: str, ids: list[int], usuario: str, carpeta: str,
+    comparten: list[list[int]] | None = None,
+) -> list[Paso]:
     """Los pasos entre bajar los archivos e importar, para toda la grilla junta.
     Supone el preprocesamiento completo: al cluster va solo el modelo.
 
     Todas las tareas comparten corpus y pipeline, así que el CSV de textos es el
     mismo: se sube el de la primera y en el cluster se enlaza para el resto.
+
+    `comparten` son los grupos de tareas con el mismo modelo de embeddings (ver
+    `grupos_por_embeddings`). De cada grupo se lanza primero una, que calcula los
+    embeddings, y las demás esperan a que termine bien: lanzadas juntas, escribirían
+    a la vez el mismo directorio.
     """
+    comparten = comparten or []
     primero, resto = ids[0], ids[1:]
     destino = f"{usuario}@{HOST_SCP}"
     lista = " ".join(str(i) for i in ids)
@@ -353,16 +381,34 @@ def armar_pasos_lote(nombre: str, ids: list[int], usuario: str, carpeta: str) ->
         "cluster); el cluster no los baja.",
         f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done",
     ))
-    lanzar.append((
-        "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y sigue "
-        "con la próxima.",
-        f"for id in {lista}; do bash {LANZAR} $id; done",
-    ))
+    agrupadas = {id_r for grupo in comparten for id_r in grupo}
+    sueltas = [i for i in ids if i not in agrupadas]
+    if sueltas:
+        lanzar.append((
+            "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y sigue "
+            "con la próxima.",
+            f"for id in {' '.join(str(i) for i in sueltas)}; do bash {LANZAR} $id; done",
+        ))
+    for cabeza, *siguen in comparten:
+        lanzar.append((
+            f"Lanza la {cabeza}, que calcula los embeddings que comparte con "
+            f"{', '.join(str(i) for i in siguen)}, y a esas para que arranquen cuando termine bien.",
+            f"bash {LANZAR} {cabeza} && for id in {' '.join(str(i) for i in siguen)}; do "
+            f"DEPENDE_DE=$(cat ~/proyect/logs/modelo-{cabeza}.job) bash {LANZAR} $id; done",
+        ))
 
     nota_lanzar = (
-        f"Para relanzar una, `bash {LANZAR} <id>` con su id: volver a correr el último "
-        "comando manda de nuevo todas, también las que ya están en la cola, y los dos "
-        "jobs de una misma tarea escriben la misma salida."
+        f"Para relanzar una, `bash {LANZAR} <id>` con su id: volver a correr un comando "
+        "de los que lanzan manda de nuevo todas sus tareas, también las que ya están en "
+        "la cola, y los dos jobs de una misma tarea escriben la misma salida."
+        + (
+            " Si la primera de un grupo con el mismo modelo de embeddings falla, SLURM "
+            "cancela las demás: relanzá la primera y, cuando termine, las otras. Relanzar "
+            "una de las otras mientras la primera sigue corriendo la pone a calcular lo "
+            "mismo a la vez: en ese caso, "
+            f"`DEPENDE_DE=<job de la primera> bash {LANZAR} <id>`."
+            if comparten else ""
+        )
     )
 
     return [

@@ -111,9 +111,12 @@ queda fijo, y los que tienen varios se combinan entre sí:
 | Texto | Entre comillas dobles o simples: `"es", 'en'`. Sin comillas, una coma dentro del texto no se distinguiría de la que separa valores. |
 | Opciones cerradas y sí/no | Un multiselect con las opciones del schema. |
 
-`null`, sin comillas, es el valor automático en los que lo aceptan. Son 50
-combinaciones como máximo, porque cada una es un job en el cluster y un `.zip`
-para importar.
+`null`, sin comillas, es el valor automático en los que lo aceptan. Son 512
+combinaciones como máximo (`MAX_COMBINACIONES` en `components/grilla.py`): no es
+un límite del cluster sino un freno contra una grilla enorme por error. Cada
+combinación es un job, dos correos y un `.zip` para importar, y crear la grilla y
+"Preparar archivos" van de a una tarea, así que una grilla de cientos tarda
+minutos en esos dos pasos.
 
 Cada instancia y su tarea se llaman como la grilla más los hiperparámetros que
 cambian (`bt-oct · num_topics=5 alpha=null`). Si alguno no entra en los 100
@@ -128,6 +131,9 @@ No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
 - **Marcado:** quedan esperando el resultado del cluster, y la vista de la
   grilla da los pasos para correrlas todas juntas. Ver
   [Una grilla entera](../backend/orchestrators/cluster/README.md#una-grilla-entera).
+  Para armar el bloque de lanzar, la página lee la instancia de cada tarea: las
+  que tienen el mismo `embeddings` van encadenadas, para que calculen los
+  embeddings una sola vez.
 
 Los resultados del cluster se importan de dos formas, a elegir en el último
 paso: el `grilla_<nombre>.tar` entero, que se lee en memoria sin descomprimirlo

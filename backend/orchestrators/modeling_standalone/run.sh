@@ -12,6 +12,7 @@
 #   2) Corrida (normalmente por sbatch):
 #        ./run.sh --input procesado.csv --config modelo.yaml --salida resultado/
 #        ./run.sh ... --embeddings /scratch/$USER/emb_run_12 --hilos 8
+#        ./run.sh ... --embeddings ~/proyect/embeddings --embeddings-compartidos
 #        ./run.sh ... --modelo-entrenado resultado_anterior/modelo   # inferencia
 #
 # Variables de entorno:
@@ -282,6 +283,7 @@ MODELO_ENTRENADO="${MODELO_ENTRENADO:-}"
 HILOS="${HILOS:-}"
 COLUMNA_TEXTO=""
 SOBRESCRIBIR=0
+EMBEDDINGS_COMPARTIDOS=0
 DO_SETUP=0
 
 while [[ $# -gt 0 ]]; do
@@ -291,6 +293,7 @@ while [[ $# -gt 0 ]]; do
         --config) CONFIG_FILE="$2"; shift 2 ;;
         --salida) SALIDA_DIR="$2"; shift 2 ;;
         --embeddings) EMBEDDINGS_DIR="$2"; shift 2 ;;
+        --embeddings-compartidos) EMBEDDINGS_COMPARTIDOS=1; shift ;;
         --modelo-entrenado) MODELO_ENTRENADO="$2"; shift 2 ;;
         --hilos) HILOS="$2"; shift 2 ;;
         --columna-texto) COLUMNA_TEXTO="$2"; shift 2 ;;
@@ -318,6 +321,7 @@ fi
 
 PYTHON_ARGS=(--input "${INPUT_CSV}" --config "${CONFIG_FILE}" --salida "${SALIDA_DIR}")
 [[ -n "${EMBEDDINGS_DIR}" ]] && PYTHON_ARGS+=(--embeddings "${EMBEDDINGS_DIR}")
+[[ ${EMBEDDINGS_COMPARTIDOS} -eq 1 ]] && PYTHON_ARGS+=(--embeddings-compartidos)
 [[ -n "${MODELO_ENTRENADO}" ]] && PYTHON_ARGS+=(--modelo-entrenado "${MODELO_ENTRENADO}")
 [[ -n "${HILOS}" ]] && PYTHON_ARGS+=(--hilos "${HILOS}")
 [[ -n "${COLUMNA_TEXTO}" ]] && PYTHON_ARGS+=(--columna-texto "${COLUMNA_TEXTO}")
