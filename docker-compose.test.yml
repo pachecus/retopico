@@ -73,5 +73,59 @@ services:
       db_test:
         condition: service_healthy
 
+  # ── API de prueba, para el frontend ────────────────────────────
+  # La misma API, contra la base de prueba. El código va en sólo lectura.
+  api_test:
+    build:
+      context: ./backend
+      dockerfile: api/Dockerfile
+    container_name: api_test
+    volumes:
+      - ./backend/api:/app:ro
+      - ./backend/lib:/app/lib:ro
+    environment:
+      DB_USER: tests
+      DB_PASSWORD: tests
+      DB_HOST: db_test
+      DB_PORT: "3306"
+      DB_NAME: social_media_test
+      USUARIO: tests
+      TZ: America/Montevideo
+      PYTHONDONTWRITEBYTECODE: "1"
+      LOGS_DIR: /tmp/logs
+      MODELOS_DIR: /tmp/modelos
+    depends_on:
+      db_test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8404/health', timeout=5))['status'] == 'ok' else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── pytest del frontend ────────────────────────────────────────
+  # Con las versiones del frontend (su requirements.txt), no las del backend.
+  # Se usa con `docker compose -f docker-compose.test.yml run --rm tests_frontend`.
+  tests_frontend:
+    build:
+      context: ./frontend
+      dockerfile: tests/Dockerfile
+    container_name: tests_frontend
+    volumes:
+      - ./frontend:/frontend:ro
+      # Lo único escribible: donde queda el reporte de coverage.
+      - ./frontend/tests/cobertura:/frontend/tests/cobertura
+    working_dir: /frontend
+    environment:
+      API_BASE_URL: http://api_test:8404
+      PYTHONPATH: /frontend
+      PYTHONDONTWRITEBYTECODE: "1"
+      TZ: America/Montevideo
+      CLUSTER_USUARIO: tests
+    depends_on:
+      api_test:
+        condition: service_healthy
+
 volumes:
   mariadb_test_data:

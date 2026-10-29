@@ -64,6 +64,34 @@ docker compose -f docker-compose.test.yml run --rm tests pytest tests/api/test_r
 
 Desde Git Bash, anteponé `MSYS_NO_PATHCONV=1` si pasás rutas que empiezan con `/`.
 
+## Frontend
+
+Sus tests están en `frontend/tests/` y corren en su propio contenedor, con las
+versiones de `frontend/requirements.txt`, contra `api_test`: la API levantada
+sobre la base de prueba. Necesitan la base preparada y, para los de calidad de
+tópicos, algún run evaluado (los deja la suite del backend).
+
+```bash
+docker compose -f docker-compose.test.yml run --rm tests_frontend
+```
+
+| Archivo | Qué prueba |
+|---|---|
+| `test_componentes.py` | La lógica de `components/`: la grilla (leer valores, combinarlos, nombrarlos), la calidad de tópicos y el Sankey con resultados reales de la API, los comandos del cluster, las fuentes, y cómo `fetch` muestra los errores. |
+| `test_paginas.py` | Cada página con `AppTest` de Streamlit, sin navegador: que dibuje sin errores con los datos del 2019, que muestre lo que corresponde, que avise si la API se cae, y lo que mandan sus formularios. |
+
+Las páginas se abren desde `app.py` con `switch_page`, como en el navegador:
+abiertas directo, Streamlit las toma como punto de entrada y los links de la
+barra lateral fallan. Las escrituras no llegan a la API: la fixture `api` las
+intercepta y guarda qué se habría mandado.
+
+Coverage del frontend, con su propia configuración (`frontend/.coveragerc`); el
+reporte queda en `frontend/tests/cobertura/`:
+
+```bash
+docker compose -f docker-compose.test.yml run --rm tests_frontend sh -c "mkdir -p /tmp/coverage && coverage run -m pytest -q; coverage html; coverage report"
+```
+
 ## Coverage
 
 ```bash
