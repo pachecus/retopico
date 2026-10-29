@@ -1,0 +1,96 @@
+# tests
+
+[← Volver al índice](../../README.md#mapa-de-la-documentación)
+
+Tests con pytest de la API y de las librerías de `lib/`. Corren contra una
+**base de prueba aparte**, con una copia del snapshot 2019, así que no tocan la
+base con la que se experimenta.
+
+## Cómo está armado
+
+```
+docker-compose.test.yml      proyecto de Compose aparte ("uy-tests")
+├── db_test   → mariadb_test  MariaDB de prueba, puerto 3307, volumen propio
+└── tests                     pytest, con el código de backend/ en sólo lectura
+```
+
+No comparte contenedores, red ni volúmenes con `docker-compose.yml`. Además,
+`conftest.py` corta la corrida si la conexión no apunta a `db_test` /
+`social_media_test`: correr pytest dentro del contenedor `api`, o desde la
+máquina con el `.env` real, no llega a ejecutar ningún test.
+
+| Carpeta | Qué prueba | Necesita la base |
+|---|---|---|
+| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, modelos de tópicos (LDA, BTM, GSDMM, BDP). | No |
+| `db/` | Que el snapshot esté completo y que los catálogos de la base coincidan con lo que hay en código. | Sí |
+| `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
+| `e2e/` | Un run entero con el orquestador de procesamiento real: preprocesa, entrena LDA y evalúa, sobre los mensajes de un foro en un día del 2019. | Sí |
+
+## Ponerlo en marcha (una vez)
+
+1. Construí la imagen del orquestador de procesamiento, de la que parte la de
+   los tests: `docker compose build processing_orchestrator`.
+2. Exportá el snapshot 2019 desde tu base. **Sólo lee**:
+
+   ```bash
+   docker exec api sh -c 'cd /app && python -m lib.db_manager.corpus_io exportar --snapshot 7'
+   ```
+
+   El `.zip` (unos 136 MB) cae en `backend/lib/db_manager/exports/`, que git ignora.
+3. Prepará la base de prueba, desde la raíz del repo y en bash (Git Bash en Windows):
+
+   ```bash
+   bash backend/tests/preparar_base.sh
+   ```
+
+   Levanta `mariadb_test`, corre `alembic upgrade head`, carga los catálogos con
+   las consultas SQL de los README (pasos de preprocesamiento, modelos y métodos
+   de evaluación) e importa el corpus con `corpus_io importar`. Tarda unos
+   minutos la primera vez; después cada paso se saltea si ya está hecho.
+
+## Correr los tests
+
+```bash
+docker compose -f docker-compose.test.yml run --rm tests
+```
+
+Todo tarda alrededor de un minuto. Algunas variantes:
+
+```bash
+docker compose -f docker-compose.test.yml run --rm tests pytest tests/unit
+docker compose -f docker-compose.test.yml run --rm tests pytest -m "not lento"
+docker compose -f docker-compose.test.yml run --rm tests pytest tests/api/test_runs.py -k ficha
+```
+
+Desde Git Bash, anteponé `MSYS_NO_PATHCONV=1` si pasás rutas que empiezan con `/`.
+
+## Qué tener en cuenta
+
+- **Lo que crean los tests queda en la base de prueba.** Cada test usa nombres
+  únicos y borra lo que puede, pero un run FINISHED con tópicos no se borra por
+  la API: se van acumulando pipelines, instancias y runs de prueba. No afecta a
+  los tests. Para empezar de cero hay que borrar el volumen `uy-tests_mariadb_test_data`
+  (sólo el de prueba) y volver a correr `preparar_base.sh`.
+- **`lib/preprocessing/hardware/` y `lib/prompts_llm/catalogo/` no se versionan.**
+  Los tests que los necesitan se saltean si no están.
+- **Los prompts se prueban sobre una copia del catálogo** (fixture
+  `catalogo_de_prompts`): crear o borrar un prompt desde un test no toca el real.
+- **Modelos que no se prueban:** BERTopic, ETM y LLM, porque necesitan bajar
+  modelos de HuggingFace o vectores pre-entrenados. Los tests corren con
+  `HF_HUB_OFFLINE=1`.
+- **Import del cluster:** `POST /runs/{id_r}/importar` y sus variantes sólo se
+  prueban con archivos rotos. Falta el recorrido completo con
+  `processing_standalone` y `modeling_standalone`.
+
+## Agregar un test
+
+- Un test que use la base lleva `pytestmark = pytest.mark.db`; uno que entrene
+  modelos o recorra muchos mensajes, `@pytest.mark.lento`.
+- Los fixtures compartidos están en `conftest.py`: `client` (la API),
+  `session`, `snapshot_2019`, `dia_chico` (un foro en un día, de 50 a 600
+  mensajes), `pipeline_limpieza`, `instancia_lda` y `run_terminado` (el run de
+  punta a punta, que se corre una sola vez por sesión).
+- Para crear algo con nombre, `nombre_unico("prefijo")`.
+- Si un test descubre un bug que no se arregla en el momento, se marca con
+  `@pytest.mark.xfail(strict=True, reason="...")`: la suite sigue verde y, el
+  día que se arregle, el test falla para avisar que hay que sacar la marca.

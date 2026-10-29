@@ -1,0 +1,75 @@
+# Entorno de tests: una base de prueba y el contenedor que corre pytest.
+#
+# Es un proyecto de Compose aparte (`name: uy-tests`): no comparte contenedores,
+# red ni volúmenes con el de docker-compose.yml, así que nada de lo que hagan los
+# tests llega a `mi_mariadb`. Cómo se usa: backend/tests/README.md.
+name: uy-tests
+
+services:
+  # ── Base de prueba: una copia del snapshot 2019 ────────────────
+  db_test:
+    image: mariadb:latest
+    container_name: mariadb_test
+    restart: "no"
+    command:
+    - --innodb-buffer-pool-size=1G
+    # El mismo offset que la base real (ver docker-compose.yml): hay consultas
+    # que comparan contra CURTIME().
+    - --default-time-zone=-03:00
+    environment:
+      # Credenciales de prueba, a la vista a propósito: la base no tiene nada
+      # que no se pueda regenerar con backend/tests/preparar_base.sh. root queda
+      # con una contraseña al azar y los tests usan un usuario sin privilegios
+      # fuera de su base.
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=social_media_test
+      - MARIADB_USER=tests
+      - MARIADB_PASSWORD=tests
+      - TZ=America/Montevideo
+    # Otro puerto que la base real, para poder mirarla desde la máquina sin
+    # confundirlas.
+    ports:
+      - "3307:3306"
+    volumes:
+      - mariadb_test_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── pytest ─────────────────────────────────────────────────────
+  # Se usa con `docker compose -f docker-compose.test.yml run --rm tests`.
+  tests:
+    build:
+      context: ./backend
+      dockerfile: tests/Dockerfile
+    container_name: tests
+    # El código va en sólo lectura: un test no puede escribir en el repo (el
+    # catálogo de prompts, los modelos entrenados, los exports) aunque se equivoque.
+    volumes:
+      - ./backend:/backend:ro
+    working_dir: /backend
+    environment:
+      DB_USER: tests
+      DB_PASSWORD: tests
+      DB_HOST: db_test
+      DB_PORT: "3306"
+      DB_NAME: social_media_test
+      TZ: America/Montevideo
+      # `lib` y `main` (la API) se importan desde el código montado.
+      PYTHONPATH: /backend:/backend/api
+      PYTHONDONTWRITEBYTECODE: "1"
+      # Lo que la API y los orquestadores escriben fuera de la base va a /tmp.
+      LOGS_DIR: /tmp/logs
+      MODELOS_DIR: /tmp/modelos
+      # Los tests no bajan modelos de HuggingFace.
+      HF_HUB_OFFLINE: "1"
+      USUARIO: tests
+    depends_on:
+      db_test:
+        condition: service_healthy
+
+volumes:
+  mariadb_test_data:

@@ -1,0 +1,4 @@
+# Sólo para los tests. Versiones fijas, mismo criterio que el resto.
+pytest==8.3.5
+# httpx: lo necesita el TestClient de FastAPI.
+httpx==0.28.1
