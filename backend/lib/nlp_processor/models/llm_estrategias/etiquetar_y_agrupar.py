@@ -52,7 +52,7 @@ class EtiquetarYAgrupar(Estrategia):
         con_contenido = sum(1 for t in textos if t and t.strip())
         estimados = (min(MAX_ETIQUETAS, con_contenido) * TOKENS_POR_ETIQUETA
                      + modelo.num_topics * TOKENS_POR_TOPICO)
-        if estimados > modelo.max_new_tokens:
+        if modelo.max_new_tokens is not None and estimados > modelo.max_new_tokens:
             modelo._log.warning(
                 "llm_agrupacion_puede_no_entrar",
                 detail="La respuesta de la agrupación repite los títulos y puede no entrar en "

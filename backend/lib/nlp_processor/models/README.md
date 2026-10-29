@@ -192,7 +192,7 @@ Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 | `sample_size` | 500 | Mensajes que se leen para descubrir. 0 = todos. |
 | `lote_descubrimiento`, `lote_asignacion` | 20 | Mensajes por pedido. 1 = de a uno; 0 = todos en uno. Más grande es más rápido, pero un modelo chico se pierde. |
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
-| `max_new_tokens` | 2048 | Límite de la respuesta. |
+| `max_new_tokens` | 2048 | Límite de la respuesta. `None` = el máximo del modelo: Gemini usa el suyo (no se manda el campo) y HuggingFace lo calcula por pedido como contexto menos prompt. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
 | `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 

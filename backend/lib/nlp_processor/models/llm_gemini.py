@@ -136,7 +136,7 @@ class GeminiGenerator:
     def __init__(
         self,
         model_id: str,
-        max_new_tokens: int,
+        max_new_tokens: int | None,
         temperature: float,
         log: Any,
         pausa_segundos: float | None = None,
@@ -218,7 +218,8 @@ class GeminiGenerator:
                 return True
         return False
 
-    def _config(self, max_tokens: int):
+    def _config(self, max_tokens: int | None):
+        """`max_tokens` None no se manda: la API usa el máximo del modelo."""
         types = self._types
         return types.GenerateContentConfig(
             temperature=self.temperature,
@@ -245,7 +246,7 @@ class GeminiGenerator:
                 time.sleep(restante)
         self._ultimo_pedido = time.monotonic()
 
-    def _pedir(self, prompt: str, max_tokens: int) -> str:
+    def _pedir(self, prompt: str, max_tokens: int | None) -> str:
         """Un pedido. Levanta `RespuestaVaciaGemini` si no vuelve texto."""
         self._pausar()
         respuesta = self._cliente().models.generate_content(
@@ -280,7 +281,10 @@ class GeminiGenerator:
         """
         self.load()
         prompt = _with_examples(instruction, examples)
-        max_tokens = min(max_new_tokens or self.max_new_tokens, self.max_new_tokens)
+        if self.max_new_tokens is None:
+            max_tokens = max_new_tokens
+        else:
+            max_tokens = min(max_new_tokens or self.max_new_tokens, self.max_new_tokens)
         espera_base = max(self.pausa_segundos, 1.0)
 
         intento = 1
