@@ -22,7 +22,7 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
 | `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings y los dos ejecutores del cluster: sus módulos y el script entero, con sus códigos de salida y la reanudación. | No |
-| `db/` | Que el snapshot esté completo y que los catálogos de la base coincidan con lo que hay en código. | Sí |
+| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, y una corrida de scraping entera (ForoBolso) con la fuente simulada. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
 
@@ -100,6 +100,13 @@ frontend y las herramientas de consola de `db_manager` (`backup`, `corpus_io` y
   (`correr_script` en `conftest.py`). Sus módulos se importan con `modulos_de`,
   porque las dos carpetas tienen `config.py`, `csv_io.py` y `main.py` y en un
   mismo proceso se pisarían. Lo que corre en otro proceso no lo mide coverage.
+- **Los scrapers se prueban con la fuente simulada**: el HTML del foro o el JSON
+  de la API armados a mano (`unit/test_scrapers_texto.py`), la API de YouTube
+  falsa, y para la corrida entera el pedido HTTP de ForoBolso reemplazado. Los
+  mensajes que inserta esa corrida se borran al terminar: si quedaran, el
+  snapshot 2019 dejaría de coincidir con su conteo. Por eso `preparar_base.sh`
+  pone el autoincremento de `messages` por encima del corte del snapshot, como
+  en la base real.
 - **Lo que necesita SLURM no se prueba:** `run.sh`, `cluster/lanzar.sh` y los
   `.sbatch`. El test del cluster hace a mano lo mismo que encadena `lanzar.sh`.
 

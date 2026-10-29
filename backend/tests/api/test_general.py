@@ -12,7 +12,7 @@ def test_health_ve_la_base(client):
 def test_resumen_cuenta_el_corpus_cargado(client, snapshot_2019):
     resumen = client.get("/resumen").json()
     assert resumen["messages"] == snapshot_2019.msg_qtty_ss
-    assert resumen["forum"] == 114
+    assert resumen["forum"] == len(client.get("/scraping/foros").json())
 
 
 def test_social_media_lista_las_seis_redes(client):
