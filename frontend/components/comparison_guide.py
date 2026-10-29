@@ -3,7 +3,8 @@ Componente: cómo leer cada gráfico de la página Comparar runs.
 
 Sólo textos, sin Streamlit ni API, igual que `metric_guide.py`: la página los
 muestra en un expander «Cómo leer este gráfico» debajo de cada gráfico que no
-se lee solo. La tabla, las barras por métrica y «Cómo se hizo» no tienen.
+se lee solo. La tabla, las barras por métrica y «Cómo se hizo» no tienen; las
+coordenadas paralelas, que van debajo de la tabla, sí.
 
 Si un gráfico cambia, se actualiza acá y en la sección «Comparar runs» del
 README del frontend.
@@ -29,18 +30,18 @@ cambia entre los runs.
 """,
     "pairs": """
 Cada punto es un run, ubicado según sus valores en las dos métricas. Los ejes dicen
-de qué lado es mejor cada una.
+de qué lado es mejor cada una. Hay hasta tres líneas:
 
-- **La línea discontinua blanca es el frente de Pareto.** Une los runs que ningún
-  otro supera en las dos métricas a la vez, y son los que llevan etiqueta. Un run
-  queda afuera si otro es al menos igual de bueno en las dos y mejor en una.
-- **El frente no elige un ganador.** Dice entre cuáles conviene elegir, según cuánto
-  pese cada métrica: uno puede tener la mejor coherencia y el otro el mejor lift.
-  Si un run supera a todos, el frente es ese punto solo y no hay línea.
-- **El tramo entre dos puntos del frente no significa nada en sí:** sólo los une en
-  orden. Un run que cayera sobre la línea no estaría por eso en el frente.
-- **Las líneas punteadas grises («azar»)** marcan lo que daría el azar en la métrica
-  de ese eje, en las que lo tienen: NPMI 0 y lift 1. Diversidad y similitud no.
+- **Blanca (punteada): el frente de Pareto.** Une los runs que ningún otro supera en las dos
+  métricas a la vez, que son los que llevan etiqueta. No elige un ganador: dice entre
+  cuáles conviene elegir, según qué métrica pese más. El tramo entre dos puntos no
+  significa nada; sólo los une en orden. Si un run supera a todos, no hay línea.
+- **Celeste (punteada), vertical: el azar del eje x.** El valor que daría el azar en esa métrica.
+  Un run pegado a ella casi no le gana al azar.
+- **Amarilla (punteada), horizontal: el azar del eje y.** Lo mismo para la otra métrica.
+
+Las líneas de azar sólo aparecen en las métricas que tienen uno: NPMI (0) y lift (1).
+Diversidad y similitud no.
 
 Para qué sirve: un run puede inflar una métrica a costa de la otra (buena coherencia
 repitiendo las mismas palabras en todos los tópicos). Mirarlas juntas lo deja a la
@@ -75,13 +76,18 @@ entre paréntesis. Más claro, más tópicos.
 Qué mide cada alerta está en la Guía de métricas de 🖧 Tópicos.
 """,
     "sizes": """
-Cada línea es un run, con sus tópicos ordenados del más grande al más chico.
+Cada línea es un run, con su color. El eje x es el puesto del tópico por tamaño, no su
+número: el 1 es el tópico más grande de ese run, el 2 el segundo, y así. El eje y es
+la parte de los mensajes del run que se llevó.
 
-- **Una línea que arranca muy arriba** es un tópico que se quedó con buena parte de
-  los mensajes: suele ser un cajón de sastre que conviene mirar.
-- **Una cola larga y casi plana** son muchos tópicos con muy pocos mensajes: sus
-  métricas son ruidosas (la alerta «Marginal»).
-- **Una curva suave** reparte los mensajes de forma más pareja entre los temas.
+- **Arranca muy arriba:** el tópico más grande se quedó con buena parte de los
+  mensajes. Suele ser un cajón de sastre que conviene mirar.
+- **Cae a 0 antes del final:** el run usó menos tópicos de los que tiene. Los del
+  final están casi vacíos y el modelo, en la práctica, tiene menos temas que su K.
+- **Baja suave y llega al final:** reparte los mensajes de forma pareja entre todos
+  los tópicos.
+- **Una cola larga y casi plana cerca de 0:** muchos tópicos con muy pocos mensajes,
+  de métricas ruidosas (la alerta «Marginal»).
 
 Con K distintos las líneas tienen largos distintos. El grupo sin tópico no entra en la
 línea: su porción va en la leyenda, y si es grande, una parte del corpus no quedó en
@@ -100,8 +106,9 @@ Cada celda es el puesto del run en esa métrica: el 1.º es el mejor, sea la mé
   aspecto (una coherencia, la diversidad, el lift).
 """,
     "parallel": """
-Cada línea es un run, y cada eje una métrica (o un hiperparámetro, antes de las
-métricas), con lo mejor arriba en todos.
+Cada línea es un run, con su color, y cada eje una métrica (o un hiperparámetro,
+antes de las métricas), con lo mejor arriba en todos. Arriba se eligen qué runs ver:
+el color de cada uno no cambia al sacar otros, ni la escala de los ejes.
 
 - **Líneas que no se cruzan** entre dos ejes: los runs mantienen su orden en las dos
   métricas.
@@ -129,10 +136,36 @@ más parecidos.
 mirar: contar sólo un lado engaña, porque si varios tópicos de A son casi iguales, todos
 encuentran pareja en el mismo tópico de B.
 
-**Palabras o vectores:** con las palabras, dos tópicos se parecen si comparten palabras
-con peso. Con una ubicación del mapa, también si usan palabras distintas con el mismo
-sentido («elecciones» y «votación»). Para comparar modelos distintos, los vectores
-suelen decir más: cada modelo lleva palabras distintas al top.
+**Cómo se calcula la similitud**
+
+Depende de qué elijas en «Similitud por». Las dos maneras dan un número entre 0 (nada
+que ver) y 1 (lo mismo).
+
+**Por palabras.** De cada tópico se toman sus 10 palabras principales, cada una con su
+peso: cuánto la usa ese tópico. Dos tópicos se parecen según cuánto coincidan en esas
+palabras, y coincidir en una palabra que pesa mucho en los dos cuenta más que coincidir
+en una secundaria.
+
+- Sin ninguna palabra en común dan 0.
+- Con las mismas palabras en las mismas proporciones dan 1.
+- Solo cuenta la palabra exacta: «elecciones» y «votación» son tan distintas como
+  «elecciones» y «fútbol».
+
+**Por ubicación (MiniLM o mpnet).** Un modelo de lenguaje ubica cada palabra en un
+espacio donde las de sentido parecido quedan cerca: «elecciones» y «votación» quedan
+juntas, aunque se escriban distinto. Cada tópico se ubica en el promedio de sus 10
+palabras principales, contando más las que más usa. Dos tópicos se parecen si, vistos
+desde el centro de todos los tópicos de los dos runs, quedan para el mismo lado.
+
+- Se mide desde ese centro porque todos los tópicos hablan del mismo corpus, y vistos
+  desde afuera cualquier par parecería similar (daría 0.7 u 0.8). Desde el centro, dos
+  tópicos sin relación dan cerca de 0.
+- El valor depende de qué dos runs compares: con otro par, el centro se mueve.
+- Puede dar negativo, que es más distinto que 0. En el gráfico se pinta igual que 0.
+
+**Cuál usar:** para dos runs del mismo modelo, las palabras alcanzan y no hay que
+calcular nada. Para modelos distintos conviene la ubicación, porque cada modelo tiende
+a llevar palabras distintas al top aunque hable de lo mismo.
 """,
     "map": """
 Cada punto es un tópico. Dos puntos cerca hablan de lo mismo, aunque sean de runs o de

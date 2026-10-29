@@ -12,6 +12,7 @@ Nada se calcula acá: todo sale de la ficha de cada run y de sus `results_ev`
 
 import os
 import sys
+from html import escape
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -62,6 +63,10 @@ SYMBOLS = ["circle", "square", "diamond", "triangle-up", "x", "star", "hexagon"]
 # color sigue al modelo, no a su posición en la selección.
 MODEL_ORDER = ["BTM", "BERTopic", "ETM", "LDA", "GSDMM", "BDP", "LLM"]
 INK, MUTED, GRID, PLOT_BG = "#f0efec", "#898781", "#2c2c2a", "#111111"
+# Las tres líneas de referencia de Pares, cada una con su color para que la
+# guía las nombre por él: el frente de Pareto y el azar de cada eje. Son
+# claras y van punteadas, así que no se confunden con los puntos de `SERIES`.
+PARETO_LINE, RANDOM_X_LINE, RANDOM_Y_LINE = INK, "#5ee8f0", "#f5e663"
 # Los pares que la guía de métricas pide leer juntos.
 PAIRS = {
     "Coherencia contra diversidad": ("coherence_npmi", "topic_diversity"),
@@ -432,11 +437,11 @@ styled = (
     .apply(_highlight, subset=metric_columns)
     .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
 )
-# Nombres cortos: con diez pestañas, los largos no entran en una fila.
-(tab_table, tab_bars, tab_hyper, tab_pairs, tab_topics, tab_ranks, tab_parallel,
+# Nombres cortos: con nueve pestañas, los largos no entran en una fila.
+(tab_table, tab_bars, tab_hyper, tab_pairs, tab_topics, tab_ranks,
  tab_matching, tab_map, tab_setup) = st.tabs(
     ["📋 Tabla", "📊 Métricas", "📈 Hiperparámetros", "⚖️ Pares", "🩺 Tópicos",
-     "🏅 Posiciones", "🧭 Paralelas", "🔗 Parejas", "🗺️ Mapa", "🧾 Cómo se hizo"])
+     "🏅 Posiciones", "🔗 Parejas", "🗺️ Mapa", "🧾 Cómo se hizo"])
 
 with tab_table:
     st.dataframe(
@@ -545,13 +550,14 @@ def _style(fig: go.Figure, height: int) -> go.Figure:
     return fig
 
 
-def _random_line(fig: go.Figure, name: str, axis: str = "y", **where) -> None:
+def _random_line(fig: go.Figure, name: str, axis: str = "y", color: str = MUTED,
+                 width: int = 1, **where) -> None:
     """La línea punteada del valor de azar de una métrica, si tiene."""
     if name not in cmp.RANDOM:
         return
     add = fig.add_hline if axis == "y" else fig.add_vline
-    add(cmp.RANDOM[name], line_dash="dot", line_width=1, line_color=MUTED,
-        annotation_text="azar", annotation_font_color=MUTED, **where)
+    add(cmp.RANDOM[name], line_dash="dot", line_width=width, line_color=color,
+        annotation_text="azar", annotation_font_color=color, **where)
 
 
 def _grid_of(names: list[str], axis_titles: bool = False) -> tuple[go.Figure, int, int]:
@@ -706,7 +712,7 @@ def pairs_section() -> None:
         fig.add_trace(go.Scatter(
             x=[cmp.global_value(by_key[k], x_name) for k in front],
             y=[cmp.global_value(by_key[k], y_name) for k in front],
-            mode="lines", line=dict(color=INK, width=2, dash="dash"),
+            mode="lines", line=dict(color=PARETO_LINE, width=2, dash="dash"),
             name="Frente de Pareto", hoverinfo="skip",
         ))
     for model in sorted({run["model"] for run in both}, key=_model_index):
@@ -730,8 +736,8 @@ def pairs_section() -> None:
                 hovertemplate=(f"%{{customdata}}<br>{_metric_title(x_name)}: <b>%{{x:.4f}}</b>"
                                f"<br>{_metric_title(y_name)}: <b>%{{y:.4f}}</b><extra></extra>"),
             ))
-    _random_line(fig, x_name, axis="x")
-    _random_line(fig, y_name, axis="y")
+    _random_line(fig, x_name, axis="x", color=RANDOM_X_LINE, width=2)
+    _random_line(fig, y_name, axis="y", color=RANDOM_Y_LINE, width=2)
     fig.update_xaxes(title_text=f"{_metric_title(x_name)} · {_direction(x_name)}")
     fig.update_yaxes(title_text=f"{_metric_title(y_name)} · {_direction(y_name)}")
     st.plotly_chart(_style(fig, 540), use_container_width=True, theme=None)
@@ -858,30 +864,31 @@ def sizes_section() -> None:
                 "tiene cada tópico.", icon="📭")
         return
     fig = go.Figure()
-    seen: dict[str, int] = {}
     dashes = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
     for run in with_sizes:
         topics, outlier = sizes[run["key"]]
-        # El color es el del modelo; dos runs del mismo modelo se distinguen por
-        # el trazo y por la leyenda.
-        n = seen.get(run["model"], 0)
-        seen[run["model"]] = n + 1
+        # Un color por run, no por modelo: los runs de una grilla son todos del
+        # mismo y con el trazo solo no se distinguían. El color sale del lugar
+        # del run entre los comparados; el trazo cambia recién cuando se acaban
+        # los colores.
+        i = compared.index(run)
         name = run["short"] + (f" (sin tópico: {outlier:.1f} %)" if outlier else "")
         fig.add_trace(go.Scatter(
             x=list(range(1, len(topics) + 1)), y=[t["share"] for t in topics],
             mode="lines+markers", name=name,
-            line=dict(color=SERIES[_model_index(run["model"])], width=2, dash=dashes[n % len(dashes)]),
+            line=dict(color=SERIES[i % len(SERIES)], width=2,
+                      dash=dashes[i // len(SERIES) % len(dashes)]),
             marker=dict(size=6),
             text=[_topic_label(t) for t in topics],
-            hovertemplate=f"{run['label']}<br>%{{text}}<br><b>%{{y:.2f}} %</b> de los mensajes"
-                          "<extra></extra>",
+            # La cantidad va junto al %: en los tópicos chicos el % redondea a
+            # 0.00 y no dice si están vacíos o tienen unos pocos mensajes.
+            customdata=[t["messages"] for t in topics],
+            hovertemplate=f"{run['label']}<br>%{{text}}<br><b>%{{customdata:,}} mensajes</b> "
+                          "(%{y:.2f} % del run)<extra></extra>",
         ))
-    fig.update_xaxes(title_text="Tópico, del más grande al más chico")
+    fig.update_xaxes(title_text="Puesto del tópico, del más grande al más chico")
     fig.update_yaxes(title_text="% de los mensajes del run", ticksuffix=" %")
     st.plotly_chart(_style(fig, 460), use_container_width=True, theme=None)
-    st.caption("Si una línea arranca muy arriba, un tópico se quedó con buena parte de los "
-               "mensajes. Con K distintos las líneas tienen largos distintos. El grupo sin "
-               "tópico no entra en la línea; su porción va en la leyenda.")
     _how_to_read("sizes")
 
 
@@ -939,11 +946,6 @@ with tab_setup:
 SCALE_UP = [[0, "#1d2b3e"], [1, "#86b6ef"]]
 # La misma al revés, para los puestos: el 1.º es el más claro.
 RANK_SCALE = [[0, "#86b6ef"], [1, "#1d2b3e"]]
-# Para líneas sobre el fondo oscuro, la punta baja tiene que seguir viéndose:
-# arranca en un azul con contraste 3:1 contra el fondo del dibujo.
-LINE_SCALE = [[0, "#4a6a99"], [1, "#b7d3f6"]]
-# La misma para una métrica de «menos es mejor»: claro en el valor bajo.
-LINE_SCALE_LOW = [[0, "#b7d3f6"], [1, "#4a6a99"]]
 
 
 def ranks_section() -> None:
@@ -999,8 +1001,24 @@ AXIS_TITLES = {
     "topic_similarity": "Similitud",
     "assignment_coverage": "Lift",
 }
+
+
+def _discrete_scale(colors: list[str]) -> list[list]:
+    """Una escala de colores en escalones, uno por línea: `Parcoords` sólo
+    colorea por un número, así que la línea `i` lleva `color=i` y cae en su
+    escalón."""
+    n = len(colors)
+    if n == 1:
+        return [[0, colors[0]], [1, colors[0]]]
+    scale = []
+    for i, color in enumerate(colors):
+        scale += [[i / n, color], [(i + 1) / n, color]]
+    return scale
+
+
 def parallel_section() -> None:
-    """Un eje por métrica y una línea por run; se filtra arrastrando un eje."""
+    """Un eje por métrica y una línea por run, cada uno con su color; se elige
+    qué runs ver y se filtra arrastrando sobre un eje."""
     metrics = [name for name in chosen
                if any(cmp.global_value(run, name) is not None for run in compared)]
     complete = [run for run in compared
@@ -1009,47 +1027,62 @@ def parallel_section() -> None:
         st.info("Hacen falta al menos dos métricas marcadas y dos runs que tengan las dos.",
                 icon="📭")
         return
-    color_by = st.selectbox("Color de las líneas", metrics, format_func=_metric_title,
-                            key="cmp_parallel_color",
-                            help="Más clara, mejor valor en esa métrica.")
+    # El color sale del lugar del run entre todos los que entran, no entre los
+    # que se ven: así no cambia al esconder otro.
+    colors = {run["key"]: SERIES[i % len(SERIES)] for i, run in enumerate(complete)}
+    by_key = {run["key"]: run for run in complete}
+    shown_keys = st.multiselect(
+        "Runs en el gráfico", list(by_key), default=list(by_key),
+        format_func=lambda k: by_key[k]["label"], key="cmp_parallel_runs",
+        help="Sacá los que no quieras ver; el color de cada run no cambia.")
+    shown = [by_key[k] for k in by_key if k in shown_keys]
+    if not shown:
+        st.info("Elegí al menos un run para el gráfico.", icon="👆")
+        return
 
-    dims = [dict(label="Run", values=list(range(len(complete))),
-                 tickvals=list(range(len(complete))),
-                 ticktext=[run["short"] for run in complete])]
+    dims = [dict(label="Run", values=list(range(len(shown))),
+                 tickvals=list(range(len(shown))),
+                 ticktext=[run["short"] for run in shown])]
     # Con un solo modelo, los hiperparámetros numéricos que cambian van antes:
     # así se sigue una combinación de la grilla hasta sus resultados.
     if single_model:
         for key in cmp.varying_hyperparams(complete)[0]:
-            values = [run["hyperparams"].get(key) for run in complete]
+            values = [run["hyperparams"].get(key) for run in shown]
             if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
                 dims.append(dict(label=key, values=values))
     for name in metrics:
-        values = [cmp.global_value(run, name) for run in complete]
-        low, high = min(values), max(values)
+        # La escala de cada eje, con todos los runs: no salta al esconder uno.
+        everyone = [cmp.global_value(run, name) for run in complete]
+        low, high = min(everyone), max(everyone)
         pad = (high - low) * 0.05 or abs(high) * 0.05 or 0.01
         inverted = cmp.BETTER.get(name) == "low"
         # Lo mejor arriba en todos los ejes: los de "menos es mejor", al revés.
         dims.append(dict(
             label=AXIS_TITLES.get(name, name) + (" ↓" if inverted else ""),
-            values=values,
+            values=[cmp.global_value(run, name) for run in shown],
             range=[high + pad, low - pad] if inverted else [low - pad, high + pad],
         ))
-    color_values = [cmp.global_value(run, color_by) for run in complete]
     fig = go.Figure(go.Parcoords(
-        line=dict(color=color_values,
-                  colorscale=LINE_SCALE_LOW if cmp.BETTER.get(color_by) == "low" else LINE_SCALE,
-                  showscale=True, colorbar=dict(title=_metric_title(color_by))),
+        line=dict(color=list(range(len(shown))), cmin=0, cmax=max(len(shown) - 1, 1),
+                  colorscale=_discrete_scale([colors[run["key"]] for run in shown])),
         dimensions=dims,
         labelfont=dict(color=INK, size=12), tickfont=dict(color=INK, size=10),
         rangefont=dict(color=MUTED, size=10),
     ))
-    fig = _style(fig, 560)
-    fig.update_layout(margin=dict(l=60, r=60, t=80, b=30))
+    fig = _style(fig, 540)
+    fig.update_layout(margin=dict(l=60, r=40, t=80, b=30))
+    # La leyenda va aparte: `Parcoords` no tiene.
+    st.markdown(" ".join(
+        f'<span style="white-space:nowrap;margin-right:14px">'
+        f'<span style="display:inline-block;width:12px;height:12px;border-radius:2px;'
+        f'background:{colors[run["key"]]};vertical-align:middle;margin-right:5px"></span>'
+        f'{escape(run["label"])}</span>' for run in shown), unsafe_allow_html=True)
     st.plotly_chart(fig, use_container_width=True, theme=None)
     left_out = len(compared) - len(complete)
-    st.caption("Cada línea es un run. En todos los ejes lo mejor queda arriba; los marcados con "
-               "↓ son de «menos es mejor» y van dados vuelta. Arrastrá sobre un eje para quedarte "
-               "con las líneas que pasan por ese tramo; tocá el tramo para sacar el filtro."
+    st.caption("Cada línea es un run, con su color. En todos los ejes lo mejor queda arriba; los "
+               "marcados con ↓ son de «menos es mejor» y van dados vuelta. Arrastrá sobre un eje "
+               "para quedarte con las líneas que pasan por ese tramo; tocá el tramo para sacar "
+               "el filtro."
                + (f" {left_out} run(s) no tienen todas las métricas marcadas y no aparecen."
                   if left_out else ""))
     _how_to_read("parallel")
@@ -1077,10 +1110,10 @@ def matching_section() -> None:
     basis = col_basis.selectbox(
         "Similitud por", [WORDS_BASIS, *shared_variants],
         format_func=lambda b: b if b == WORDS_BASIS else _metric_title(b), key="cmp_match_basis",
-        help="Las palabras: el coseno de los pesos de sus top 10, como `topic_similarity`. Una "
-             "ubicación del mapa: el coseno de sus vectores, centrados en el promedio de los "
-             "tópicos de los dos runs; también ve palabras distintas con el mismo sentido. "
-             "Aparecen las que tienen calculadas los dos runs.")
+        help="Palabras: cuánto coinciden sus 10 palabras principales. Ubicación: qué tan cerca "
+             "quedan sus palabras en un modelo de lenguaje, aunque sean distintas. Aparecen las "
+             "ubicaciones que tienen calculadas los dos runs. Detalle en «Cómo leer este "
+             "gráfico».")
     result = cmp.topic_matching(run_a, run_b, None if basis == WORDS_BASIS else basis)
     if not result["a"] or not result["b"]:
         st.info("Alguno de los dos runs no tiene tópicos para comparar.", icon="📭")
@@ -1234,10 +1267,13 @@ def map_section() -> None:
     _how_to_read("map")
 
 
+# Debajo de la tabla y del CSV: va acá y no en el bloque de la pestaña porque
+# ese corre antes de que se defina `parallel_section`.
+with tab_table:
+    st.markdown("**Todas las métricas a la vez**")
+    parallel_section()
 with tab_ranks:
     ranks_section()
-with tab_parallel:
-    parallel_section()
 with tab_matching:
     matching_section()
 with tab_map:
