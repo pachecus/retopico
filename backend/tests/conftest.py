@@ -10,6 +10,8 @@ el engine al importarse.
 import os
 import shutil
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 
@@ -38,6 +40,60 @@ def pytest_configure(config):
 def nombre_unico(prefijo: str = "test") -> str:
     """Un nombre que no choca con nada de la base ni con otra corrida."""
     return f"{prefijo}_{uuid.uuid4().hex[:8]}"
+
+
+# ── Ejecutores standalone ────────────────────────────────────────────────────
+#
+# `processing_standalone` y `modeling_standalone` no son paquetes: sus módulos se
+# importan a secas (`import config`) y los dos tienen `config.py`, `csv_io.py` y
+# `main.py`. Para que no se pisen, cada test importa los de su carpeta en limpio.
+
+ORQUESTADORES = Path(__file__).resolve().parents[1] / "orchestrators"
+_MODULOS_STANDALONE = ("config", "csv_io", "main", "nombres")
+
+
+@contextmanager
+def modulos_de(carpeta: str):
+    """Los módulos de `orchestrators/<carpeta>`, importados como los ve su `main.py`."""
+    import importlib
+    import sys
+    from types import SimpleNamespace
+
+    previos = {n: sys.modules.pop(n) for n in _MODULOS_STANDALONE if n in sys.modules}
+    sys.path.insert(0, str(ORQUESTADORES / carpeta))
+    try:
+        yield SimpleNamespace(**{
+            n: importlib.import_module(n) for n in _MODULOS_STANDALONE
+            if (ORQUESTADORES / carpeta / f"{n}.py").is_file()
+        })
+    finally:
+        sys.path.remove(str(ORQUESTADORES / carpeta))
+        for n in _MODULOS_STANDALONE:
+            sys.modules.pop(n, None)
+        sys.modules.update(previos)
+
+
+def correr_script(carpeta: str, *args):
+    """Corre `orchestrators/<carpeta>/main.py` como en el cluster, en otro proceso."""
+    import subprocess
+    import sys
+
+    return subprocess.run(
+        [sys.executable, str(ORQUESTADORES / carpeta / "main.py"), *map(str, args)],
+        capture_output=True, text=True, encoding="utf-8", timeout=300,
+    )
+
+
+@pytest.fixture
+def processing_standalone():
+    with modulos_de("processing_standalone") as modulos:
+        yield modulos
+
+
+@pytest.fixture
+def modeling_standalone():
+    with modulos_de("modeling_standalone") as modulos:
+        yield modulos
 
 
 # ── Base de prueba ───────────────────────────────────────────────────────────
