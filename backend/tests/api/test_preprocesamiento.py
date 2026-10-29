@@ -135,14 +135,14 @@ def test_sandbox_conteo_de_lo_procesado(client, run_terminado):
 
 
 @pytest.mark.lento
-@pytest.mark.xfail(strict=True, reason=(
-    "Bug: crud._query_mensajes_procesados compara date_m <= fecha_fin con la fecha "
-    "pelada (medianoche) y deja afuera el último día del rango. Cuando se corrija, "
-    "este test pasa y hay que sacarle el xfail."))
 def test_sandbox_incluye_el_ultimo_dia_del_rango(client, run_terminado):
-    dia = {"fecha_inicio": run_terminado["fecha"], "fecha_fin": run_terminado["fecha"]}
-    conteo = client.get("/preprocessing/sandbox/conteo", params={"id_pp": run_terminado["id_pp"], **dia})
+    """Un rango de un solo día trae los mensajes de ese día, no cero."""
+    dia = {"id_pp": run_terminado["id_pp"],
+           "fecha_inicio": run_terminado["fecha"], "fecha_fin": run_terminado["fecha"]}
+    conteo = client.get("/preprocessing/sandbox/conteo", params=dia)
     assert conteo.json()["cantidad"] == run_terminado["cantidad"]
+    muestra = client.get("/preprocessing/sandbox/muestreo", params={**dia, "cantidad": 100}).json()
+    assert len(muestra) == min(100, run_terminado["cantidad"])
 
 
 @pytest.mark.lento
