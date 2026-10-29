@@ -47,15 +47,6 @@ def _cadena():
 
 REVISIONES = _cadena()
 
-# Su downgrade borra un índice que, desde que se creó, MariaDB usa para sostener
-# una foreign key: al crearlo, MariaDB descartó en silencio el índice implícito
-# que la FK tenía. Hay que crear un índice para la FK antes de borrar el otro.
-DOWNGRADE_ROTO = {
-    "cca0907fdf3f": "ix_dynamic_topics_run sostiene la FK dynamic_topics.id_r",
-    "56c278196218": "ux_thread_externo sostiene la FK thread.id_f",
-    "de08b84f3c6a": "ix_messages_thread_fecha sostiene la FK messages.id_t",
-}
-
 
 def alembic(*args):
     """`alembic <args>` contra la base de migraciones. Devuelve la salida."""
@@ -103,11 +94,18 @@ def test_el_esquema_coincide_con_los_modelos(base_vacia):
     assert "No new upgrade operations detected" in alembic("check")
 
 
-@pytest.mark.parametrize("revision", [
-    pytest.param(r, marks=pytest.mark.xfail(strict=True, reason=f"Downgrade roto: {DOWNGRADE_ROTO[r]}"))
-    if r in DOWNGRADE_ROTO else r
-    for r in REVISIONES
-])
+def test_bajar_todo_y_volver_a_subir_deja_el_mismo_esquema(base_vacia):
+    """Los downgrades que sacan una FK para borrar el índice que la sostenía la
+    vuelven a crear: subiendo de nuevo, el esquema tiene que coincidir con
+    models.py igual que la primera vez."""
+    alembic("upgrade", "head")
+    alembic("downgrade", "base")
+    assert tablas() == set()
+    alembic("upgrade", "head")
+    assert "No new upgrade operations detected" in alembic("check")
+
+
+@pytest.mark.parametrize("revision", REVISIONES)
 def test_cada_migracion_baja_y_vuelve_a_subir(base_vacia, revision):
     alembic("upgrade", revision)
     alembic("downgrade", "-1")
@@ -153,17 +151,31 @@ def _cargar_datos():
         s.commit()
 
 
-def test_con_datos_baja_y_vuelve_a_subir(base_vacia):
-    """Con filas en todas las tablas, baja de a una hasta la primera migración con
-    el downgrade roto (más abajo no se puede llegar) y vuelve a la punta."""
+# El paso al esquema del DER. Su downgrade pierde datos a propósito (no hay dónde
+# guardar los modelos: ver su docstring) y su upgrade asume `run` vacía, como lo
+# estaba cuando se escribió. Con runs cargados, se baja hasta acá y se vuelve.
+ESQUEMA_DER = "3831bfb95f5a"
+
+
+def _bajar_de_a_una_hasta(revision):
+    while actual() != revision:
+        alembic("downgrade", "-1")
+
+
+def test_con_datos_baja_hasta_el_der_y_vuelve_sin_perder_mensajes(base_vacia):
     alembic("upgrade", "head")
     _cargar_datos()
-    hasta = max(REVISIONES.index(r) for r in DOWNGRADE_ROTO)
-    for revision in reversed(REVISIONES[hasta + 1:]):
-        assert actual() == revision
-        alembic("downgrade", "-1")
-    assert actual() == REVISIONES[hasta]
+    _bajar_de_a_una_hasta(ESQUEMA_DER)
     alembic("upgrade", "head")
     assert actual() == REVISIONES[-1]
     with create_engine(URL).connect() as conexion:
         assert conexion.execute(text("SELECT COUNT(*) FROM messages")).scalar() == 2
+        assert conexion.execute(text("SELECT COUNT(*) FROM run")).scalar() == 1
+
+
+def test_con_datos_baja_hasta_la_primera_sin_errores(base_vacia):
+    alembic("upgrade", "head")
+    _cargar_datos()
+    _bajar_de_a_una_hasta(REVISIONES[0])
+    alembic("downgrade", "base")
+    assert tablas() == set()
