@@ -1,0 +1,41 @@
+# Coverage de la suite de tests. Las rutas son las del contenedor `tests`
+# (ver docker-compose.test.yml); cómo se corre está en tests/README.md.
+[run]
+# Cada carpeta va por separado: coverage sólo encuentra los archivos que ningún
+# test importa si están en la raíz de una de estas, o en un paquete debajo. Los
+# orquestadores no son paquetes (no tienen __init__.py), y sin listarlos no
+# aparecerían ni en 0%.
+source =
+    /backend/lib
+    /backend/api
+    /backend/orchestrators/processing
+    /backend/orchestrators/scraping
+    /backend/orchestrators/processing_standalone
+    /backend/orchestrators/modeling_standalone
+# Fuera del reporte, hasta nuevo aviso: las herramientas de consola de db_manager
+# y `backfill_idioma.py`, un script de una sola vez que se borra junto con sus
+# funciones de crud (ver su docstring). Las migraciones se prueban subiéndolas y
+# bajándolas (tests/migraciones), no por coverage. El frontend se mide aparte,
+# con sus tests y su propio frontend/.coveragerc.
+omit =
+    */alembic/*
+    /backend/tests/*
+    /backend/orchestrators/scraping/backfill_idioma.py
+    /backend/lib/db_manager/backup.py
+    /backend/lib/db_manager/corpus_io.py
+    /backend/lib/db_manager/menu.py
+# Los ejecutores standalone se prueban corriéndolos en otro proceso, como en el
+# cluster: sin esto, lo que hacen ahí no se mide.
+patch = subprocess
+# El código está montado en sólo lectura.
+data_file = /tmp/coverage/.coverage
+
+[report]
+skip_empty = True
+
+[html]
+directory = /backend/tests/cobertura/html
+title = Coverage de uy-social-topic-modeling
+
+[json]
+output = /backend/tests/cobertura/coverage.json
