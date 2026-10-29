@@ -7,72 +7,18 @@ la reconciliación y lo que queda en `messages`.
 """
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pytest
 
 from conftest import nombre_unico
+from fuente_nodebb import ID_FOROBOLSO, FuenteFalsa, foro_de_prueba, mensajes_del_foro, post  # noqa: F401
 from lib.db_manager import crud
-from lib.db_manager.models import Forum, Message, Thread
+from lib.db_manager.models import Forum, Message
 from lib.scrapers import base
 from lib.scrapers.forobolso import adaptador as forobolso
-from lib.scrapers.forobolso.cliente import ClienteForoBolso
 
 pytestmark = pytest.mark.db
-
-ID_FOROBOLSO = 1
-
-
-def _ms(*fecha):
-    return int(datetime(*fecha, tzinfo=timezone.utc).timestamp() * 1000)
-
-
-def _post(html, *fecha, **extra):
-    return {"content": html, "timestamp": _ms(*fecha), **extra}
-
-
-class FuenteFalsa:
-    """Las respuestas de la API de NodeBB para una categoría y sus hilos."""
-
-    def __init__(self, categoria, nombre, hilos):
-        self.categoria = categoria
-        self.nombre = nombre
-        self.hilos = hilos  # {tid: [posts]}
-        self.pedidos = []
-
-    def responder(self, ruta):
-        self.pedidos.append(ruta)
-        if ruta.startswith(f"/api/category/{self.categoria}?"):
-            topics = [{"tid": tid, "title": f"Hilo {tid}", "postcount": len(posts),
-                       "timestamp": posts[0]["timestamp"], "lastposttime": posts[-1]["timestamp"]}
-                      for tid, posts in self.hilos.items()]
-            return {"name": self.nombre, "topics": topics, "pagination": {"pageCount": 1}}
-        for tid, posts in self.hilos.items():
-            if ruta.startswith(f"/api/topic/{tid}?"):
-                return {"postcount": len(posts), "posts": posts}
-        return None  # cualquier otra categoría: no existe
-
-
-@pytest.fixture
-def foro_de_prueba(engine):
-    """Una categoría nueva de ForoBolso, para no tocar las del corpus.
-
-    Al terminar se borra con sus hilos y mensajes: si quedaran, los demás tests
-    verían un corpus distinto del snapshot 2019.
-    """
-    from lib.db_manager.database import SessionLocal
-
-    categoria = str(900000 + int(nombre_unico("")[1:7], 16) % 99999)
-    with SessionLocal() as sesion:
-        id_f = crud.crear_foro(sesion, ID_FOROBOLSO, categoria, "Sin nombre todavía").id_f
-        sesion.commit()
-    yield id_f, categoria
-    with SessionLocal() as sesion:
-        hilos = sesion.query(Thread.id_t).filter(Thread.id_f == id_f)
-        sesion.query(Message).filter(Message.id_t.in_(hilos.scalar_subquery())).delete(synchronize_session=False)
-        sesion.query(Thread).filter(Thread.id_f == id_f).delete(synchronize_session=False)
-        sesion.query(Forum).filter(Forum.id_f == id_f).delete(synchronize_session=False)
-        sesion.commit()
 
 
 @pytest.fixture
@@ -81,34 +27,26 @@ def correr_forobolso(monkeypatch):
     from lib.joblog import JobLog
 
     def correr(fuente):
-        monkeypatch.setattr(ClienteForoBolso, "_pedir", lambda self, ruta: fuente.responder(ruta))
-        monkeypatch.setattr(ClienteForoBolso, "_esperar", lambda self: None)
+        fuente.conectar(monkeypatch)
         with SessionLocal() as sesion:
             forobolso.ejecutar(sesion, ID_FOROBOLSO, JobLog("tests", "forobolso"))
     return correr
-
-
-def _guardados(session, id_f):
-    filas = (session.query(Message.message_m, Message.date_m, Message.language_m)
-             .join(Thread, Thread.id_t == Message.id_t).filter(Thread.id_f == id_f)
-             .order_by(Message.id_m).all())
-    return [tuple(f) for f in filas]
 
 
 def test_la_corrida_guarda_el_texto_limpio(session, foro_de_prueba, correr_forobolso):
     id_f, categoria = foro_de_prueba
     # En orden cronológico, como los da NodeBB: el hilo arrancó antes de la ventana.
     fuente = FuenteFalsa(categoria, "Categoría &amp; prueba", {"801": [
-        _post("<p>Fuera de la ventana del corpus</p>", 2025, 6, 1, 12),
-        _post("<p>Arranco el hilo: el partido de ayer estuvo tremendo, ganamos bien</p>", 2026, 3, 1, 12),
-        _post('<p><a href="/user/ana">@ana</a> dijo en <a href="/post/1">Hilo</a>:</p>'
+        post("<p>Fuera de la ventana del corpus</p>", 2025, 6, 1, 12),
+        post("<p>Arranco el hilo: el partido de ayer estuvo tremendo, ganamos bien</p>", 2026, 3, 1, 12),
+        post('<p><a href="/user/ana">@ana</a> dijo en <a href="/post/1">Hilo</a>:</p>'
               "<blockquote><p>el partido de ayer</p></blockquote>"
               "<p>Totalmente de acuerdo, &quot;tremendo&quot; partido</p>", 2026, 3, 1, 13),
-        _post("<p>borrado</p>", 2026, 3, 1, 14, deleted=1),
+        post("<p>borrado</p>", 2026, 3, 1, 14, deleted=1),
     ]})
     correr_forobolso(fuente)
 
-    guardados = _guardados(session, id_f)
+    guardados = mensajes_del_foro(session, id_f)
     assert [texto for texto, _, _ in guardados] == [
         "Arranco el hilo: el partido de ayer estuvo tremendo, ganamos bien",
         'Totalmente de acuerdo, "tremendo" partido',
@@ -123,23 +61,23 @@ def test_la_corrida_guarda_el_texto_limpio(session, foro_de_prueba, correr_forob
 
 def test_releer_el_hilo_no_duplica_y_agrega_lo_nuevo(session, foro_de_prueba, correr_forobolso):
     id_f, categoria = foro_de_prueba
-    posts = [_post("<p>Primer mensaje del hilo</p>", 2026, 3, 1, 12),
+    posts = [post("<p>Primer mensaje del hilo</p>", 2026, 3, 1, 12),
              # Dos personas escriben lo mismo en el mismo segundo: son dos mensajes.
-             _post("<p>jaja</p>", 2026, 3, 1, 13), _post("<p>jaja</p>", 2026, 3, 1, 13)]
+             post("<p>jaja</p>", 2026, 3, 1, 13), post("<p>jaja</p>", 2026, 3, 1, 13)]
     correr_forobolso(FuenteFalsa(categoria, "Prueba", {"802": posts}))
-    assert len(_guardados(session, id_f)) == 3
+    assert len(mensajes_del_foro(session, id_f)) == 3
 
     # Llega un post nuevo: cambia la revisión, se relee el hilo y entra sólo ese.
-    posts.append(_post("<p>Mensaje nuevo</p>", 2026, 3, 2, 9))
+    posts.append(post("<p>Mensaje nuevo</p>", 2026, 3, 2, 9))
     correr_forobolso(FuenteFalsa(categoria, "Prueba", {"802": posts}))
     session.rollback()  # REPEATABLE READ: sin cerrar la transacción no se ve lo nuevo
-    textos = [t for t, _, _ in _guardados(session, id_f)]
+    textos = [t for t, _, _ in mensajes_del_foro(session, id_f)]
     assert Counter(textos) == Counter(["Primer mensaje del hilo", "jaja", "jaja", "Mensaje nuevo"])
 
 
 def test_un_hilo_sin_cambios_no_se_vuelve_a_abrir(foro_de_prueba, correr_forobolso):
     _, categoria = foro_de_prueba
-    hilos = {"803": [_post("<p>Hola</p>", 2026, 3, 1, 12)]}
+    hilos = {"803": [post("<p>Hola</p>", 2026, 3, 1, 12)]}
     correr_forobolso(FuenteFalsa(categoria, "Prueba", hilos))
     segunda = FuenteFalsa(categoria, "Prueba", hilos)
     correr_forobolso(segunda)
