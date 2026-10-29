@@ -492,11 +492,11 @@ tipo(scope opcional): descripción
 
 ### Tipos permitidos
 
-`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
+`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`, `chore`
 
 ### Scopes permitidos (opcionales)
 
-`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
+`frontend`, `api`, `db_manager`, `mariadb`, `orchestrator`, `cluster`, `nlp`, `scrapers`, `preprocessing`, `evaluation`, `config`
 
 ### Largo
 
@@ -510,6 +510,7 @@ feat(api): agregar endpoint de búsqueda por keyword
 fix(db_manager): corregir migración duplicada
 docs: actualizar README de instalación
 refactor(frontend): simplificar componente de login
+feat(nlp): agregar estrategia de agrupación al modelo LLM
 ```
 
 ❌ Inválidos:
