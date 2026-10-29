@@ -22,8 +22,9 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
 | `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings y los dos ejecutores del cluster: sus módulos y el script entero, con sus códigos de salida y la reanudación. | No |
-| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, y una corrida de scraping entera (ForoBolso) con la fuente simulada. | Sí |
+| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera (ForoBolso) con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
+| `migraciones/` | Que las migraciones de Alembic suban desde cero, que cada una baje y vuelva a subir sola, que `models.py` coincida con la última (`alembic check`), y que con datos en todas las tablas se pueda bajar y volver a subir. Corre contra `db_migraciones`, nunca contra la base de prueba. | Sí (la suya) |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
 
 ## Ponerlo en marcha (una vez)
@@ -135,6 +136,15 @@ frontend y las herramientas de consola de `db_manager` (`backup`, `corpus_io` y
   snapshot 2019 dejaría de coincidir con su conteo. Por eso `preparar_base.sh`
   pone el autoincremento de `messages` por encima del corte del snapshot, como
   en la base real.
+- **Las migraciones se prueban en una base aparte**, `db_migraciones`, que vive en
+  memoria: bajarlas borra el esquema entero. Cada migración se prueba desde una
+  base vacía, porque MariaDB no deshace un DDL que falla a mitad de camino. Si
+  una corrida se corta y la base queda rara, se recrea con
+  `docker compose -f docker-compose.test.yml up -d --force-recreate db_migraciones`.
+- **El orquestador de scraping necesita una franja que entre en el día**: sus
+  tests crean un schedule con la ventana de hace un minuto, así que entre las
+  21:55 y las 00:35 se saltean (la franja de dos horas cruzaría la medianoche o
+  el reset).
 - **Lo que necesita SLURM no se prueba:** `run.sh`, `cluster/lanzar.sh` y los
   `.sbatch`. El test del cluster hace a mano lo mismo que encadena `lanzar.sh`.
 

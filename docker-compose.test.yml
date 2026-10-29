@@ -39,6 +39,30 @@ services:
       retries: 5
       start_period: 30s
 
+  # ── Base para probar las migraciones ───────────────────────────
+  # Aparte de db_test y sin volumen (en memoria): los tests la suben y la bajan
+  # entera, y bajar la primera migración borra el esquema completo.
+  db_migraciones:
+    image: mariadb:latest
+    container_name: mariadb_migraciones
+    restart: "no"
+    command:
+    - --default-time-zone=-03:00
+    environment:
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=migraciones_test
+      - MARIADB_USER=tests
+      - MARIADB_PASSWORD=tests
+      - TZ=America/Montevideo
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
   # ── pytest ─────────────────────────────────────────────────────
   # Se usa con `docker compose -f docker-compose.test.yml run --rm tests`.
   tests:
@@ -71,6 +95,8 @@ services:
       USUARIO: tests
     depends_on:
       db_test:
+        condition: service_healthy
+      db_migraciones:
         condition: service_healthy
 
   # ── API de prueba, para el frontend ────────────────────────────
