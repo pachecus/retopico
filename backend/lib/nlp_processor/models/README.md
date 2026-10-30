@@ -168,6 +168,12 @@ mensajes a Google**, necesita al menos una key y red en cada pedido.
   cuota de generación): si la API rechaza una, el run corta enseguida diciendo cuál
   ("la key 2/4 es inválida"). Un error de red o de saturación en esa consulta solo
   avisa (`llm_gemini_validacion_omitida`).
+- **Key que se invalida durante el run** (401, 403 o "API key not valid", ej. un
+  proyecto cancelado): se confirma con un segundo intento a los 30 segundos, por si
+  fue un fallo pasajero de Google, y se la descarta (`llm_gemini_rotar_clave` con
+  `motivo=invalida`): no vuelve a usarse en ese run y se sigue con las demás. Solo
+  corta si todas quedan inválidas, listando sus posiciones. Al arrancar es distinto:
+  una key inválida corta, para no creer que se cuenta con más keys de las que hay.
 - **Cuota diaria**: si se agota en todas las keys, el run no se corta: espera y
   vuelve a probarlas cada hora, con un aviso en el log cada 15 minutos
   (`llm_gemini_cuota_latido`). Después de 48 horas así, corta.
@@ -176,8 +182,7 @@ mensajes a Google**, necesita al menos una key y red en cada pedido.
 - **Una respuesta vacía o bloqueada** después de los reintentos cuenta como una
   respuesta inválida: el lote se reintenta y lo que siga sin respuesta va a
   "Otros", como con un modelo local. Un error que no es de la respuesta (red,
-  clave, modelo inexistente) corta el run, también con varias keys: una key
-  inválida se corrige en el `.env`, no se saltea.
+  modelo inexistente) corta el run.
 
 Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 `trust_remote_code`) no aplican: si la instancia los trae, el log lo avisa

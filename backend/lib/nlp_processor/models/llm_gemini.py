@@ -18,14 +18,19 @@ Google, necesita al menos una key (`GEMINI_API_KEY` y/o `GEMINI_API_KEYS`, ver
 - Al cargar valida cada key con una consulta de metadatos del modelo: si la API
   rechaza alguna, corta nombrándola por su posición (ej. "2/4"), nunca por su valor.
 - Reintenta con backoff exponencial los errores transitorios (saturación 5xx,
-  cuota por minuto 429, red) y las respuestas vacías. Los demás errores 4xx (clave
-  inválida, modelo inexistente) cortan enseguida: reintentarlos no los arregla.
+  cuota por minuto 429, red) y las respuestas vacías. Los demás errores 4xx (modelo
+  inexistente, pedido mal formado) cortan enseguida: reintentarlos no los arregla.
 - Si se agota la cuota diaria de una key, pasa enseguida a la siguiente y sigue
   con ella hasta que se agote también. Con todas agotadas, espera y vuelve a
   probarlas cada hora, con un aviso en el log cada 15 minutos, en vez de cortar
   el run. Si después de `MAX_ESPERA_CUOTA_DIARIA` siguen agotadas (un modelo con
   cuota 0), corta. La cuota es por proyecto de Google Cloud, no por key: dos
   keys del mismo proyecto la comparten y no suman nada.
+- Si durante el run la API rechaza una key (401, 403, "API key not valid", ej. un
+  proyecto cancelado), se confirma con un segundo intento (`ESPERA_CONFIRMAR_CLAVE`)
+  y se la descarta: no vuelve a usarse en el run y se sigue con las demás. Solo corta
+  si todas quedan inválidas. Al arrancar, en cambio, una key inválida corta (ver
+  `_validar_claves`): así se sabe con cuántas keys sanas se cuenta.
 - Deja una pausa entre pedidos (`pausa_segundos`) para no pasar la cuota por minuto.
 
 Una respuesta bloqueada por contenido (no cambia al repetirla) o vacía después de
@@ -56,6 +61,9 @@ SONDEO_CUOTA_DIARIA = 3600.0
 LATIDO_CUOTA_DIARIA = 900.0
 # Cuánto se espera, como mucho, a que vuelva la cuota diaria antes de cortar.
 MAX_ESPERA_CUOTA_DIARIA = 48 * 3600.0
+# Un rechazo de autenticación durante el run se confirma tras esta espera antes de
+# descartar la key.
+ESPERA_CONFIRMAR_CLAVE = 30.0
 
 # Motivos de una respuesta sin texto que dependen del contenido: repetir el
 # pedido da lo mismo.
@@ -102,6 +110,17 @@ def _es_permanente(error: Exception) -> bool:
     mal formado. No se arregla reintentando."""
     codigo = _codigo(error)
     return codigo is not None and 400 <= codigo < 500 and codigo != 429
+
+
+def _es_clave_invalida(error: Exception) -> bool:
+    """Si el error es de la key y no del pedido: 401, 403, o el 400 de "API key not
+    valid". Con otra key el mismo pedido puede andar; un modelo inexistente (404) o un
+    pedido mal formado fallarían igual con cualquiera."""
+    codigo = _codigo(error)
+    if codigo in (401, 403):
+        return True
+    texto = str(error).lower()
+    return codigo == 400 and ("api key not valid" in texto or "api_key_invalid" in texto)
 
 
 def _es_cuota_diaria(error: Exception) -> bool:
@@ -156,9 +175,13 @@ class GeminiGenerator:
         self._types = None
         self._claves: list[str] = []
         self._clientes: dict[int, Any] = {}
-        # La key en uso y las que agotaron la cuota diaria (por posición).
+        # La key en uso, las que agotaron la cuota diaria (vuelven a probarse) y las
+        # que la API rechazó durante el run (no vuelven), por posición.
         self._actual = 0
         self._agotadas: set[int] = set()
+        self._invalidas: set[int] = set()
+        # La key que acaba de dar un error de autenticación, a confirmar antes de descartarla.
+        self._auth_dudosa: int | None = None
         self._ultimo_pedido: float | None = None
 
     def load(self) -> None:
@@ -238,18 +261,21 @@ class GeminiGenerator:
         """Cómo se nombra una key en el log: "2/3", nunca su valor."""
         return f"{indice + 1}/{len(self._claves)}"
 
-    def _rotar(self) -> bool:
-        """Marca la key en uso como agotada y pasa a la siguiente que no lo esté.
-        False si no queda ninguna."""
-        self._agotadas.add(self._actual)
+    def _rotar(self, invalida: bool = False) -> bool:
+        """Marca la key en uso como agotada (o como inválida, si `invalida`) y pasa a
+        la siguiente que no esté ni agotada ni inválida. False si no queda ninguna."""
+        (self._invalidas if invalida else self._agotadas).add(self._actual)
+        descartadas = self._agotadas | self._invalidas
         for paso in range(1, len(self._claves)):
             indice = (self._actual + paso) % len(self._claves)
-            if indice not in self._agotadas:
+            if indice not in descartadas:
                 self._log.warning(
-                    "llm_gemini_rotar_clave", detail="Se agotó la cuota diaria de una key: se "
-                    "sigue con la siguiente.", agotada=self._posicion(self._actual),
-                    nueva=self._posicion(indice),
-                    disponibles=len(self._claves) - len(self._agotadas),
+                    "llm_gemini_rotar_clave",
+                    detail=("La API rechazó una key: se sigue con la siguiente." if invalida else
+                            "Se agotó la cuota diaria de una key: se sigue con la siguiente."),
+                    motivo="invalida" if invalida else "agotada",
+                    descartada=self._posicion(self._actual), nueva=self._posicion(indice),
+                    disponibles=len(self._claves) - len(descartadas),
                 )
                 self._actual = indice
                 return True
@@ -289,6 +315,7 @@ class GeminiGenerator:
         respuesta = self._cliente().models.generate_content(
             model=self.model_id, contents=prompt, config=self._config(max_tokens),
         )
+        self._auth_dudosa = None  # la API aceptó la key
         try:
             texto = respuesta.text
         except Exception:  # el SDK levanta si la respuesta no trae partes
@@ -333,41 +360,71 @@ class GeminiGenerator:
                 self._log.warning("llm_gemini_bloqueada", detail="Bloqueada por contenido: no se reintenta.")
                 raise
             except Exception as error:
-                if self._sin_razonamiento and _codigo(error) == 400:
+                clave_invalida = _es_clave_invalida(error)
+                if clave_invalida and self._auth_dudosa != self._actual:
+                    # Primer rechazo de esta key: puede ser un fallo pasajero del lado de
+                    # Google, así que se confirma con un segundo intento antes de descartarla.
+                    self._auth_dudosa = self._actual
+                    self._log.warning(
+                        "llm_gemini_clave_dudosa", detail="La API rechazó una key: se confirma antes "
+                        "de descartarla.", clave=self._posicion(self._actual),
+                        espera_segundos=ESPERA_CONFIRMAR_CLAVE, error=self._sin_claves(error)[:300],
+                    )
+                    time.sleep(ESPERA_CONFIRMAR_CLAVE)
+                    continue
+                if clave_invalida:
+                    # Confirmada: no vuelve a usarse en este run. Solo corta si no queda
+                    # ninguna; si las que quedan están agotadas, espera la cuota.
+                    if len(self._invalidas | {self._actual}) == len(self._claves):
+                        posiciones = ", ".join(
+                            self._posicion(i) for i in sorted(self._invalidas | {self._actual})
+                        )
+                        raise RuntimeError(
+                            f"Todas las keys de Gemini ({len(self._claves)}) quedaron inválidas "
+                            f"({posiciones}): no queda ninguna con la que seguir. Último error: "
+                            f"{self._sin_claves(error)[:300]}"
+                        ) from None
+                    self._auth_dudosa = None
+                    if self._rotar(invalida=True):
+                        continue
+                elif self._sin_razonamiento and _codigo(error) == 400:
                     # Un modelo que no razona (ej. gemini-flash-lite-latest) rechaza la
                     # opción con un 400 genérico, sin decir cuál: se sigue sin ella, y
                     # si vuelve a dar 400 ya es otra cosa.
                     self._sin_razonamiento = False
                     self._log.info("llm_gemini_sin_opcion_de_razonamiento", error=str(error)[:300])
                     continue
-                if _es_permanente(error):
+                if _es_permanente(error) and not clave_invalida:
                     raise RuntimeError(
                         f"Gemini ('{self.model_id}') rechazó el pedido ({_codigo(error)}) con la key "
                         f"{self._posicion(self._actual)}; reintentar no lo arregla: {error}"
                     ) from error
-                if _es_cuota_diaria(error):
+                if clave_invalida or _es_cuota_diaria(error):
                     # No cuenta como intento: la cuota vuelve sola, y cortar acá
                     # perdería todo lo que ya se hizo. Si queda otra key, se sigue
-                    # con ella sin esperar.
-                    if self._rotar():
+                    # con ella sin esperar (una inválida ya se rotó arriba).
+                    if not clave_invalida and self._rotar():
                         continue
                     if esperado_cuota >= MAX_ESPERA_CUOTA_DIARIA:
                         raise RuntimeError(
                             f"La cuota diaria de Gemini ('{self.model_id}') sigue agotada en todas "
-                            f"las keys ({len(self._claves)}) después de "
+                            f"las keys que quedan ({len(self._claves) - len(self._invalidas)}) después de "
                             f"{MAX_ESPERA_CUOTA_DIARIA / 3600:.0f} horas: puede ser un modelo sin "
                             f"cuota en este nivel. Último error: {error}"
                         ) from error
                     self._log.warning(
                         "llm_gemini_cuota_diaria", detail="Se agotó la cuota diaria de todas las "
-                        "keys: se vuelve a probar en una hora.", claves=len(self._claves),
+                        "keys que quedan: se vuelve a probar en una hora.",
+                        claves=len(self._claves) - len(self._invalidas),
                         espera_segundos=SONDEO_CUOTA_DIARIA,
                     )
                     self._esperar_cuota()
                     esperado_cuota += SONDEO_CUOTA_DIARIA
-                    # Se vuelven a probar todas, empezando por la última que falló:
-                    # la que tenga cuota de nuevo sigue el run.
+                    # Se vuelven a probar las no inválidas, empezando por la última que
+                    # falló: la que tenga cuota de nuevo sigue el run.
                     self._agotadas.clear()
+                    if self._actual in self._invalidas:
+                        self._actual = next(i for i in range(len(self._claves)) if i not in self._invalidas)
                     self._log.info("llm_gemini_cuota_reanudada", clave=self._posicion(self._actual))
                     continue
                 if intento >= REINTENTOS:
@@ -384,6 +441,13 @@ class GeminiGenerator:
                 )
                 time.sleep(espera)
                 intento += 1
+
+    def _sin_claves(self, error: Exception) -> str:
+        """El texto del error sin el valor de ninguna key (por las dudas)."""
+        texto = str(error)
+        for clave in self._claves:
+            texto = texto.replace(clave, "<key>")
+        return texto
 
     def _esperar_cuota(self) -> None:
         """Espera `SONDEO_CUOTA_DIARIA` con un aviso cada `LATIDO_CUOTA_DIARIA`: sin
