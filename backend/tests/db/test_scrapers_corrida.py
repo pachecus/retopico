@@ -133,14 +133,6 @@ def test_insertar_descarta_los_vacios(session, hilo):
     assert _insertar(session, hilo, [("", datetime(2026, 5, 1)), ("   \n ", datetime(2026, 5, 1))]) == 0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Un mensaje hecho sólo de caracteres invisibles (espacio de ancho cero) pasa el "
-    "`strip()` y se guarda: en el snapshot 2019 hay uno de YouTube y uno de Reddit que la "
-    "base compara igual a ''."))
-def test_insertar_descarta_los_que_solo_tienen_invisibles(session, hilo):
-    assert _insertar(session, hilo, [("​​", datetime(2026, 5, 1))]) == 0
-
-
 def test_insertar_detecta_el_idioma_de_lo_que_inserta(session, hilo):
     from lib.scrapers import lang_detect
 

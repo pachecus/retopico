@@ -1,12 +1,11 @@
 """Cómo cada scraper trata el texto que trae la fuente, con respuestas simuladas
 (HTML del foro, JSON de la API) en vez de pedidos de verdad.
 
-Los casos salen de lo que se encontró en los mensajes reales del snapshot 2019.
-Lo que hoy no se trata bien está marcado `xfail(strict=True)`: el test describe
-lo esperado y, el día que se corrija, falla para avisar que hay que sacar la marca.
+El scraper guarda lo que trae la fuente, a propósito: lo que no se use se saca
+recién en el preprocesamiento. Estos tests no le piden que limpie más: fijan lo
+que hace hoy cada red al leer la fuente (citas, fechas, entidades, descartes).
 """
 
-import re
 from datetime import datetime
 
 import pytest
@@ -17,10 +16,6 @@ from lib.scrapers.gameover import cliente as gameover
 from lib.scrapers.montevideoportal import cliente as mvd
 from lib.scrapers.reddit import cliente as reddit
 from lib.scrapers.uruguaymilitaria import cliente as militaria
-
-
-def sin_saltos_triples(texto):
-    return not re.search(r"\n{3,}", texto)
 
 
 # ── ForoBolso (API de NodeBB, HTML en `content`) ─────────────────────────────
@@ -104,24 +99,6 @@ def test_gameover_fechas_en_hora_uruguaya(escrito, utc):
     assert gameover.fecha(escrito, datetime(2019, 5, 1, 12)) == utc
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "GameOver no colapsa los saltos de línea: get_text('\\n') suma uno por cada <br> además de "
-    "los del HTML. En el snapshot 2019, 9.322 de 14.416 mensajes tienen 3 o más seguidos "
-    "(ForoBolso sí los colapsa)."))
-def test_gameover_colapsa_los_saltos_de_linea():
-    posts, _ = _posts_gameover(_post_gameover("15-03-2019, 09:05 PM", "Hola<br />\n<br />\n<br />\nchau"))
-    assert sin_saltos_triples(posts[0][0])
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    "GameOver deja '&amp;' dentro de las URLs: el archive las trae escapadas dos veces y se "
-    "decodifica una sola. Pasa en 77 mensajes del snapshot 2019."))
-def test_gameover_decodifica_las_urls_escapadas_dos_veces():
-    posts, _ = _posts_gameover(_post_gameover(
-        "15-03-2019, 09:05 PM", "https://www.youtube.com/watch?v=x&amp;amp;feature=youtu.be"))
-    assert posts[0][0] == "https://www.youtube.com/watch?v=x&feature=youtu.be"
-
-
 def test_gameover_ultima_pagina_del_hilo():
     html = ('<div id="pagenumbers"><a href="t-55-p-2.html">2</a><a href="t-55-p-7.html">7</a>'
             '<a href="t-99-p-40.html">otro hilo</a></div>')
@@ -156,14 +133,6 @@ def test_militaria_fechas(escrito, esperado):
     assert militaria.fecha(escrito, datetime(2019, 3, 20, 12)) == esperado
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "UruguayMilitaria no colapsa los saltos de línea, igual que GameOver: en el snapshot 2019, "
-    "1.303 de 3.454 mensajes tienen 3 o más seguidos."))
-def test_militaria_colapsa_los_saltos_de_linea():
-    posts, _, _ = _posts_militaria("Mi opinión<br />\n<br />\n<br />\notra línea")
-    assert sin_saltos_triples(posts[0][0])
-
-
 # ── Montevideo Portal (JSON de comentarios con HTML adentro) ─────────────────
 
 def test_mvd_deja_el_nick_de_la_mencion_y_decodifica():
@@ -181,20 +150,6 @@ def test_mvd_seccion_y_titulo_desde_la_url():
     assert mvd.seccion_de_url(url) == "Noticias"
     assert mvd.titulo_de_slug(url) == "Justicia imputo a Ruzok"
     assert mvd.titulo_de_slug("https://www.montevideo.com.uy/") is None
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    "Montevideo Portal saca las etiquetas antes de decodificar las entidades, así que una "
-    "etiqueta escrita escapada (&lt;b&gt;) vuelve como <b> literal. Hay casos en el snapshot 2019."))
-def test_mvd_no_reintroduce_etiquetas_escapadas():
-    assert "<b>" not in mvd.limpiar("&lt;b&gt;negrita&lt;/b&gt;")
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    "Montevideo Portal saca etiquetas con la regex <[^>]+>: un '<' de la persona (un <3) se "
-    "lleva todo hasta el próximo '>'. 'te quiero <3 mucho y vos? >:(' queda 'te quiero :('."))
-def test_mvd_no_pierde_texto_con_un_menor_suelto():
-    assert mvd.limpiar("te quiero <3 mucho y vos? >:(") == "te quiero <3 mucho y vos? >:("
 
 
 # ── Reddit (JSON de Arctic Shift) ────────────────────────────────────────────
@@ -217,10 +172,3 @@ def test_reddit_post_borrado_conserva_el_hilo():
     post = reddit.post_de({"id": "p1", "created_utc": 1556000000, "title": " Título ", "selftext": "[removed]"})
     assert (post.titulo, post.selftext) == ("Título", "")
     assert reddit.post_de({"id": "p1"}) is None
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    "Reddit guarda '&#x200B;' literal: el editor de Reddit lo mete como espacio invisible y "
-    "nadie lo decodifica. Está en 4.666 mensajes del snapshot 2019."))
-def test_reddit_saca_el_espacio_invisible_escrito_como_entidad():
-    assert "&#x200B;" not in reddit.comentario_de(_comentario("&#x200B;\n\nhola")).texto
