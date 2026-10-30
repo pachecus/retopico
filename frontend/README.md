@@ -135,6 +135,15 @@ No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
   que tienen el mismo `embeddings` van encadenadas, para que calculen los
   embeddings una sola vez.
 
+Los resultados del cluster se importan de dos formas, a elegir en el último
+paso: el `grilla_<nombre>.tar` entero, que se lee en memoria sin descomprimirlo
+(`grilla.zips_de_tar`), o los `run_<id>_modelo.zip` sueltos, para importar solo
+algunos. El TAR de una grilla grande puede pasar los 200 MB que Streamlit acepta 
+por defecto: el `Dockerfile` sube el límite a 2 GB. En la PC, el TAR se baja a
+`<nombre>\` dentro de `CLUSTER_CARPETA_LOCAL`, una carpeta por grilla; lo
+que se baja desde el navegador (el CSV y las configuraciones) sigue yendo a la
+carpeta de descargas, porque el navegador no deja elegir otra.
+
 La vista de una grilla muestra el estado de cada tarea y cuántos tópicos sacó.
 Ese número sale de la evaluación `topic_diversity`, como en el Dashboard:
 `run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, cada tarea

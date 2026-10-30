@@ -115,9 +115,11 @@ grilla da los pasos para todas juntas, con los mismos `lanzar.sh` y `.sbatch`:
    (en BERTopic, todas las combinaciones con el mismo `embeddings`) van encadenadas,
    una línea por grupo (ver abajo).
 4. Al terminar, `tar` junta los `run_<ID>_modelo.zip` en `grilla_<nombre>.tar`;
-   si alguna falló, avisa que no encuentra su `.zip` y junta las demás. Se baja
-   con un `scp` y los `.zip` se importan todos juntos desde la página de la
-   grilla, que manda cada uno a su tarea por el ID del nombre.
+   si alguna falló, avisa que no encuentra su `.zip` y junta las demás. Un `scp`
+   lo baja a `<nombre>\`, dentro de la carpeta local, para no llenarla
+   con los resultados de cada grilla. Desde la página de la grilla se importa
+   el `.tar` entero, sin descomprimirlo, o los `.zip` sueltos después de
+   extraerlos; en los dos casos cada uno va a su tarea por el ID del nombre.
 
 `<nombre>` es el de la grilla en minúsculas, con lo que no sea letra o número
 cambiado por `-`.

@@ -47,6 +47,9 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+IMPORTAR_TAR = "📦 El TAR completo"
+IMPORTAR_ZIPS = "🗂️ Zips sueltos"
+
 
 def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None]:
     """El campo de un hiperparámetro. Devuelve `(valores, error)`.
@@ -118,6 +121,28 @@ def preparar_archivos(ids: list[int]) -> dict:
             tf.addfile(info, io.BytesIO(contenido))
     barra.empty()
     return {"estado": "ok", "ids": ids, "tar": buffer.getvalue(), "total": cobertura["total"]}
+
+
+def importar_resultados(archivos: list[tuple[str, bytes]], pendientes: list[int]) -> list[tuple[str, str]]:
+    """Importa cada `run_<id>_modelo.zip` en su tarea, por el ID del nombre.
+    Devuelve un `(tipo, texto)` por archivo, para mostrar después del rerun."""
+    resultados = []
+    barra = st.progress(0.0)
+    for n, (nombre, contenido) in enumerate(archivos, 1):
+        barra.progress(n / len(archivos), text=f"Importando {nombre}...")
+        id_r = grilla.id_de_resultado(nombre)
+        if id_r is None:
+            resultados.append(("error", f"`{nombre}`: el nombre no es `run_<id>_modelo.zip`."))
+        elif id_r not in pendientes:
+            resultados.append(("error", f"`{nombre}`: la tarea #{id_r} no espera un resultado en esta grilla."))
+        else:
+            resultado, err = subir_archivo(f"/runs/{id_r}/importar/modelo", "archivo", nombre, contenido)
+            resultados.append(
+                ("error", f"Tarea #{id_r}: {err}") if err
+                else ("success", f"✅ Tarea #{id_r}: {resultado['mensaje']}")
+            )
+    barra.empty()
+    return resultados
 
 
 def borrar_grilla(tareas: list[dict]) -> tuple[int, list[str]]:
@@ -627,31 +652,39 @@ def render_grillas() -> None:
         _render_paso(numero, paso, pendientes[0])
 
     st.markdown(f"**{len(pasos) + 2}. Importalos**")
+    modo = st.radio(
+        "Qué vas a subir", [IMPORTAR_TAR, IMPORTAR_ZIPS], horizontal=True, key="gr_modo_importar",
+        help=(
+            "El TAR entero se lee sin descomprimirlo. Los zips sueltos sirven para "
+            "importar solo algunos, o los que bajaste uno por uno."
+        ),
+    )
     # El contador vacía el uploader después de importar.
     tanda = st.session_state.get("gr_tanda", 0)
-    archivos = st.file_uploader(
-        "Subí los `run_<id>_modelo.zip` de la grilla", type="zip",
-        accept_multiple_files=True, key=f"gr_subir_{tanda}",
-        help="Cada uno se importa en su tarea, que queda FINISHED con sus tópicos.",
-    )
-    if st.button("📥 Importar", key="gr_importar", disabled=not archivos, use_container_width=True):
-        resultados = []
-        barra = st.progress(0.0)
-        for n, archivo in enumerate(archivos, 1):
-            barra.progress(n / len(archivos), text=f"Importando {archivo.name}...")
-            id_r = grilla.id_de_resultado(archivo.name)
-            if id_r is None:
-                resultados.append(("error", f"`{archivo.name}`: el nombre no es `run_<id>_modelo.zip`."))
-            elif id_r not in pendientes:
-                resultados.append(("error", f"`{archivo.name}`: la tarea #{id_r} no espera un resultado en esta grilla."))
-            else:
-                resultado, err = subir_archivo(
-                    f"/runs/{id_r}/importar/modelo", "archivo", archivo.name, archivo.getvalue(),
-                )
-                resultados.append(
-                    ("error", f"Tarea #{id_r}: {err}") if err
-                    else ("success", f"✅ Tarea #{id_r}: {resultado['mensaje']}")
-                )
+    ayuda = "Cada uno se importa en su tarea, que queda FINISHED con sus tópicos."
+    if modo == IMPORTAR_TAR:
+        tar = st.file_uploader(
+            f"Subí `{grilla.tar_de_resultados(elegida)}`", type="tar",
+            key=f"gr_subir_tar_{tanda}", help=f"Tal como se bajó, sin descomprimir. {ayuda}",
+        )
+        hay_algo = tar is not None
+    else:
+        st.caption("Si todavía no los sacaste del TAR, en tu PC:")
+        st.code(grilla.comando_extraer(elegida, carpeta_local()), language="powershell")
+        zips = st.file_uploader(
+            "Subí los `run_<id>_modelo.zip` de la grilla", type="zip",
+            accept_multiple_files=True, key=f"gr_subir_{tanda}", help=ayuda,
+        )
+        hay_algo = bool(zips)
+
+    if st.button("📥 Importar", key="gr_importar", disabled=not hay_algo, use_container_width=True):
+        if modo == IMPORTAR_TAR:
+            with st.spinner(f"Leyendo {tar.name}..."):
+                archivos, avisos = grilla.zips_de_tar(tar.getvalue())
+            resultados = [("error", aviso) for aviso in avisos]
+        else:
+            archivos, resultados = [(z.name, z.getvalue()) for z in zips], []
+        resultados += importar_resultados(archivos, pendientes)
         st.session_state["gr_importados"] = (elegida, resultados)
         st.session_state["gr_tanda"] = tanda + 1
         st.rerun()

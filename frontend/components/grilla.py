@@ -10,9 +10,11 @@ Acá va lo que no dibuja: leer los valores, combinarlos, nombrarlos y armar los
 pasos del lote. La página es `pages/Grilla.py`.
 """
 
+import io
 import json
 import math
 import re
+import tarfile
 from itertools import product
 
 from components.cluster import (
@@ -252,7 +254,7 @@ def agrupar(runs: list[dict]) -> dict[str, list[dict]]:
 
 
 def slug(nombre: str) -> str:
-    """El nombre de la grilla para usar en nombres de archivo."""
+    """El nombre de la grilla para usar en nombres de archivo y de carpeta."""
     return re.sub(r"[^a-z0-9]+", "-", nombre.lower()).strip("-") or "grilla"
 
 
@@ -260,11 +262,61 @@ def tar_de_configs(nombre: str) -> str:
     return f"grilla_{slug(nombre)}_configs.tar"
 
 
+def tar_de_resultados(nombre: str) -> str:
+    return f"grilla_{slug(nombre)}.tar"
+
+
+def carpeta_resultados(nombre: str) -> str:
+    """Dónde quedan en la PC los resultados de la grilla, relativo a la carpeta
+    local: cada grilla en la suya, para no llenar la de descargas."""
+    return slug(nombre)
+
+
+def comando_extraer(nombre: str, carpeta: str) -> str:
+    """Extrae los `.zip` del TAR de resultados en su misma carpeta, para importarlos sueltos."""
+    salida = carpeta_resultados(nombre)
+    tar = f"{salida}\\{tar_de_resultados(nombre)}"
+    return f"tar -xf {_local(carpeta, tar)} -C {_local(carpeta, salida)}"
+
+
 def id_de_resultado(archivo: str) -> int | None:
     """De qué tarea es un `run_<id>_modelo.zip`. None si el nombre es otro: un
     `run_7_modelo (1).zip` es una descarga repetida y no se adivina cuál vale."""
     coincide = re.fullmatch(r"run_(\d+)_modelo\.zip", archivo)
     return int(coincide.group(1)) if coincide else None
+
+
+def zips_de_tar(contenido: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """Los `run_<id>_modelo.zip` del TAR de resultados de una grilla, leídos en
+    memoria sin extraer nada al disco. Devuelve `(zips, avisos)`: cada zip como
+    `(nombre, bytes)`, y lo que se salteó.
+
+    Se mira solo el nombre del archivo, no la carpeta: un TAR armado desde otra
+    ruta trae los mismos `.zip` con un prefijo.
+    """
+    try:
+        tf = tarfile.open(fileobj=io.BytesIO(contenido), mode="r:*")
+    except tarfile.TarError:
+        return [], ["No se pudo leer el archivo como TAR: ¿es el que se bajó del cluster?"]
+
+    zips, avisos, vistos = [], [], set()
+    with tf:
+        for miembro in tf:
+            if miembro.isdir():
+                continue
+            nombre = miembro.name.replace("\\", "/").rsplit("/", 1)[-1]
+            if not miembro.isfile():
+                avisos.append(f"`{miembro.name}`: no es un archivo común, se saltea.")
+            elif id_de_resultado(nombre) is None:
+                avisos.append(f"`{miembro.name}`: el nombre no es `run_<id>_modelo.zip`, se saltea.")
+            elif nombre in vistos:
+                avisos.append(f"`{miembro.name}`: `{nombre}` está repetido en el TAR, vale el primero.")
+            else:
+                vistos.add(nombre)
+                zips.append((nombre, tf.extractfile(miembro).read()))
+    if not zips and not avisos:
+        avisos.append("El TAR está vacío.")
+    return zips, avisos
 
 
 def grupos_por_embeddings(ids: list[int], embeddings: dict[int, object]) -> list[list[int]]:
@@ -303,53 +355,58 @@ def armar_pasos_lote(
     destino = f"{usuario}@{HOST_SCP}"
     lista = " ".join(str(i) for i in ids)
     comprimido = tar_de_configs(nombre)
-    tar = f"grilla_{slug(nombre)}.tar"
+    tar = tar_de_resultados(nombre)
+    salida = carpeta_resultados(nombre)
 
     subir = [
         _local(carpeta, f"run_{primero}_textos.csv"),
         _local(carpeta, comprimido),
     ]
 
-    lanzar = [
+    # Un bloque por comando, para copiarlos y correrlos de a uno.
+    lanzar = [(
+        "Extrae las configuraciones (con `tar`: el login no tiene `unzip`).",
         f"tar -xf ~/{REMOTO_INPUT}{comprimido} -C ~/{REMOTO_INPUT}",
-    ]
+    )]
     if resto:
-        lanzar.append(
+        lanzar.append((
+            "Enlaza el CSV con el nombre de cada tarea, sin copiarlo.",
             f"for id in {' '.join(str(i) for i in resto)}; do "
-            f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done"
-        )
-    lanzar.append(f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done")
+            f"ln -f ~/{REMOTO_INPUT}run_{primero}_textos.csv ~/{REMOTO_INPUT}run_${{id}}_textos.csv; done",
+        ))
+    lanzar.append((
+        "Revisa que los modelos de HuggingFace de las tareas (el LLM, los embeddings) "
+        "estén en el caché: cada uno que falte aparece como `falta <modelo>`, y se lleva "
+        "desde tu PC con `scp` (ver \"Los modelos de HuggingFace\" en el README del "
+        "cluster); el cluster no los baja.",
+        f"for id in {lista}; do bash {PREPARAR_MODELOS} --verificar $id; done",
+    ))
     agrupadas = {id_r for grupo in comparten for id_r in grupo}
     sueltas = [i for i in ids if i not in agrupadas]
     if sueltas:
-        lanzar.append(f"for id in {' '.join(str(i) for i in sueltas)}; do bash {LANZAR} $id; done")
+        lanzar.append((
+            "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y sigue "
+            "con la próxima.",
+            f"for id in {' '.join(str(i) for i in sueltas)}; do bash {LANZAR} $id; done",
+        ))
     for cabeza, *siguen in comparten:
-        lanzar.append(
+        lanzar.append((
+            f"Lanza la {cabeza}, que calcula los embeddings que comparte con "
+            f"{', '.join(str(i) for i in siguen)}, y a esas para que arranquen cuando termine bien.",
             f"bash {LANZAR} {cabeza} && for id in {' '.join(str(i) for i in siguen)}; do "
-            f"DEPENDE_DE=$(cat ~/proyect/logs/modelo-{cabeza}.job) bash {LANZAR} $id; done"
-        )
+            f"DEPENDE_DE=$(cat ~/proyect/logs/modelo-{cabeza}.job) bash {LANZAR} $id; done",
+        ))
 
     nota_lanzar = (
-        "La primera línea extrae las configuraciones en el cluster (con `tar`: el login no tiene `unzip`). "
+        f"Para relanzar una, `bash {LANZAR} <id>` con su id: volver a correr un comando "
+        "de los que lanzan manda de nuevo todas sus tareas, también las que ya están en "
+        "la cola, y los dos jobs de una misma tarea escriben la misma salida."
         + (
-            "La segunda enlaza el CSV con el nombre de cada tarea, sin copiarlo. "
-            if resto else ""
-        )
-        + "Después revisa que los modelos de HuggingFace que usan las tareas (el LLM, los "
-        "embeddings) estén en el caché: cada uno que falte aparece como `falta <modelo>`, "
-        "y se lleva desde tu PC con `scp` (ver \"Los modelos de HuggingFace\" en el README "
-        "del cluster); el cluster no los baja. "
-        + "Lanza un job de modelo por tarea. Si a alguna le falta algo, lo dice y "
-        f"sigue con la próxima. Para relanzar una, `bash {LANZAR} <id>` con su id: "
-        "volver a pegar el bloque manda de nuevo todas, también las que ya están en la "
-        "cola, y los dos jobs de una misma tarea escriben la misma salida."
-        + (
-            " Las tareas con el mismo modelo de embeddings van en una línea cada grupo: "
-            "la primera calcula los embeddings y las demás arrancan cuando termina bien, "
-            "con los embeddings ya hechos. Si la primera falla, SLURM cancela las demás: "
-            "relanzá la primera y, cuando termine, las otras. Relanzar una de las "
-            "otras mientras la primera sigue corriendo la pone a calcular lo mismo a la "
-            f"vez: en ese caso, `DEPENDE_DE=<job de la primera> bash {LANZAR} <id>`."
+            " Si la primera de un grupo con el mismo modelo de embeddings falla, SLURM "
+            "cancela las demás: relanzá la primera y, cuando termine, las otras. Relanzar "
+            "una de las otras mientras la primera sigue corriendo la pone a calcular lo "
+            "mismo a la vez: en ese caso, "
+            f"`DEPENDE_DE=<job de la primera> bash {LANZAR} <id>`."
             if comparten else ""
         )
     )
@@ -362,8 +419,7 @@ def armar_pasos_lote(
         ),
         Paso("Entrá al cluster", EN_PC, f"ssh {usuario}@{HOST_SSH}", "powershell"),
         Paso(
-            "Lanzá toda la grilla", EN_CLUSTER, "\n".join(lanzar),
-            nota=nota_lanzar,
+            "Lanzá toda la grilla", EN_CLUSTER, comandos=lanzar, nota=nota_lanzar,
         ),
         Paso(
             "Mirá cómo va", EN_CLUSTER,
@@ -383,9 +439,16 @@ def armar_pasos_lote(
             ),
         ),
         Paso(
-            "Bajalos y descomprimilos", EN_PC,
-            f"scp -P {PUERTO_SCP} {destino}:{REMOTO_OUTPUT}{tar} {_local(carpeta)}\n"
-            f"tar -xf {_local(carpeta, tar)}" + (f" -C {_local(carpeta)}" if carpeta else ""),
-            "powershell", "Te pide la contraseña.",
+            "Bajalos", EN_PC, lenguaje="powershell",
+            comandos=[
+                (
+                    f"Crea `{salida}`, la carpeta de esta grilla, si no existe.",
+                    f"New-Item -ItemType Directory -Force {_local(carpeta, salida)} | Out-Null",
+                ),
+                (
+                    "Baja el TAR con los resultados ahí. Te pide la contraseña.",
+                    f"scp -P {PUERTO_SCP} {destino}:{REMOTO_OUTPUT}{tar} {_local(carpeta, salida)}",
+                ),
+            ],
         ),
     ]
