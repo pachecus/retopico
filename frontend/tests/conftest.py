@@ -50,19 +50,31 @@ class _Respuesta:
 
 
 class ApiGrabadora:
-    """Deja pasar las lecturas y guarda las escrituras como `(método, ruta, json)`."""
+    """Deja pasar las lecturas y guarda las escrituras como `(método, ruta, json)`.
+
+    `responder` arma la respuesta de una escritura o, con "GET", reemplaza una
+    lectura: para probar un caso que los datos del 2019 no tienen.
+    """
 
     def __init__(self):
         self.escrituras = []
+        self.parametros = {}  # {ruta: params de la última lectura simulada}
         self.respuestas = {}  # {(método, ruta): (status, cuerpo)}
+        self.efectos = {}     # {(método, ruta): función a correr después de esa escritura}
 
     def responder(self, metodo, ruta, cuerpo, status=200):
         self.respuestas[(metodo, ruta)] = (status, cuerpo)
+
+    def despues_de(self, metodo, ruta, efecto):
+        """Para lo que la escritura cambia en las lecturas. Hace falta si la página
+        relee y decide de nuevo: sin esto, volvería a escribir para siempre."""
+        self.efectos[(metodo, ruta)] = efecto
 
     def _grabar(self, metodo):
         def llamada(url, json=None, **kwargs):
             ruta = url.removeprefix(API_DE_PRUEBA)
             self.escrituras.append((metodo, ruta, json))
+            self.efectos.get((metodo, ruta), lambda: None)()
             return _Respuesta(*self.respuestas.get((metodo, ruta), (200, {})))
         return llamada
 
@@ -75,11 +87,26 @@ def api(monkeypatch):
     grabadora = ApiGrabadora()
     for metodo in ("post", "put", "patch", "delete"):
         monkeypatch.setattr(requests, metodo, grabadora._grabar(metodo.upper()))
+    lectura = requests.get
+
+    def get(url, **kwargs):
+        ruta = url.removeprefix(API_DE_PRUEBA)
+        simulada = grabadora.respuestas.get(("GET", ruta))
+        if simulada:
+            grabadora.parametros[ruta] = kwargs.get("params")
+            return _Respuesta(*simulada)
+        return lectura(url, **kwargs)
+    monkeypatch.setattr(requests, "get", get)
     # `pages/Pipelines.py` llama a todo con `requests.request(método, ...)`.
     original = requests.request
 
     def request(metodo, url, **kwargs):
         if metodo.upper() == "GET":
+            ruta = url.removeprefix(API_DE_PRUEBA)
+            simulada = grabadora.respuestas.get(("GET", ruta))
+            if simulada:
+                grabadora.parametros[ruta] = kwargs.get("params")
+                return _Respuesta(*simulada)
             return original(metodo, url, **kwargs)
         return grabadora._grabar(metodo.upper())(url, **kwargs)
     monkeypatch.setattr(requests, "request", request)
@@ -117,7 +144,11 @@ def abrir():
         at = AppTest.from_file("app.py", default_timeout=timeout)
         if pagina != "app.py":
             at.switch_page(pagina)
-        return at.run()
+        at.run()
+        # AppTest guarda la excepción y sigue: sin esto, un test puede pasar sobre una
+        # página que se cortó a la mitad.
+        assert not at.exception, [e.value for e in at.exception]
+        return at
     return abrir_pagina
 
 
@@ -129,3 +160,32 @@ def textos(at):
         partes += [str(e.value) for e in getattr(at, tipo)]
     partes += [f"{m.label} {m.value}" for m in at.metric]
     return "\n".join(partes)
+
+
+def boton(at, etiqueta):
+    """El primer botón con esa etiqueta. Para los que tienen clave, `at.button(key=...)`."""
+    return next(b for b in at.button if b.label == etiqueta)
+
+
+def boton_sin_clave(at, etiqueta):
+    """Para las etiquetas repetidas en la página, donde una sola no tiene clave."""
+    return next(b for b in at.button if b.label == etiqueta and not b.key)
+
+
+def campo(at, etiqueta):
+    return next(t for t in [*at.text_input, *at.text_area] if t.label == etiqueta)
+
+
+class ArchivoSubido:
+    """Lo que devuelve `st.file_uploader`."""
+    name = "archivo.bin"
+
+    def getvalue(self):
+        return b"contenido"
+
+
+@pytest.fixture
+def archivo_subido(monkeypatch):
+    """AppTest no sabe subir archivos: el selector vuelve siempre con uno elegido."""
+    import streamlit as st
+    monkeypatch.setattr(st, "file_uploader", lambda *a, **k: ArchivoSubido())

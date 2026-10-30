@@ -8,7 +8,7 @@ llega a la base.
 
 import pytest
 
-from conftest import PAGINAS, leer, textos
+from conftest import PAGINAS, boton, campo, leer, textos
 
 pytestmark = pytest.mark.api
 
@@ -67,17 +67,9 @@ def test_topicos_muestra_la_calidad_del_run(abrir):
 
 # ── Formularios ──────────────────────────────────────────────────────────────
 
-def _boton(at, etiqueta):
-    return next(b for b in at.button if b.label == etiqueta)
-
-
-def _campo(at, etiqueta):
-    return next(t for t in [*at.text_input, *at.text_area] if t.label == etiqueta)
-
-
 def test_snapshot_sin_nombre_no_se_manda(abrir, api):
     at = abrir("pages/Snapshots.py")
-    _boton(at, "📸 Fijar snapshot").click()
+    boton(at, "📸 Fijar snapshot").click()
     at.run()
     assert "El nombre es obligatorio." in [e.value for e in at.error]
     assert api.escrituras == []
@@ -86,8 +78,8 @@ def test_snapshot_sin_nombre_no_se_manda(abrir, api):
 def test_snapshot_con_nombre_manda_el_pedido(abrir, api):
     api.responder("POST", "/snapshots", {"id_ss": 99, "max_id_m_ss": 1, "msg_qtty_ss": 1143171}, 201)
     at = abrir("pages/Snapshots.py")
-    _campo(at, "Nombre").input("corte de prueba")
-    _boton(at, "📸 Fijar snapshot").click()
+    campo(at, "Nombre").input("corte de prueba")
+    boton(at, "📸 Fijar snapshot").click()
     at.run()
     assert api.de("POST", "/snapshots") == [{"name_ss": "corte de prueba", "desc_ss": None}]
     assert any("1,143,171" in s.value for s in at.success)
@@ -95,7 +87,7 @@ def test_snapshot_con_nombre_manda_el_pedido(abrir, api):
 
 def test_pipeline_sin_nombre_no_se_manda(abrir, api):
     at = abrir("pages/Pipelines.py")
-    _boton(at, "Crear pipeline").click()
+    boton(at, "Crear pipeline").click()
     at.run()
     assert "El nombre del pipeline es obligatorio." in [e.value for e in at.error]
     assert api.de("POST", "/preprocessing/pipelines") == []
@@ -104,8 +96,8 @@ def test_pipeline_sin_nombre_no_se_manda(abrir, api):
 def test_pipeline_nuevo_manda_nombre_y_descripcion_recortados(abrir, api):
     api.responder("POST", "/preprocessing/pipelines", {"id_pp": 777}, 201)
     at = abrir("pages/Pipelines.py")
-    _campo(at, "Nombre del pipeline *").input("  limpieza_v2  ")
-    _boton(at, "Crear pipeline").click()
+    campo(at, "Nombre del pipeline *").input("  limpieza_v2  ")
+    boton(at, "Crear pipeline").click()
     at.run()
     assert api.de("POST", "/preprocessing/pipelines") == [{"name_pp": "limpieza_v2", "desc_pp": None}]
     # Sin pasos elegidos no se manda la secuencia.
@@ -116,7 +108,7 @@ def test_pipeline_nuevo_manda_nombre_y_descripcion_recortados(abrir, api):
 def test_un_error_de_la_api_se_muestra_en_el_formulario(abrir, api):
     api.responder("POST", "/snapshots", {"detail": "No se puede crear un snapshot sobre un corpus vacío"}, 400)
     at = abrir("pages/Snapshots.py")
-    _campo(at, "Nombre").input("x")
-    _boton(at, "📸 Fijar snapshot").click()
+    campo(at, "Nombre").input("x")
+    boton(at, "📸 Fijar snapshot").click()
     at.run()
     assert any("corpus vacío" in e.value for e in at.error)

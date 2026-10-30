@@ -21,8 +21,8 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
-| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings y los dos ejecutores del cluster: sus módulos y el script entero, con sus códigos de salida y la reanudación. | No |
-| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera (ForoBolso) con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. | Sí |
+| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings, los dos ejecutores del cluster (sus módulos y el script entero, con sus códigos de salida y la reanudación) y los adaptadores de scrapers: paginación, ventana, marcas y cortes de cada red. | No |
+| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera por cada red con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
 | `migraciones/` | Que las migraciones de Alembic suban desde cero, que cada una baje y vuelva a subir sola, que `models.py` coincida con la última (`alembic check`), y que con datos en todas las tablas se pueda bajar y volver a subir. Corre contra `db_migraciones`, nunca contra la base de prueba. | Sí (la suya) |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
@@ -55,7 +55,7 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 docker compose -f docker-compose.test.yml run --rm tests
 ```
 
-Todo tarda alrededor de un minuto. Algunas variantes:
+Todo tarda unos diez minutos. Algunas variantes:
 
 ```bash
 docker compose -f docker-compose.test.yml run --rm tests pytest tests/unit
@@ -79,12 +79,32 @@ docker compose -f docker-compose.test.yml run --rm tests_frontend
 | Archivo | Qué prueba |
 |---|---|
 | `test_componentes.py` | La lógica de `components/`: la grilla (leer valores, combinarlos, nombrarlos), la calidad de tópicos y el Sankey con resultados reales de la API, los comandos del cluster, las fuentes, y cómo `fetch` muestra los errores. |
-| `test_paginas.py` | Cada página con `AppTest` de Streamlit, sin navegador: que dibuje sin errores con los datos del 2019, que muestre lo que corresponde, que avise si la API se cae, y lo que mandan sus formularios. |
+| `test_paginas.py` | Cada página con `AppTest` de Streamlit, sin navegador: que dibuje sin errores con los datos del 2019, que muestre lo que corresponde y que avise si la API se cae. |
+| `test_formularios_*.py` | Los formularios de cada página: lo que mandan a la API, sus validaciones, cómo muestran un rechazo y qué botones ofrecen según el estado. |
 
 Las páginas se abren desde `app.py` con `switch_page`, como en el navegador:
 abiertas directo, Streamlit las toma como punto de entrada y los links de la
 barra lateral fallan. Las escrituras no llegan a la API: la fixture `api` las
-intercepta y guarda qué se habría mandado.
+intercepta y guarda qué se habría mandado. También simula lecturas
+(`api.responder("GET", ruta, cuerpo)`), para los casos que los datos del 2019 no
+tienen: una tarea en ERROR, un modelo con un parámetro de cada tipo, una API que
+rechaza. Si la página relee después de escribir, hay que simular también lo que
+cambia con `api.despues_de`: si no, se queda escribiendo y reejecutándose para
+siempre.
+
+Tres cosas de `AppTest` que conviene saber:
+
+- **`st.rerun` deja elementos viejos en el árbol:** lo que se dibujó antes del
+  rerun sigue ahí hasta la corrida siguiente. Para comprobar que algo desapareció,
+  llamá a `at.run()` otra vez o mirá `at.session_state`. Después de un rerun que
+  limpia un formulario, `at.run()` puede fallar con un `KeyError` sobre un widget
+  que ya no existe: ahí hay que mirar `at.session_state`.
+- **Un `st.dialog` se vuelve a abrir sólo si se dispara su botón:** el navegador
+  reejecuta únicamente el diálogo y `AppTest` corre la página entera. Hay que tocar
+  en la misma corrida el botón que lo abre y el de adentro (`_en_dialogo` en
+  `test_formularios_scraping.py`).
+- **No sabe subir archivos:** la fixture `archivo_subido` hace que `st.file_uploader`
+  vuelva con uno elegido.
 
 Coverage del frontend, con su propia configuración (`frontend/.coveragerc`); el
 reporte queda en `frontend/tests/cobertura/`:
@@ -103,9 +123,8 @@ El reporte queda en `backend/tests/cobertura/` (git lo ignora): `html/index.html
 tiene cada archivo con las líneas sin cubrir resaltadas, y `coverage.json` lo
 mismo para procesarlo. La configuración está en `backend/.coveragerc`: lista
 cada carpeta por separado, para que también aparezca en 0% lo que ningún test
-importa. Por ahora quedan fuera del reporte los scrapers y su orquestador, el
-frontend y las herramientas de consola de `db_manager` (`backup`, `corpus_io` y
-`menu`).
+importa. Quedan fuera del reporte las herramientas de consola de `db_manager`
+(`backup`, `corpus_io` y `menu`) y `backfill_idioma.py`. El frontend se mide aparte.
 
 ## Qué tener en cuenta
 
@@ -128,11 +147,18 @@ frontend y las herramientas de consola de `db_manager` (`backup`, `corpus_io` y
 - **Los ejecutores standalone se corren en otro proceso**, como en el cluster
   (`correr_script` en `conftest.py`). Sus módulos se importan con `modulos_de`,
   porque las dos carpetas tienen `config.py`, `csv_io.py` y `main.py` y en un
-  mismo proceso se pisarían. Lo que corre en otro proceso no lo mide coverage.
-- **Los scrapers se prueban con la fuente simulada**: el HTML del foro o el JSON
-  de la API armados a mano (`unit/test_scrapers_texto.py`), la API de YouTube
-  falsa, y para la corrida entera el pedido HTTP de ForoBolso reemplazado. Los
-  mensajes que inserta esa corrida se borran al terminar: si quedaran, el
+  mismo proceso se pisarían. Coverage también mide esos procesos, por eso
+  hace falta el `coverage combine`; con versiones viejas medía sólo el primero
+  (ver `requirements.txt`).
+- **Los scrapers se prueban con la fuente simulada** (`fuentes_simuladas.py`): el
+  HTML del foro o el JSON de la API armados a mano, reemplazando lo más abajo
+  posible para que el cliente real haga su trabajo. `unit/test_scrapers_texto.py`
+  mira cómo se parsea cada fuente, `unit/test_scrapers_foros.py` y
+  `unit/test_scrapers_apis.py` el recorrido de cada adaptador, y
+  `db/test_scrapers_redes.py` una corrida entera de cada red contra la base.
+  **No se les pide limpiar el texto:** es una decisión que el scraper guarde todo
+  lo que trae la fuente y que lo que no se use se saque en el preprocesamiento.
+  Los mensajes que insertan esas corridas se borran al terminar: si quedaran, el
   snapshot 2019 dejaría de coincidir con su conteo. Por eso `preparar_base.sh`
   pone el autoincremento de `messages` por encima del corte del snapshot, como
   en la base real.
