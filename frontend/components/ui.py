@@ -32,10 +32,6 @@ _COLOR_NIVEL = {
 
 CSS_COMUN = """
 <style>
-.stApp { background-color: #0f172a; }
-h1, h2, h3 { color: #f1f5f9 !important; }
-p, label, span { color: #cbd5e1; }
-
 .tarjeta {
     background:#1e293b;
     border:1px solid #334155;
@@ -64,14 +60,6 @@ p, label, span { color: #cbd5e1; }
 .log-ts    { color:#475569; }
 .log-event { color:#e2e8f0; font-weight:600; }
 .log-campo { color:#64748b; }
-
-div[data-testid="stButton"] > button {
-    background: linear-gradient(135deg,#3b82f6,#2563eb);
-    color:white; border:none; border-radius:8px; font-weight:600;
-}
-div[data-testid="stButton"] > button:hover {
-    background: linear-gradient(135deg,#2563eb,#1d4ed8);
-}
 </style>
 """
 
@@ -85,6 +73,117 @@ def badge_estado(estado: str | None) -> str:
         f"<span style='background:{fondo};color:{texto};padding:2px 10px;"
         f"border-radius:20px;font-size:.78rem;font-weight:600;'>{estado}</span>"
     )
+
+
+# Movimiento, sólo donde dice algo:
+# - las tarjetas del resumen entran escalonadas y se levantan al pasar el mouse;
+# - las de la receta ("Cómo se hizo") aparecen en orden, 1 → 4, y una línea las
+#   va uniendo: el camino de los mensajes a los tópicos;
+# - el estado RUNNING late mientras la evaluación corre, y la badge de una
+#   evaluación recién terminada da un salto y suelta un anillo que se expande y
+#   se desvanece: verde si terminó, rojo si falló. (Un destello de fondo se
+#   confundía con el fondo verde que ya tiene "terminada".)
+# Cuelga de las `key=` propias (`.st-key-*`), no de clases internas de
+# Streamlit. Con "reducir movimiento" no se anima nada.
+MOVIMIENTO_CSS = """
+<style>
+@keyframes aparecer { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes latir { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes trazo { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes salto { 0% { transform: scale(1); } 30% { transform: scale(1.18); } 55% { transform: scale(.96); } 100% { transform: scale(1); } }
+@keyframes anillo-ok { 0% { box-shadow: 0 0 0 0 rgba(157, 203, 140, .7); } 100% { box-shadow: 0 0 0 10px rgba(157, 203, 140, 0); } }
+@keyframes anillo-error { 0% { box-shadow: 0 0 0 0 rgba(229, 139, 127, .7); } 100% { box-shadow: 0 0 0 10px rgba(229, 139, 127, 0); } }
+
+[class*="st-key-tarjeta_"] {
+    animation: aparecer .4s ease-out both;
+    transition: transform .15s ease-out, border-color .15s ease-out;
+}
+[class*="st-key-tarjeta_"]:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.st-key-tarjeta_1 { animation-delay: .05s; }
+.st-key-tarjeta_2 { animation-delay: .10s; }
+.st-key-tarjeta_3 { animation-delay: .15s; }
+.st-key-tarjeta_4 { animation-delay: .20s; }
+.st-key-tarjeta_5 { animation-delay: .25s; }
+
+/* La receta: una tarjeta por paso, y entre cada par una línea que se dibuja
+   cuando aparece la siguiente. */
+.st-key-tarjeta_receta_0 { animation-delay: 0s; }
+.st-key-tarjeta_receta_1 { animation-delay: .3s; }
+.st-key-tarjeta_receta_2 { animation-delay: .6s; }
+.st-key-tarjeta_receta_3 { animation-delay: .9s; }
+[class*="st-key-tarjeta_receta_"] { position: relative; overflow: visible; }
+.st-key-tarjeta_receta_0::after, .st-key-tarjeta_receta_1::after, .st-key-tarjeta_receta_2::after {
+    content: ""; position: absolute; top: 50%; right: -1.05rem; width: 1rem; height: 2px;
+    background: #E0A458; opacity: .7; transform-origin: left;
+    animation: trazo .3s ease-out both;
+}
+.st-key-tarjeta_receta_0::after { animation-delay: .2s; }
+.st-key-tarjeta_receta_1::after { animation-delay: .5s; }
+.st-key-tarjeta_receta_2::after { animation-delay: .8s; }
+
+[class*="st-key-estado_"][class*="_RUNNING"] { animation: latir 1.6s ease-in-out infinite; }
+[class*="st-key-estado_"][class*="_recien"] { border-radius: 6px; }
+/* Con retardo: la badge aparece mientras la página todavía dibuja gráficos y
+   tablas, y una animación que corre en ese momento se traba a la mitad. */
+[class*="st-key-estado_"][class*="_FINISHED_recien"] { animation: salto .5s ease-out 1.5s both, anillo-ok 1s ease-out 1.6s 3; }
+[class*="st-key-estado_"][class*="_ERROR_recien"] { animation: salto .5s ease-out 1.5s both, anillo-error 1s ease-out 1.6s 3; }
+
+@media (prefers-reduced-motion: reduce) {
+    [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"] {
+        animation: none !important; transition: none !important;
+    }
+}
+</style>
+"""
+
+# El racimo del logo como señal de "trabajando": arriba a la derecha, aparece
+# sólo si el script lleva más de medio segundo corriendo (el refresco de las
+# evaluaciones cada 5 s es más corto y no lo dispara), y los tres puntos giran
+# uno alrededor del otro. Lee el estado de `.stApp[data-test-script-state]`,
+# un atributo de Streamlit: si cambia de nombre, el racimo simplemente no sale.
+CARGANDO_HTML = """
+<style>
+/* El logo más grande que el máximo de st.logo (28 px de alto), para que se
+   lea y se vea su animación. Cuelga del data-testid del logo. */
+[data-testid="stSidebarLogo"] { height: 3.4rem !important; max-width: 100%; }
+[data-testid="stSidebarHeader"] { height: auto !important; padding-top: 1.2rem; }
+.rt-cargando { position: fixed; top: 1.05rem; right: 4.2rem; z-index: 999990; width: 26px; height: 26px;
+               opacity: 0; pointer-events: none; transition: opacity .2s ease-out 0s; }
+.stApp[data-test-script-state="running"] .rt-cargando { opacity: 1; transition-delay: .5s; }
+.rt-cargando svg { width: 100%; height: 100%; animation: rt-girar 1.4s linear infinite; }
+.rt-cargando circle { fill: #7FB5E0; }
+@keyframes rt-girar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rt-cargando svg { animation: none; } }
+</style>
+<div class="rt-cargando" role="status" aria-label="Cargando">
+  <svg viewBox="0 0 26 26" aria-hidden="true">
+    <circle cx="13" cy="7.5" r="4"/>
+    <circle cx="18.5" cy="17" r="2.9" opacity=".75"/>
+    <circle cx="7.5" cy="17" r="2.2" opacity=".5"/>
+  </svg>
+</div>
+"""
+
+
+# El estado como lo lee una persona, y el color de su badge.
+_ESTADO_LEGIBLE = {
+    "READY":       ("en cola", "blue"),
+    "RUNNING":     ("corriendo", "orange"),
+    "FINISHED":    ("terminada", "green"),
+    "INTERRUPTED": ("interrumpida", "orange"),
+    "ERROR":       ("error", "red"),
+}
+
+
+def badge_md(estado: str | None) -> str:
+    """Badge nativo de Markdown para el estado, sin HTML: toma los colores del tema."""
+    if not estado:
+        return ":gray-badge[sin calcular]"
+    texto, color = _ESTADO_LEGIBLE.get(estado, (estado.lower(), "gray"))
+    return f":{color}-badge[{texto}]"
 
 
 def formatear_corrida(nombre: str) -> str:

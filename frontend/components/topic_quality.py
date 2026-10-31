@@ -40,22 +40,22 @@ SIMILARITY_OVERLAP = 0.5
 
 # Clave → (etiqueta, explicación). El orden es el de la tabla.
 ALERTS = {
-    "random": ("🎲 Peor que el azar",
+    "random": ("Peor que el azar",
                f"lift < {LIFT_RANDOM:g}: sus mensajes usan sus palabras menos que un mensaje cualquiera."),
-    "catchall": ("🗃️ Cajón de sastre",
+    "catchall": ("Cajón de sastre",
                  f"≥ {CATCHALL_ELSEWHERE:.0%} de sus mensajes encajan mejor en otro tópico y tiene "
                  f"≤ {CATCHALL_EXCLUSIVE} palabras propias."),
-    "incoherent": ("🧩 Incoherente",
+    "incoherent": ("Incoherente",
                    f"NPMI < {NPMI_RANDOM:g}: sus palabras aparecen juntas menos que por azar."),
-    "similar": ("👯 Parecido a otro",
+    "similar": ("Parecido a otro",
                 f"coseno ≥ {SIMILARITY_OVERLAP:g} con su tópico más parecido: comparten las palabras "
                 "que más pesan. Candidatos a fusionar."),
-    "template": ("🤖 Plantilla o bot",
+    "template": ("Plantilla o bot",
                  f"< {TEMPLATE_ZERO_COVERAGE:.0%} de sus mensajes no usa ninguna de sus palabras: "
                  "suelen ser mensajes armados, no un tema."),
-    "few_words": ("✂️ Pocas palabras",
+    "few_words": ("Pocas palabras",
                   f"< {MIN_WORDS} palabras evaluadas: sus métricas miden poco (nombre cortado en 100 caracteres)."),
-    "marginal": ("🔬 Marginal",
+    "marginal": ("Marginal",
                  f"< {MARGINAL_SHARE:g} % de los mensajes del run: sus métricas son ruidosas."),
 }
 
@@ -84,8 +84,8 @@ METHOD_HINTS = {
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene
 # un lado bueno. Mismos tonos que la paleta del Sankey.
-_SCALE_GOOD = ["#e06666", TOPIC_COLOR, "#93c47d"]
-_SCALE_NEUTRAL = ["#f6b26b", TOPIC_COLOR, "#6fa8dc"]
+_SCALE_GOOD = ["#D9776A", TOPIC_COLOR, "#8DB580"]
+_SCALE_NEUTRAL = ["#E0A458", TOPIC_COLOR, "#7FB5E0"]
 
 
 def finished_results(evaluations: list[dict]) -> dict[str, dict]:

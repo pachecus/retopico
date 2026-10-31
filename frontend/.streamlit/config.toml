@@ -1,0 +1,59 @@
+[client]
+# La navegación es la del sidebar propio (components/sidebar.py).
+showSidebarNavigation = false
+# Sin el botón "Deploy" ni opciones de desarrollador en el menú.
+toolbarMode = "minimal"
+
+# Tema "Grafito celeste": grafito cálido, ámbar para acciones y celeste para
+# datos, títulos en Fraunces e IBM Plex para el resto. Los colores tienen
+# significado en toda la app (ver frontend/README.md): no se pisan con CSS.
+[theme]
+base = "dark"
+primaryColor = "#B86A1E"
+backgroundColor = "#1C1B1A"
+secondaryBackgroundColor = "#272522"
+codeBackgroundColor = "#272522"
+textColor = "#E9E5DD"
+codeTextColor = "#E9E5DD"
+linkColor = "#8EC1E8"
+borderColor = "#3A3733"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "2px"
+buttonRadius = "2px"
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+headingFont = "'Fraunces':https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+baseFontSize = 14
+headingFontSizes = ["34px", "24px", "19px", "16px", "14px", "12px"]
+headingFontWeights = [600, 600, 500, 500, 500, 500]
+metricValueFontSize = "1.8rem"
+metricValueFontWeight = 500
+linkUnderline = false
+greenColor = "#8DB580"
+redColor = "#D9776A"
+orangeColor = "#E0A458"
+yellowColor = "#D8C06A"
+blueColor = "#7FB5E0"
+violetColor = "#A994C4"
+grayColor = "#9A948A"
+# Texto de color (:blue[...], :violet[...]): sin fijarlos, Streamlit los
+# aclara tanto que en fondo oscuro se confunden con el blanco.
+blueTextColor = "#86BCE8"
+violetTextColor = "#B8A4E0"
+greenTextColor = "#9DCB8C"
+orangeTextColor = "#E8AA62"
+redTextColor = "#E58B7F"
+chartCategoricalColors = ["#7FB5E0", "#E0A458", "#8DB580", "#D9776A", "#A994C4", "#C7A76A", "#6FB59A"]
+chartSequentialColors = ["#22303A", "#263C4C", "#2B4A5F", "#315872", "#386785", "#427797", "#5087A8", "#6398B9", "#7FB5E0", "#A9CFEE"]
+dataframeBorderColor = "#3A3733"
+dataframeHeaderBackgroundColor = "#272522"
+
+[theme.sidebar]
+backgroundColor = "#151B22"
+secondaryBackgroundColor = "#1E2731"
+codeBackgroundColor = "#1E2731"
+textColor = "#E6EBF0"
+borderColor = "#26313C"
+primaryColor = "#B86A1E"
+linkColor = "#8EC1E8"
