@@ -15,7 +15,7 @@ from pathlib import Path
 import streamlit as st
 
 from components.api import API_PUBLICA
-from components.ui import CARGANDO_HTML
+from components.ui import CARGANDO_HTML, MOVIMIENTO_CSS
 
 # El logo: el texto va en trazos dentro del SVG, así no depende de la fuente.
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -38,6 +38,8 @@ def render_sidebar() -> None:
     animating = time.time() - start < LOGO_ANIMATION_SECS
     st.logo(LOGO_ANIMADO if animating else LOGO, size="large", icon_image=ICONO)
     st.html(CARGANDO_HTML)
+    # Las animaciones de las tarjetas y estados, en todas las páginas.
+    st.html(MOVIMIENTO_CSS)
     with st.sidebar:
         st.caption("De qué se habla en las redes uruguayas")
         st.page_link("app.py", label="Dashboard", icon=":material/space_dashboard:")

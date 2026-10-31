@@ -50,7 +50,7 @@ from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, MOVIMIENTO_CSS, badge_md
+from components.ui import ESTADOS_REACTIVABLES, badge_md
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -118,7 +118,6 @@ def _group_badge(name_em: str) -> str:
     return f":{color}-badge[:material/{icon}: {label}]"
 
 render_sidebar()
-st.html(MOVIMIENTO_CSS)
 for text, icon in st.session_state.pop("_topicos_toasts", []):
     st.toast(text, icon=icon)
 
