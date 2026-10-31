@@ -83,6 +83,8 @@ def badge_estado(estado: str | None) -> str:
 #   evaluación recién terminada da un salto y suelta un anillo que se expande y
 #   se desvanece: verde si terminó, rojo si falló. (Un destello de fondo se
 #   confundía con el fondo verde que ya tiene "terminada".)
+# - en el Dashboard: la tarjeta de "Ahora" cuyo número cambió vuelve a entrar,
+#   el punto de "en vivo" late, y los avisos entran de a uno.
 # Cuelga de las `key=` propias (`.st-key-*`), no de clases internas de
 # Streamlit. Con "reducir movimiento" no se anima nada.
 MOVIMIENTO_CSS = """
@@ -124,6 +126,30 @@ MOVIMIENTO_CSS = """
 .st-key-tarjeta_receta_1::after { animation-delay: .5s; }
 .st-key-tarjeta_receta_2::after { animation-delay: .8s; }
 
+/* Las tarjetas de "Ahora" (Dashboard) llevan su valor en la key: cuando el
+   número cambia, la tarjeta es nueva y vuelve a entrar. Sin cambios, nada se
+   mueve. */
+[class*="st-key-tarjeta_ahora_1_"] { animation-delay: .05s; }
+[class*="st-key-tarjeta_ahora_2_"] { animation-delay: .10s; }
+[class*="st-key-tarjeta_ahora_3_"] { animation-delay: .15s; }
+[class*="st-key-tarjeta_ahora_4_"] { animation-delay: .20s; }
+
+/* "En vivo": el punto junto al estado de la API late mientras el panel se
+   refresca solo. */
+@keyframes vivo { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+.rt-vivo { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+           background: #8DB580; animation: vivo 2s ease-in-out infinite; }
+
+/* Los avisos entran de a uno, deslizándose; "nada pendiente", con un salto. */
+@keyframes deslizar { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+[class*="st-key-aviso_"] { animation: deslizar .35s ease-out both; }
+.st-key-aviso_1 { animation-delay: .08s; }
+.st-key-aviso_2 { animation-delay: .16s; }
+.st-key-aviso_3 { animation-delay: .24s; }
+.st-key-aviso_4 { animation-delay: .32s; }
+.st-key-aviso_5 { animation-delay: .40s; }
+.st-key-nada_pendiente { animation: salto .5s ease-out .2s both; }
+
 [class*="st-key-estado_"][class*="_RUNNING"] { animation: latir 1.6s ease-in-out infinite; }
 [class*="st-key-estado_"][class*="_recien"] { border-radius: 6px; }
 /* Con retardo: la badge aparece mientras la página todavía dibuja gráficos y
@@ -132,7 +158,8 @@ MOVIMIENTO_CSS = """
 [class*="st-key-estado_"][class*="_ERROR_recien"] { animation: salto .5s ease-out 1.5s both, anillo-error 1s ease-out 1.6s 3; }
 
 @media (prefers-reduced-motion: reduce) {
-    [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"] {
+    [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"],
+    [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo {
         animation: none !important; transition: none !important;
     }
 }

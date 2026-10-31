@@ -67,4 +67,4 @@ def render_progress(id_r: int) -> None:
     if progress.get("fraction") is not None:
         st.progress(progress["fraction"], text=text)
     else:
-        st.caption(f"⏳ {text}")
+        st.caption(f":material/hourglass_empty: {text}")

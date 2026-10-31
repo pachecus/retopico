@@ -1,5 +1,5 @@
 """
-Dashboard principal — uy-social-topic-modeling.
+Dashboard principal de ReTópico.
 
 Punto de entrada de la aplicación multi-página. Responde, en este orden:
 
@@ -26,8 +26,8 @@ from components.sidebar import render_sidebar
 from components.tasks import render_progress
 
 st.set_page_config(
-    page_title="uy-social-topic-modeling",
-    page_icon="📊",
+    page_title="Dashboard · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -68,24 +68,34 @@ def _run_title(run: dict) -> str:
     return run.get("desc_r") or f"Tarea {run['id_r']}"
 
 
+def _card(key: str, color: str, icon: str, label: str, value, help: str | None = None):
+    """Un número en su tarjeta, con el ícono de color de lo que cuenta. La `key`
+    empieza con `tarjeta_`: entra y se levanta como todas (components/ui.py)."""
+    with st.container(border=True, height="stretch", key=key):
+        st.markdown(f":{color}[:material/{icon}:] {label}", help=help)
+        st.metric(label, value, label_visibility="collapsed")
+
+
 # ── Encabezado ────────────────────────────────────────────────────────────────
-st.title("📊 uy-social-topic-modeling")
+st.title("Dashboard")
 
 salud, err_salud = fetch("/health")
 if err_salud:
-    st.error(f"❌ API no disponible: {err_salud}")
+    st.error(f"API no disponible: {err_salud}", icon=":material/cloud_off:")
     st.stop()
 if salud.get("status") == "ok":
-    st.caption("✅ API y base de datos conectadas")
+    # El punto late: el panel de "Ahora" se refresca solo (ver components/ui.py).
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.html('<span class="rt-vivo" title="Se actualiza solo"></span>', width="content")
+        st.markdown(":green-badge[:material/check: API y base de datos conectadas]")
 else:
-    st.warning(f"⚠️ API degradada — base: {salud.get('database')}. {salud.get('error', '')}")
-
-st.divider()
+    st.warning(f"API degradada · base: {salud.get('database')}. {salud.get('error', '')}",
+               icon=":material/warning:")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 1 — AHORA
 # ══════════════════════════════════════════════════════════════════════════════
-st.subheader("⏱️ Ahora")
+st.subheader(":orange[:material/bolt:] Ahora")
 
 
 @st.fragment(run_every=REFRESH_NOW)
@@ -101,8 +111,9 @@ def panel_now():
     if running:
         for run in running:
             instancia = run.get("instancia") or "sin modelo"
-            st.markdown(f"**{_run_title(run)}** · {run['tipo']} · {instancia}")
-            render_progress(run["id_r"])
+            with st.container(border=True):
+                st.markdown(f":orange-badge[corriendo] **{_run_title(run)}** · {run['tipo']} · {instancia}")
+                render_progress(run["id_r"])
     else:
         st.caption("No hay ninguna tarea corriendo.")
 
@@ -110,34 +121,40 @@ def panel_now():
         return bool((run.get("params_r") or {}).get("cluster"))
 
     interrupted = [r for r in runs if r["status_r"] == "INTERRUPTED"]
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("⏳ En espera", sum(r["status_r"] == "READY" for r in runs))
-    c2.metric("🖥️ En el cluster", sum(is_cluster(r) for r in interrupted))
-    c3.metric("⏸️ Interrumpidas", sum(not is_cluster(r) for r in interrupted))
-    c4.metric("❌ Con error", sum(r["status_r"] == "ERROR" for r in runs))
-    c5.metric(
-        "📏 Evaluaciones pendientes",
-        sum(ev["status_ev"] in ("READY", "RUNNING") for ev in evaluations),
-    )
+    cards = [
+        ("blue", "hourglass_empty", "En espera", sum(r["status_r"] == "READY" for r in runs)),
+        ("violet", "dns", "En el cluster", sum(is_cluster(r) for r in interrupted)),
+        ("orange", "pause_circle", "Interrumpidas", sum(not is_cluster(r) for r in interrupted)),
+        ("red", "error", "Con error", sum(r["status_r"] == "ERROR" for r in runs)),
+        ("blue", "fact_check", "Por evaluar",
+         sum(ev["status_ev"] in ("READY", "RUNNING") for ev in evaluations)),
+    ]
+    helps = {"Por evaluar": "Evaluaciones en cola o corriendo, de todos los runs."}
+    # El valor va en la key: si el número cambia, la tarjeta es nueva y vuelve a
+    # entrar con su animación; si no, el refresco no la toca.
+    for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(5), cards)):
+        with col:
+            _card(f"tarjeta_ahora_{i}_v{value}", color, icon, label, value, help=helps.get(label))
 
     scraping_now = [j for j in jobs if j["status_s"] == "RUNNING"]
     if scraping_now:
         redes = ", ".join(j["red_social"] for j in scraping_now)
-        st.caption(f"🕸️ Scraping corriendo: {redes}")
+        st.markdown(f":orange-badge[:material/travel_explore: scraping corriendo] {redes}")
     elif any(j["status_s"] == "ERROR" for j in jobs):
-        st.caption("🕸️ Scraping detenido: hay una parada activa (ver avisos abajo).")
+        st.markdown(":red-badge[:material/travel_explore: scraping detenido] "
+                    "hay una parada activa (ver los avisos de abajo).")
     else:
-        st.caption("🕸️ Scraping sin nada corriendo en este momento.")
+        st.caption(":material/travel_explore: Scraping sin nada corriendo en este momento.")
 
 
 panel_now()
 
-st.divider()
+st.space("medium")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 2 — REQUIERE ATENCIÓN
 # ══════════════════════════════════════════════════════════════════════════════
-st.subheader("🔔 Requiere atención")
+st.subheader(":red[:material/flag:] Requiere atención")
 
 runs = fetch("/runs")[0] or []
 evaluations = fetch("/evaluations")[0] or []
@@ -191,19 +208,22 @@ elif not snapshots:
                     "pages/Snapshots.py", "Ir a Snapshots"))
 
 if notices:
-    for text, page, label in notices:
-        col_text, col_link = st.columns([5, 1], vertical_alignment="center")
-        col_text.warning(text, icon="⚠️")
-        col_link.page_link(page, label=label)
+    # Cada aviso en su contenedor con key: entran de a uno (components/ui.py).
+    for i, (text, page, label) in enumerate(notices):
+        with st.container(key=f"aviso_{i}"):
+            col_text, col_link = st.columns([5, 1], vertical_alignment="center")
+            col_text.warning(text, icon=":material/warning:")
+            col_link.page_link(page, label=label, icon=":material/arrow_forward:")
 else:
-    st.success("Nada pendiente. 🎉")
+    with st.container(key="nada_pendiente"):
+        st.success("Nada pendiente.", icon=":material/check_circle:")
 
-st.divider()
+st.space("medium")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 3 — MODELOS
 # ══════════════════════════════════════════════════════════════════════════════
-st.subheader("🧠 Modelos")
+st.subheader(":violet[:material/model_training:] Modelos")
 
 # Resultado global de cada método, por run: {id_r: {name_em: global}}.
 results_by_run: dict[int, dict] = {}
@@ -237,28 +257,45 @@ else:
     df = pd.DataFrame(rows).sort_values("id_r", ascending=False)
 
     latest = df.iloc[0]
-    st.markdown(f"**Último run de modelo:** {latest['tarea']} · {latest['instancia']} "
-                f"({latest['modelo']}) · {latest['tipo']} · {latest['fecha']}")
-    c1, c2, c3, c4 = st.columns([1, 1, 1, 1], vertical_alignment="center")
-    c1.metric("🧩 Tópicos", "—" if pd.isna(latest["tópicos"]) else int(latest["tópicos"]))
-    c2.metric("🌈 Diversidad", "—" if pd.isna(latest["diversidad"]) else f"{latest['diversidad']:.3f}",
-              help="topic_diversity: palabras únicas sobre el total de las top-N de cada tópico.")
-    c3.metric("💬 Mensajes asignados", "—" if pd.isna(latest["mensajes"]) else f"{int(latest['mensajes']):,}")
-    c4.page_link("pages/Topicos.py", label="Ver tópicos →")
+    st.markdown(f":violet-badge[último run] **#{latest['id_r']} · {latest['modelo']}** · "
+                f"{latest['tipo']} · {latest['fecha']}")
+    st.caption(latest["tarea"])
+    # Los colores son los de Tópicos: celeste lo que mira las palabras, verde lo
+    # descriptivo (de source_flow), violeta el modelo.
+    cards = [
+        ("violet", "hub", "Tópicos", "—" if pd.isna(latest["tópicos"]) else int(latest["tópicos"]), None),
+        ("blue", "text_fields", "Diversidad",
+         "—" if pd.isna(latest["diversidad"]) else f"{latest['diversidad']:.3f}",
+         "topic_diversity: palabras únicas sobre el total de las top-N de cada tópico."),
+        ("green", "insights", "Mensajes asignados",
+         "—" if pd.isna(latest["mensajes"]) else f"{int(latest['mensajes']):,}", None),
+    ]
+    cols = st.columns([1, 1, 1, 1], vertical_alignment="center")
+    for i, (col, (color, icon, label, value, help_text)) in enumerate(zip(cols, cards)):
+        with col:
+            _card(f"tarjeta_{i + 5}", color, icon, label, value, help=help_text)
+    cols[3].page_link("pages/Topicos.py", label="Ver tópicos", icon=":material/arrow_forward:")
 
     st.markdown("**Comparación entre runs**")
     st.dataframe(
         df,
         hide_index=True,
         width="stretch",
+        # Primero las métricas, que es lo que se compara; los nombres (largos y
+        # casi iguales entre runs de una grilla) al final.
+        column_order=["id_r", "modelo", "tipo", "tópicos", "diversidad", "npmi", "c_v",
+                      "lift", "mensajes", "fecha", "tarea", "instancia"],
         column_config={
             "id_r": st.column_config.NumberColumn("#", width="small"),
-            "diversidad": st.column_config.NumberColumn(format="%.3f"),
+            "diversidad": st.column_config.ProgressColumn(
+                format="%.3f", min_value=0.0, max_value=1.0, color="blue",
+                help="topic_diversity: de 1/K a 1, más es mejor."),
             "npmi": st.column_config.NumberColumn(
                 "NPMI", format="%.3f",
                 help="coherence_npmi: de -1 a 1, 0 = azar. Se lee junto con la diversidad."),
-            "c_v": st.column_config.NumberColumn(
-                "C_V", format="%.3f", help="coherence_cv: de 0 a 1."),
+            "c_v": st.column_config.ProgressColumn(
+                "C_V", format="%.3f", min_value=0.0, max_value=1.0, color="blue",
+                help="coherence_cv: de 0 a 1."),
             "lift": st.column_config.NumberColumn(
                 "lift", format="%.2f",
                 help="assignment_coverage: cobertura de los mensajes por su tópico contra el azar (1)."),
@@ -284,30 +321,33 @@ else:
             "name_pp": st.column_config.TextColumn("Pipeline"),
             "processed": st.column_config.NumberColumn("Mensajes procesados", format="%d"),
             "porcentaje": st.column_config.ProgressColumn(
-                "Del corpus", format="%.2f %%", min_value=0.0, max_value=100.0,
+                "Del corpus", format="%.2f %%", min_value=0.0, max_value=100.0, color="orange",
                 help="Qué parte del corpus entero ya tiene versión de este pipeline.",
             ),
         },
     )
 
-st.divider()
+st.space("medium")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # ACCESOS RÁPIDOS
 # ══════════════════════════════════════════════════════════════════════════════
-st.subheader("🚀 Accesos rápidos")
+st.subheader(":blue[:material/explore:] Accesos rápidos")
 
+# Los mismos íconos que el sidebar (components/sidebar.py).
 PAGES = [
-    ("pages/Tareas.py", "⚙️ Tareas", "Encolar corridas y seguir la cola."),
-    ("pages/Topicos.py", "🖧 Tópicos", "Tópicos de un run y sus evaluaciones."),
-    ("pages/Modelos.py", "🧠 Modelos", "Algoritmos e instancias."),
-    ("pages/Pipelines.py", "🔀 Pipelines", "Recetas de preprocesamiento y sandbox."),
-    ("pages/Mensajes.py", "💬 Mensajes", "Resumen del corpus, muestreo y estadísticas."),
-    ("pages/Scraping.py", "🌐 Scraping", "Qué se scrapea, cuándo y cómo salió."),
-    ("pages/Snapshots.py", "💾 Snapshots", "Cortes reproducibles del corpus."),
+    ("pages/Tareas.py", "Tareas", "pending_actions", "Encolar corridas y seguir la cola."),
+    ("pages/Topicos.py", "Tópicos", "hub", "Tópicos de un run y sus evaluaciones."),
+    ("pages/Modelos.py", "Modelos", "model_training", "Algoritmos e instancias."),
+    ("pages/Grilla.py", "Grid search", "grid_on", "Grillas de parámetros para el cluster."),
+    ("pages/Prompts.py", "Prompts", "edit_note", "Consignas y estrategias del modelo LLM."),
+    ("pages/Pipelines.py", "Pipelines", "account_tree", "Recetas de preprocesamiento y sandbox."),
+    ("pages/Mensajes.py", "Mensajes", "forum", "Resumen del corpus, muestreo y estadísticas."),
+    ("pages/Scraping.py", "Scraping", "travel_explore", "Qué se scrapea, cuándo y cómo salió."),
+    ("pages/Snapshots.py", "Snapshots", "inventory_2", "Cortes reproducibles del corpus."),
 ]
-for fila in range(0, len(PAGES), 4):
-    for col, (page, label, desc) in zip(st.columns(4), PAGES[fila:fila + 4]):
-        with col.container(border=True):
-            st.page_link(page, label=label)
+for fila in range(0, len(PAGES), 3):
+    for i, (col, (page, label, icon, desc)) in enumerate(zip(st.columns(3), PAGES[fila:fila + 3])):
+        with col.container(border=True, height="stretch", key=f"tarjeta_acceso_{fila + i}"):
+            st.page_link(page, label=label, icon=f":material/{icon}:")
             st.caption(desc)
