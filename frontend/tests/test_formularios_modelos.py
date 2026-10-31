@@ -219,11 +219,25 @@ def test_editar_arranca_con_los_valores_guardados(pagina):
     assert at.checkbox(key="ie_null_nota").value is False
 
 
-@pytest.mark.xfail(strict=True, reason="Modelos.py busca el valor guardado con `.get()` y cae al default si es None: "
-                                       "un null guardado se convierte en el default al abrir la edición")
 def test_editar_respeta_un_null_guardado_aunque_haya_default(pagina):
     at = _elegir_instancia(pagina(instancias=[_instancia(params_mi={**GUARDADOS, "alfa": None})]))
     assert at.checkbox(key="ie_null_alfa").value is True
+    at.button(key="ie_btn_gen").click().run()
+    assert at.session_state["ie_payload"]["params_mi"]["alfa"] is None
+    assert "No hay modificaciones en la instancia." in [i.value for i in at.info]
+
+
+def test_editar_usa_el_default_si_el_parametro_no_esta_guardado(pagina):
+    guardados = {k: v for k, v in GUARDADOS.items() if k != "alfa"}
+    at = _elegir_instancia(pagina(instancias=[_instancia(params_mi=guardados)]))
+    assert at.checkbox(key="ie_null_alfa").value is False
+    assert at.number_input(key="ie_p_alfa").value == 0.5
+
+
+def test_un_null_en_un_parametro_no_nulleable_usa_el_default(pagina):
+    # `temas` no acepta null: ahí un null guardado es un faltante, no "automático".
+    at = _elegir_instancia(pagina(instancias=[_instancia(params_mi={**GUARDADOS, "temas": None})]))
+    assert at.number_input(key="ie_p_temas").value == 10
 
 
 def test_editar_sin_cambios_lo_dice(pagina):
@@ -232,7 +246,7 @@ def test_editar_sin_cambios_lo_dice(pagina):
     assert "No hay modificaciones en la instancia." in [i.value for i in at.info]
 
 
-def test_editar_muestra_la_diferencia_y_manda_lo_nuevo(pagina, api):
+def test_editar_muestra_la_diferencia_y_manda_lo_nuevo(pagina, api, orden_de_dibujo):
     at = _elegir_instancia(pagina())
     at.text_input(key="ie_name").set_value("Renombrada")
     at.number_input(key="ie_p_temas").set_value(30)
@@ -245,6 +259,7 @@ def test_editar_muestra_la_diferencia_y_manda_lo_nuevo(pagina, api):
     assert api.de("PATCH", f"/model-instances/{ID_INSTANCIA}") == [
         {"name_mi": "Renombrada", "params_mi": {**GUARDADOS, "temas": 30, "nota": None}}]
     assert not at.session_state["ie_active"]            # guardado: el formulario se cierra
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Instancia actualizada exitosamente."]
 
 
 def test_editar_sin_nombre_no_deja_guardar(pagina):
@@ -262,11 +277,12 @@ def test_cambiar_despues_de_generar_esconde_el_guardado_de_la_instancia(pagina):
     assert "ie_btn_save" not in [b.key for b in at.button]
 
 
-def test_borrar_una_instancia(pagina, api):
+def test_borrar_una_instancia(pagina, api, orden_de_dibujo):
     at = _elegir_instancia(pagina())
     at.button(key="ie_btn_del_confirm").click().run()
     assert ("DELETE", f"/model-instances/{ID_INSTANCIA}", None) in api.escrituras
     assert not at.session_state["ie_active"]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Instancia borrada exitosamente."]
 
 
 @pytest.mark.parametrize("boton_final, metodo, texto", [
@@ -544,7 +560,7 @@ def test_editar_con_un_parametro_incompleto_no_genera(pagina, campo, error):
     assert not at.session_state["me_json_ready"]
 
 
-def test_guardar_el_modelo_editado_manda_el_patch_y_cierra(pagina, api):
+def test_guardar_el_modelo_editado_manda_el_patch_y_cierra(pagina, api, orden_de_dibujo):
     at = _elegir_para_editar(pagina())
     at.text_input(key="me_name").set_value("Renombrado")
     _generar_edicion(at)
@@ -553,13 +569,15 @@ def test_guardar_el_modelo_editado_manda_el_patch_y_cierra(pagina, api):
     enviado = api.de("PATCH", f"/models/{ID_MODELO}")
     assert len(enviado) == 1 and enviado[0]["name_mdl"] == "Renombrado"
     assert not at.session_state["me_active"]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Modelo actualizado con éxito."]
 
 
-def test_borrar_un_modelo(pagina, api):
+def test_borrar_un_modelo(pagina, api, orden_de_dibujo):
     at = _elegir_para_editar(pagina())
     boton_sin_clave(at, "Sí, Eliminar Definitivamente").click().run()
     assert ("DELETE", f"/models/{ID_MODELO}", None) in api.escrituras
     assert not at.session_state["me_active"]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Modelo eliminado correctamente."]
 
 
 def test_el_rechazo_de_la_api_se_muestra_al_editar_un_modelo(pagina, api):

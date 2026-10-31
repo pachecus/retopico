@@ -685,6 +685,10 @@ with tab_pipelines:
         st.subheader("✏️ Editar pipeline existente")
         st.warning("⚠️ **Zona Debug:** Editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.", icon="🛠️")
 
+        aviso_pipeline = st.session_state.pop("pipeline_aviso", None)
+        if aviso_pipeline:
+            st.success(aviso_pipeline)
+
         pipelines_editar, err_pe = fetch("/preprocessing/pipelines")
         if err_pe:
             st.error(err_pe)
@@ -721,15 +725,20 @@ with tab_pipelines:
                             f"/preprocessing/pipelines/{id_pp_e}",
                             json={"name_pp": name_pp_e.strip(), "desc_pp": desc_pp_e.strip() or None},
                         )
-                        _, err_seq = api(
-                            "PUT",
-                            f"/preprocessing/pipelines/{id_pp_e}/sequence",
-                            json={"secuencia": secuencia_e},
-                        )
-                        if err_upd or err_seq:
-                            st.error(err_upd or err_seq)
+                        # La secuencia va sólo si se guardó el nombre: si no, la
+                        # pantalla mostraría un error con los pasos ya cambiados.
+                        if err_upd:
+                            st.error(err_upd)
                         else:
-                            st.success("✅ Pipeline actualizado correctamente.")
+                            _, err_seq = api(
+                                "PUT",
+                                f"/preprocessing/pipelines/{id_pp_e}/sequence",
+                                json={"secuencia": secuencia_e},
+                            )
+                            if err_seq:
+                                st.error(f"Se guardaron el nombre y la descripción, pero no la secuencia: {err_seq}")
+                            else:
+                                st.success("✅ Pipeline actualizado correctamente.")
                             st.cache_data.clear()
 
                 st.divider()
@@ -740,7 +749,9 @@ with tab_pipelines:
                     if err_del:
                         st.error(err_del)
                     else:
-                        st.success(f"Pipeline «{seleccion_e}» eliminado.")
+                        # Se guarda para después del rerun: lo que se dibuja antes
+                        # de `st.rerun` no se llega a ver.
+                        st.session_state["pipeline_aviso"] = f"Pipeline «{seleccion_e}» eliminado."
                         st.cache_data.clear()
                         st.rerun()
 
@@ -884,6 +895,10 @@ with tab_modulos:
     # ── Sub-tab: Editar / borrar ─────────────────────────────────────────
     with sub_editar:
         st.warning("⚠️ **Zona Debug:** Editar Módulos de Preprocesamiento puede dar errores si no existen los recursos necesarios.", icon="🛠️")
+
+        aviso_modulo = st.session_state.pop("modulo_aviso", None)
+        if aviso_modulo:
+            st.success(aviso_modulo)
         if not modulos_mod:
             st.info("Todavía no hay módulos para editar.", icon="🧩")
         else:
@@ -944,6 +959,6 @@ with tab_modulos:
                     if err_del_m:
                         st.error(err_del_m)
                     else:
-                        st.success(f"Módulo «{seleccion_m}» eliminado.")
+                        st.session_state["modulo_aviso"] = f"Módulo «{seleccion_m}» eliminado."
                         st.cache_data.clear()
                         st.rerun()

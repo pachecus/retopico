@@ -335,6 +335,9 @@ def render_cluster(run: dict) -> None:
     else:
         resumen = f"Los {total} mensajes ya están preprocesados en la base: en el cluster corre solo el modelo."
     st.markdown(resumen)
+    # Con el CSV ya importado su importador no se dibuja, y el aviso se perdería con él.
+    if st.session_state.get(f"csv_importado_{id_r}"):
+        mostrar_aviso(f"aviso_import_csv_{id_r}")
 
     usuario = usuario_cluster()
     if not usuario:

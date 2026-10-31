@@ -84,11 +84,13 @@ def test_los_filtros_de_la_lista(pagina):
 
 
 @pytest.mark.parametrize("activo, etiqueta, nuevo", [(True, "⏸ Pausar", False), (False, "▶️ Activar", True)])
-def test_pausar_y_activar(pagina, api, activo, etiqueta, nuevo):
+def test_pausar_y_activar(pagina, api, orden_de_dibujo, activo, etiqueta, nuevo):
     at = pagina(jobs=[_job(enabled_s=activo)])
     assert at.button(key=f"toggle_{ID}").label == etiqueta
     at.button(key=f"toggle_{ID}").click().run()
     assert api.de("PATCH", f"/scheduler/jobs/{ID}") == [{"enabled_s": nuevo}]
+    texto = "activado" if nuevo else "pausado"
+    assert orden_de_dibujo[-2:] == ["rerun", f"toast: Job {texto} correctamente."]
 
 
 def test_reactivar_solo_se_ofrece_si_hay_algo_que_rearmar(pagina, api):
@@ -104,11 +106,12 @@ def test_el_error_de_una_accion_del_job_se_muestra(pagina, api, clave, cuerpo_pe
     assert "Error 409: No se puede" in [e.value for e in at.error]
 
 
-def test_reactivar_un_job_caido(pagina, api):
+def test_reactivar_un_job_caido(pagina, api, orden_de_dibujo):
     at = pagina(jobs=[_job(status_s="ERROR")])
     at.button(key=f"reactivar_{ID}").click().run()
     assert api.de("PATCH", f"/scheduler/jobs/{ID}") == [{"status_s": "READY"}]
     assert not at.exception
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job reactivado: vuelve a estar en READY."]
 
 
 def test_no_se_elimina_un_job_que_esta_corriendo(pagina):
@@ -143,13 +146,14 @@ def test_cancelar_el_borrado_no_manda_nada(pagina, api):
 
 # ── Editar un job ────────────────────────────────────────────────────────────
 
-def test_editar_un_job(pagina, api):
+def test_editar_un_job(pagina, api, orden_de_dibujo):
     at = pagina(jobs=[_job()])
     assert at.time_input(key=f"edit_window_{ID}").value == time(10, 0)
     at.text_input(key=f"edit_service_{ID}").set_value("otro")
     at.time_input(key=f"edit_window_{ID}").set_value(time(14, 30))
     boton(at, "💾 Guardar cambios").click().run()
     assert api.de("PATCH", f"/scheduler/jobs/{ID}") == [{"service_s": "otro", "window_start_time_s": "14:30:00"}]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job actualizado correctamente."]
 
 
 @pytest.mark.parametrize("hora, esperada", [("10:15", time(10, 15)), (None, None), ("cualquiera", None)])
@@ -239,12 +243,15 @@ def test_un_reporte_viejo_sin_jobs_caidos_no_muestra_el_banner(pagina):
     assert "btn_reactivar_todos" not in [b.key for b in at.button]
 
 
-def test_reactivar_todos(pagina, api):
+def test_reactivar_todos(pagina, api, orden_de_dibujo):
     api.responder("POST", "/scheduler/reactivar", {"reactivados": 3})
     at = pagina(jobs=[_job(status_s="ERROR")], salud=SALUD)
     at.button(key="btn_reactivar_todos").click().run()
     assert len(api.de("POST", "/scheduler/reactivar")) == 1
     assert not at.exception
+    # Sólo el orden: esta página sigue dibujando el banner de parada después del toast.
+    toast = "toast: 3 schedule(s) en READY. El orquestador retoma en menos de un minuto."
+    assert orden_de_dibujo.index("rerun") < orden_de_dibujo.index(toast)
 
 
 def test_el_error_al_reactivar_todos_se_muestra(pagina, api):
@@ -413,13 +420,14 @@ def test_el_rechazo_al_retirar_una_red_se_muestra(pagina, api):
 
 # ── Foros ────────────────────────────────────────────────────────────────────
 
-def test_agregar_un_foro_manda_el_identificador_recortado(pagina, api):
+def test_agregar_un_foro_manda_el_identificador_recortado(pagina, api, orden_de_dibujo):
     api.responder("POST", "/scraping/foros", {"mensaje": "Foro agregado"}, 201)
     at = pagina()
     at.selectbox(key="foro_red").set_value(REDES[1])
     _sin_clave(at, "text_input", "Identificador en la fuente").set_value("  tibsonm ")
     boton(at, "Agregar").click().run()
     assert api.de("POST", "/scraping/foros") == [{"id_sm": 4, "external_id_f": "tibsonm"}]
+    assert orden_de_dibujo[-2:] == ["rerun", "success: Foro agregado"]   # antes del rerun no se vería
 
 
 def test_agregar_un_foro_sin_identificador_no_se_manda(pagina, api):

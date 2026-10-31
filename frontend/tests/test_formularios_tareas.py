@@ -138,12 +138,11 @@ def test_sin_pipelines_avisa_que_hay_que_crear_uno(cola, api):
     assert any("No hay ningún pipeline" in w.value for w in cola().warning)
 
 
-@pytest.mark.xfail(strict=True, reason="Tareas.py hace `int(id_pp)` sin mirar si hay pipeline: sin ninguno, "
-                                       "tocar Encolar revienta con TypeError en vez de avisar")
-def test_encolar_sin_pipelines_no_revienta(cola, api):
+def test_encolar_sin_pipelines_avisa_y_no_manda_nada(cola, api):
     api.responder("GET", "/preprocessing/pipelines", [])
     at = _encolar(cola())
     assert not at.exception
+    assert "Hace falta un pipeline de preprocesamiento para encolar la tarea." in [e.value for e in at.error]
     assert api.de("POST", "/runs") == []
 
 
@@ -433,14 +432,14 @@ def test_importar_un_resultado_intermedio_deja_la_tarea_abierta(cola, api, archi
     assert not at.button(key=f"importar_modelo_{ID}").disabled
 
 
-@pytest.mark.xfail(strict=True, reason="cluster.py guarda el aviso del CSV para mostrarlo en su importador, pero "
-                                       "al quedar importado ese importador ya no se dibuja: el aviso nunca se ve")
 def test_importar_el_csv_confirma_que_se_cargo(cola, api, archivo_subido):
     _cobertura(api)
     api.responder("POST", f"/runs/{ID}/importar", {"status_r": "INTERRUPTED", "mensaje": "CSV cargado"})
     at = _preparar(cola(ESPERANDO))
     at.button(key=f"importar_csv_{ID}").click().run()
+    at.run()     # que el aviso sea de esta pasada y no un resto del rerun
     assert "✅ CSV cargado" in [s.value for s in at.success]
+    assert [s.value for s in at.success].count("✅ CSV cargado") == 1
 
 
 def test_importar_lo_ultimo_avisa_arriba_de_la_cola(cola, api, archivo_subido):

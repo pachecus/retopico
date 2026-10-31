@@ -1,6 +1,6 @@
-"""Componente compartido: badges de estado y render de logs.
+"""Componente compartido: badges de estado, render de logs y toasts tras un rerun.
 
-Se usan igual en Scraping y en Tareas, así que se definen una sola vez.
+Se usan en varias páginas, así que se definen una sola vez.
 """
 
 from datetime import datetime
@@ -74,6 +74,21 @@ div[data-testid="stButton"] > button:hover {
 }
 </style>
 """
+
+
+def guardar_toast(texto: str, icon: str | None = None) -> None:
+    """Deja un toast para la próxima corrida. Es para llamarla antes de `st.rerun`:
+    un `st.toast` directo no se llega a ver, porque el rerun lo descarta."""
+    st.session_state["_toast_guardado"] = (texto, icon)
+
+
+def mostrar_toast_guardado() -> None:
+    """Muestra el toast que dejó `guardar_toast`. Va al principio de cada página que
+    la use, antes de los botones que pueden volver a reiniciar la corrida."""
+    guardado = st.session_state.pop("_toast_guardado", None)
+    if guardado:
+        texto, icon = guardado
+        st.toast(texto, icon=icon)
 
 
 def badge_estado(estado: str | None) -> str:

@@ -176,6 +176,33 @@ def campo(at, etiqueta):
     return next(t for t in [*at.text_input, *at.text_area] if t.label == etiqueta)
 
 
+@pytest.fixture
+def orden_de_dibujo(monkeypatch):
+    """`["success: ...", "rerun"]`: en qué orden se pidieron. Lo dibujado antes de
+    `st.rerun` no se llega a ver en el navegador, pero en AppTest sigue en el árbol:
+    `at.success` y `at.toast` no alcanzan para comprobar que un mensaje se vea."""
+    import streamlit as st
+
+    eventos = []
+    success, toast, rerun = st.success, st.toast, st.rerun
+
+    def espiar_success(texto, **kwargs):
+        eventos.append(f"success: {texto}")
+        return success(texto, **kwargs)
+
+    def espiar_toast(texto, **kwargs):
+        eventos.append(f"toast: {texto}")
+        return toast(texto, **kwargs)
+
+    def espiar_rerun(*args, **kwargs):
+        eventos.append("rerun")
+        return rerun(*args, **kwargs)
+    monkeypatch.setattr(st, "success", espiar_success)
+    monkeypatch.setattr(st, "toast", espiar_toast)
+    monkeypatch.setattr(st, "rerun", espiar_rerun)
+    return eventos
+
+
 class ArchivoSubido:
     """Lo que devuelve `st.file_uploader`."""
     name = "archivo.bin"

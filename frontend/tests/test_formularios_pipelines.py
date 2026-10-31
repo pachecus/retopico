@@ -249,23 +249,29 @@ def test_editar_sin_nombre_no_se_manda(pagina, api):
     assert api.escrituras == []
 
 
-@pytest.mark.parametrize("metodo, ruta", [
-    ("PATCH", f"/preprocessing/pipelines/{ID_PP}"),
-    ("PUT", f"/preprocessing/pipelines/{ID_PP}/sequence"),
-])
-def test_el_rechazo_al_editar_se_muestra(pagina, api, metodo, ruta):
-    error = _falla(api, metodo, ruta, "No se puede", 409)
+def test_si_falla_el_nombre_no_se_toca_la_secuencia(pagina, api):
+    error = _falla(api, "PATCH", f"/preprocessing/pipelines/{ID_PP}", "Nombre repetido", 409)
     at = _guardar_pipeline(pagina())
     assert error in _errores(at)
     assert not at.success
+    assert api.de("PUT", f"/preprocessing/pipelines/{ID_PP}/sequence") == []
 
 
-def test_borrar_un_pipeline_necesita_confirmar(pagina, api):
+def test_si_falla_la_secuencia_avisa_que_el_nombre_ya_se_guardo(pagina, api):
+    error = _falla(api, "PUT", f"/preprocessing/pipelines/{ID_PP}/sequence", "No se puede", 409)
+    at = _guardar_pipeline(pagina())
+    assert f"Se guardaron el nombre y la descripción, pero no la secuencia: {error}" in _errores(at)
+    assert not at.success
+
+
+def test_borrar_un_pipeline_necesita_confirmar(pagina, api, orden_de_dibujo):
     at = pagina()
     assert at.button(key=f"btn_del_{ID_PP}").disabled
     at.checkbox(key=f"conf_del_{ID_PP}").check().run()
     at.button(key=f"btn_del_{ID_PP}").click().run()
     assert ("DELETE", f"/preprocessing/pipelines/{ID_PP}", None) in api.escrituras
+    # Después del rerun: antes, no se llegaría a ver.
+    assert orden_de_dibujo[-2:] == ["rerun", "success: Pipeline «limpieza» eliminado."]
 
 
 def test_el_rechazo_al_borrar_un_pipeline_se_muestra(pagina, api):
@@ -393,12 +399,13 @@ def test_si_el_detalle_para_editar_falla_se_muestra_el_error(pagina, api):
     assert error in _errores(pagina())
 
 
-def test_borrar_un_modulo_necesita_confirmar(pagina, api):
+def test_borrar_un_modulo_necesita_confirmar(pagina, api, orden_de_dibujo):
     at = pagina()
     assert at.button(key="btn_del_mod_1").disabled
     at.checkbox(key="conf_del_mod_1").check().run()
     at.button(key="btn_del_mod_1").click().run()
     assert ("DELETE", "/preprocessing/modules/1", None) in api.escrituras
+    assert orden_de_dibujo[-2:] == ["rerun", "success: Módulo «uno (v1.0) · id 1» eliminado."]
 
 
 def test_el_rechazo_al_borrar_un_modulo_se_muestra(pagina, api):

@@ -23,6 +23,8 @@ from components.ui import (
     ESTADOS_REACTIVABLES,
     badge_estado,
     formatear_corrida,
+    guardar_toast,
+    mostrar_toast_guardado,
     render_log,
 )
 
@@ -84,6 +86,7 @@ st.markdown(
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 render_sidebar()
+mostrar_toast_guardado()
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
@@ -289,8 +292,8 @@ if hay_error and salud:
         if react_err:
             st.error(react_err)
         else:
-            st.toast(f"{resultado['reactivados']} schedule(s) en READY. El orquestador "
-                     "retoma en menos de un minuto.", icon="✅")
+            guardar_toast(f"{resultado['reactivados']} schedule(s) en READY. El orquestador "
+                          "retoma en menos de un minuto.", icon="✅")
             st.rerun()
 
     st.divider()
@@ -420,7 +423,7 @@ with tab_jobs:
                         if toggle_err:
                             st.error(toggle_err)
                         else:
-                            st.toast(
+                            guardar_toast(
                                 f"Job {'activado' if nuevo_estado else 'pausado'} correctamente.",
                                 icon="✅",
                             )
@@ -443,7 +446,7 @@ with tab_jobs:
                             if react_err:
                                 st.error(react_err)
                             else:
-                                st.toast("Job reactivado: vuelve a estar en READY.", icon="✅")
+                                guardar_toast("Job reactivado: vuelve a estar en READY.", icon="✅")
                                 st.rerun()
 
                     # Deshabilitado y no escondido cuando no se puede: que se vea
@@ -497,7 +500,7 @@ with tab_jobs:
                             if edit_err:
                                 st.error(edit_err)
                             else:
-                                st.toast("Job actualizado correctamente.", icon="✅")
+                                guardar_toast("Job actualizado correctamente.", icon="✅")
                                 st.rerun()
 
                 # Desde que `last_error_s` salió del esquema, el motivo de un
@@ -800,6 +803,10 @@ with tab_corpus:
         "por su nombre, porque el nombre lo cambia quien publica."
     )
 
+    aviso_foro = st.session_state.pop("foro_aviso", None)
+    if aviso_foro:
+        st.success(aviso_foro, icon="📡")
+
     if redes:
         with st.expander("➕  Agregar un foro", expanded=False):
             with st.form("form_foro"):
@@ -824,7 +831,9 @@ with tab_corpus:
                         if err:
                             st.error(err)
                         else:
-                            st.success(r["mensaje"])
+                            # Se guarda para después del rerun: lo que se dibuja
+                            # antes de `st.rerun` no se llega a ver.
+                            st.session_state["foro_aviso"] = r["mensaje"]
                             st.rerun()
 
     foros, cont_err = fetch("/scraping/foros")
