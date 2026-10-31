@@ -19,11 +19,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
 from components.sidebar import render_sidebar
 from components.ui import (
-    CSS_COMUN,
     ESTADOS_REACTIVABLES,
     badge_md,
     formatear_corrida,
-    metric_card,
+    metric_row,
+    numero,
     render_log,
 )
 
@@ -43,9 +43,6 @@ st.set_page_config(
 
 # Sin auto-refresco, a diferencia de Tareas: la lista tiene formularios de edición
 # adentro y un fragment los pisaría. El botón de arriba refresca a mano.
-
-# Las clases del log de las corridas (components/ui.py).
-st.markdown(CSS_COMUN, unsafe_allow_html=True)
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 render_sidebar()
@@ -250,7 +247,7 @@ if hay_error and salud:
         conteos = salud.get("conteos", {})
         cols = st.columns(len(conteos) or 1)
         for col, (nombre, valor) in zip(cols, conteos.items()):
-            col.metric(nombre.replace("_", " ").capitalize(), f"{valor:,}")
+            col.metric(nombre.replace("_", " ").capitalize(), f"{numero(valor)}")
 
         for nombre, res in salud.get("chequeos", {}).items():
             etiqueta = nombre.replace("_", " ")
@@ -652,9 +649,7 @@ with tab_corpus:
             ("green", "check_circle", "Foros cubiertos", f"{cob['cubiertos']} / {cob['total']}"),
             ("orange", "hourglass_empty", "Pendientes", cob["pendientes"]),
         ]
-        for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(3), cards)):
-            with col:
-                metric_card(f"tarjeta_{i}", color, icon, label, value)
+        metric_row(cards)
         # Cuánto falta para poder congelar el año, de un vistazo.
         if cob["total"]:
             st.progress(cob["cubiertos"] / cob["total"],
@@ -871,7 +866,7 @@ with tab_corpus:
                                 else:
                                     st.rerun()
 
-                    col_c.caption(f"{f['hilos']:,} publicaciones".replace(",", "."))
+                    col_c.caption(f"{numero(f['hilos'])} publicaciones")
 
                     with col_d:
                         if f["hilos"] == 0:

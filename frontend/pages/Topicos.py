@@ -50,7 +50,7 @@ from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, badge_md, param_chips, value_text
+from components.ui import ESTADOS_REACTIVABLES, badge_md, numero, param_chips, value_text
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -146,7 +146,7 @@ def _summary(name_em: str, results: dict | None) -> str:
         hint = METHOD_HINTS.get(name_em)
         return f"**{summary['value']}**" + (f"  \n<small>{hint}</small>" if hint else "")
     if "messages" in summary:
-        return f"{summary['messages']:,} mensajes"
+        return f"{numero(summary['messages'])} mensajes"
     return str(summary)[:80]
 
 
@@ -530,7 +530,7 @@ def _finished_toast(name_em: str, ev: dict | None) -> tuple[str, str]:
     if "value" in summary:
         detail = f" · {summary['value']}"
     elif "messages" in summary:
-        detail = f" · {summary['messages']:,} mensajes"
+        detail = f" · {numero(summary['messages'])} mensajes"
     else:
         detail = ""
     return f"**{name_em}** terminó{detail}", ":material/check_circle:"
@@ -779,18 +779,23 @@ def flow_section(evaluations: list[dict], rows: list[dict], run_key: str):
             customdata=sankey["link_hover"],
             hovertemplate="%{customdata}<extra></extra>",
         ),
+        # Sin el halo que Plotly les pone a las etiquetas: sobre el tema claro
+        # las desenfoca.
+        textfont=dict(shadow="none"),
     ))
     # Alto según la cantidad de nodos: con 20 tópicos a 600px las etiquetas se pisan.
     fig.update_layout(
         height=max(600, 28 * len(sankey["labels"])),
         font_size=12,
+        # Punto de miles en el tooltip, como numero() (components/ui.py).
+        separators=",.",
         margin=dict(l=10, r=10, t=10, b=10),
         paper_bgcolor="rgba(0,0,0,0)",
     )
     st.plotly_chart(fig, width="stretch")
 
     total = results["global"]["messages"]
-    notes = [f"{total:,} mensajes del run, cada uno contado una vez en su tópico dominante."]
+    notes = [f"{numero(total)} mensajes del run, cada uno contado una vez en su tópico dominante."]
     if topics is not None or filtered_networks:
         notes.append("Con filtros, el % del hover de cada flujo sigue siendo sobre todo lo que "
                      "sale de su origen, no sólo sobre lo visible.")
@@ -990,7 +995,7 @@ def _recipe(ficha: dict, n_topics: int | None, n_messages: int | None):
           "entrenamiento" if run.get("is_training_r") else "inferencia"]),
         ("green", "hub", "Resultado",
          f"{n_topics} tópicos" if n_topics else "—",
-         [f"{n_messages:,} mensajes" if n_messages else "sin source_flow",
+         [f"{numero(n_messages)} mensajes" if n_messages else "sin source_flow",
           _moment(run.get("date_r"))]),
     ]
     for i, (col, (color, icon, step, title, notes)) in enumerate(zip(st.columns(len(cards)), cards)):
@@ -1008,7 +1013,7 @@ def _run_setup(block: dict):
     st.markdown(":blue-badge[:material/database: Datos]")
     if snapshot:
         messages = snapshot.get("msg_qtty_ss")
-        size = f" · {messages:,} mensajes" if messages is not None else ""
+        size = f" · {numero(messages)} mensajes" if messages is not None else ""
         st.caption(f"Snapshot «{snapshot['name_ss']}»{size} · cortado el "
                    f"{_moment(snapshot.get('date_ss'))}. {snapshot.get('desc_ss') or ''}")
     else:
@@ -1048,7 +1053,7 @@ def _left_out(results: dict) -> str:
     for key, label in (("messages_without_text", "mensaje(s) sin texto"),
                        ("messages_without_topic", "mensaje(s) sin tópico conocido")):
         if detail.get(key):
-            notes.append(f"{detail[key]:,} {label}")
+            notes.append(f"{numero(detail[key])} {label}")
     empty = (results.get("global") or {}).get("topics_without_messages") or []
     if empty:
         notes.append(f"{len(empty)} tópico(s) sin mensajes")
@@ -1148,12 +1153,12 @@ def guide_section():
         for name in names:
             entry = GUIDE[name]
             with st.expander(f":{color}[**{entry['title']}**] · `{name}`"):
+                # Los títulos de cada campo, de FIELDS (components/metric_guide.py).
                 st.markdown(entry["measures"])
-                st.markdown(f":{color}-badge[Escala] {entry['scale']}")
-                st.markdown(f":{color}[**Cómo leerla.**] {entry['read']}")
-                st.markdown(f":{color}[**Cómo se calcula.**] {entry['how']}")
-                st.markdown(f":{color}[**Límites.**] {entry['limits']}")
-                st.caption(f"Referencia: {entry['reference']}")
+                st.markdown(f":{color}-badge[{FIELDS['scale']}] {entry['scale']}")
+                for field in ("read", "how", "limits"):
+                    st.markdown(f":{color}[**{FIELDS[field]}.**] {entry[field]}")
+                st.caption(f"{FIELDS['reference']}: {entry['reference']}")
 
     # Un método dado de alta en el catálogo después de escribir la guía.
     methods, _ = fetch("/evaluation-methods")

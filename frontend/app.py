@@ -24,6 +24,7 @@ from components.api import fetch
 from components.colores import TOPIC_COLOR, color_red, tema
 from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
 from components.topic_quality import finished_results, topic_rows
+from components.ui import numero
 
 st.set_page_config(
     page_title="ReTópico",
@@ -121,7 +122,7 @@ def constellation_svg(data: dict) -> str:
             color = TOPIC_COLOR
         share = round(100 * per_source[main] / count) if main and count else 0
         words = row.get("words") or []
-        messages = f"{count:,}".replace(",", ".")
+        messages = numero(count)
         tooltip = (f"T{row['number']} · {', '.join(words[:8])}\n{messages} mensajes"
                    + (f" · {share} % en {name}" if name else ""))
         label = ""
@@ -261,7 +262,7 @@ else:
     millions = round((summary.get("messages") or 0) / 100_000)
     cards = [
         ("blue", "mensajes", "rt-numero rt-millones", millions,
-         f"{summary.get('messages') or 0:,} mensajes".replace(",", ".")),
+         f"{numero(summary.get('messages') or 0)} mensajes"),
         ("orange", "redes sociales", "rt-numero", n_networks, f"{n_networks} redes"),
         ("green", "foros, subreddits y canales", "rt-numero", summary.get("forum") or 0,
          f"{summary.get('forum') or 0} foros"),

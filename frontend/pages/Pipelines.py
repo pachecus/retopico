@@ -35,7 +35,7 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
-from components.ui import flujo, metric_card, param_chips
+from components.ui import flujo, metric_row, numero, param_chips
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -189,18 +189,12 @@ def _render_params(params: dict | list | None):
     st.json(params, expanded=True)
 
 
-# Compatibilidad: st.dialog es relativamente nuevo (Streamlit >= 1.31). Si no
-# existe en la versión instalada, caemos a un expander en la misma página.
-_tiene_dialog = hasattr(st, "dialog")
-
-if _tiene_dialog:
-
-    @st.dialog("Parámetros del módulo", width="large")
-    def _mostrar_dialogo_params(modulo: dict):
-        st.markdown(f"### {modulo['name_p']} :orange-badge[v{modulo['version_p']}]")
-        if modulo.get("desc_p"):
-            st.caption(modulo["desc_p"])
-        _render_params(modulo.get("params_p"))
+@st.dialog("Parámetros del módulo", width="large")
+def _mostrar_dialogo_params(modulo: dict):
+    st.markdown(f"### {modulo['name_p']} :orange-badge[v{modulo['version_p']}]")
+    if modulo.get("desc_p"):
+        st.caption(modulo["desc_p"])
+    _render_params(modulo.get("params_p"))
 
 
 # ── Contenido ─────────────────────────────────────────────────────────────────
@@ -347,8 +341,8 @@ with tab_pipelines:
                                 icon=":material/search_off:",
                             )
                         else:
-                            st.markdown(f":orange-badge[:material/forum: {cantidad_disponible:,} mensajes procesados] "
-                                        ":gray[disponibles con ese filtro]".replace(",", "."))
+                            st.markdown(f":orange-badge[:material/forum: {numero(cantidad_disponible)} mensajes procesados] "
+                                        ":gray[disponibles con ese filtro]")
 
                     with st.form("form_sandbox"):
                         tope = min(30, cantidad_disponible) if cantidad_disponible else 30
@@ -560,9 +554,7 @@ with tab_modulos:
                 ("orange", "extension", "Módulos registrados", len(df_mod)),
                 ("blue", "route", "Usados en al menos un pipeline", int((df_mod["pipelines_count"] > 0).sum())),
             ]
-            for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(2), cards)):
-                with col:
-                    metric_card(f"tarjeta_{i}", color, icon, label, value)
+            metric_row(cards)
             st.space("small")
         else:
             df_mod = pd.DataFrame()
@@ -587,17 +579,8 @@ with tab_modulos:
                             detalle, err_det = fetch(f"/preprocessing/modules/{m['id_p']}")
                         if err_det:
                             st.error(err_det)
-                        elif _tiene_dialog:
-                            _mostrar_dialogo_params(detalle)
                         else:
-                            st.session_state["modulo_expandido"] = detalle
-
-            if not _tiene_dialog and st.session_state.get("modulo_expandido"):
-                detalle = st.session_state["modulo_expandido"]
-                with st.expander(f"Parámetros de {detalle['name_p']} v{detalle['version_p']}", expanded=True):
-                    if detalle.get("desc_p"):
-                        st.caption(detalle["desc_p"])
-                    _render_params(detalle.get("params_p"))
+                            _mostrar_dialogo_params(detalle)
 
     # ── Sub-tab: Ver Tabla ───────────────────────────────────────────────
     with sub_ver_tabla:
@@ -628,13 +611,8 @@ with tab_modulos:
                     detalle, err_det = fetch(f"/preprocessing/modules/{id_p}")
                 if err_det:
                     st.error(err_det)
-                elif _tiene_dialog:
-                    _mostrar_dialogo_params(detalle)
                 else:
-                    with st.expander(f"Parámetros de {detalle['name_p']} v{detalle['version_p']}", expanded=True):
-                        if detalle.get("desc_p"):
-                            st.caption(detalle["desc_p"])
-                        _render_params(detalle.get("params_p"))
+                    _mostrar_dialogo_params(detalle)
 
     # ── Sub-tab: Crear ───────────────────────────────────────────────────
     with sub_crear:

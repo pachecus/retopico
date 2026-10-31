@@ -1,5 +1,6 @@
-"""Componente compartido: badges de estado, tarjetas con número, render de
-logs y las animaciones de toda la app.
+"""Componente compartido: badges de estado, tarjetas con número, fichas de
+parámetros, el diagrama de flujo, el render de logs, y los colores y las
+animaciones de toda la app (`MOVIMIENTO_CSS`, que emite el sidebar).
 
 Se usan igual en varias páginas, así que se definen una sola vez.
 """
@@ -15,15 +16,16 @@ ESTADOS = ["READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR"]
 # ERROR es terminal; INTERRUPTED se rearma solo, pero poder adelantarlo sirve.
 ESTADOS_REACTIVABLES = {"ERROR", "INTERRUPTED"}
 
-# Los niveles del log, en las variables del tema (ver TEMA_CSS).
+# Los niveles del log, en las variables del tema (ver MOVIMIENTO_CSS).
 _COLOR_NIVEL = {
     "INFO":    "var(--rt-gris)",
     "WARNING": "var(--rt-ambar)",
     "ERROR":   "var(--rt-rojo)",
 }
 
-CSS_COMUN = """
-<style>
+# El estilo del log: lo trae render_log en el mismo bloque, así ninguna página
+# tiene que acordarse de inyectarlo.
+_LOG_CSS = """<style>
 /* El log, un poco más hundido que el fondo. */
 .log {
     background:var(--rt-hundido);
@@ -41,8 +43,7 @@ CSS_COMUN = """
 .log-ts    { color:var(--rt-tenue); }
 .log-event { color:var(--rt-texto); font-weight:600; }
 .log-campo { color:var(--rt-gris); }
-</style>
-"""
+</style>"""
 
 
 # Movimiento, sólo donde dice algo:
@@ -262,6 +263,13 @@ def badge_md(estado: str | None) -> str:
     return f":{color}-badge[{texto}]"
 
 
+def numero(n: int | float) -> str:
+    """Una cantidad con punto de miles, como se escribe en castellano:
+    `14832748` → `14.832.748`. Para cantidades; las métricas (0.563) siguen
+    con su punto decimal."""
+    return f"{n:,}".replace(",", ".")
+
+
 def metric_card(key: str, color: str, icon: str, label: str, value, help: str | None = None) -> None:
     """Un número en su tarjeta, con el ícono de color de lo que cuenta. La `key`
     tiene que empezar con `tarjeta_`: así entra y se levanta como todas (ver
@@ -269,6 +277,20 @@ def metric_card(key: str, color: str, icon: str, label: str, value, help: str | 
     with st.container(border=True, height="stretch", key=key):
         st.markdown(f":{color}[:material/{icon}:] {label}", help=help)
         st.metric(label, value, label_visibility="collapsed")
+
+
+def metric_row(cards: list[tuple], prefix: str = "tarjeta_", with_value: bool = False,
+               start: int = 0) -> None:
+    """Una fila de `metric_card`, una columna por tarjeta. Cada tarjeta es
+    `(color, ícono, título, valor)` y, opcional, la ayuda como quinto elemento.
+    La key de cada una es `prefix` + su posición (desde `start`); con
+    `with_value` lleva además el valor, y la tarjeta cuyo número cambia vuelve
+    a entrar con su animación (ver MOVIMIENTO_CSS)."""
+    for i, (col, card) in enumerate(zip(st.columns(len(cards)), cards), start=start):
+        color, icon, label, value = card[:4]
+        key = f"{prefix}{i}" + (f"_v{value}" if with_value else "")
+        with col:
+            metric_card(key, color, icon, label, value, help=card[4] if len(card) > 4 else None)
 
 
 def value_text(value) -> str:
@@ -345,4 +367,4 @@ def render_log(lineas: list[dict], vacio: str = "Todavía no hay líneas.") -> N
             f"</div>"
         )
 
-    st.markdown(f"<div class='log'>{''.join(filas)}</div>", unsafe_allow_html=True)
+    st.markdown(f"{_LOG_CSS}<div class='log'>{''.join(filas)}</div>", unsafe_allow_html=True)

@@ -42,7 +42,7 @@ from components.sources import (
     texto_fuentes,
 )
 from components.tasks import prefill_task, render_progress
-from components.ui import CSS_COMUN, badge_md, metric_card, render_log
+from components.ui import badge_md, metric_row, numero, render_log
 
 st.set_page_config(
     page_title="Tareas · ReTópico",
@@ -258,8 +258,6 @@ def apply_prefill(options: dict) -> None:
     state["nueva_tarea_cluster"] = bool(values.get("cluster"))
 
 
-# Las clases del log (components/ui.py).
-st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
 
 st.title("Tareas")
@@ -309,9 +307,7 @@ with tab_cola:
              sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS)),
         ]
         # El valor en la key: la tarjeta cuyo número cambia vuelve a entrar.
-        for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(5), cards)):
-            with col:
-                metric_card(f"tarjeta_cola_{i}_v{value}", color, icon, label, value)
+        metric_row(cards, "tarjeta_cola_", with_value=True)
 
         ocultar_terminadas = st.toggle(
             "Ocultar tareas terminadas",
@@ -429,7 +425,7 @@ with tab_nueva:
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_mi = {i["id_mi"]: f"{i['name_mi']} ({i['name_mdl']})" for i in instancias}
     etiquetas_snap = {
-        s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
+        s["id_ss"]: f"{s['name_ss']} ({numero(s['msg_qtty_ss'])} mensajes)" for s in snapshots
     }
 
     # Precarga (Duplicar, o "Crear tarea" desde Mensajes) antes de dibujar.
@@ -561,7 +557,7 @@ with tab_nueva:
                 # El número en la key: cuando un filtro lo cambia, la badge es
                 # nueva y entra con un salto (ver MOVIMIENTO_CSS).
                 with st.container(key=f"conteo_v{conteo['cantidad']}"):
-                    st.markdown(f":blue-badge[:material/forum: {conteo['cantidad']:,} mensajes] "
+                    st.markdown(f":blue-badge[:material/forum: {numero(conteo['cantidad'])} mensajes] "
                                 f":gray[{alcance} {detalle}]")
 
     # ── 2 · Preprocesamiento ──

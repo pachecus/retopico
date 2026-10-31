@@ -33,7 +33,7 @@ from components.language import (
 from components.colores import chart_colors, color_red
 from components.sidebar import render_sidebar
 from components.tasks import prefill_task
-from components.ui import metric_card
+from components.ui import metric_row, numero
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -46,8 +46,10 @@ st.set_page_config(
 
 # Los gráficos toman la paleta del tema (.streamlit/config.toml); las redes
 # sociales, su color fijo (components/colores.py), el mismo del Sankey de Tópicos.
+# `separators`: punto de miles en ejes y tooltips, como numero() (components/ui.py).
+# Todos los gráficos de esta página son cantidades de mensajes.
 CHART_LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                    margin=dict(t=10, b=10, l=10, r=10))
+                    margin=dict(t=10, b=10, l=10, r=10), separators=",.")
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 render_sidebar()
@@ -231,22 +233,19 @@ elif resumen:
     ultimos = resumen.get("last_7_days")
     # Celeste lo que es el corpus; ámbar lo nuevo; verde lo que ya está procesado.
     cards = [
-        ("blue", "forum", "Mensajes", f"{total_mensajes:,}", None),
-        ("blue", "topic", "Threads", f"{resumen.get('thread', 0):,}", None),
-        ("blue", "folder", "Foros", f"{resumen.get('forum', 0):,}", None),
+        ("blue", "forum", "Mensajes", f"{numero(total_mensajes)}", None),
+        ("blue", "topic", "Threads", f"{numero(resumen.get('thread', 0))}", None),
+        ("blue", "folder", "Foros", f"{numero(resumen.get('forum', 0))}", None),
         ("blue", "lan", "Redes activas", f"{activas} / {len(redes_sociales)}",
          "Redes sociales habilitadas para scrapear, sobre las registradas."),
-        ("orange", "new_releases", "Últimos 7 días", f"{ultimos:,}" if ultimos is not None else "—",
+        ("orange", "new_releases", "Últimos 7 días", f"{numero(ultimos)}" if ultimos is not None else "—",
          "Mensajes con fecha dentro de la última semana, hoy incluido."),
         ("green", "translate", "Con idioma detectado", texto_porcentaje,
-         f"{sin_idioma:,} mensajes todavía sin detectar."),
+         f"{numero(sin_idioma)} mensajes todavía sin detectar."),
     ]
     # Dos filas de tres: en seis columnas, "14,832,748" no entra.
-    for row in (cards[:3], cards[3:]):
-        for col, (color, icon, label, value, help_text) in zip(st.columns(3), row):
-            with col:
-                metric_card(f"tarjeta_{cards.index((color, icon, label, value, help_text))}",
-                            color, icon, label, value, help=help_text)
+    metric_row(cards[:3])
+    metric_row(cards[3:], start=3)
 st.space("small")
 
 # Streamlit corre el contenido de todas las pestañas en cada corrida: sin esto,
@@ -406,7 +405,7 @@ with tab_muestreo:
             # El número en la key: al cambiar un filtro, la badge entra con un
             # salto (ver MOVIMIENTO_CSS), como el conteo de "Encolar" en Tareas.
             with st.container(key=f"conteo_v{cantidad_disponible}"):
-                st.markdown(f":blue-badge[:material/forum: {cantidad_disponible:,} mensajes] "
+                st.markdown(f":blue-badge[:material/forum: {numero(cantidad_disponible)} mensajes] "
                             ":gray[disponibles con este filtro]")
 
     # Un run no filtra por red social: crear la tarea sin ese filtro daría un
@@ -516,9 +515,7 @@ with tab_muestreo:
             ("blue", "topic", "Threads representados", df["thread"].nunique() if not df.empty else 0),
             ("green", "translate", "Idiomas en la muestra", df["idioma"].dropna().nunique() if not df.empty else 0),
         ]
-        for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(4), cards)):
-            with col:
-                metric_card(f"tarjeta_muestra_{i}", color, icon, label, value)
+        metric_row(cards, "tarjeta_muestra_")
 
         # Una muestra que no se puede leer por confianza no sirve para lo que
         # se usa: ver con los propios ojos qué clasificó el detector en la zona
@@ -687,7 +684,7 @@ with tab_stats:
                 fig_anio.update_traces(textinfo="percent+label")
                 fig_anio.update_layout(**CHART_LAYOUT, legend_title_text="Año")
                 st.plotly_chart(fig_anio, width="stretch")
-                st.caption(f"Total: {int(df_anio['cantidad'].sum()):,} mensajes".replace(",", "."))
+                st.caption(f"Total: {numero(int(df_anio['cantidad'].sum()))} mensajes")
 
         # ── Mensajes por red social, o por foro si hay una red elegida ─────────
         with col_red:
@@ -727,7 +724,7 @@ with tab_stats:
                 fig_red.update_traces(textinfo="percent+label")
                 fig_red.update_layout(**CHART_LAYOUT, legend_title_text=etiqueta_legenda)
                 st.plotly_chart(fig_red, width="stretch")
-                st.caption(f"Total: {int(df_red['cantidad'].sum()):,} mensajes".replace(",", "."))
+                st.caption(f"Total: {numero(int(df_red['cantidad'].sum()))} mensajes")
 
         st.space("small")
 
@@ -834,13 +831,11 @@ with tab_idioma:
             total_idioma = int(df_idioma["cantidad"].sum())
 
             cards = [
-                ("green", "forum", "Mensajes con idioma", f"{total_idioma:,}"),
+                ("green", "forum", "Mensajes con idioma", f"{numero(total_idioma)}"),
                 ("green", "translate", "Idiomas distintos", df_idioma["idioma"].nunique()),
                 ("green", "emoji_events", "Más frecuente", str(df_idioma.iloc[0]["idioma"])),
             ]
-            for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(3), cards)):
-                with col:
-                    metric_card(f"tarjeta_idioma_{i}", color, icon, label, value)
+            metric_row(cards, "tarjeta_idioma_")
 
             fig_idioma = px.bar(
                 df_idioma.sort_values("cantidad", ascending=False),
@@ -922,7 +917,7 @@ with tab_idioma:
                     },
                 )
                 st.caption(
-                    f"Total con idioma detectado: {total_dist:,}".replace(",", ".")
+                    f"Total con idioma detectado: {numero(total_dist)}"
                     + ". El último tramo incluye el 1,00; «sin confianza guardada» "
                     "son filas con idioma pero sin probabilidad (detección vieja) y "
                     "por eso no entran en el acumulado."

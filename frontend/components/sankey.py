@@ -8,6 +8,7 @@ mano. La página sólo le pasa `results_ev` y dibuja lo que devuelve.
 from collections import Counter
 
 from .colores import TOPIC_COLOR, color_red
+from .ui import numero
 
 # Niveles del gráfico: qué columnas se muestran a la izquierda del tópico.
 LEVEL_SOURCE = "source"                # Red → Tópico
@@ -174,7 +175,7 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None,
         origin = labels[node_index[src]]
         link_hover.append(
             f"{origin} → {labels[node_index[dst]]}<br>"
-            f"{n:,} mensajes ({share:.1f}% de {origin})"
+            f"{numero(n)} mensajes ({share:.1f}% de {origin})"
         )
 
     return {

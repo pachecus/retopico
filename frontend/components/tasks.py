@@ -11,6 +11,7 @@
 import streamlit as st
 
 from components.api import fetch_silencioso
+from components.ui import numero
 
 
 def prefill_task(**values) -> None:
@@ -55,8 +56,8 @@ def render_progress(id_r: int) -> None:
 
     text = f"**{progress['phase']}**"
     if progress.get("done") is not None:
-        of_total = f" de {progress['total']:,}" if progress.get("total") else ""
-        text += f" · {progress['done']:,}{of_total} {progress.get('unit') or ''}"
+        of_total = f" de {numero(progress['total'])}" if progress.get("total") else ""
+        text += f" · {numero(progress['done'])}{of_total} {progress.get('unit') or ''}"
     if progress.get("eta_secs") is not None:
         text += f" · ~{_duration(progress['eta_secs'])} restantes de esta fase"
     elif progress.get("phase_elapsed_secs") is not None:

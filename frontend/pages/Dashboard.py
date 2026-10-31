@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch
 from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress
-from components.ui import metric_card
+from components.ui import metric_card, metric_row, numero
 
 st.set_page_config(
     page_title="Dashboard · ReTópico",
@@ -124,9 +124,7 @@ def panel_now():
     helps = {"Por evaluar": "Evaluaciones en cola o corriendo, de todos los runs."}
     # El valor va en la key: si el número cambia, la tarjeta es nueva y vuelve a
     # entrar con su animación; si no, el refresco no la toca.
-    for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(5), cards)):
-        with col:
-            metric_card(f"tarjeta_ahora_{i}_v{value}", color, icon, label, value, help=helps.get(label))
+    metric_row([(*card, helps.get(card[2])) for card in cards], "tarjeta_ahora_", with_value=True)
 
     scraping_now = [j for j in jobs if j["status_s"] == "RUNNING"]
     if scraping_now:
@@ -183,7 +181,7 @@ if forums_no_id:
 
 without_language = summary.get("messages_without_language") or 0
 if without_language:
-    notices.append((f"{without_language:,} mensaje(s) sin idioma detectado: no entran en "
+    notices.append((f"{numero(without_language)} mensaje(s) sin idioma detectado: no entran en "
                     "las tareas que filtran por idioma.",
                     "pages/Mensajes.py", "Ir a Mensajes"))
 
@@ -192,7 +190,7 @@ if snapshots and summary.get("messages"):
     latest = max(snapshots, key=lambda s: s["id_ss"])
     new_messages = summary["messages"] - (latest.get("msg_qtty_ss") or 0)
     if new_messages > 0:
-        notices.append((f"{new_messages:,} mensaje(s) nuevos desde el snapshot "
+        notices.append((f"{numero(new_messages)} mensaje(s) nuevos desde el snapshot "
                         f"«{latest['name_ss']}»: si vas a comparar corridas, conviene cortar uno nuevo.",
                         "pages/Snapshots.py", "Ir a Snapshots"))
 elif not snapshots:
@@ -260,7 +258,7 @@ else:
          "—" if pd.isna(latest["diversidad"]) else f"{latest['diversidad']:.3f}",
          "topic_diversity: palabras únicas sobre el total de las top-N de cada tópico."),
         ("green", "insights", "Mensajes asignados",
-         "—" if pd.isna(latest["mensajes"]) else f"{int(latest['mensajes']):,}", None),
+         "—" if pd.isna(latest["mensajes"]) else f"{numero(int(latest['mensajes']))}", None),
     ]
     cols = st.columns([1, 1, 1, 1], vertical_alignment="center")
     for i, (col, (color, icon, label, value, help_text)) in enumerate(zip(cols, cards)):

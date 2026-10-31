@@ -39,7 +39,7 @@ from components.language import (
 )
 from components.sidebar import render_sidebar
 from components.sources import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
-from components.ui import ESTADO_LEGIBLE, metric_card
+from components.ui import ESTADO_LEGIBLE, metric_row, numero
 
 st.set_page_config(
     page_title="Grid search · ReTópico",
@@ -241,7 +241,7 @@ def render_nueva() -> None:
     etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
     etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
     etiquetas_snap = {
-        s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
+        s["id_ss"]: f"{s['name_ss']} ({numero(s['msg_qtty_ss'])} mensajes)" for s in snapshots
     }
 
     # Bloques numerados con los colores de "Encolar tarea" (Tareas): modelo
@@ -378,7 +378,7 @@ def render_nueva() -> None:
             # El número en la key: cuando un filtro lo cambia, la badge es nueva y
             # entra con un salto (ver MOVIMIENTO_CSS).
             datos.container(key=f"conteo_v{cantidad}").markdown(
-                f":blue-badge[:material/forum: {cantidad:,} mensajes] :gray[en ese corpus]")
+                f":blue-badge[:material/forum: {numero(cantidad)} mensajes] :gray[en ese corpus]")
 
     # ── 4 · Preprocesamiento ──
     bloque = st.container(border=True)
@@ -403,7 +403,7 @@ def render_nueva() -> None:
     combinaciones, nombres = [], []
     if total > grilla.MAX_COMBINACIONES:
         problemas.append(
-            f"Son {total:,} combinaciones y el máximo es {grilla.MAX_COMBINACIONES}: cada una "
+            f"Son {numero(total)} combinaciones y el máximo es {grilla.MAX_COMBINACIONES}: cada una "
             "es un job en el cluster. Sacá valores."
         )
     elif total > 0:
@@ -415,7 +415,7 @@ def render_nueva() -> None:
     bloque = st.container(border=True)
     # Cuántas salen, como en el conteo de mensajes: entra con un salto al cambiar.
     bloque.container(key=f"conteo_v_comb{total}").markdown(
-        f":green-badge[:material/grid_view: 5 · Combinaciones] **{total:,}** "
+        f":green-badge[:material/grid_view: 5 · Combinaciones] **{numero(total)}** "
         f":gray[instancia(s) y tarea(s)]")
     if nombres:
         bloque.dataframe(
@@ -530,10 +530,8 @@ def render_grillas() -> None:
         ("violet", "dns", "Esperando el resultado", len(pendientes)),
         ("green", "check_circle", "Terminadas", terminadas),
     ]
-    for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(3), cards)):
-        with col:
-            # El valor en la key: al cambiar de grilla, la tarjeta vuelve a entrar.
-            metric_card(f"tarjeta_grilla_{i}_{elegida}_{value}", color, icon, label, value)
+    # La grilla y el valor en la key: al cambiar de grilla, las tarjetas vuelven a entrar.
+    metric_row(cards, f"tarjeta_grilla_{elegida}_", with_value=True)
     # Cuánto le falta a la grilla, de un vistazo.
     st.progress(terminadas / len(tareas), text=f"{terminadas} de {len(tareas)} terminadas")
     # Todas comparten el scope: alcanza con el de la primera.
@@ -662,7 +660,7 @@ def render_grillas() -> None:
         st.error(lote["detalle"])
     elif lote and lote["estado"] == "incompleto":
         st.warning(
-            f"Faltan preprocesar {lote['faltan']:,} de {lote['total']:,} mensajes del corpus de "
+            f"Faltan preprocesar {numero(lote['faltan'])} de {numero(lote['total'])} mensajes del corpus de "
             "la grilla, y así cada tarea preprocesaría por su cuenta en el cluster. Corré "
             "primero una tarea de solo preprocesamiento con el mismo corpus y pipeline, y "
             "volvé a preparar los archivos.",
@@ -684,7 +682,7 @@ def render_grillas() -> None:
             width="stretch", key="gr_bajar_tar",
         )
         st.caption(
-            f"El CSV tiene los {lote['total']:,} textos ya preprocesados y sirve para toda la "
+            f"El CSV tiene los {numero(lote['total'])} textos ya preprocesados y sirve para toda la "
             "grilla. Van a tu carpeta de descargas: si ya tenías alguno con el mismo nombre, "
             "borralo antes. No hace falta descomprimir el TAR: se sube directo al cluster."
         )
@@ -701,8 +699,8 @@ def render_grillas() -> None:
         elegida, pendientes, usuario or "<tu_usuario>", carpeta_local(),
         comparten=grilla.grupos_por_embeddings(pendientes, embeddings),
     )
-    for numero, paso in enumerate(pasos, 2):
-        _render_paso(numero, paso, pendientes[0])
+    for n_paso, paso in enumerate(pasos, 2):
+        _render_paso(n_paso, paso, pendientes[0])
 
     st.markdown(f"**{len(pasos) + 2}. Importalos**")
     modo = st.radio(

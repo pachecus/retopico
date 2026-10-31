@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import TIMEOUT_LARGO, fetch
 from components.colores import chart_colors
 from components.sidebar import render_sidebar
+from components.ui import numero
 
 st.set_page_config(
     page_title="Snapshots · ReTópico",
@@ -39,8 +40,8 @@ def crecimiento(snaps: list[dict]) -> go.Figure:
     names = [s["name_ss"] for s in ordered]
     totals = [s["msg_qtty_ss"] for s in ordered]
     hover = [
-        f"<b>{s['name_ss']}</b><br>{s['msg_qtty_ss']:,} mensajes<br>"
-        + (f"+{s['msg_qtty_ss'] - ordered[i - 1]['msg_qtty_ss']:,} desde {ordered[i - 1]['name_ss']}"
+        f"<b>{s['name_ss']}</b><br>{numero(s['msg_qtty_ss'])} mensajes<br>"
+        + (f"+{numero(s['msg_qtty_ss'] - ordered[i - 1]['msg_qtty_ss'])} desde {ordered[i - 1]['name_ss']}"
            if i else "el primer corte")
         for i, s in enumerate(ordered)
     ]
@@ -116,7 +117,7 @@ with st.expander("Fijar un snapshot nuevo", expanded=False, icon=":material/add_
                 else:
                     st.success(
                         f"**{name_ss}** quedó fijado con "
-                        f"**{resultado['msg_qtty_ss']:,}** mensajes.",
+                        f"**{numero(resultado['msg_qtty_ss'])}** mensajes.",
                         icon=":material/check_circle:",
                     )
 
@@ -154,7 +155,7 @@ else:
             previo = anterior[snap["id_ss"]]
             sumo = (f":orange-badge[:material/trending_up: +{_millones(snap['msg_qtty_ss'] - previo['msg_qtty_ss'])} "
                     f"desde {previo['name_ss']}]" if previo else ":gray-badge[primer corte]")
-            st.markdown(f":blue-badge[:material/forum: {snap['msg_qtty_ss']:,} mensajes] {sumo}")
+            st.markdown(f":blue-badge[:material/forum: {numero(snap['msg_qtty_ss'])} mensajes] {sumo}")
             # Caption y no :gray[]: el ":" de la hora corta la directiva de color.
             st.caption(f"fijado el {fijado}")
             if snap.get("desc_ss"):
