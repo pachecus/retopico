@@ -68,7 +68,7 @@ def run_actions(run: dict, params: dict) -> None:
 
     if state == "READY":
         if next(cols).button(
-            "⏸️ Interrumpir", key=f"interrupt_{id_r}", use_container_width=True,
+            "⏸️ Interrumpir", key=f"interrupt_{id_r}", width="stretch",
             help="La saca de la cola (pasa a INTERRUPTED). Vuelve con 'Reintentar'.",
         ):
             _, err = fetch(f"/runs/{id_r}/interrupt", method="POST", payload={})
@@ -81,7 +81,7 @@ def run_actions(run: dict, params: dict) -> None:
     # mandaría a correr en local.
     if state in ("ERROR", "INTERRUPTED") and not params.get("cluster"):
         if next(cols).button(
-            "🔁 Reintentar", key=f"retry_{id_r}", use_container_width=True,
+            "🔁 Reintentar", key=f"retry_{id_r}", width="stretch",
             help="Vuelve a poner la tarea en la cola para que el orquestador la retome.",
         ):
             _, err = fetch(f"/runs/{id_r}/reintentar", method="POST", payload={})
@@ -92,13 +92,13 @@ def run_actions(run: dict, params: dict) -> None:
 
     if state in ("ERROR", "INTERRUPTED"):
         if next(cols).button(
-            "🗑️ Borrar", key=f"delete_{id_r}", use_container_width=True,
+            "🗑️ Borrar", key=f"delete_{id_r}", width="stretch",
             help="Sólo si no tiene tópicos ni evaluaciones. Los mensajes ya preprocesados quedan.",
         ):
             st.session_state[f"confirm_delete_{id_r}"] = True
 
     if next(cols).button(
-        "📋 Duplicar", key=f"duplicate_{id_r}", use_container_width=True,
+        "📋 Duplicar", key=f"duplicate_{id_r}", width="stretch",
         help="Abre 'Encolar tarea' con las mismas condiciones.",
     ):
         prefill_task(
@@ -561,7 +561,7 @@ with tab_nueva:
         ),
     )
 
-    encolar = st.button("▶️ Encolar", use_container_width=True)
+    encolar = st.button("▶️ Encolar", width="stretch")
 
     if encolar:
         if not desc_r.strip():

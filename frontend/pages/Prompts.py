@@ -33,16 +33,7 @@ st.markdown(
         background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:8px;
         padding:.75rem 1rem; font-size:.85rem; margin:0 0 .6rem 0;
     }
-    /* Los pasos de una estrategia: el tema oscuro colorea párrafos, no ítems de listas. */
-    div[data-testid="stMarkdownContainer"] li { color:#cbd5e1; }
-    /* "Bajar .yaml" y "Borrar" con el mismo contraste que el resto de los botones. */
-    div[data-testid="stLinkButton"] > a, div[data-testid="stPopover"] button {
-        background:#334155; color:#f1f5f9 !important; border:1px solid #475569;
-        border-radius:8px; font-weight:600;
-    }
-    div[data-testid="stLinkButton"] > a:hover, div[data-testid="stPopover"] button:hover {
-        background:#475569; border-color:#64748b;
-    }
+
     </style>
     """,
     unsafe_allow_html=True,
@@ -230,14 +221,14 @@ for p in prompts:
 
         col_ver, col_base, col_bajar, col_borrar = st.columns(4)
         ver = col_ver.toggle("👁️ Ver las fases", key=f"pr_ver_{p['id']}")
-        if col_base.button("📄 Usar como base", key=f"pr_base_{p['id']}", use_container_width=True):
+        if col_base.button("📄 Usar como base", key=f"pr_base_{p['id']}", width="stretch"):
             st.session_state["_pr_base_pendiente"] = p["id"]
             st.rerun()
         col_bajar.link_button(
-            "⬇️ Bajar .yaml", f"{API_PUBLICA}/prompts/{p['id']}/yaml", use_container_width=True,
+            "⬇️ Bajar .yaml", f"{API_PUBLICA}/prompts/{p['id']}/yaml", width="stretch",
         )
         with col_borrar.popover(
-            "🗑️ Borrar", use_container_width=True, disabled=bool(p["instancias"]),
+            "🗑️ Borrar", width="stretch", disabled=bool(p["instancias"]),
             help=(
                 "No se puede: lo usan las instancias " + ", ".join(p["instancias"])
                 if p["instancias"] else "Borra el archivo del catálogo."
@@ -356,7 +347,7 @@ for numero, (fase, variables_fase) in enumerate(ESTRATEGIAS[estrategia].items(),
             on_click=_agregar_ejemplo, args=(fase,),
         )
 
-if st.button("💾 Guardar prompt", type="primary", use_container_width=True):
+if st.button("💾 Guardar prompt", type="primary", width="stretch"):
     fases = {}
     for fase in ESTRATEGIAS[estrategia]:
         ejemplos = []
@@ -394,7 +385,7 @@ st.caption(
 # El uploader no se puede vaciar a mano: después de importar se le cambia la key.
 n_import = st.session_state.get("pr_importados", 0)
 archivo = st.file_uploader("Archivo del prompt", type=["yaml", "yml"], key=f"pr_importar_{n_import}")
-if st.button("📥 Importar", disabled=archivo is None, use_container_width=True):
+if st.button("📥 Importar", disabled=archivo is None, width="stretch"):
     with st.spinner("Importando..."):
         resultado, err = subir_archivo("/prompts/importar", "archivo", archivo.name, archivo.getvalue())
     if err:

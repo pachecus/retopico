@@ -52,20 +52,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
 
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
 
     /* ── Tarjetas de pipeline ── */
     .pipeline-card {
@@ -331,7 +318,7 @@ def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_pre
             "módulo": st.column_config.TextColumn("Módulo", disabled=True),
         },
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         key=f"{key_prefix}_orden_editor",
     )
 
@@ -572,7 +559,7 @@ with tab_pipelines:
                         cantidad = st.slider("Cantidad a comparar", min_value=1, max_value=tope, value=valor_default)
                         submitted = st.form_submit_button(
                             "🎲 Muestrear y comparar",
-                            use_container_width=True,
+                            width="stretch",
                             disabled=bool(cantidad_disponible == 0 or cantidad_disponible is None),
                         )
 
@@ -786,7 +773,7 @@ with tab_modulos:
                         """,
                         unsafe_allow_html=True,
                     )
-                    if st.button("Ver parámetros", key=f"btn_card_{m['id_p']}", use_container_width=True):
+                    if st.button("Ver parámetros", key=f"btn_card_{m['id_p']}", width="stretch"):
                         with st.spinner("Cargando detalle..."):
                             detalle, err_det = fetch(f"/preprocessing/modules/{m['id_p']}")
                         if err_det:
@@ -819,7 +806,7 @@ with tab_modulos:
                         "pipelines_count": "Pipelines",
                     }
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 

@@ -60,20 +60,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
 
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
     
     /* ── Tarjetas Genéricas ── */
     .generic-card {
@@ -632,10 +619,10 @@ with tab_instancias:
                 col_gen, col_del = st.columns([1, 1])
                 
                 with col_gen:
-                    gen_clicked_ie = st.button("🔨 Generar nuevo JSON", key="ie_btn_gen", use_container_width=True)
+                    gen_clicked_ie = st.button("🔨 Generar nuevo JSON", key="ie_btn_gen", width="stretch")
                     
                 with col_del:
-                    with st.popover("🗑️ Eliminar Instancia", help="Haz clic para confirmar", use_container_width=True):
+                    with st.popover("🗑️ Eliminar Instancia", help="Haz clic para confirmar", width="stretch"):
                         st.error("¿Estás seguro de que deseas eliminar esta instancia? Si está siendo usada por un Run, la base de datos rechazará la operación.", icon="⚠️")
                         if st.button("Sí, Eliminar Definitivamente", type="primary", key="ie_btn_del_confirm"):
                             with st.spinner("Borrando..."):
@@ -678,7 +665,7 @@ with tab_instancias:
                         else:
                             st.code("\n".join(diff), language="diff")
                 if st.session_state.get("ie_json_ready", False):
-                    if st.button("💾 Guardar Cambios", use_container_width=True, key="ie_btn_save"):
+                    if st.button("💾 Guardar Cambios", width="stretch", key="ie_btn_save"):
                         payload = st.session_state.get("ie_payload", {})
                         with st.spinner("Actualizando instancia..."):
                             datos, error = fetch(f"/model-instances/{inst_loaded['id_mi']}", method="PATCH", payload=payload)
@@ -1247,10 +1234,10 @@ with tab_modelos:
                 col_gen, col_del = st.columns([1, 1])
                 
                 with col_gen:
-                    gen_clicked = st.button("🔨 Generar nuevo JSON", key="btn_me_gen_json", use_container_width=True)
+                    gen_clicked = st.button("🔨 Generar nuevo JSON", key="btn_me_gen_json", width="stretch")
                     
                 with col_del:
-                    with st.popover("🗑️ Eliminar Modelo", help="Haz clic para confirmar", use_container_width=True):
+                    with st.popover("🗑️ Eliminar Modelo", help="Haz clic para confirmar", width="stretch"):
                         st.error("¿Estás seguro de que deseas eliminar este modelo? Si está siendo usado por alguna instancia, la base de datos rechazará la operación.", icon="⚠️")
                         if st.button("Sí, Eliminar Definitivamente", type="primary"):
                             mdl_id = st.session_state.get("me_loaded_id")
@@ -1350,7 +1337,7 @@ with tab_modelos:
                             st.info("No hay modificaciones en el modelo.")
                         else:
                             st.code("\n".join(diff), language="diff")
-                    if st.button("💾 Guardar Cambios", use_container_width=True):
+                    if st.button("💾 Guardar Cambios", width="stretch"):
                         payload = st.session_state.get("me_payload", {})
                         mdl_id = st.session_state.get("me_loaded_id")
                         with st.spinner("Actualizando modelo..."):

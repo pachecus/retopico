@@ -53,7 +53,7 @@ with st.expander("➕ Fijar un snapshot nuevo", expanded=False):
             "Tarda cerca de **15 segundos**: se cuenta el corpus una única vez para "
             "no tener que barrerlo en cada consulta posterior."
         )
-        crear = st.form_submit_button("📸 Fijar snapshot", use_container_width=True)
+        crear = st.form_submit_button("📸 Fijar snapshot", width="stretch")
 
         if crear:
             if not name_ss:

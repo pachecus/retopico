@@ -52,20 +52,7 @@ COLOR_SEQUENCE = px.colors.qualitative.Set2
 st.markdown(
     """
     <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
 
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
 
     .mensaje-card {
         background:#1e293b;
@@ -446,7 +433,7 @@ with tab_muestreo:
 
         submitted = st.form_submit_button(
             "🎲 Muestrear",
-            use_container_width=True,
+            width="stretch",
             disabled=bool(cantidad_disponible == 0),
         )
 
@@ -508,7 +495,7 @@ with tab_muestreo:
         st.dataframe(
             df[["id_m", "red_social", "foro", "thread", "fecha",
                 "idioma", "probabilidad", "mensaje"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             column_config={
                 "idioma": st.column_config.TextColumn("Idioma", width="small"),
@@ -552,7 +539,7 @@ with tab_muestreo:
                 data=csv_muestra,
                 file_name="muestreo_mensajes.csv",
                 mime="text/csv",
-                use_container_width=True,
+                width="stretch",
                 help="Solo los mensajes que se ven arriba (la muestra al azar de la última corrida).",
             )
 
@@ -566,7 +553,7 @@ with tab_muestreo:
             # momento de renderizarse).
             if st.button(
                 "📦 Preparar descarga completa (CSV)",
-                use_container_width=True,
+                width="stretch",
                 help="Trae TODOS los mensajes que cumplen el filtro actual, no solo la muestra.",
             ):
                 # Mismo criterio que `filtros_extra` más arriba: la descarga
@@ -600,7 +587,7 @@ with tab_muestreo:
                     data=csv_completo,
                     file_name="mensajes_exportados.csv",
                     mime="text/csv",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -683,7 +670,7 @@ with tab_stats:
                 margin=dict(t=10, b=10, l=10, r=10),
                 legend_title_text="Año",
             )
-            st.plotly_chart(fig_anio, use_container_width=True)
+            st.plotly_chart(fig_anio, width="stretch")
             st.caption(f"Total: {int(df_anio['cantidad'].sum()):,} mensajes".replace(",", "."))
 
     # ── Mensajes por red social, o por foro si hay una red elegida ─────────
@@ -733,7 +720,7 @@ with tab_stats:
                 margin=dict(t=10, b=10, l=10, r=10),
                 legend_title_text=etiqueta_legenda,
             )
-            st.plotly_chart(fig_red, use_container_width=True)
+            st.plotly_chart(fig_red, width="stretch")
             st.caption(f"Total: {int(df_red['cantidad'].sum()):,} mensajes".replace(",", "."))
 
     st.divider()
@@ -756,7 +743,7 @@ with tab_stats:
                 xaxis_title="Año",
                 yaxis_title="Mensajes",
             )
-            st.plotly_chart(fig_bar, use_container_width=True)
+            st.plotly_chart(fig_bar, width="stretch")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -862,7 +849,7 @@ with tab_idioma:
             xaxis_title="Idioma",
             yaxis_title="Mensajes",
         )
-        st.plotly_chart(fig_idioma, use_container_width=True)
+        st.plotly_chart(fig_idioma, width="stretch")
 
         # `probabilidad_promedio` puede venir en None si esas filas todavía no
         # tienen probabilidad guardada (detección vieja): se muestra vacío en
@@ -871,7 +858,7 @@ with tab_idioma:
         df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
         st.dataframe(
             df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             column_config={
                 "idioma": st.column_config.TextColumn("Idioma"),
@@ -919,7 +906,7 @@ with tab_idioma:
         with col_tabla:
             st.dataframe(
                 df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 column_config={
                     "etiqueta": st.column_config.TextColumn("Tramo de confianza"),
@@ -961,4 +948,4 @@ with tab_idioma:
                 xaxis_title="Confianza",
                 yaxis_title="Mensajes",
             )
-            st.plotly_chart(fig_dist, use_container_width=True)
+            st.plotly_chart(fig_dist, width="stretch")

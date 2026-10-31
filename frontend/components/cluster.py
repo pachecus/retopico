@@ -247,7 +247,7 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
     if bloqueado:
         st.caption(bloqueado)
     if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
-                 disabled=archivo is None or bloqueado is not None, use_container_width=True):
+                 disabled=archivo is None or bloqueado is not None, width="stretch"):
         with st.spinner("Importando..."):
             resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
         if err:
@@ -276,7 +276,7 @@ def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
     )
     if paso.descargas:
         for col, (nombre, endpoint) in zip(st.columns(len(paso.descargas)), paso.descargas):
-            col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)
+            col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", width="stretch")
     if paso.comando:
         st.code(paso.comando, language=paso.lenguaje)
     for explicacion, comando in paso.comandos:

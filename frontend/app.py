@@ -37,31 +37,6 @@ st.set_page_config(
 REFRESH_NOW = "10s"
 CACHE_SECS = 300
 
-# ── Estilos globales (específicos de esta página) ────────────────────────────
-st.markdown(
-    """
-    <style>
-    /* Tarjetas métricas */
-    [data-testid="stMetric"] {
-        background: #1e293b;
-        border-radius: 12px;
-        padding: 1rem 1.5rem;
-        border: 1px solid #334155;
-    }
-    [data-testid="stMetricLabel"] { color: #94a3b8 !important; font-size: 0.85rem; }
-    [data-testid="stMetricValue"] { color: #f1f5f9 !important; font-size: 2rem; font-weight: 700; }
-
-    /* Títulos */
-    h1 { color: #f1f5f9 !important; }
-    h2, h3 { color: #cbd5e1 !important; }
-
-    /* Fondo general */
-    .stApp { background-color: #0f172a; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 render_sidebar()
 
 
@@ -275,7 +250,7 @@ else:
     st.dataframe(
         df,
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         column_config={
             "id_r": st.column_config.NumberColumn("#", width="small"),
             "diversidad": st.column_config.NumberColumn(format="%.3f"),
@@ -304,7 +279,7 @@ else:
     st.dataframe(
         df_cov[["name_pp", "processed", "porcentaje"]],
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         column_config={
             "name_pp": st.column_config.TextColumn("Pipeline"),
             "processed": st.column_config.NumberColumn("Mensajes procesados", format="%d"),

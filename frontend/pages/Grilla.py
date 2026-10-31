@@ -400,7 +400,7 @@ def render_nueva() -> None:
                 {"Instancia y tarea": n, **{c: grilla.formatear(combo[c]) for c in claves}}
                 for n, combo in zip(nombres, combinaciones)
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         if not claves:
@@ -429,7 +429,7 @@ def render_nueva() -> None:
 
     if st.button(
         texto_boton,
-        type="primary", disabled=bool(problemas) or not nombre, use_container_width=True,
+        type="primary", disabled=bool(problemas) or not nombre, width="stretch",
         key="gr_crear",
     ):
         tareas, fallo = [], None
@@ -495,7 +495,7 @@ def render_grillas() -> None:
         key="gr_sel",
     )
     # Solo el ícono: con texto, en una ventana angosta se parte en varias líneas.
-    col_recargar.button("🔄", key="gr_recargar", help="Recargar", use_container_width=True)
+    col_recargar.button("🔄", key="gr_recargar", help="Recargar", width="stretch")
 
     tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
     pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
@@ -529,7 +529,7 @@ def render_grillas() -> None:
             }
             for r in tareas
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -623,12 +623,12 @@ def render_grillas() -> None:
         col_csv, col_tar = st.columns(2)
         col_csv.link_button(
             f"⬇️ {csv}", f"{API_PUBLICA}/runs/{pendientes[0]}/exportar/textos",
-            use_container_width=True,
+            width="stretch",
         )
         col_tar.download_button(
             f"⬇️ {grilla.tar_de_configs(elegida)}", data=lote["tar"],
             file_name=grilla.tar_de_configs(elegida), mime="application/x-tar",
-            use_container_width=True, key="gr_bajar_tar",
+            width="stretch", key="gr_bajar_tar",
         )
         st.caption(
             f"El CSV tiene los {lote['total']:,} textos ya preprocesados y sirve para toda la "
@@ -677,7 +677,7 @@ def render_grillas() -> None:
         )
         hay_algo = bool(zips)
 
-    if st.button("📥 Importar", key="gr_importar", disabled=not hay_algo, use_container_width=True):
+    if st.button("📥 Importar", key="gr_importar", disabled=not hay_algo, width="stretch"):
         if modo == IMPORTAR_TAR:
             with st.spinner(f"Leyendo {tar.name}..."):
                 archivos, avisos = grilla.zips_de_tar(tar.getvalue())

@@ -47,9 +47,6 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
 
     /* Badge de estado */
     .badge-activo  { background:#065f46;color:#6ee7b7;padding:2px 10px;border-radius:20px;font-size:.8rem;font-weight:600; }
@@ -66,17 +63,6 @@ st.markdown(
     .job-card h4 { color:#60a5fa; margin:0 0 .4rem; }
     .job-card p  { color:#94a3b8; font-size:.85rem; margin:0; }
 
-    /* Botón primario override */
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -152,7 +138,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
 
     entendido = st.checkbox("Entiendo lo que implica", key="anio_entendido")
     col_si, col_no = st.columns(2)
-    if col_si.button("Mover la ventana", type="primary", use_container_width=True,
+    if col_si.button("Mover la ventana", type="primary", width="stretch",
                      disabled=not entendido):
         r, err = fetch("/scraping/config/anio", method="PUT",
                        payload={"anio": destino, "forzar": True})
@@ -163,7 +149,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             # mensaje explica qué acaba de pasar, que es cuando hace falta.
             st.session_state["ventana_aviso"] = r["mensaje"]
             st.rerun()
-    if col_no.button("Cancelar", use_container_width=True):
+    if col_no.button("Cancelar", width="stretch"):
         st.rerun()
 
 
@@ -188,14 +174,14 @@ def confirmar_borrado(job):
         )
 
     col_si, col_no = st.columns(2)
-    if col_si.button("Eliminar", type="primary", use_container_width=True):
+    if col_si.button("Eliminar", type="primary", width="stretch"):
         _, del_err = fetch(f"/scheduler/jobs/{job['id_schedule']}", method="DELETE")
         if del_err:
             st.error(del_err)
         else:
             st.session_state["jobs_refresh"] += 1
             st.rerun()
-    if col_no.button("Cancelar", use_container_width=True):
+    if col_no.button("Cancelar", width="stretch"):
         st.rerun()
 
 
@@ -278,12 +264,12 @@ if hay_error and salud:
             st.dataframe(
                 [{"Foro": k, "Último mensaje": str(v).replace("T", " ")}
                  for k, v in sorted(por_foro.items(), key=lambda kv: str(kv[1]))],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 height=260,
             )
 
-    if st.button("🔓 Reactivar todos los schedules", use_container_width=True,
+    if st.button("🔓 Reactivar todos los schedules", width="stretch",
                  key="btn_reactivar_todos"):
         resultado, react_err = fetch("/scheduler/reactivar", method="POST")
         if react_err:
@@ -318,7 +304,7 @@ with tab_jobs:
         st.subheader("📋 Jobs programados")
     with col_refresh:
         st.markdown("<div style='margin-top:1.8rem'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Actualizar", use_container_width=True, key="btn_refresh_top"):
+        if st.button("🔄 Actualizar", width="stretch", key="btn_refresh_top"):
             st.session_state["jobs_refresh"] += 1
             st.rerun()
 
@@ -411,7 +397,7 @@ with tab_jobs:
                     accion_label = "▶️ Activar" if not es_activo else "⏸ Pausar"
                     nuevo_estado = not es_activo
 
-                    if st.button(accion_label, key=f"toggle_{job['id_schedule']}", use_container_width=True):
+                    if st.button(accion_label, key=f"toggle_{job['id_schedule']}", width="stretch"):
                         _, toggle_err = fetch(
                             f"/scheduler/jobs/{job['id_schedule']}",
                             method="PATCH",
@@ -432,7 +418,7 @@ with tab_jobs:
                         if st.button(
                             "🔄 Reactivar",
                             key=f"reactivar_{job['id_schedule']}",
-                            use_container_width=True,
+                            width="stretch",
                             help="Vuelve a poner el job en READY para que el orquestador lo levante.",
                         ):
                             _, react_err = fetch(
@@ -452,7 +438,7 @@ with tab_jobs:
                     if st.button(
                         "🗑 Eliminar",
                         key=f"borrar_{job['id_schedule']}",
-                        use_container_width=True,
+                        width="stretch",
                         disabled=motivo is not None,
                         help=motivo or "Saca el job. Sus corridas quedan guardadas.",
                     ):
@@ -482,7 +468,7 @@ with tab_jobs:
                                 help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
                             )
 
-                        guardar = st.form_submit_button("💾 Guardar cambios", use_container_width=True)
+                        guardar = st.form_submit_button("💾 Guardar cambios", width="stretch")
 
                         if guardar:
                             payload_edit = {
@@ -614,7 +600,7 @@ with tab_nuevo:
             st.markdown("<div style='margin-top:.4rem'></div>", unsafe_allow_html=True)
             st.info("El job se crea en **READY**: queda armado esperando su hora.", icon="ℹ️")
 
-        submitted = st.form_submit_button("💾 Crear job", use_container_width=True)
+        submitted = st.form_submit_button("💾 Crear job", width="stretch")
 
         if submitted:
             if not service_s:
@@ -706,7 +692,7 @@ with tab_corpus:
             st.markdown(f"### {cfg['anio']} → {siguiente}")
         with col_btn:
             st.markdown("<div style='margin-top:0.8rem'></div>", unsafe_allow_html=True)
-            aplicar = st.button(f"Avanzar a {siguiente}", use_container_width=True,
+            aplicar = st.button(f"Avanzar a {siguiente}", width="stretch",
                                 type="primary", key="corpus_btn",
                                 disabled=cob["pendientes"] > 0)
 
@@ -750,7 +736,7 @@ with tab_corpus:
             with col_ir:
                 st.markdown("<div style='margin-top:1.8rem'></div>",
                             unsafe_allow_html=True)
-                if st.button("Ver qué implica", use_container_width=True,
+                if st.button("Ver qué implica", width="stretch",
                              key="anio_manual_btn"):
                     confirmar_anio_manual(int(cfg["anio"]), int(destino),
                                           int(cfg["anio_inicio"]))
@@ -777,7 +763,7 @@ with tab_corpus:
                 else "<small style='color:#64748b'>■ retirada</small>",
                 unsafe_allow_html=True)
             if c_btn.button("Retirar" if activa else "Reactivar",
-                            key=f"red_{red['id_sm']}", use_container_width=True):
+                            key=f"red_{red['id_sm']}", width="stretch"):
                 r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
                                payload={"enabled_sm": not activa})
                 if err:
@@ -875,7 +861,7 @@ with tab_corpus:
             with col_d:
                 if f["hilos"] == 0:
                     if st.button("Eliminar", key=f"del_{f['id_f']}",
-                                 use_container_width=True):
+                                 width="stretch"):
                         _, err = fetch(f"/scraping/foros/{f['id_f']}", method="DELETE")
                         if err:
                             st.error(err)

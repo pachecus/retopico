@@ -157,7 +157,7 @@ def selector_fuentes(redes: list[dict], prefix: str) -> list[int] | None:
     )
     if excluidos:
         restablecer.button(
-            "Incluir todas", key=f"{prefix}_fuentes_todas", use_container_width=True,
+            "Incluir todas", key=f"{prefix}_fuentes_todas", width="stretch",
             on_click=excluidos.clear,
         )
 
