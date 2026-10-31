@@ -22,8 +22,8 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
 | `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings, los dos ejecutores del cluster (sus módulos y el script entero, con sus códigos de salida y la reanudación) y los adaptadores de scrapers: paginación, ventana, marcas y cortes de cada red. | No |
-| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera por cada red con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. | Sí |
-| `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). | Sí |
+| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera por cada red con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. `test_crud_casos_borde.py` cubre las estadísticas con filtros, la ventana del corpus y las fichas. | Sí |
+| `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). `test_importaciones.py` cubre lo que vuelve del cluster, y `test_casos_borde.py`, los rechazos y los 404. | Sí |
 | `migraciones/` | Que las migraciones de Alembic suban desde cero, que cada una baje y vuelva a subir sola, que `models.py` coincida con la última (`alembic check`), y que con datos en todas las tablas se pueda bajar y volver a subir. Corre contra `db_migraciones`, nunca contra la base de prueba. | Sí (la suya) |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
 
@@ -55,7 +55,7 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 docker compose -f docker-compose.test.yml run --rm tests
 ```
 
-Todo tarda unos diez minutos. Algunas variantes:
+Todo tarda unos doce minutos. Algunas variantes:
 
 ```bash
 docker compose -f docker-compose.test.yml run --rm tests pytest tests/unit
@@ -135,6 +135,12 @@ importa. Quedan fuera del reporte las herramientas de consola de `db_manager`
   (sólo el de prueba) y volver a correr `preparar_base.sh`.
 - **`lib/preprocessing/hardware/` y `lib/prompts_llm/catalogo/` no se versionan.**
   Los tests que los necesitan se saltean si no están.
+- **Lo que sólo pasa si falla la base no se fuerza:** el `except Exception` que repiten
+  26 endpoints queda sin cubrir a propósito, igual que las funciones de `crud` que no
+  usa nadie o que sólo usan `corpus_io` y `backfill_idioma`. Son casi todo lo que falta
+  en `api/main.py` y `crud.py`.
+- **Un test no deja módulos sin `modulo`:** los de `db/test_catalogos_y_corpus.py` revisan
+  el catálogo entero, y uno así los rompe. Lo que se crea para probar eso se borra.
 - **Los prompts se prueban sobre una copia del catálogo** (fixture
   `catalogo_de_prompts`): crear o borrar un prompt desde un test no toca el real.
 - **Los modelos pesados se prueban con dobles** (`dobles.py`), sin bajar nada
