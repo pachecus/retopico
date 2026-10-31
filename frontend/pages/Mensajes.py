@@ -356,7 +356,7 @@ with tab_muestreo:
             opciones_sm = ["Todas"] + [rs["name_sm"] for rs in redes_sociales]
             red_social_sel = st.selectbox("Red social", opciones_sm)
         else:
-            st.caption("ℹ️ No se pudo cargar el catálogo de redes sociales.")
+            st.caption(":material/info: No se pudo cargar el catálogo de redes sociales.")
             red_social_sel = "Todas"
 
     # date_input puede devolver una sola fecha si el usuario todavía no
@@ -400,7 +400,7 @@ with tab_muestreo:
             )
             id_ss = etiquetas_ss.get(snapshot_sel)
         else:
-            st.caption("ℹ️ No hay snapshots registrados.")
+            st.caption(":material/info: No hay snapshots registrados.")
             id_ss = None
 
     with col_idioma:

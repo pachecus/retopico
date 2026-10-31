@@ -233,7 +233,7 @@ with tab_instancias:
         if error_inst:
             st.error(f"Error al cargar modelos: {error_inst}")
         elif not modelos_inst:
-            st.info("No hay modelos base registrados para instanciar.", icon="ℹ️")
+            st.info("No hay modelos base registrados para instanciar.", icon=":material/info:")
         else:
             modelos_inst_dict = {m["id_mdl"]: m for m in modelos_inst}
 
@@ -454,7 +454,7 @@ with tab_instancias:
         if error_edit:
             st.error(error_edit)
         elif not instancias_edit:
-            st.info("No hay instancias registradas para editar.", icon="ℹ️")
+            st.info("No hay instancias registradas para editar.", icon=":material/info:")
         else:
             instancias_dict = {i["id_mi"]: i for i in instancias_edit}
             
@@ -1012,7 +1012,7 @@ with tab_modelos:
         if error_edit:
             st.error(error_edit)
         elif not modelos_edit:
-            st.info("No hay modelos registrados para editar.", icon="ℹ️")
+            st.info("No hay modelos registrados para editar.", icon=":material/info:")
         else:
             modelos_dict = {m["id_mdl"]: m for m in modelos_edit}
             
