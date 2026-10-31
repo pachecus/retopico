@@ -165,15 +165,18 @@ mensajes a Google**, necesita al menos una key y red en cada pedido.
   proyecto de Google Cloud, no por key**: cada key tiene que ser de un proyecto
   distinto, o no suma nada. El log nombra las keys por su posición ("2/3").
   Al cargar se valida cada key con una consulta de metadatos del modelo (no gasta
-  cuota de generación): si la API rechaza una, el run corta enseguida diciendo cuál
-  ("la key 2/4 es inválida"). Un error de red o de saturación en esa consulta solo
-  avisa (`llm_gemini_validacion_omitida`).
+  cuota de generación). Las que la API rechaza (401, 403, "API key not valid") se
+  reconfirman a los 30 segundos y, si siguen igual, se avisan en el log por su
+  posición (`llm_gemini_clave_invalida`, ej. "5/11") y no se usan en ese run. El
+  `llm_gemini_listo` informa cuántas quedaron válidas, inválidas y sin validar.
+  Solo corta si ninguna es válida o si el modelo no existe. Un error de red o de
+  saturación en esa consulta solo avisa (`llm_gemini_validacion_omitida`) y la key
+  se usa igual.
 - **Key que se invalida durante el run** (401, 403 o "API key not valid", ej. un
   proyecto cancelado): se confirma con un segundo intento a los 30 segundos, por si
   fue un fallo pasajero de Google, y se la descarta (`llm_gemini_rotar_clave` con
   `motivo=invalida`): no vuelve a usarse en ese run y se sigue con las demás. Solo
-  corta si todas quedan inválidas, listando sus posiciones. Al arrancar es distinto:
-  una key inválida corta, para no creer que se cuenta con más keys de las que hay.
+  corta si todas quedan inválidas, listando sus posiciones.
 - **Cuota diaria**: si se agota en todas las keys, el run no se corta: espera y
   vuelve a probarlas cada hora, con un aviso en el log cada 15 minutos
   (`llm_gemini_cuota_latido`). Después de 48 horas así, corta.

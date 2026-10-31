@@ -15,8 +15,9 @@ Google, necesita al menos una key (`GEMINI_API_KEY` y/o `GEMINI_API_KEYS`, ver
   la respuesta, y una asignación (unos 12 tokens por mensaje) se quedaría vacía.
   Los que no razonan (ej. `gemini-flash-lite-latest`) rechazan la opción con un
   400: ahí se sigue sin ella.
-- Al cargar valida cada key con una consulta de metadatos del modelo: si la API
-  rechaza alguna, corta nombrándola por su posición (ej. "2/4"), nunca por su valor.
+- Al cargar valida cada key con una consulta de metadatos del modelo: las que la API
+  rechaza se avisan en el log por su posición (ej. "2/4"), nunca por su valor, y no se
+  usan en el run; el log informa cuántas quedaron válidas. Solo corta si ninguna lo es.
 - Reintenta con backoff exponencial los errores transitorios (saturación 5xx,
   cuota por minuto 429, red) y las respuestas vacías. Los demás errores 4xx (modelo
   inexistente, pedido mal formado) cortan enseguida: reintentarlos no los arregla.
@@ -29,8 +30,7 @@ Google, necesita al menos una key (`GEMINI_API_KEY` y/o `GEMINI_API_KEYS`, ver
 - Si durante el run la API rechaza una key (401, 403, "API key not valid", ej. un
   proyecto cancelado), se confirma con un segundo intento (`ESPERA_CONFIRMAR_CLAVE`)
   y se la descarta: no vuelve a usarse en el run y se sigue con las demás. Solo corta
-  si todas quedan inválidas. Al arrancar, en cambio, una key inválida corta (ver
-  `_validar_claves`): así se sabe con cuántas keys sanas se cuenta.
+  si todas quedan inválidas, igual que al arrancar (ver `_validar_claves`).
 - Deja una pausa entre pedidos (`pausa_segundos`) para no pasar la cuota por minuto.
 
 Una respuesta bloqueada por contenido (no cambia al repetirla) o vacía después de
@@ -190,7 +190,7 @@ class GeminiGenerator:
         Raises:
             ImportError: Falta `google-genai`.
             RuntimeError: No hay ninguna key (`GEMINI_API_KEY` ni `GEMINI_API_KEYS`),
-                o la API rechaza alguna.
+                o la API las rechaza a todas.
         """
         if self._types is not None:
             return
@@ -211,45 +211,87 @@ class GeminiGenerator:
             )
         self._genai = genai
         self._claves = claves
-        self._validar_claves()
+        validas, invalidas, sin_validar = self._validar_claves()
         self._types = types
         self._log.info(
-            "llm_gemini_listo", model=self.model_id, claves=len(claves), pausa_segundos=self.pausa_segundos,
+            "llm_gemini_listo", model=self.model_id, claves_validas=validas,
+            claves_invalidas=invalidas, sin_validar=sin_validar, pausa_segundos=self.pausa_segundos,
         )
 
-    def _validar_claves(self) -> None:
-        """Prueba cada key con una consulta de metadatos del modelo (no es un pedido
-        de generación). Una key rechazada corta enseguida, nombrada por su posición:
-        mejor ahora que a mitad de un run largo, cuando la rotación llegue a ella.
-        Un error de red, 5xx o 429 no prueba que la key esté mal: se avisa y sigue.
+    def _validar_claves(self) -> tuple[int, int, int]:
+        """Prueba cada key con una consulta de metadatos del modelo (no es un pedido de
+        generación) y avisa al arrancar de las que la API rechaza, nombradas por su
+        posición: mejor saberlo ahora que a mitad de un run largo. Las rechazadas se
+        reconfirman una vez tras `ESPERA_CONFIRMAR_CLAVE` y, si siguen igual, quedan
+        descartadas (`_invalidas`) para todo el run. No corta mientras quede una sin
+        rechazar. Un error de red, 5xx o 429 no prueba que la key esté mal: se avisa y
+        la key se usa igual ("sin validar").
+
+        Returns:
+            Cantidad de keys válidas, inválidas y sin validar.
 
         Raises:
-            RuntimeError: Una key que la API rechaza (inválida, sin acceso al modelo).
+            RuntimeError: Todas las keys inválidas, o un error que no es de la key (el
+                modelo no existe, consulta mal formada): fallaría igual con cualquiera.
         """
-        for indice, clave in enumerate(self._claves):
+        rechazadas, omitidas = self._probar(range(len(self._claves)))
+        if rechazadas:
+            self._log.warning(
+                "llm_gemini_clave_dudosa", detail="La API rechazó keys al validar: se confirma antes "
+                "de descartarlas.", claves=", ".join(self._posicion(i) for i in rechazadas),
+                espera_segundos=ESPERA_CONFIRMAR_CLAVE,
+            )
+            time.sleep(ESPERA_CONFIRMAR_CLAVE)
+            rechazadas, omitidas_2 = self._probar(list(rechazadas))
+            omitidas += omitidas_2
+        self._invalidas = set(rechazadas)
+        for indice, detalle in sorted(rechazadas.items()):
+            self._log.warning(
+                "llm_gemini_clave_invalida", detail="La API rechazó una key: no se va a usar en este "
+                "run. Corregirla o sacarla del .env (GEMINI_API_KEY / GEMINI_API_KEYS).",
+                clave=self._posicion(indice), error=detalle,
+            )
+        if len(self._invalidas) == len(self._claves):
+            raise RuntimeError(
+                f"Ninguna key de Gemini es válida para '{self.model_id}' "
+                f"({', '.join(self._posicion(i) for i in sorted(self._invalidas))}): corregirlas o "
+                "sacarlas del .env (GEMINI_API_KEY / GEMINI_API_KEYS)."
+            )
+        self._actual = next(i for i in range(len(self._claves)) if i not in self._invalidas)
+        invalidas, sin_validar = len(self._invalidas), len(omitidas)
+        return len(self._claves) - invalidas - sin_validar, invalidas, sin_validar
+
+    def _probar(self, indices) -> tuple[dict[int, str], list[int]]:
+        """Consulta el modelo con cada key de `indices`. Devuelve las rechazadas por la
+        API por la key (posición -> detalle) y las que no se pudieron probar."""
+        rechazadas: dict[int, str] = {}
+        omitidas: list[int] = []
+        for indice in indices:
             self._actual = indice
             try:
                 self._cliente().models.get(model=self.model_id)
             except Exception as error:
-                # El mensaje de la API no debería traer la key, pero por las dudas no se la deja pasar.
-                detalle = str(error).replace(clave, "<key>")[:300]
+                detalle = self._sin_claves(error)[:300]
                 if _codigo(error) == 404:
                     raise RuntimeError(
                         f"El modelo '{self.model_id}' no existe para Gemini (404), probado con la key "
                         f"{self._posicion(indice)}: revisar el id del modelo. Respuesta de la API: {detalle}"
                     ) from None
-                if _es_permanente(error):
+                if _es_clave_invalida(error):
+                    rechazadas[indice] = detalle
+                elif _es_permanente(error):
                     raise RuntimeError(
-                        f"La key {self._posicion(indice)} de Gemini es inválida o no tiene acceso a "
-                        f"'{self.model_id}' ({_codigo(error)}): corregirla o sacarla del .env "
-                        f"(GEMINI_API_KEY / GEMINI_API_KEYS). Respuesta de la API: {detalle}"
+                        f"Gemini rechazó la consulta de validación de '{self.model_id}' "
+                        f"({_codigo(error)}) con la key {self._posicion(indice)}: {detalle}"
                     ) from None
-                self._log.warning(
-                    "llm_gemini_validacion_omitida", detail="No se pudo validar una key (error "
-                    "transitorio): se sigue y el pedido real la reintenta.",
-                    clave=self._posicion(indice), error=detalle,
-                )
-        self._actual = 0
+                else:
+                    omitidas.append(indice)
+                    self._log.warning(
+                        "llm_gemini_validacion_omitida", detail="No se pudo validar una key (error "
+                        "transitorio): se usa igual y el pedido real la reintenta.",
+                        clave=self._posicion(indice), error=detalle,
+                    )
+        return rechazadas, omitidas
 
     def _cliente(self):
         """El cliente de la key en uso; se crea la primera vez que se la usa."""
