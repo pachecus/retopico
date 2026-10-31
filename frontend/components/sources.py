@@ -5,8 +5,6 @@ clave entran todos. El estado de una red no se guarda: sale de comparar esa
 lista con los foros que la red tiene.
 """
 
-from html import escape
-
 import streamlit as st
 
 from components.api import fetch
@@ -18,8 +16,6 @@ ALGUNOS = "algunos"
 NINGUNO = "ninguno"
 SIMBOLO = {TODOS: "＋", ALGUNOS: "−", NINGUNO: "✕"}
 COLOR = {TODOS: "green", ALGUNOS: "orange", NINGUNO: "red"}
-# Los mismos tres colores para las tarjetas que se arman con HTML.
-COLOR_HTML = {TODOS: "#4ade80", ALGUNOS: "#fb923c", NINGUNO: "#f87171"}
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -79,13 +75,12 @@ def fuentes_de_params(params: dict | None, redes: list[dict]) -> list[dict] | No
     } for red in redes]
 
 
-def texto_fuentes(fuentes: list[dict] | None, html: bool = False) -> str:
-    """El resumen de las fuentes de un run en una línea: cada red con su
-    símbolo, y cuántos foros entraron si son sólo algunos.
+def texto_fuentes(fuentes: list[dict] | None) -> str:
+    """El resumen de las fuentes de un run en una línea, en Markdown de
+    Streamlit: cada red con su símbolo, y cuántos foros entraron si son sólo
+    algunos.
 
     `fuentes` es el `sources` de la ficha o lo que arma `fuentes_de_params`.
-    Markdown de Streamlit por defecto; `html=True` para las tarjetas armadas
-    con HTML, donde ese markdown no se interpreta.
     """
     if fuentes is None:
         return "todas"
@@ -94,14 +89,7 @@ def texto_fuentes(fuentes: list[dict] | None, html: bool = False) -> str:
         incluidos, total = len(red["forums"]), red["total"]
         estado = estado_de_red(incluidos, total)
         detalle = f"{incluidos} de {total}" if estado == ALGUNOS else ""
-        if html:
-            simbolo = f"{SIMBOLO[estado]} {detalle}".strip()
-            partes.append(
-                f"{escape(str(red['name_sm']))} "
-                f"<strong style='color:{COLOR_HTML[estado]}'>{simbolo}</strong>"
-            )
-        else:
-            partes.append(f"{_literal(red['name_sm'])} {marca(estado, detalle)}")
+        partes.append(f"{_literal(red['name_sm'])} {marca(estado, detalle)}")
     return " · ".join(partes) or "ninguna"
 
 
