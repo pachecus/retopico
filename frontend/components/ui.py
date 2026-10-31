@@ -270,6 +270,19 @@ def numero(n: int | float) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+def celda_miles(valor) -> str:
+    """El formato de una celda con una cantidad; vacía si no hay dato."""
+    return "" if valor is None or valor != valor else numero(int(valor))
+
+
+def con_miles(df, columnas: list[str]):
+    """Una tabla con sus cantidades con punto de miles, como `numero()`. Con
+    `Styler`: cambia lo que se ve, pero Streamlit sigue ordenando por el
+    número (pasarlas a texto ordenaría "1.000" antes que "200"). En
+    `column_config`, esas columnas no llevan `format`: lo pisaría."""
+    return df.style.format({c: celda_miles for c in columnas if c in df.columns})
+
+
 def metric_card(key: str, color: str, icon: str, label: str, value, help: str | None = None) -> None:
     """Un número en su tarjeta, con el ícono de color de lo que cuenta. La `key`
     tiene que empezar con `tarjeta_`: así entra y se levanta como todas (ver

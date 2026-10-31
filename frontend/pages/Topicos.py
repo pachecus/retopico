@@ -50,7 +50,7 @@ from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, badge_md, numero, param_chips, value_text
+from components.ui import ESTADOS_REACTIVABLES, badge_md, celda_miles, numero, param_chips, value_text
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -835,7 +835,7 @@ def _quality_table(rows: list[dict]):
         return [ALERT_CELL_STYLE if col in flagged else "" for col in row.index]
 
     return table.style.apply(highlight, axis=1).format({
-        "Mensajes": "{:,.0f}",
+        "Mensajes": celda_miles,
         "% del run": "{:.1f}",
         "NPMI": "{:.3f}",
         "NPMI pond.": "{:.3f}",

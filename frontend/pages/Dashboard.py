@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch
 from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress
-from components.ui import metric_card, metric_row, numero
+from components.ui import con_miles, metric_card, metric_row, numero
 
 st.set_page_config(
     page_title="Dashboard · ReTópico",
@@ -268,7 +268,7 @@ else:
 
     st.markdown("**Comparación entre runs**")
     st.dataframe(
-        df,
+        con_miles(df, ["mensajes", "tópicos"]),
         hide_index=True,
         width="stretch",
         # Primero las métricas, que es lo que se compara; los nombres (largos y
@@ -289,8 +289,6 @@ else:
             "lift": st.column_config.NumberColumn(
                 "lift", format="%.2f",
                 help="assignment_coverage: cobertura de los mensajes por su tópico contra el azar (1)."),
-            "mensajes": st.column_config.NumberColumn(format="%d"),
-            "tópicos": st.column_config.NumberColumn(format="%d"),
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")
@@ -304,12 +302,12 @@ else:
     df_cov = pd.DataFrame(coverage)
     df_cov["porcentaje"] = 100 * df_cov["processed"] / total_messages if total_messages else None
     st.dataframe(
-        df_cov[["name_pp", "processed", "porcentaje"]],
+        con_miles(df_cov[["name_pp", "processed", "porcentaje"]], ["processed"]),
         hide_index=True,
         width="stretch",
         column_config={
             "name_pp": st.column_config.TextColumn("Pipeline"),
-            "processed": st.column_config.NumberColumn("Mensajes procesados", format="%d"),
+            "processed": st.column_config.NumberColumn("Mensajes procesados"),
             "porcentaje": st.column_config.ProgressColumn(
                 "Del corpus", format="%.2f %%", min_value=0.0, max_value=100.0, color="orange",
                 help="Qué parte del corpus entero ya tiene versión de este pipeline.",

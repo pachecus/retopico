@@ -35,7 +35,7 @@ from components.language import (
 from components.colores import chart_colors, chart_sequential, color_red, color_tema
 from components.sidebar import render_sidebar
 from components.tasks import prefill_task
-from components.ui import metric_row, numero
+from components.ui import con_miles, metric_row, numero
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -923,12 +923,12 @@ with tab_idioma:
             df_tabla = df_idioma.copy()
             df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
             st.dataframe(
-                df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
+                con_miles(df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]], ["cantidad"]),
                 width="stretch",
                 hide_index=True,
                 column_config={
                     "idioma": st.column_config.TextColumn("Idioma"),
-                    "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                    "cantidad": st.column_config.NumberColumn("Mensajes"),
                     "porcentaje": st.column_config.ProgressColumn(
                         "%", format="%.1f%%", min_value=0.0, max_value=100.0, color="green"),
                     "probabilidad_promedio": st.column_config.NumberColumn(
@@ -969,16 +969,16 @@ with tab_idioma:
 
             with col_tabla:
                 st.dataframe(
-                    df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
+                    con_miles(df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
+                              ["cantidad", "acumulado_desde"]),
                     width="stretch",
                     hide_index=True,
                     column_config={
                         "etiqueta": st.column_config.TextColumn("Tramo de confianza"),
-                        "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                        "cantidad": st.column_config.NumberColumn("Mensajes"),
                         "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
                         "acumulado_desde": st.column_config.NumberColumn(
                             "Acumulado ≥",
-                            format="%d",
                             help=(
                                 "Mensajes en este tramo y en todos los de más "
                                 "confianza: con cuántos te quedás si cortás acá."
