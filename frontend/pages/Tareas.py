@@ -59,6 +59,23 @@ REFRESCO_LOG = "3s"
 ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
 
 
+def _duplicate(run: dict, params: dict) -> None:
+    """"Duplicar": precarga el formulario y salta a "Encolar". Va en el callback
+    del botón: escribir la pestaña durante la corrida no la mueve si el usuario
+    la había tocado. El botón está en el fragment de la cola, que no redibuja las
+    pestañas: de ahí el rerun de la página entera."""
+    id_r = run["id_r"]
+    prefill_task(
+        **params,
+        id_ss=run.get("id_ss"),
+        id_pp=run.get("id_pp"),
+        id_mi=run.get("id_mi"),
+        desc_r=f"{run.get('desc_r') or f'Tarea {id_r}'} (copia)",
+    )
+    st.session_state["tareas_tab"] = TAB_NUEVA
+    st.rerun(scope="app")
+
+
 def run_actions(run: dict, params: dict) -> None:
     """Botones de una tarjeta de la cola, según el estado del run. Se acomodan de
     izquierda a derecha, sin huecos."""
@@ -97,18 +114,11 @@ def run_actions(run: dict, params: dict) -> None:
         ):
             st.session_state[f"confirm_delete_{id_r}"] = True
 
-    if next(cols).button(
+    next(cols).button(
         "📋 Duplicar", key=f"duplicate_{id_r}", width="stretch",
         help="Abre 'Encolar tarea' con las mismas condiciones.",
-    ):
-        prefill_task(
-            **params,
-            id_ss=run.get("id_ss"),
-            id_pp=run.get("id_pp"),
-            id_mi=run.get("id_mi"),
-            desc_r=f"{run.get('desc_r') or f'Tarea {id_r}'} (copia)",
-        )
-        st.rerun()
+        on_click=_duplicate, args=(run, params),
+    )
 
     # Confirmación en dos pasos: el borrado no se deshace.
     if st.session_state.get(f"confirm_delete_{id_r}"):
@@ -184,23 +194,15 @@ st.markdown(
 )
 st.divider()
 
-tab_cola, tab_nueva = st.tabs(["📋 Cola de tareas", "➕ Encolar tarea"])
+TAB_COLA, TAB_NUEVA = "📋 Cola de tareas", "➕ Encolar tarea"
 
+# Desde otra página (Modelos, Mensajes) se pide saltar al formulario con
+# `_jump_to_encolar` (ver `components/tasks.prefill_task`): la pestaña se elige
+# por su key antes de dibujarla. Con la key, las pestañas guardan cuál está
+# abierta y switchear reejecuta la página.
 if st.session_state.pop("_jump_to_encolar", False):
-    import streamlit.components.v1 as components
-    components.html(
-        """
-        <script>
-            setTimeout(function() {
-                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
-                if (tabs.length > 1) {
-                    tabs[1].click();
-                }
-            }, 100);
-        </script>
-        """,
-        height=0
-    )
+    st.session_state["tareas_tab"] = TAB_NUEVA
+tab_cola, tab_nueva = st.tabs([TAB_COLA, TAB_NUEVA], key="tareas_tab", on_change="rerun")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — COLA

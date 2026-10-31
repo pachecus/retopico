@@ -132,31 +132,32 @@ st.markdown(
 st.divider()
 
 # ── Pestañas Principales ──────────────────────────────────────────────────────
-tab_instancias, tab_modelos = st.tabs(["⚙️ Instancias", "🧠 Modelos"])
+TAB_INSTANCIAS, TAB_MODELOS = "⚙️ Instancias", "🧠 Modelos"
+TAB_INST_VER, TAB_INST_CREAR, TAB_INST_EDITAR = "📋 Ver", "➕ Crear", "✏️ Editar"
 
-if st.session_state.pop("_jump_to_inst_crear", False):
-    import streamlit.components.v1 as components
-    components.html(
-        """
-        <script>
-            setTimeout(function() {
-                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
-                if (tabs.length > 3) {
-                    tabs[0].click();
-                    setTimeout(() => tabs[3].click(), 50);
-                }
-            }, 100);
-        </script>
-        """,
-        height=0
-    )
+
+
+def _go_create_instance(id_mdl: int) -> None:
+    """"Crear instancia de este modelo" (pestaña Modelos) salta a Instancias →
+    Crear con el modelo elegido. Va en el callback del botón: escribir la
+    pestaña durante la corrida no la mueve si el usuario la había tocado."""
+    st.session_state["modelos_tab"] = TAB_INSTANCIAS
+    st.session_state["modelos_inst_tab"] = TAB_INST_CREAR
+    st.session_state["_default_id_mdl"] = id_mdl
+
+
+# Con la key, las pestañas guardan cuál está abierta (switchear reejecuta la
+# página) y se pueden elegir desde el código.
+tab_instancias, tab_modelos = st.tabs([TAB_INSTANCIAS, TAB_MODELOS],
+                                      key="modelos_tab", on_change="rerun")
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB PRINCIPAL: Instancias
 # ══════════════════════════════════════════════════════════════════════════
 with tab_instancias:
     sub_inst_ver, sub_inst_crear, sub_inst_editar = st.tabs(
-        ["📋 Ver", "➕ Crear", "✏️ Editar"]
+        [TAB_INST_VER, TAB_INST_CREAR, TAB_INST_EDITAR],
+        key="modelos_inst_tab", on_change="rerun",
     )
     
     with sub_inst_ver:
@@ -742,10 +743,9 @@ with tab_modelos:
                                 
                                 st.markdown(f"- **`{p_key}`{req_tag}** *({p_type})*: {p_title} - {p_desc}{extra_str}")
                                 
-                    if st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}", help="Ir a la pestaña de 'Crear Instancia'"):
-                        st.session_state["_jump_to_inst_crear"] = True
-                        st.session_state["_default_id_mdl"] = modelo['id_mdl']
-                        st.rerun()
+                    st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}",
+                              help="Ir a la pestaña de 'Crear Instancia'",
+                              on_click=_go_create_instance, args=(modelo['id_mdl'],))
         
     with sub_mod_crear:
         st.subheader("➕ Crear Modelo Base")
