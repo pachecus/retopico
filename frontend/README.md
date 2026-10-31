@@ -2,60 +2,101 @@
 
 [← Volver al índice](../README.md#mapa-de-la-documentación)
 
-Dashboard en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
+ReTópico, la interfaz en Streamlit. Solo habla con `api/` por HTTP — nunca con la base.
 
 | | |
 | --- | --- |
 | Puerto | 8808 |
+| Streamlit | 1.66 (`requirements.txt`). Al cambiar la versión, hay que reconstruir la imagen: `docker compose up -d --build frontend`. |
 | A dónde apunta | `API_BASE_URL` (por defecto `http://api:8404`, la red interna de Docker) |
 
 ## Páginas
 
-En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
+La entrada (`app.py`) es la portada; el resto está en `pages/`. El sidebar las
+agrupa en el orden del trabajo: lanzar corridas, ver qué salió, configurar con
+qué se corre, y los datos.
 
-### Dashboard
-
-| Página | Para qué |
-|---|---|
-| 📊 Dashboard | Totales del corpus y salud del sistema. |
-
-### Gestión de Modelos
-
-| Página | Para qué |
-| --- | --- |
-| ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
-| 🖧 Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
-| 🧠 Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
-| 🔢 Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
-| 📝 Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
-| 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
-
-### Gestión de Mensajes
-
-| Página | Para qué |
-| --- | --- |
-| 💬 Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
-| 🌐 Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida. |
-| 💾 Snapshots | Fijar y listar los cortes reproducibles del corpus. |
+| Grupo | Página | Para qué |
+| --- | --- | --- |
+| | Inicio | La portada: qué es ReTópico, cuatro números del corpus, los tópicos de la última corrida evaluada (con `source_flow`) como una constelación, y por dónde empezar. |
+| | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, el scraping), qué requiere atención, y cómo van los modelos. |
+| Tareas | Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
+| Tareas | Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
+| Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
+| Modelo | Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
+| Modelo | Pipelines | Crear, ver y editar pipelines y módulos de preprocesamiento, con el diagrama de cada pipeline y un sandbox para comparar un mensaje antes y después. |
+| Modelo | Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
+| Mensajes | Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
+| Mensajes | Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida; la ventana del corpus, las redes y los foros. |
+| Mensajes | Snapshots | Fijar y listar los cortes reproducibles del corpus, con la curva de cómo creció. |
 
 Dos de ellas espejan los dos orquestadores: **Scraping** ↔
 [`orchestrators/scraping`](../backend/orchestrators/scraping/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
 
-La navegación automática de Streamlit está oculta por CSS, así que el
-único orden que se ve es el del sidebar.
+La navegación automática de Streamlit está apagada en `.streamlit/config.toml`
+(`client.showSidebarNavigation`): el único orden que se ve es el del sidebar,
+que sale de la lista `NAV` de `components/sidebar.py`. Los accesos rápidos del
+Dashboard y de la portada usan la misma lista.
 
 Una aclaración de vocabulario, porque las dos páginas hablan de cosas parecidas:
 una **tarea** es una fila de `run` —se encola una vez y se ejecuta una vez—,
 mientras que una **corrida** es cada ejecución de un job de scraping, que se
 repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 
+## La visual
+
+El tema se llama **Grafito celeste**, en oscuro y en claro: grafito cálido (o
+papel, en el claro), ámbar para las acciones y celeste para los datos; títulos
+en Fraunces y el resto en IBM Plex. El logo está en `static/`, en versión
+oscura y clara.
+
+**El tema** está en `.streamlit/config.toml`: lo común en `[theme]` y los
+colores de cada uno en `[theme.dark]` y `[theme.light]`. Por defecto se usa el
+del sistema; se cambia desde el menú de arriba a la derecha (System / Light /
+Dark).
+
+**Cada color dice algo**, y en toda la app dice lo mismo:
+
+| Color | Significa |
+| --- | --- |
+| Celeste | Datos: el corpus, los mensajes, los snapshots. |
+| Ámbar | Acciones y preprocesamiento: los botones principales, los pipelines, lo que está en curso. |
+| Violeta | El modelo: instancias, hiperparámetros, prompts, lo que espera al cluster. |
+| Verde / rojo | Terminado / con error. |
+| Gris | Lo secundario: fechas, ids, lo que no domina. |
+
+Cada red social tiene además su color fijo, el mismo en el Sankey, en la
+portada y en Mensajes (`color_red` en `components/colores.py`).
+
+**Los colores no se pisan con CSS.** Lo que dibuja Streamlit los toma del tema
+(`:blue[…]`, `:orange-badge[…]`, `type="primary"`). Lo que no (Plotly, los SVG,
+las animaciones, el log) usa `components/colores.py` en Python y las variables
+`--rt-*` en CSS, definidas con `light-dark()` en `MOVIMIENTO_CSS`
+(`components/ui.py`), que cambian solas con el tema.
+
+**El movimiento** también vive en `MOVIMIENTO_CSS`, que el sidebar emite en
+todas las páginas, y cuelga de las `key=` propias de cada elemento
+(`.st-key-*`), no de clases internas de Streamlit. Para sumar una animación:
+darle al elemento una key con un prefijo (`tarjeta_…`, `estado_…`), escribir
+la regla para ese prefijo y agregarlo al bloque de "reducir movimiento", donde
+todo queda quieto. Una key que lleva un valor (`tarjeta_cola_0_v3`) hace que
+el elemento vuelva a entrar cuando el valor cambia.
+
+Dos detalles de la 1.66 que no son errores:
+
+- Al cambiar el tema desde el menú, Python se entera en la corrida siguiente:
+  la paleta de los gráficos se acomoda al primer clic. El logo cambia al
+  instante en Chrome y Edge; en otros navegadores, también al primer clic.
+- El menú de Streamlit está en inglés y no se puede traducir.
+
 ## Componentes compartidos
 
 | Archivo | Qué es |
 | --- | --- |
 | `components/api.py` | Las llamadas a la API. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. |
-| `components/ui.py` | Badges de estado, render de logs y formateo de nombres de corrida. |
-| `components/sidebar.py` | Navegación. |
+| `components/ui.py` | Lo visual compartido: badges de estado, tarjetas con número (`metric_card`, `metric_row`), fichas de parámetros (`param_chips`), el diagrama de flujo (`flujo`), las cantidades con punto de miles (`numero`), el render de logs, y los colores y las animaciones de toda la app (`MOVIMIENTO_CSS`). |
+| `components/colores.py` | Los colores con significado: el de cada red social y la paleta de los gráficos de cada tema. |
+| `components/sidebar.py` | Navegación (`NAV`), el logo según el tema y el CSS común de todas las páginas. |
 | `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
 | `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
 | `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
@@ -124,11 +165,11 @@ caracteres de `name_mi`, las claves se abrevian en todas
 (`min_cluster_size` → `mcs`); si ni así entra, la página pide acortar el nombre.
 No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
 
-"🖥️ Ejecutar en el cluster" decide dónde corren:
+El interruptor "Ejecutar en el cluster" decide dónde corren:
 
-- **Desmarcado:** las tareas quedan en READY y las toma el orquestador local
+- **Apagado:** las tareas quedan en READY y las toma el orquestador local
   una por una, como cualquier otra.
-- **Marcado:** quedan esperando el resultado del cluster, y la vista de la
+- **Prendido:** quedan esperando el resultado del cluster, y la vista de la
   grilla da los pasos para correrlas todas juntas. Ver
   [Una grilla entera](../backend/orchestrators/cluster/README.md#una-grilla-entera).
   Para armar el bloque de lanzar, la página lee la instancia de cada tarea: las
@@ -138,7 +179,7 @@ No se recorta, porque dos combinaciones podrían quedar con el mismo nombre.
 Los resultados del cluster se importan de dos formas, a elegir en el último
 paso: el `grilla_<nombre>.tar` entero, que se lee en memoria sin descomprimirlo
 (`grilla.zips_de_tar`), o los `run_<id>_modelo.zip` sueltos, para importar solo
-algunos. El TAR de una grilla grande puede pasar los 200 MB que Streamlit acepta 
+algunos. El TAR de una grilla grande puede pasar los 200 MB que Streamlit acepta
 por defecto: el `Dockerfile` sube el límite a 2 GB. En la PC, el TAR se baja a
 `<nombre>\` dentro de `CLUSTER_CARPETA_LOCAL`, una carpeta por grilla; lo
 que se baja desde el navegador (el CSV y las configuraciones) sigue yendo a la
