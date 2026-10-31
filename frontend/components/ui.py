@@ -173,12 +173,36 @@ MOVIMIENTO_CSS = """
 @media (prefers-reduced-motion: reduce) {
     [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"],
     [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo, [class*="st-key-conteo_v"],
-    .st-key-crecimiento {
+    .st-key-crecimiento, [class*="st-key-flecha"] {
         animation: none !important; transition: none !important;
     }
 }
 </style>
 """
+
+
+# El diagrama de flujo de Pipelines: los pasos entran en orden, y después una
+# luz ámbar lo recorre, encendiendo cada tarjeta un instante y empujando la
+# flecha que sigue: el texto atravesando el pipeline. Cada paso necesita su
+# retardo, así que las reglas se generan (`tarjeta_paso<i>_` y `flecha<i>_`,
+# con el índice primero para que `paso1_` no coincida con `paso11_`).
+FLUJO_PASOS_MAX = 20
+_FLUJO_CSS = """
+@keyframes encender {
+    0%, 100% { box-shadow: none; }
+    35% { border-color: #E0A458; box-shadow: 0 0 0 1px #E0A458, 0 0 18px rgba(224, 164, 88, .45); }
+}
+@keyframes asomar { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@keyframes empuje { 0%, 100% { transform: none; } 45% { transform: translateX(5px) scale(1.25); } }
+""" + "".join(
+    f'[class*="st-key-tarjeta_paso{i}_"] {{ animation: aparecer .35s ease-out {i * .12:.2f}s both, '
+    f'encender .8s ease-out {.6 + i * .22:.2f}s; }}\n'
+    f'[class*="st-key-flecha{i}_"] {{ animation: asomar .3s ease-out {i * .12 + .08:.2f}s both, '
+    f'empuje .5s ease-out {.75 + i * .22:.2f}s; }}\n'
+    for i in range(FLUJO_PASOS_MAX)
+)
+MOVIMIENTO_CSS = MOVIMIENTO_CSS.replace("@media (prefers-reduced-motion", _FLUJO_CSS + "@media (prefers-reduced-motion", 1)
+
 
 # El racimo del logo como señal de "trabajando": arriba a la derecha, aparece
 # sólo si el script lleva más de medio segundo corriendo (el refresco de las
