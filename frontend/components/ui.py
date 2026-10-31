@@ -1,6 +1,7 @@
-"""Componente compartido: badges de estado y render de logs.
+"""Componente compartido: badges de estado, tarjetas con número, render de
+logs y las animaciones de toda la app.
 
-Se usan igual en Scraping y en Tareas, así que se definen una sola vez.
+Se usan igual en varias páginas, así que se definen una sola vez.
 """
 
 from datetime import datetime
@@ -24,10 +25,11 @@ _COLOR_ESTADO = {
     "EN EL CLUSTER": ("#3b2a5e", "#c4b5fd"),
 }
 
+# Los niveles del log, en los colores del tema (.streamlit/config.toml).
 _COLOR_NIVEL = {
-    "INFO":    "#94a3b8",
-    "WARNING": "#fbbf24",
-    "ERROR":   "#fca5a5",
+    "INFO":    "#9A948A",
+    "WARNING": "#E0A458",
+    "ERROR":   "#E58B7F",
 }
 
 CSS_COMUN = """
@@ -44,10 +46,11 @@ CSS_COMUN = """
 .tarjeta h4 .id-tarea { color:#94a3b8; font-weight:500; margin-right:.4rem; }
 .tarjeta p  { color:#94a3b8; font-size:.85rem; margin:0; }
 
+/* El log, en el grafito del tema: un poco más oscuro que el fondo. */
 .log {
-    background:#0b1220;
-    border:1px solid #1e293b;
-    border-radius:8px;
+    background:#161514;
+    border:1px solid #3A3733;
+    border-radius:2px;
     padding:.9rem 1.1rem;
     font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
     font-size:.8rem;
@@ -57,9 +60,9 @@ CSS_COMUN = """
     overflow-x:auto;
 }
 .log-linea { white-space:pre; }
-.log-ts    { color:#475569; }
-.log-event { color:#e2e8f0; font-weight:600; }
-.log-campo { color:#64748b; }
+.log-ts    { color:#6E6A61; }
+.log-event { color:#E9E5DD; font-weight:600; }
+.log-campo { color:#8A8478; }
 </style>
 """
 
@@ -84,7 +87,9 @@ def badge_estado(estado: str | None) -> str:
 #   se desvanece: verde si terminó, rojo si falló. (Un destello de fondo se
 #   confundía con el fondo verde que ya tiene "terminada".)
 # - en el Dashboard: la tarjeta de "Ahora" cuyo número cambió vuelve a entrar,
-#   el punto de "en vivo" late, y los avisos entran de a uno.
+#   el punto de "en vivo" late, y los avisos entran de a uno;
+# - en Tareas: la tarea que acaba de terminar o fallar marca su badge como las
+#   evaluaciones de Tópicos, y el conteo de "Encolar" salta cuando cambia.
 # Cuelga de las `key=` propias (`.st-key-*`), no de clases internas de
 # Streamlit. Con "reducir movimiento" no se anima nada.
 MOVIMIENTO_CSS = """
@@ -150,6 +155,10 @@ MOVIMIENTO_CSS = """
 .st-key-aviso_5 { animation-delay: .40s; }
 .st-key-nada_pendiente { animation: salto .5s ease-out .2s both; }
 
+/* El conteo de mensajes de "Encolar" (Tareas) lleva el número en la key: al
+   cambiar un filtro, la badge es nueva y entra con un salto. */
+[class*="st-key-conteo_v"] { animation: salto .45s ease-out both; transform-origin: left center; }
+
 [class*="st-key-estado_"][class*="_RUNNING"] { animation: latir 1.6s ease-in-out infinite; }
 [class*="st-key-estado_"][class*="_recien"] { border-radius: 6px; }
 /* Con retardo: la badge aparece mientras la página todavía dibuja gráficos y
@@ -159,7 +168,7 @@ MOVIMIENTO_CSS = """
 
 @media (prefers-reduced-motion: reduce) {
     [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"],
-    [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo {
+    [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo, [class*="st-key-conteo_v"] {
         animation: none !important; transition: none !important;
     }
 }
@@ -202,6 +211,8 @@ _ESTADO_LEGIBLE = {
     "FINISHED":    ("terminada", "green"),
     "INTERRUPTED": ("interrumpida", "orange"),
     "ERROR":       ("error", "red"),
+    # No es un estado de la base: ver ESTADO_EN_CLUSTER en components/cluster.py.
+    "EN EL CLUSTER": ("en el cluster", "violet"),
 }
 
 
@@ -211,6 +222,15 @@ def badge_md(estado: str | None) -> str:
         return ":gray-badge[sin calcular]"
     texto, color = _ESTADO_LEGIBLE.get(estado, (estado.lower(), "gray"))
     return f":{color}-badge[{texto}]"
+
+
+def metric_card(key: str, color: str, icon: str, label: str, value, help: str | None = None) -> None:
+    """Un número en su tarjeta, con el ícono de color de lo que cuenta. La `key`
+    tiene que empezar con `tarjeta_`: así entra y se levanta como todas (ver
+    MOVIMIENTO_CSS). Si lleva el valor, la tarjeta vuelve a entrar cuando cambia."""
+    with st.container(border=True, height="stretch", key=key):
+        st.markdown(f":{color}[:material/{icon}:] {label}", help=help)
+        st.metric(label, value, label_visibility="collapsed")
 
 
 def formatear_corrida(nombre: str) -> str:

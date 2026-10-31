@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from components.api import fetch
 from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress
+from components.ui import metric_card
 
 st.set_page_config(
     page_title="Dashboard · ReTópico",
@@ -66,14 +67,6 @@ def load_coverage():
 
 def _run_title(run: dict) -> str:
     return run.get("desc_r") or f"Tarea {run['id_r']}"
-
-
-def _card(key: str, color: str, icon: str, label: str, value, help: str | None = None):
-    """Un número en su tarjeta, con el ícono de color de lo que cuenta. La `key`
-    empieza con `tarjeta_`: entra y se levanta como todas (components/ui.py)."""
-    with st.container(border=True, height="stretch", key=key):
-        st.markdown(f":{color}[:material/{icon}:] {label}", help=help)
-        st.metric(label, value, label_visibility="collapsed")
 
 
 # ── Encabezado ────────────────────────────────────────────────────────────────
@@ -134,7 +127,7 @@ def panel_now():
     # entrar con su animación; si no, el refresco no la toca.
     for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(5), cards)):
         with col:
-            _card(f"tarjeta_ahora_{i}_v{value}", color, icon, label, value, help=helps.get(label))
+            metric_card(f"tarjeta_ahora_{i}_v{value}", color, icon, label, value, help=helps.get(label))
 
     scraping_now = [j for j in jobs if j["status_s"] == "RUNNING"]
     if scraping_now:
@@ -273,7 +266,7 @@ else:
     cols = st.columns([1, 1, 1, 1], vertical_alignment="center")
     for i, (col, (color, icon, label, value, help_text)) in enumerate(zip(cols, cards)):
         with col:
-            _card(f"tarjeta_{i + 5}", color, icon, label, value, help=help_text)
+            metric_card(f"tarjeta_{i + 5}", color, icon, label, value, help=help_text)
     cols[3].page_link("pages/Topicos.py", label="Ver tópicos", icon=":material/arrow_forward:")
 
     st.markdown("**Comparación entre runs**")
