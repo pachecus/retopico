@@ -22,6 +22,11 @@ _PALETA = {
 
 TOPIC_COLOR = _PALETA["_topico"]
 
+# La paleta de categorías del tema (`chartCategoricalColors` en
+# .streamlit/config.toml). Streamlit se la pasa sola a las barras, pero no a las
+# tortas de Plotly, que si no salen con los colores por defecto de Plotly.
+CHART_COLORS = ["#7FB5E0", "#E0A458", "#8DB580", "#D9776A", "#A994C4", "#C7A76A", "#6FB59A"]
+
 
 def color_red(nombre: str, posicion: int = 0) -> str:
     """El color de una red por su nombre. Las desconocidas, por su posición."""
