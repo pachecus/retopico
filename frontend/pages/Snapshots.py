@@ -14,7 +14,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import TIMEOUT_LARGO, fetch
-from components.colores import CHART_COLORS
+from components.colores import chart_colors
 from components.sidebar import render_sidebar
 
 st.set_page_config(
@@ -44,18 +44,19 @@ def crecimiento(snaps: list[dict]) -> go.Figure:
            if i else "el primer corte")
         for i, s in enumerate(ordered)
     ]
-    celeste = CHART_COLORS[0]
+    celeste = chart_colors()[0]
+    r, g, b = (int(celeste[i:i + 2], 16) for i in (1, 3, 5))
     fig = go.Figure(go.Scatter(
         # Posiciones, no los nombres: un nombre como "2019" Plotly lo toma por número.
         x=list(range(len(names))), y=totals, mode="lines+markers+text",
         line=dict(color=celeste, width=3, shape="spline", smoothing=0.8),
         # El área se desvanece hacia abajo, del celeste al fondo.
         fill="tozeroy",
-        fillgradient=dict(type="vertical", colorscale=[[0, "rgba(127,181,224,0)"],
-                                                       [1, "rgba(127,181,224,.38)"]]),
-        marker=dict(size=12, color=celeste, line=dict(color="#1C1B1A", width=3)),
+        fillgradient=dict(type="vertical", colorscale=[[0, f"rgba({r},{g},{b},0)"],
+                                                       [1, f"rgba({r},{g},{b},.38)"]]),
+        marker=dict(size=11, color=celeste),
         text=[f"<b>{_millones(n)}</b>" for n in totals], textposition="top center",
-        textfont=dict(color="#E9E5DD", size=12),
+        textfont=dict(size=12),
         hovertext=hover, hoverinfo="text",
     ))
     fig.update_layout(
@@ -64,9 +65,8 @@ def crecimiento(snaps: list[dict]) -> go.Figure:
         # Aire a los costados: si no, el primer y el último punto quedan cortados.
         xaxis=dict(showgrid=False, zeroline=False, showline=False, ticks="",
                    range=[-0.4, len(names) - 0.6], tickvals=list(range(len(names))), ticktext=names,
-                   tickfont=dict(color="#9A948A", size=12)),
+                   tickfont=dict(size=12)),
         yaxis=dict(visible=False, range=[0, max(totals) * 1.18]),
-        hoverlabel=dict(bgcolor="#272522", font_color="#E9E5DD"),
     )
     return fig
 

@@ -21,8 +21,8 @@ import streamlit as st
 # Asegurar que components/ esté en el path
 sys.path.insert(0, os.path.dirname(__file__))
 from components.api import fetch
-from components.colores import TOPIC_COLOR, color_red
-from components.sidebar import LOGO_ANIMADO, NAV, render_sidebar
+from components.colores import TOPIC_COLOR, color_red, tema
+from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
 from components.topic_quality import finished_results, topic_rows
 
 st.set_page_config(
@@ -190,7 +190,7 @@ PORTADA_CSS = """
 .rt-cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
 @media (max-width: 760px) { .rt-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-cifra {
-    border: 1px solid #3A3733; border-radius: .6rem; padding: 1rem 1.1rem;
+    border: 1px solid var(--rt-borde); border-radius: .6rem; padding: 1rem 1.1rem;
     animation: subir .5s ease-out both;
 }
 .rt-cifra:nth-child(2) { animation-delay: .08s; }
@@ -199,7 +199,7 @@ PORTADA_CSS = """
 .rt-cifra small { font-size: .85rem; }
 .rt-numero {
     display: block; font-family: "Fraunces", serif; font-size: 2.6rem; line-height: 1.15;
-    color: #E9E5DD; margin-top: .25rem;
+    color: var(--rt-texto); margin-top: .25rem;
     animation: contar 1.8s cubic-bezier(.2, .8, .2, 1) .3s both;
     counter-reset: n var(--n);
 }
@@ -217,15 +217,15 @@ PORTADA_CSS = """
             transform-box: fill-box; transform-origin: center; }
 .rt-brota circle { fill-opacity: .2; stroke-width: 1.5; transition: fill-opacity .2s, stroke-width .2s; }
 .rt-brota:hover circle { fill-opacity: .45; stroke-width: 2.5; }
-.rt-brota text { fill: #E9E5DD; text-anchor: middle; font-family: "IBM Plex Sans", sans-serif;
+.rt-brota text { fill: var(--rt-texto); text-anchor: middle; font-family: "IBM Plex Sans", sans-serif;
                  font-weight: 600; pointer-events: none; }
-.rt-brota text.rt-segunda { fill: #9A948A; font-weight: 400; }
+.rt-brota text.rt-segunda { fill: var(--rt-gris); font-weight: 400; }
 .rt-leyenda { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; justify-content: center;
-              font-size: .8rem; color: #9A948A; margin-top: .6rem; }
+              font-size: .8rem; color: var(--rt-gris); margin-top: .6rem; }
 .rt-leyenda i { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
                 margin-right: .35rem; vertical-align: middle; }
 .rt-leyenda .rt-sin-burbuja { opacity: .6; cursor: help; }
-.rt-leyenda .rt-sin-burbuja i { border: 1px solid #9A948A; box-sizing: border-box; }
+.rt-leyenda .rt-sin-burbuja i { border: 1px solid var(--rt-gris); box-sizing: border-box; }
 
 @media (prefers-reduced-motion: reduce) {
     .rt-cifra, .rt-flota, .rt-brota { animation: none !important; }
@@ -239,7 +239,8 @@ st.markdown(PORTADA_CSS, unsafe_allow_html=True)
 # ── Arriba: el logo y la frase ────────────────────────────────────────────────
 st.space("medium")
 with st.container(horizontal_alignment="center"):
-    st.image(LOGO_ANIMADO, width=440)
+    st.container(key="rt_logo_portada", horizontal_alignment="center").image(LOGO_ANIMADO[tema()], width=440)
+    st.markdown(logo_por_tema_css(".st-key-rt_logo_portada img", LOGO_ANIMADO), unsafe_allow_html=True)
     st.markdown("### De qué se habla en las redes uruguayas", text_alignment="center")
     st.caption(
         "ReTópico junta los mensajes de foros, subreddits y canales con participación "
@@ -266,7 +267,8 @@ else:
          f"{summary.get('forum') or 0} foros"),
         ("violet", "tópicos en la última corrida", "rt-numero", n_topics, f"{n_topics} tópicos"),
     ]
-    colors = {"blue": "#86BCE8", "orange": "#E8AA62", "green": "#9DCB8C", "violet": "#B8A4E0"}
+    colors = {"blue": "var(--rt-celeste)", "orange": "var(--rt-ambar)", "green": "var(--rt-verde)",
+              "violet": "var(--rt-violeta)"}
     st.markdown('<div class="rt-cifras">' + "".join(
         f'<div class="rt-cifra"><small style="color:{colors[color]}">{escape(label)}</small>'
         f'<span class="{css}" style="--fin:{value}" role="img" aria-label="{escape(aria)}"></span></div>'

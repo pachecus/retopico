@@ -15,41 +15,19 @@ ESTADOS = ["READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR"]
 # ERROR es terminal; INTERRUPTED se rearma solo, pero poder adelantarlo sirve.
 ESTADOS_REACTIVABLES = {"ERROR", "INTERRUPTED"}
 
-_COLOR_ESTADO = {
-    "READY":       ("#1e3a5f", "#93c5fd"),
-    "RUNNING":     ("#78350f", "#fbbf24"),
-    "FINISHED":    ("#065f46", "#6ee7b7"),
-    "INTERRUPTED": ("#7c2d12", "#fdba74"),
-    "ERROR":       ("#7f1d1d", "#fca5a5"),
-    # No es un estado de la base: ver ESTADO_EN_CLUSTER en components/cluster.py.
-    "EN EL CLUSTER": ("#3b2a5e", "#c4b5fd"),
-}
-
-# Los niveles del log, en los colores del tema (.streamlit/config.toml).
+# Los niveles del log, en las variables del tema (ver TEMA_CSS).
 _COLOR_NIVEL = {
-    "INFO":    "#9A948A",
-    "WARNING": "#E0A458",
-    "ERROR":   "#E58B7F",
+    "INFO":    "var(--rt-gris)",
+    "WARNING": "var(--rt-ambar)",
+    "ERROR":   "var(--rt-rojo)",
 }
 
 CSS_COMUN = """
 <style>
-.tarjeta {
-    background:#1e293b;
-    border:1px solid #334155;
-    border-radius:12px;
-    padding:1.2rem 1.5rem;
-    margin-bottom:.8rem;
-}
-.tarjeta h4 { color:#60a5fa; margin:0 0 .4rem; }
-/* El ID que usan los archivos y comandos del cluster. */
-.tarjeta h4 .id-tarea { color:#94a3b8; font-weight:500; margin-right:.4rem; }
-.tarjeta p  { color:#94a3b8; font-size:.85rem; margin:0; }
-
-/* El log, en el grafito del tema: un poco más oscuro que el fondo. */
+/* El log, un poco más hundido que el fondo. */
 .log {
-    background:#161514;
-    border:1px solid #3A3733;
+    background:var(--rt-hundido);
+    border:1px solid var(--rt-borde);
     border-radius:2px;
     padding:.9rem 1.1rem;
     font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
@@ -60,22 +38,11 @@ CSS_COMUN = """
     overflow-x:auto;
 }
 .log-linea { white-space:pre; }
-.log-ts    { color:#6E6A61; }
-.log-event { color:#E9E5DD; font-weight:600; }
-.log-campo { color:#8A8478; }
+.log-ts    { color:var(--rt-tenue); }
+.log-event { color:var(--rt-texto); font-weight:600; }
+.log-campo { color:var(--rt-gris); }
 </style>
 """
-
-
-def badge_estado(estado: str | None) -> str:
-    """HTML de la píldora de estado. Devuelve un guión si no hay estado."""
-    if not estado:
-        return "<span style='color:#64748b'>—</span>"
-    fondo, texto = _COLOR_ESTADO.get(estado, ("#334155", "#cbd5e1"))
-    return (
-        f"<span style='background:{fondo};color:{texto};padding:2px 10px;"
-        f"border-radius:20px;font-size:.78rem;font-weight:600;'>{estado}</span>"
-    )
 
 
 # Movimiento, sólo donde dice algo:
@@ -94,12 +61,31 @@ def badge_estado(estado: str | None) -> str:
 # Streamlit. Con "reducir movimiento" no se anima nada.
 MOVIMIENTO_CSS = """
 <style>
+/* Los colores de lo que no pinta Streamlit (animaciones, el log, la portada),
+   para los dos temas: `light-dark()` elige según el `color-scheme` que
+   Streamlit le pone a .stApp, así que cambian al instante con el tema. Son
+   los de .streamlit/config.toml. */
+.stApp {
+    --rt-texto: light-dark(#23201D, #E9E5DD);
+    --rt-gris: light-dark(#7A7368, #9A948A);
+    --rt-tenue: light-dark(#A39B8F, #6E6A61);
+    --rt-borde: light-dark(#D8D0C4, #3A3733);
+    --rt-hundido: light-dark(#EFEAE2, #161514);
+    --rt-celeste: light-dark(#3B7DB5, #7FB5E0);
+    --rt-ambar: light-dark(#B86A1E, #E0A458);
+    --rt-verde: light-dark(#4F8A3F, #8DB580);
+    --rt-rojo: light-dark(#B5483A, #E58B7F);
+    --rt-violeta: light-dark(#7558A6, #A994C4);
+}
+
 @keyframes aparecer { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes latir { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes trazo { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes salto { 0% { transform: scale(1); } 30% { transform: scale(1.18); } 55% { transform: scale(.96); } 100% { transform: scale(1); } }
-@keyframes anillo-ok { 0% { box-shadow: 0 0 0 0 rgba(157, 203, 140, .7); } 100% { box-shadow: 0 0 0 10px rgba(157, 203, 140, 0); } }
-@keyframes anillo-error { 0% { box-shadow: 0 0 0 0 rgba(229, 139, 127, .7); } 100% { box-shadow: 0 0 0 10px rgba(229, 139, 127, 0); } }
+@keyframes anillo-ok { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--rt-verde) 70%, transparent); }
+                       100% { box-shadow: 0 0 0 10px transparent; } }
+@keyframes anillo-error { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--rt-rojo) 70%, transparent); }
+                          100% { box-shadow: 0 0 0 10px transparent; } }
 
 [class*="st-key-tarjeta_"] {
     animation: aparecer .4s ease-out both;
@@ -124,7 +110,7 @@ MOVIMIENTO_CSS = """
 [class*="st-key-tarjeta_receta_"] { position: relative; overflow: visible; }
 .st-key-tarjeta_receta_0::after, .st-key-tarjeta_receta_1::after, .st-key-tarjeta_receta_2::after {
     content: ""; position: absolute; top: 50%; right: -1.05rem; width: 1rem; height: 2px;
-    background: #E0A458; opacity: .7; transform-origin: left;
+    background: var(--rt-ambar); opacity: .7; transform-origin: left;
     animation: trazo .3s ease-out both;
 }
 .st-key-tarjeta_receta_0::after { animation-delay: .2s; }
@@ -143,7 +129,7 @@ MOVIMIENTO_CSS = """
    refresca solo. */
 @keyframes vivo { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
 .rt-vivo { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-           background: #8DB580; animation: vivo 2s ease-in-out infinite; }
+           background: var(--rt-verde); animation: vivo 2s ease-in-out infinite; }
 
 /* Los avisos entran de a uno, deslizándose; "nada pendiente", con un salto. */
 @keyframes deslizar { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
@@ -191,10 +177,11 @@ FLUJO_PASOS_MAX = 20
 _FLUJO_CSS = """
 @keyframes encender {
     0%, 100% { box-shadow: none; }
-    35% { border-color: var(--luz, #E0A458);
-          box-shadow: 0 0 0 1px var(--luz, #E0A458), 0 0 18px var(--luz-halo, rgba(224, 164, 88, .45)); }
+    35% { border-color: var(--luz, var(--rt-ambar));
+          box-shadow: 0 0 0 1px var(--luz, var(--rt-ambar)),
+                      0 0 18px color-mix(in srgb, var(--luz, var(--rt-ambar)) 45%, transparent); }
 }
-[class*="st-key-flujo_violet_"] { --luz: #A994C4; --luz-halo: rgba(169, 148, 196, .45); }
+[class*="st-key-flujo_violet_"] { --luz: var(--rt-violeta); }
 @keyframes asomar { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes empuje { 0%, 100% { transform: none; } 45% { transform: translateX(5px) scale(1.25); } }
 """ + "".join(
@@ -222,7 +209,7 @@ CARGANDO_HTML = """
                opacity: 0; pointer-events: none; transition: opacity .2s ease-out 0s; }
 .stApp[data-test-script-state="running"] .rt-cargando { opacity: 1; transition-delay: .5s; }
 .rt-cargando svg { width: 100%; height: 100%; animation: rt-girar 1.4s linear infinite; }
-.rt-cargando circle { fill: #7FB5E0; }
+.rt-cargando circle { fill: var(--rt-celeste); }
 @keyframes rt-girar { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rt-cargando svg { animation: none; } }
 </style>
@@ -340,7 +327,7 @@ def render_log(lineas: list[dict], vacio: str = "Todavía no hay líneas.") -> N
         ts = str(linea.get("ts", ""))[11:23]  # la fecha ya está en el nombre del archivo
         nivel = linea.get("level", "INFO")
         evento = linea.get("event", "")
-        color = _COLOR_NIVEL.get(nivel, "#94a3b8")
+        color = _COLOR_NIVEL.get(nivel, "var(--rt-gris)")
 
         extras = " ".join(
             f"{k}={v}"

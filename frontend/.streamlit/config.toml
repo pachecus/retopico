@@ -1,22 +1,17 @@
 [client]
 # La navegación es la del sidebar propio (components/sidebar.py).
 showSidebarNavigation = false
-# Sin el botón "Deploy" ni opciones de desarrollador en el menú.
-toolbarMode = "minimal"
+# Sin el botón "Deploy" ni opciones de desarrollador, pero con las del que
+# mira: entre ellas el selector de apariencia (claro, oscuro o el del sistema).
+toolbarMode = "viewer"
 
-# Tema "Grafito celeste": grafito cálido, ámbar para acciones y celeste para
-# datos, títulos en Fraunces e IBM Plex para el resto. Los colores tienen
-# significado en toda la app (ver frontend/README.md): no se pisan con CSS.
+# Tema "Grafito celeste", en oscuro y en claro (el selector de apariencia del
+# menú elige; por defecto, el del sistema). Grafito cálido, ámbar para
+# acciones y celeste para datos, títulos en Fraunces e IBM Plex para el resto.
+# Los colores tienen significado en toda la app (ver frontend/README.md): no se
+# pisan con CSS. Lo que no sale de acá (Plotly, SVG, animaciones) usa la paleta
+# de components/colores.py, con los mismos valores para cada tema.
 [theme]
-base = "dark"
-primaryColor = "#B86A1E"
-backgroundColor = "#1C1B1A"
-secondaryBackgroundColor = "#272522"
-codeBackgroundColor = "#272522"
-textColor = "#E9E5DD"
-codeTextColor = "#E9E5DD"
-linkColor = "#8EC1E8"
-borderColor = "#3A3733"
 showWidgetBorder = true
 showSidebarBorder = true
 baseRadius = "2px"
@@ -30,6 +25,16 @@ headingFontWeights = [600, 600, 500, 500, 500, 500]
 metricValueFontSize = "1.8rem"
 metricValueFontWeight = 500
 linkUnderline = false
+
+[theme.dark]
+primaryColor = "#B86A1E"
+backgroundColor = "#1C1B1A"
+secondaryBackgroundColor = "#272522"
+codeBackgroundColor = "#272522"
+textColor = "#E9E5DD"
+codeTextColor = "#E9E5DD"
+linkColor = "#8EC1E8"
+borderColor = "#3A3733"
 greenColor = "#8DB580"
 redColor = "#D9776A"
 orangeColor = "#E0A458"
@@ -49,7 +54,7 @@ chartSequentialColors = ["#22303A", "#263C4C", "#2B4A5F", "#315872", "#386785", 
 dataframeBorderColor = "#3A3733"
 dataframeHeaderBackgroundColor = "#272522"
 
-[theme.sidebar]
+[theme.dark.sidebar]
 backgroundColor = "#151B22"
 secondaryBackgroundColor = "#1E2731"
 codeBackgroundColor = "#1E2731"
@@ -57,3 +62,40 @@ textColor = "#E6EBF0"
 borderColor = "#26313C"
 primaryColor = "#B86A1E"
 linkColor = "#8EC1E8"
+
+# El claro: papel cálido en vez de grafito, y los mismos colores con más tinta
+# para que se lean sobre fondo claro. El sidebar, gris azulado como el del oscuro.
+[theme.light]
+primaryColor = "#A85C14"
+backgroundColor = "#F7F4EE"
+secondaryBackgroundColor = "#EEE9E1"
+codeBackgroundColor = "#EEE9E1"
+textColor = "#23201D"
+codeTextColor = "#23201D"
+linkColor = "#2D6A9F"
+borderColor = "#D8D0C4"
+greenColor = "#4F8A3F"
+redColor = "#B5483A"
+orangeColor = "#B86A1E"
+yellowColor = "#9C8420"
+blueColor = "#3B7DB5"
+violetColor = "#7558A6"
+grayColor = "#7A7368"
+blueTextColor = "#2D6A9F"
+violetTextColor = "#6A4C9C"
+greenTextColor = "#3F7A31"
+orangeTextColor = "#A0560F"
+redTextColor = "#A63E31"
+chartCategoricalColors = ["#3B7DB5", "#C9781F", "#5E9A4E", "#C2574A", "#8467B3", "#A88A3E", "#3E9A7C"]
+chartSequentialColors = ["#E6EFF7", "#D0E1EF", "#B5CFE5", "#98BCDA", "#7BA8CE", "#5F94C1", "#4A82B4", "#3B72A3", "#2E6190", "#22507B"]
+dataframeBorderColor = "#D8D0C4"
+dataframeHeaderBackgroundColor = "#EEE9E1"
+
+[theme.light.sidebar]
+backgroundColor = "#E9EEF3"
+secondaryBackgroundColor = "#DCE4EB"
+codeBackgroundColor = "#DCE4EB"
+textColor = "#1F2A35"
+borderColor = "#CBD5DF"
+primaryColor = "#A85C14"
+linkColor = "#2D6A9F"

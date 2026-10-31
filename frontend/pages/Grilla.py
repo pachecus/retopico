@@ -23,7 +23,7 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import grilla
 from components.api import API_PUBLICA, fetch, fetch_binario, subir_archivo
-from components.colores import COLOR_TEMA
+from components.colores import color_tema
 from components.cluster import (
     ESTADO_EN_CLUSTER,
     _render_paso,
@@ -570,7 +570,7 @@ def render_grillas() -> None:
         column_config={
             "Estado": st.column_config.MultiselectColumn(
                 options=[texto for texto, _ in legibles],
-                color=[COLOR_TEMA[color] for _, color in legibles]),
+                color=[color_tema()[color] for _, color in legibles]),
             "Tópicos": st.column_config.ProgressColumn(
                 format="%d", min_value=0, max_value=max(max_topicos, 1), color="blue",
                 help="Relativo a la tarea de la grilla que dio más tópicos."),

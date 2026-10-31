@@ -30,7 +30,7 @@ from components.language import (
     cargar_idiomas,
     params_de_probabilidad,
 )
-from components.colores import CHART_COLORS, color_red
+from components.colores import chart_colors, color_red
 from components.sidebar import render_sidebar
 from components.tasks import prefill_task
 from components.ui import metric_card
@@ -683,7 +683,7 @@ with tab_stats:
                 df_anio = pd.DataFrame(stats_anio)
                 df_anio["anio"] = df_anio["anio"].astype(str)
                 fig_anio = px.pie(df_anio, names="anio", values="cantidad", hole=0.45,
-                                  color_discrete_sequence=CHART_COLORS)
+                                  color_discrete_sequence=chart_colors())
                 fig_anio.update_traces(textinfo="percent+label")
                 fig_anio.update_layout(**CHART_LAYOUT, legend_title_text="Año")
                 st.plotly_chart(fig_anio, width="stretch")
@@ -723,7 +723,7 @@ with tab_stats:
                           if campo_nombre == "red_social" else None)
                 fig_red = px.pie(df_red, names=campo_nombre, values="cantidad", hole=0.45,
                                  color=campo_nombre if colors else None, color_discrete_map=colors,
-                                 color_discrete_sequence=CHART_COLORS)
+                                 color_discrete_sequence=chart_colors())
                 fig_red.update_traces(textinfo="percent+label")
                 fig_red.update_layout(**CHART_LAYOUT, legend_title_text=etiqueta_legenda)
                 st.plotly_chart(fig_red, width="stretch")
