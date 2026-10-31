@@ -50,7 +50,7 @@ from components.topic_quality import (
     ALERTS, LIFT_RANDOM, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, badge_md
+from components.ui import ESTADOS_REACTIVABLES, badge_md, param_chips, value_text
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -958,34 +958,6 @@ def _moment(value) -> str:
     return str(value).replace("T", " ")[:16] if value else "—"
 
 
-def _value_text(value) -> str:
-    if isinstance(value, bool):
-        return "sí" if value else "no"
-    if isinstance(value, list):
-        return ", ".join(str(v) for v in value)
-    return str(value)
-
-
-def _param_chips(params: dict | None, schema: dict | None = None,
-                 skip: frozenset[str] = frozenset(), color: str | None = None):
-    """Cada parámetro en su ficha: el nombre en gris y el valor resaltado. Con
-    el esquema del modelo, el nombre es su título legible y la descripción va
-    en el tooltip."""
-    items = [(k, v) for k, v in (params or {}).items() if k not in skip]
-    if not items:
-        st.caption("Sin parámetros.")
-        return
-    props = (schema or {}).get("properties", {})
-    with st.container(horizontal=True, gap="small"):
-        for key, value in items:
-            meta = props.get(key, {})
-            label = meta.get("title") or key.replace("_", " ")
-            with st.container(border=True, width="content", gap=None):
-                text = f"**{_value_text(value)}**"
-                st.markdown(f":gray[{label}]  \n" + (f":{color}[{text}]" if color else text),
-                            help=meta.get("description"))
-
-
 def _date(value) -> str:
     """`2022-11-28` → `28/11/2022`."""
     if not value:
@@ -1007,7 +979,7 @@ def _recipe(ficha: dict, n_topics: int | None, n_messages: int | None):
          f"Snapshot «{snapshot['name_ss']}»" if snapshot else "Toda la base",
          [f"{_date(params.get('fecha_inicio'))} → {_date(params.get('fecha_fin'))}"
           if params.get("fecha_inicio") else "sin filtro de fechas",
-          f"idiomas: {_value_text(params['idiomas'])}" if params.get("idiomas")
+          f"idiomas: {value_text(params['idiomas'])}" if params.get("idiomas")
           else "todos los idiomas"]),
         ("orange", "cleaning_services", "Preprocesamiento",
          pipeline["name_pp"].split(". ", 1)[-1],
@@ -1042,7 +1014,7 @@ def _run_setup(block: dict):
     else:
         st.caption("Sin snapshot: corrió contra todo lo que había en la base.")
     # `foros` son ids del volcado de `params_r`; lo que dice qué entró son las fuentes.
-    _param_chips(run.get("params_r"), skip=frozenset({"foros"}), color="blue")
+    param_chips(run.get("params_r"), skip=frozenset({"foros"}), color="blue")
     # `sources` viene en la ficha con nombres: sirve igual para un run importado.
     st.caption(f"Fuentes: {texto_fuentes(block.get('sources'))}")
 
@@ -1052,7 +1024,7 @@ def _run_setup(block: dict):
         st.caption(pipeline["desc_pp"])
     for step in pipeline["steps"]:
         with st.expander(f":orange-badge[{step['order_ps']}] {step['name_p']} :gray[v{step['version_p']}]"):
-            _param_chips(step.get("params_p"), skip=frozenset({"modulo"}), color="orange")
+            param_chips(step.get("params_p"), skip=frozenset({"modulo"}), color="orange")
 
 
 def _left_out(results: dict) -> str:
@@ -1100,7 +1072,7 @@ def setup_section(ficha: dict | None, err_ficha: str | None, run: dict | None,
         st.space("small")
         st.markdown(f":violet-badge[:material/model_training: Modelo] **{model['name_mdl']}**")
         st.caption(f"{model.get('desc_mdl') or ''}. Instancia «{instance['name_mi']}».")
-        _param_chips(instance.get("params_mi"), schema=model.get("params_mdl"), color="violet")
+        param_chips(instance.get("params_mi"), schema=model.get("params_mdl"), color="violet")
 
         training = ficha.get("training_run")
         if training:
@@ -1130,7 +1102,7 @@ def setup_section(ficha: dict | None, err_ficha: str | None, run: dict | None,
                 f"**Pipeline:** {run.get('pipeline') or '—'}  \n"
                 f"**Snapshot:** {run.get('snapshot') or 'sin snapshot'}"
             )
-            _param_chips(run.get("params_r"), skip=frozenset({"foros"}))
+            param_chips(run.get("params_r"), skip=frozenset({"foros"}))
             st.caption("Fuentes: " + texto_fuentes(
                 fuentes_de_params(run.get("params_r"), cargar_redes())))
 

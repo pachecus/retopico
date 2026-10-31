@@ -233,6 +233,36 @@ def metric_card(key: str, color: str, icon: str, label: str, value, help: str | 
         st.metric(label, value, label_visibility="collapsed")
 
 
+def value_text(value) -> str:
+    """Un valor de parámetro para leer: sí/no, listas separadas por coma."""
+    if isinstance(value, bool):
+        return "sí" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)
+    return str(value)
+
+
+def param_chips(params: dict | None, schema: dict | None = None,
+                 skip: frozenset[str] = frozenset(), color: str | None = None):
+    """Cada parámetro en su ficha: el nombre en gris y el valor resaltado (en
+    `color`, el de la sección). Con el esquema del modelo (`params_mdl`), el
+    nombre es su título legible y la descripción va en el tooltip. Lo usan
+    "Cómo se hizo" en Tópicos y las instancias en Modelos."""
+    items = [(k, v) for k, v in (params or {}).items() if k not in skip]
+    if not items:
+        st.caption("Sin parámetros.")
+        return
+    props = (schema or {}).get("properties", {})
+    with st.container(horizontal=True, gap="small"):
+        for key, value in items:
+            meta = props.get(key, {})
+            label = meta.get("title") or key.replace("_", " ")
+            with st.container(border=True, width="content", gap=None):
+                text = f"**{value_text(value)}**"
+                st.markdown(f":gray[{label}]  \n" + (f":{color}[{text}]" if color else text),
+                            help=meta.get("description"))
+
+
 def formatear_corrida(nombre: str) -> str:
     """`schedule_1_20260824_030000` → `24/08/2026 03:00:00`.
 
