@@ -25,6 +25,30 @@ ICONO = str(STATIC / "retopico_icono.svg")
 # Lo que dura la animación de entrada (static/retopico_logo_animado.svg), con margen.
 LOGO_ANIMATION_SECS = 3
 
+# Las páginas, por grupo y en el orden del flujo de trabajo: lanzar corridas,
+# ver qué salió, configurar con qué se corre, y los datos. Cada una:
+# (archivo, nombre, ícono Material, para qué sirve). El Dashboard arma sus
+# accesos rápidos con esta misma lista.
+NAV = [
+    ("Tareas", [
+        ("pages/Tareas.py", "Tareas", "pending_actions", "Encolar corridas y seguir la cola."),
+        ("pages/Grilla.py", "Grid search", "grid_on", "Grillas de parámetros para el cluster."),
+    ]),
+    ("Evaluación", [
+        ("pages/Topicos.py", "Tópicos", "hub", "Tópicos de un run y sus evaluaciones."),
+    ]),
+    ("Modelo", [
+        ("pages/Modelos.py", "Modelos", "model_training", "Algoritmos e instancias."),
+        ("pages/Pipelines.py", "Pipelines", "account_tree", "Recetas de preprocesamiento y sandbox."),
+        ("pages/Prompts.py", "Prompts", "edit_note", "Consignas y estrategias del modelo LLM."),
+    ]),
+    ("Mensajes", [
+        ("pages/Mensajes.py", "Mensajes", "forum", "Resumen del corpus, muestreo y estadísticas."),
+        ("pages/Scraping.py", "Scraping", "travel_explore", "Qué se scrapea, cuándo y cómo salió."),
+        ("pages/Snapshots.py", "Snapshots", "inventory_2", "Cortes reproducibles del corpus."),
+    ]),
+]
+
 
 def render_sidebar() -> None:
     """Renderiza la sidebar de navegación compartida."""
@@ -44,19 +68,10 @@ def render_sidebar() -> None:
         st.caption("De qué se habla en las redes uruguayas")
         st.page_link("app.py", label="Dashboard", icon=":material/space_dashboard:")
 
-        # El orden sigue el flujo de trabajo, no el número de archivo.
-        st.caption("Modelos")
-        st.page_link("pages/Tareas.py",    label="Tareas",      icon=":material/pending_actions:")
-        st.page_link("pages/Topicos.py",   label="Tópicos",     icon=":material/hub:")
-        st.page_link("pages/Modelos.py",   label="Modelos",     icon=":material/model_training:")
-        st.page_link("pages/Grilla.py",    label="Grid search", icon=":material/grid_on:")
-        st.page_link("pages/Prompts.py",   label="Prompts",     icon=":material/edit_note:")
-        st.page_link("pages/Pipelines.py", label="Pipelines",   icon=":material/account_tree:")
-
-        st.caption("Mensajes")
-        st.page_link("pages/Mensajes.py",  label="Mensajes",    icon=":material/forum:")
-        st.page_link("pages/Scraping.py",  label="Scraping",    icon=":material/travel_explore:")
-        st.page_link("pages/Snapshots.py", label="Snapshots",   icon=":material/inventory_2:")
+        for section, pages in NAV:
+            st.caption(section)
+            for page, label, icon, _ in pages:
+                st.page_link(page, label=label, icon=f":material/{icon}:")
 
         # La API vista desde el navegador: `api:8404` sólo resuelve adentro de Docker.
         st.caption("API")

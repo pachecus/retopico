@@ -22,7 +22,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path (necesario cuando se corre desde pages/)
 sys.path.insert(0, os.path.dirname(__file__))
 from components.api import fetch
-from components.sidebar import render_sidebar
+from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress
 
 st.set_page_config(
@@ -334,20 +334,10 @@ st.space("medium")
 # ══════════════════════════════════════════════════════════════════════════════
 st.subheader(":blue[:material/explore:] Accesos rápidos")
 
-# Los mismos íconos que el sidebar (components/sidebar.py).
-PAGES = [
-    ("pages/Tareas.py", "Tareas", "pending_actions", "Encolar corridas y seguir la cola."),
-    ("pages/Topicos.py", "Tópicos", "hub", "Tópicos de un run y sus evaluaciones."),
-    ("pages/Modelos.py", "Modelos", "model_training", "Algoritmos e instancias."),
-    ("pages/Grilla.py", "Grid search", "grid_on", "Grillas de parámetros para el cluster."),
-    ("pages/Prompts.py", "Prompts", "edit_note", "Consignas y estrategias del modelo LLM."),
-    ("pages/Pipelines.py", "Pipelines", "account_tree", "Recetas de preprocesamiento y sandbox."),
-    ("pages/Mensajes.py", "Mensajes", "forum", "Resumen del corpus, muestreo y estadísticas."),
-    ("pages/Scraping.py", "Scraping", "travel_explore", "Qué se scrapea, cuándo y cómo salió."),
-    ("pages/Snapshots.py", "Snapshots", "inventory_2", "Cortes reproducibles del corpus."),
-]
-for fila in range(0, len(PAGES), 3):
-    for i, (col, (page, label, icon, desc)) in enumerate(zip(st.columns(3), PAGES[fila:fila + 3])):
-        with col.container(border=True, height="stretch", key=f"tarjeta_acceso_{fila + i}"):
+# Una columna por grupo del sidebar, con sus páginas en el mismo orden.
+for col, (section, pages) in zip(st.columns(len(NAV)), NAV):
+    col.caption(section)
+    for page, label, icon, desc in pages:
+        with col.container(border=True, key=f"tarjeta_acceso_{page.rsplit('/', 1)[-1][:-3]}"):
             st.page_link(page, label=label, icon=f":material/{icon}:")
             st.caption(desc)
