@@ -16,9 +16,11 @@ Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`,
 import os
 import sys
 from datetime import date, timedelta
+from html import escape
 
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import requests
 import streamlit as st
 
@@ -30,7 +32,7 @@ from components.language import (
     cargar_idiomas,
     params_de_probabilidad,
 )
-from components.colores import chart_colors, color_red
+from components.colores import chart_colors, chart_sequential, color_red, color_tema
 from components.sidebar import render_sidebar
 from components.tasks import prefill_task
 from components.ui import metric_row, numero
@@ -48,6 +50,76 @@ st.set_page_config(
 # sociales, su color fijo (components/colores.py), el mismo del Sankey de Tópicos.
 # `separators`: punto de miles en ejes y tooltips, como numero() (components/ui.py).
 # Todos los gráficos de esta página son cantidades de mensajes.
+def _porcentaje(parte: float, total: float) -> str:
+    """Con más decimales cuanto más chico: una red de 240 mensajes no es "0,0 %"."""
+    pct = 100 * parte / total if total else 0
+    digitos = 1 if pct >= 1 else 2 if pct >= .01 else 3
+    return f"{pct:.{digitos}f} %".replace(".", ",")
+
+
+def _compacto(n: int) -> str:
+    """`14832748` → `14,8 M`; por debajo del millón, entero."""
+    return f"{n / 1e6:.1f} M".replace(".", ",") if n >= 1_000_000 else numero(n)
+
+
+# Las porciones con menos de esto no llevan etiqueta: no entra. Su número está
+# en la lista de abajo.
+ETIQUETA_MIN = .04
+
+
+def dona(nombres: list[str], valores: list[int], colores: list[str]) -> go.Figure:
+    """La forma del reparto, con el total en el medio. En el orden dado, desde
+    las 12 y en el sentido del reloj; sin leyenda (la lista de abajo la hace)."""
+    total = sum(valores)
+    textos = [f"{n}<br>{_porcentaje(v, total)}" if total and v / total >= ETIQUETA_MIN else ""
+              for n, v in zip(nombres, valores)]
+    fig = go.Figure(go.Pie(
+        labels=nombres, values=valores, hole=.58, sort=False, direction="clockwise",
+        # Que la etiqueta gire con su porción y, si no entra, vaya afuera: derecha
+        # adentro, Plotly la achicaba hasta que no se leía.
+        marker=dict(colors=colores), text=textos, textinfo="text", textposition="auto",
+        insidetextorientation="auto", textfont=dict(size=13),
+        hovertemplate="<b>%{label}</b><br>%{value:,} mensajes · %{percent}<extra></extra>",
+    ))
+    fig.update_layout(**CHART_LAYOUT, height=300, showlegend=False, annotations=[dict(
+        text=f"<b>{_compacto(total)}</b><br>mensajes", showarrow=False,
+        font=dict(size=17, color=color_tema()["text"]))])
+    return fig
+
+
+# La lista va con su estilo: los colores, de las variables del tema (components/ui.py).
+_LISTA_CSS = """<style>
+.rt-lista { display: grid; grid-template-columns: minmax(0, 1.5fr) auto auto minmax(50px, 1fr);
+            gap: .4rem .9rem; align-items: center; font-size: .85rem; margin-top: .2rem;
+            max-height: 320px; overflow-y: auto; }
+.rt-lista .rt-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-lista .rt-nombre i { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
+                         margin-right: .45rem; vertical-align: middle; }
+.rt-lista .rt-cant { text-align: right; font-variant-numeric: tabular-nums; }
+.rt-lista .rt-pct { text-align: right; color: var(--rt-gris); font-variant-numeric: tabular-nums; }
+.rt-lista .rt-barra { height: 6px; border-radius: 3px; overflow: hidden;
+                      background: color-mix(in srgb, var(--rt-gris) 18%, transparent); }
+.rt-lista .rt-barra b { display: block; height: 100%; border-radius: 3px; }
+</style>"""
+
+
+def lista(nombres: list[str], valores: list[int], colores: list[str]) -> str:
+    """Cada parte con su color, su cantidad exacta, su porcentaje y una barrita
+    contra la más grande. Las chicas, que en la dona son una astilla, se leen
+    igual que las grandes; su barrita tiene un mínimo para que se vea."""
+    total, mayor = sum(valores), max(valores, default=0) or 1
+    filas = "".join(
+        f'<span class="rt-nombre" title="{escape(str(n))}"><i style="background:{c}"></i>{escape(str(n))}</span>'
+        f'<span class="rt-cant">{numero(v)}</span><span class="rt-pct">{_porcentaje(v, total)}</span>'
+        f'<span class="rt-barra"><b style="width:{max(100 * v / mayor, 1.5):.1f}%;background:{c}"></b></span>'
+        for n, v, c in zip(nombres, valores, colores)
+    )
+    return f'{_LISTA_CSS}<div class="rt-lista">{filas}</div>'
+
+
+# Los gráficos decorativos (las tortas) van sin la barra de Plotly (zoom,
+# descargar...); los de análisis la conservan. Mismo criterio que Snapshots.
+SIN_BARRA = {"displayModeBar": False}
 CHART_LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                     margin=dict(t=10, b=10, l=10, r=10), separators=",.")
 
@@ -660,7 +732,7 @@ with tab_stats:
     if tab_stats.open:
         col_anio, col_red = st.columns(2)
 
-        # ── Mensajes por año (pie chart) ───────────────────────────────────────
+        # ── Mensajes por año: la dona y la lista, en orden de año ──────────────
         with col_anio:
             st.markdown("**Mensajes por año**")
             params_anio = {}
@@ -677,14 +749,14 @@ with tab_stats:
             elif not stats_anio:
                 st.info("No hay datos para graficar.")
             else:
-                df_anio = pd.DataFrame(stats_anio)
-                df_anio["anio"] = df_anio["anio"].astype(str)
-                fig_anio = px.pie(df_anio, names="anio", values="cantidad", hole=0.45,
-                                  color_discrete_sequence=chart_colors())
-                fig_anio.update_traces(textinfo="percent+label")
-                fig_anio.update_layout(**CHART_LAYOUT, legend_title_text="Año")
-                st.plotly_chart(fig_anio, width="stretch")
-                st.caption(f"Total: {numero(int(df_anio['cantidad'].sum()))} mensajes")
+                df_anio = pd.DataFrame(stats_anio).sort_values("anio")
+                anios = df_anio["anio"].astype(str).tolist()
+                cantidades = df_anio["cantidad"].astype(int).tolist()
+                # Los años tienen orden: una escala, del más viejo (tenue) al más
+                # nuevo (intenso), en vez de colores sueltos que se repiten.
+                colores_anio = chart_sequential(len(anios))
+                st.plotly_chart(dona(anios, cantidades, colores_anio), width="stretch", config=SIN_BARRA)
+                st.markdown(lista(anios, cantidades, colores_anio), unsafe_allow_html=True)
 
         # ── Mensajes por red social, o por foro si hay una red elegida ─────────
         with col_red:
@@ -702,29 +774,27 @@ with tab_stats:
                 st.markdown(f"**Mensajes por foro — {red_social_stats}**")
                 params_foro = {**params_red, "id_sm": id_sm_stats}
                 stats_red, err_red = fetch_estadisticas("/mensajes/estadisticas/por-foro", params_foro)
-                campo_nombre, etiqueta_legenda = "foro", "Foro"
+                campo_nombre = "foro"
             else:
                 st.markdown("**Mensajes por red social**")
                 stats_red, err_red = fetch_estadisticas("/mensajes/estadisticas/por-red-social", params_red)
-                campo_nombre, etiqueta_legenda = "red_social", "Red social"
+                campo_nombre = "red_social"
 
             if err_red:
                 st.error(err_red)
             elif not stats_red:
                 st.info("No hay datos para graficar con este filtro.")
             else:
-                df_red = pd.DataFrame(stats_red)
+                df_red = pd.DataFrame(stats_red).sort_values("cantidad", ascending=False)
+                nombres = df_red[campo_nombre].astype(str).tolist()
+                cantidades = df_red["cantidad"].astype(int).tolist()
                 # Por red social, cada una con su color de siempre; por foro, la
                 # paleta del tema.
-                colors = ({name: color_red(name, i) for i, name in enumerate(df_red[campo_nombre])}
-                          if campo_nombre == "red_social" else None)
-                fig_red = px.pie(df_red, names=campo_nombre, values="cantidad", hole=0.45,
-                                 color=campo_nombre if colors else None, color_discrete_map=colors,
-                                 color_discrete_sequence=chart_colors())
-                fig_red.update_traces(textinfo="percent+label")
-                fig_red.update_layout(**CHART_LAYOUT, legend_title_text=etiqueta_legenda)
-                st.plotly_chart(fig_red, width="stretch")
-                st.caption(f"Total: {numero(int(df_red['cantidad'].sum()))} mensajes")
+                paleta = chart_colors()
+                colores_red = ([color_red(n, i) for i, n in enumerate(nombres)] if campo_nombre == "red_social"
+                               else [paleta[i % len(paleta)] for i in range(len(nombres))])
+                st.plotly_chart(dona(nombres, cantidades, colores_red), width="stretch", config=SIN_BARRA)
+                st.markdown(lista(nombres, cantidades, colores_red), unsafe_allow_html=True)
 
         st.space("small")
 
