@@ -154,8 +154,9 @@ else:
             previo = anterior[snap["id_ss"]]
             sumo = (f":orange-badge[:material/trending_up: +{_millones(snap['msg_qtty_ss'] - previo['msg_qtty_ss'])} "
                     f"desde {previo['name_ss']}]" if previo else ":gray-badge[primer corte]")
-            st.markdown(f":blue-badge[:material/forum: {snap['msg_qtty_ss']:,} mensajes] {sumo}  \n"
-                        f":gray[fijado el {fijado}]")
+            st.markdown(f":blue-badge[:material/forum: {snap['msg_qtty_ss']:,} mensajes] {sumo}")
+            # Caption y no :gray[]: el ":" de la hora corta la directiva de color.
+            st.caption(f"fijado el {fijado}")
             if snap.get("desc_ss"):
                 st.caption(snap["desc_ss"])
 
