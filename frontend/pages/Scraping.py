@@ -379,8 +379,11 @@ with tab_jobs:
                     c_title, c_state = st.columns([5, 1], vertical_alignment="center")
                     c_title.markdown(f"**{job['red_social']}** · {win_start} {habilitado}")
                     # La key lleva el estado: el que corre late (ver MOVIMIENTO_CSS).
-                    c_state.container(key=f"estado_job_{job['id_schedule']}_{job.get('status_s')}",
-                                      width="content").markdown(badge_md(job.get("status_s")))
+                    # READY en un job no es "en cola" como en una tarea: está
+                    # armado, esperando su hora.
+                    estado = job.get("status_s")
+                    c_state.container(key=f"estado_job_{job['id_schedule']}_{estado}", width="content").markdown(
+                        ":blue-badge[en espera]" if estado == "READY" else badge_md(estado))
                     st.markdown(f":gray[servicio] `{job['service_s']}` · :gray[último run] {last_run}")
 
                 with c_actions:
