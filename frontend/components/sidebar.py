@@ -9,7 +9,6 @@ La navegación automática de Streamlit se oculta en `.streamlit/config.toml`
 (`client.showSidebarNavigation`), y los colores salen del tema: acá no hay CSS.
 """
 
-import time
 from pathlib import Path
 
 import streamlit as st
@@ -20,10 +19,9 @@ from components.ui import CARGANDO_HTML, MOVIMIENTO_CSS
 # El logo: el texto va en trazos dentro del SVG, así no depende de la fuente.
 STATIC = Path(__file__).resolve().parent.parent / "static"
 LOGO = str(STATIC / "retopico_logo.svg")
+# El animado lo usa la portada (app.py); el sidebar va siempre con el quieto.
 LOGO_ANIMADO = str(STATIC / "retopico_logo_animado.svg")
 ICONO = str(STATIC / "retopico_icono.svg")
-# Lo que dura la animación de entrada (static/retopico_logo_animado.svg), con margen.
-LOGO_ANIMATION_SECS = 3
 
 # Las páginas, por grupo y en el orden del flujo de trabajo: lanzar corridas,
 # ver qué salió, configurar con qué se corre, y los datos. Cada una:
@@ -52,21 +50,14 @@ NAV = [
 
 def render_sidebar() -> None:
     """Renderiza la sidebar de navegación compartida."""
-    # La animación del logo corre una vez por sesión, al entrar a la app: al
-    # cambiar de página el sidebar se redibuja y, con el animado, volvería a
-    # correr cada vez. Se mira el tiempo y no "la primera corrida" porque una
-    # página puede correr dos veces al cargar: mientras dura la animación la
-    # imagen no cambia (y no se reinicia); después pasa a la quieta, que es su
-    # último cuadro. Recargar el navegador es una sesión nueva.
-    start = st.session_state.setdefault("_logo_inicio", time.time())
-    animating = time.time() - start < LOGO_ANIMATION_SECS
-    st.logo(LOGO_ANIMADO if animating else LOGO, size="large", icon_image=ICONO)
+    st.logo(LOGO, size="large", icon_image=ICONO)
     st.html(CARGANDO_HTML)
     # Las animaciones de las tarjetas y estados, en todas las páginas.
     st.html(MOVIMIENTO_CSS)
     with st.sidebar:
         st.caption("De qué se habla en las redes uruguayas")
-        st.page_link("app.py", label="Dashboard", icon=":material/space_dashboard:")
+        st.page_link("app.py", label="Inicio", icon=":material/home:")
+        st.page_link("pages/Dashboard.py", label="Dashboard", icon=":material/space_dashboard:")
 
         for section, pages in NAV:
             st.caption(section)
