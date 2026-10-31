@@ -16,7 +16,6 @@ Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`,
 import os
 import sys
 from datetime import date, timedelta
-from html import escape
 
 import pandas as pd
 import plotly.express as px
@@ -31,42 +30,24 @@ from components.language import (
     cargar_idiomas,
     params_de_probabilidad,
 )
+from components.colores import CHART_COLORS, color_red
 from components.sidebar import render_sidebar
 from components.tasks import prefill_task
+from components.ui import metric_card
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
 st.set_page_config(
-    page_title="Mensajes — uy-social",
-    page_icon="💬",
+    page_title="Mensajes · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Paleta compartida con el resto del dashboard, para que los gráficos no
-# desentonen con el fondo oscuro.
-PLOTLY_TEMPLATE = "plotly_dark"
-COLOR_SEQUENCE = px.colors.qualitative.Set2
-
-# ── Estilos específicos de esta página ────────────────────────────────────────────
-st.markdown(
-    """
-    <style>
-
-
-    .mensaje-card {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:10px;
-        padding:.9rem 1.1rem;
-        margin-bottom:.6rem;
-    }
-    .mensaje-card .meta { color:#60a5fa; font-size:.78rem; margin-bottom:.35rem; }
-    .mensaje-card .texto { color:#e2e8f0; font-size:.9rem; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+# Los gráficos toman la paleta del tema (.streamlit/config.toml); las redes
+# sociales, su color fijo (components/colores.py), el mismo del Sankey de Tópicos.
+CHART_LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                    margin=dict(t=10, b=10, l=10, r=10))
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 render_sidebar()
@@ -160,14 +141,52 @@ def contar_mensajes_cacheado(params_tuple: tuple):
     return fetch("/mensajes/conteo", params=params, timeout=30)
 
 
+# Las estadísticas recorren el corpus entero (millones de mensajes) y tardan de
+# segundos a más de medio minuto. Sin caché se recalculaban en cada clic de la
+# página aunque el filtro no cambiara; con caché, un filtro ya visto vuelve al
+# instante. El tiempo de espera, amplio: con el corpus completo, 30 s no alcanzaban.
+STATS_CACHE_SECS = 600
+STATS_TIMEOUT = 180
+
+
+class _ErrorDeAPI(Exception):
+    """Para que un error de la API no quede guardado en la caché: la función
+    cacheada lo larga en vez de devolverlo, y `fetch_estadisticas` lo atrapa."""
+
+
+@st.cache_data(ttl=STATS_CACHE_SECS, show_spinner=False)
+def _estadisticas_cacheadas(endpoint: str, params_items: tuple):
+    # Las listas viajan como tuplas (la caché necesita algo hasheable) y vuelven
+    # a lista para `requests`, que las repite (`?idiomas=es&idiomas=pt`).
+    params = {k: list(v) if isinstance(v, tuple) else v for k, v in params_items}
+    data, err = fetch(endpoint, params=params or None, timeout=STATS_TIMEOUT)
+    if err:
+        raise _ErrorDeAPI(err)
+    return data
+
+
+def fetch_estadisticas(endpoint: str, params: dict | None = None):
+    """GET de una estadística, en caché y con un aviso de carga en su lugar
+    mientras cuenta. Devuelve (data, error_msg), como `fetch`."""
+    items = tuple(sorted((k, tuple(v) if isinstance(v, list) else v)
+                         for k, v in (params or {}).items()))
+    try:
+        with st.spinner(TEXTO_CONTANDO, show_time=True):
+            return _estadisticas_cacheadas(endpoint, items), None
+    except _ErrorDeAPI as e:
+        return None, str(e)
+
+
+# El aviso de carga de las estadísticas; con el total del corpus, cuando se sabe.
+TEXTO_CONTANDO = "Contando los mensajes…"
+
+
 # ── Contenido ─────────────────────────────────────────────────────────────────
-st.title("💬 Explorador de Mensajes")
-st.markdown(
-    "Navegá los **mensajes** almacenados en la base de datos: hacé un "
-    "**muestreo filtrado** para una visión general rápida, o mirá las "
-    "**estadísticas** agregadas del corpus."
+st.title("Mensajes")
+st.caption(
+    "Los mensajes de la base: un muestreo filtrado para leerlos de primera mano, "
+    "y las estadísticas del corpus por año, red, foro e idioma."
 )
-st.divider()
 
 redes_sociales = cargar_redes_sociales()
 idiomas_disponibles, IDIOMA_SIN_DETECTAR = cargar_idiomas()
@@ -190,28 +209,16 @@ def cargar_resumen():
     return {**totales, "last_7_days": semana["cantidad"] if semana else None}, None
 
 
-st.subheader("📈 Resumen del corpus")
+st.subheader(":blue[:material/database:] Resumen del corpus")
 resumen, err_resumen = cargar_resumen()
 if err_resumen:
     st.warning(f"No se pudo cargar el resumen del corpus: {err_resumen}")
 elif resumen:
     activas = sum(1 for rs in redes_sociales if rs.get("enabled_sm"))
     total_mensajes = resumen.get("messages") or 0
+    if total_mensajes:
+        TEXTO_CONTANDO = f"Contando {total_mensajes / 1e6:.1f} M de mensajes…".replace(".", ",")
     sin_idioma = resumen.get("messages_without_language") or 0
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("💬 Mensajes", f"{total_mensajes:,}")
-    c2.metric("🗂️ Threads", f"{resumen.get('thread', 0):,}")
-    c3.metric("🏛️ Foros", f"{resumen.get('forum', 0):,}")
-    c4.metric(
-        "🌐 Redes activas",
-        f"{activas} / {len(redes_sociales)}",
-        help="Redes sociales habilitadas para scrapear, sobre las registradas.",
-    )
-    c5.metric(
-        "🆕 Últimos 7 días",
-        f"{resumen['last_7_days']:,}" if resumen.get("last_7_days") is not None else "—",
-        help="Mensajes con fecha dentro de la última semana, hoy incluido.",
-    )
     porcentaje = 100 * (total_mensajes - sin_idioma) / total_mensajes if total_mensajes else None
     # Con cinco sin detectar entre millones, redondear da 100,00 % y parece
     # que no falta ninguno.
@@ -221,22 +228,40 @@ elif resumen:
         texto_porcentaje = "> 99.99 %"
     else:
         texto_porcentaje = f"{porcentaje:.2f} %"
-    c6.metric(
-        "🗣️ Con idioma detectado",
-        texto_porcentaje,
-        help=f"{sin_idioma:,} mensajes todavía sin detectar.",
-    )
-st.divider()
+    ultimos = resumen.get("last_7_days")
+    # Celeste lo que es el corpus; ámbar lo nuevo; verde lo que ya está procesado.
+    cards = [
+        ("blue", "forum", "Mensajes", f"{total_mensajes:,}", None),
+        ("blue", "topic", "Threads", f"{resumen.get('thread', 0):,}", None),
+        ("blue", "folder", "Foros", f"{resumen.get('forum', 0):,}", None),
+        ("blue", "lan", "Redes activas", f"{activas} / {len(redes_sociales)}",
+         "Redes sociales habilitadas para scrapear, sobre las registradas."),
+        ("orange", "new_releases", "Últimos 7 días", f"{ultimos:,}" if ultimos is not None else "—",
+         "Mensajes con fecha dentro de la última semana, hoy incluido."),
+        ("green", "translate", "Con idioma detectado", texto_porcentaje,
+         f"{sin_idioma:,} mensajes todavía sin detectar."),
+    ]
+    # Dos filas de tres: en seis columnas, "14,832,748" no entra.
+    for row in (cards[:3], cards[3:]):
+        for col, (color, icon, label, value, help_text) in zip(st.columns(3), row):
+            with col:
+                metric_card(f"tarjeta_{cards.index((color, icon, label, value, help_text))}",
+                            color, icon, label, value, help=help_text)
+st.space("small")
 
-tab_muestreo, tab_stats, tab_idioma = st.tabs(
-    ["🎲 Muestreo", "📊 Estadísticas", "🌐 Idioma"]
-)
+# Streamlit corre el contenido de todas las pestañas en cada corrida: sin esto,
+# para mostrar Muestreo igual se contaba el corpus entero para Estadísticas e
+# Idioma (minutos). Con `on_change="rerun"` las pestañas saben cuál está abierta
+# (`.open`) y lo pesado de cada una se calcula sólo ahí. Los filtros se dibujan
+# siempre: Idioma usa los de Estadísticas.
+tab_muestreo, tab_stats, tab_idioma = st.tabs(["Muestreo", "Estadísticas", "Idioma"],
+                                              key="mensajes_tab", on_change="rerun")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — MUESTREO FILTRADO
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_muestreo:
-    st.subheader("🎲 Muestreo aleatorio de mensajes")
+    st.subheader(":blue[:material/casino:] Muestreo aleatorio de mensajes")
     st.caption(
         "Elegí un rango de fechas, una red social y una cantidad: la API devuelve "
         "esa cantidad de mensajes elegidos al azar entre los que cumplen el filtro."
@@ -313,6 +338,7 @@ with tab_muestreo:
             "Idioma(s)",
             opciones_idioma,
             default=[],
+            placeholder="Todos",
             format_func=lambda i: (
                 "sin detectar" if i == IDIOMA_SIN_DETECTAR else i
             ),
@@ -374,15 +400,19 @@ with tab_muestreo:
             st.info(
                 "No hay mensajes que cumplan ese filtro. Probá ampliar el rango de "
                 "fechas o cambiar la red social.",
-                icon="🔎",
+                icon=":material/search_off:",
             )
         else:
-            st.metric("💬 Mensajes disponibles con este filtro", f"{cantidad_disponible:,}".replace(",", "."))
+            # El número en la key: al cambiar un filtro, la badge entra con un
+            # salto (ver MOVIMIENTO_CSS), como el conteo de "Encolar" en Tareas.
+            with st.container(key=f"conteo_v{cantidad_disponible}"):
+                st.markdown(f":blue-badge[:material/forum: {cantidad_disponible:,} mensajes] "
+                            ":gray[disponibles con este filtro]")
 
     # Un run no filtra por red social: crear la tarea sin ese filtro daría un
     # universo distinto del que se está mirando, así que se pide sacarlo.
     if st.button(
-        "➕ Crear tarea con estos filtros",
+        "Crear tarea con estos filtros", icon=":material/add:",
         disabled=id_sm is not None,
         help=(
             "Las tareas no filtran por red social: elegí 'Todas' para crear una."
@@ -399,7 +429,7 @@ with tab_muestreo:
         )
         st.switch_page("pages/Tareas.py")
     if id_sm is not None:
-        st.caption("ℹ️ Para crear una tarea con estos filtros, elegí 'Todas' en red social.")
+        st.caption(":material/info: Para crear una tarea con estos filtros, elegí 'Todas' en red social.")
 
     with st.form("form_muestreo"):
         tope = min(300, cantidad_disponible) if cantidad_disponible else 300
@@ -432,7 +462,7 @@ with tab_muestreo:
             )
 
         submitted = st.form_submit_button(
-            "🎲 Muestrear",
+            "Muestrear", icon=":material/casino:", type="primary",
             width="stretch",
             disabled=bool(cantidad_disponible == 0),
         )
@@ -464,7 +494,7 @@ with tab_muestreo:
             st.info(
                 "No se encontraron mensajes que cumplan ese filtro. "
                 "Probá ampliar el rango de fechas o cambiar la red social.",
-                icon="🔎",
+                icon=":material/search_off:",
             )
         else:
             st.session_state["muestreo_resultados"] = resultados
@@ -475,17 +505,20 @@ with tab_muestreo:
     # página (por ejemplo cambia de tab y vuelve).
     resultados = st.session_state.get("muestreo_resultados")
     if resultados:
-        st.divider()
+        st.space("small")
         df = pd.DataFrame(resultados)
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("💬 Mensajes en la muestra", len(df))
-        if not df.empty:
-            c2.metric("🏛️ Foros representados", df["foro"].nunique())
-            c3.metric("🗂️ Threads representados", df["thread"].nunique())
-            # `dropna()` antes de contar: los "sin detectar" no son un idioma
-            # más, y sumarlos acá inflaría el número.
-            c4.metric("🗣️ Idiomas en la muestra", df["idioma"].dropna().nunique())
+        # `dropna()` antes de contar los idiomas: los "sin detectar" no son un
+        # idioma más, y sumarlos acá inflaría el número.
+        cards = [
+            ("blue", "forum", "Mensajes en la muestra", len(df)),
+            ("blue", "folder", "Foros representados", df["foro"].nunique() if not df.empty else 0),
+            ("blue", "topic", "Threads representados", df["thread"].nunique() if not df.empty else 0),
+            ("green", "translate", "Idiomas en la muestra", df["idioma"].dropna().nunique() if not df.empty else 0),
+        ]
+        for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(4), cards)):
+            with col:
+                metric_card(f"tarjeta_muestra_{i}", color, icon, label, value)
 
         # Una muestra que no se puede leer por confianza no sirve para lo que
         # se usa: ver con los propios ojos qué clasificó el detector en la zona
@@ -508,34 +541,26 @@ with tab_muestreo:
             },
         )
 
-        with st.expander("📄 Ver mensajes en detalle (tarjetas)"):
+        with st.expander("Ver mensajes en detalle", icon=":material/article:"):
             for m in resultados:
                 # Sin idioma detectado se escribe así y no con un guión suelto:
-                # en una tarjeta de texto libre, un "—" se confunde con el
-                # separador de la línea de metadatos.
+                # en una línea de metadatos, un "—" se confunde con un separador.
                 idioma = m.get("idioma") or "sin detectar"
                 prob = m.get("probabilidad")
-                confianza = f" ({prob:.2f})" if prob is not None else ""
-                st.markdown(
-                    f"""
-                    <div class='mensaje-card'>
-                        <div class='meta'>
-                            #{m['id_m']} &nbsp;|&nbsp; {escape(str(m['red_social']))} &nbsp;›&nbsp;
-                            {escape(str(m['foro']))} &nbsp;›&nbsp; {escape(str(m['thread']))} &nbsp;|&nbsp; {escape(str(m['fecha']))}
-                            &nbsp;|&nbsp; 🗣️ {escape(idioma)}{escape(confianza)}
-                        </div>
-                        <div class='texto'>{escape(str(m['mensaje']))}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                confianza = f" · {prob:.2f}" if prob is not None else ""
+                with st.container(border=True):
+                    st.caption(f"#{m['id_m']} · {m['red_social']} › {m['foro']} › {m['thread']} · "
+                               f"{m['fecha']} · {idioma}{confianza}")
+                    # `st.text`: el mensaje tal cual, sin que Markdown interprete
+                    # asteriscos, guiones o enlaces del texto del usuario.
+                    st.text(str(m["mensaje"]))
 
         csv_muestra = df.to_csv(index=False).encode("utf-8")
         col_desc1, col_desc2 = st.columns([1, 1])
 
         with col_desc1:
             st.download_button(
-                "⬇️ Descargar muestra (CSV)",
+                "Descargar muestra (CSV)", icon=":material/download:",
                 data=csv_muestra,
                 file_name="muestreo_mensajes.csv",
                 mime="text/csv",
@@ -552,7 +577,7 @@ with tab_muestreo:
             # `download_button` real (necesita los datos ya listos al
             # momento de renderizarse).
             if st.button(
-                "📦 Preparar descarga completa (CSV)",
+                "Preparar descarga completa (CSV)", icon=":material/inventory:",
                 width="stretch",
                 help="Trae TODOS los mensajes que cumplen el filtro actual, no solo la muestra.",
             ):
@@ -583,7 +608,7 @@ with tab_muestreo:
             csv_completo = st.session_state.get("exportacion_csv")
             if csv_completo:
                 st.download_button(
-                    "⬇️ Descargar CSV completo",
+                    "Descargar CSV completo", icon=":material/download:",
                     data=csv_completo,
                     file_name="mensajes_exportados.csv",
                     mime="text/csv",
@@ -594,7 +619,7 @@ with tab_muestreo:
 # TAB 2 — ESTADÍSTICAS
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_stats:
-    st.subheader("📊 Estadísticas del corpus")
+    st.subheader(":blue[:material/query_stats:] Estadísticas del corpus")
 
     col_filtro, col_fecha_stats = st.columns([1, 1])
     with col_filtro:
@@ -634,116 +659,86 @@ with tab_stats:
             None,
         )
 
-    col_anio, col_red = st.columns(2)
+    # Lo pesado, sólo con la pestaña abierta (ver la nota de las pestañas).
+    if tab_stats.open:
+        col_anio, col_red = st.columns(2)
 
-    # ── Mensajes por año (pie chart) ───────────────────────────────────────
-    with col_anio:
-        st.markdown("**Mensajes por año**")
-        params_anio = {}
-        if id_sm_stats is not None:
-            params_anio["id_sm"] = id_sm_stats
-        if fecha_inicio_stats:
-            params_anio["fecha_inicio"] = fecha_inicio_stats.isoformat()
-        if fecha_fin_stats:
-            params_anio["fecha_fin"] = fecha_fin_stats.isoformat()
-        stats_anio, err_anio = fetch("/mensajes/estadisticas/por-anio", params=params_anio or None, timeout=30)
+        # ── Mensajes por año (pie chart) ───────────────────────────────────────
+        with col_anio:
+            st.markdown("**Mensajes por año**")
+            params_anio = {}
+            if id_sm_stats is not None:
+                params_anio["id_sm"] = id_sm_stats
+            if fecha_inicio_stats:
+                params_anio["fecha_inicio"] = fecha_inicio_stats.isoformat()
+            if fecha_fin_stats:
+                params_anio["fecha_fin"] = fecha_fin_stats.isoformat()
+            stats_anio, err_anio = fetch_estadisticas("/mensajes/estadisticas/por-anio", params_anio)
 
-        if err_anio:
-            st.error(err_anio)
-        elif not stats_anio:
-            st.info("No hay datos para graficar.")
-        else:
-            df_anio = pd.DataFrame(stats_anio)
-            df_anio["anio"] = df_anio["anio"].astype(str)
-            fig_anio = px.pie(
-                df_anio,
-                names="anio",
-                values="cantidad",
-                hole=0.35,
-                template=PLOTLY_TEMPLATE,
-                color_discrete_sequence=COLOR_SEQUENCE,
-            )
-            fig_anio.update_traces(textinfo="percent+label")
-            fig_anio.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                margin=dict(t=10, b=10, l=10, r=10),
-                legend_title_text="Año",
-            )
-            st.plotly_chart(fig_anio, width="stretch")
-            st.caption(f"Total: {int(df_anio['cantidad'].sum()):,} mensajes".replace(",", "."))
+            if err_anio:
+                st.error(err_anio)
+            elif not stats_anio:
+                st.info("No hay datos para graficar.")
+            else:
+                df_anio = pd.DataFrame(stats_anio)
+                df_anio["anio"] = df_anio["anio"].astype(str)
+                fig_anio = px.pie(df_anio, names="anio", values="cantidad", hole=0.45,
+                                  color_discrete_sequence=CHART_COLORS)
+                fig_anio.update_traces(textinfo="percent+label")
+                fig_anio.update_layout(**CHART_LAYOUT, legend_title_text="Año")
+                st.plotly_chart(fig_anio, width="stretch")
+                st.caption(f"Total: {int(df_anio['cantidad'].sum()):,} mensajes".replace(",", "."))
 
-    # ── Mensajes por red social, o por foro si hay una red elegida ─────────
-    with col_red:
-        params_red = {}
-        if fecha_inicio_stats:
-            params_red["fecha_inicio"] = fecha_inicio_stats.isoformat()
-        if fecha_fin_stats:
-            params_red["fecha_fin"] = fecha_fin_stats.isoformat()
+        # ── Mensajes por red social, o por foro si hay una red elegida ─────────
+        with col_red:
+            params_red = {}
+            if fecha_inicio_stats:
+                params_red["fecha_inicio"] = fecha_inicio_stats.isoformat()
+            if fecha_fin_stats:
+                params_red["fecha_fin"] = fecha_fin_stats.isoformat()
 
-        if id_sm_stats is not None:
-            # Con una red social puntual elegida, un gráfico "por red social"
-            # sería un solo gajo contra sí mismo, así que en vez de eso
-            # bajamos un nivel: mostramos cómo se reparten sus mensajes
-            # entre sus distintos foros.
-            st.markdown(f"**Mensajes por foro — {red_social_stats}**")
-            params_foro = {**params_red, "id_sm": id_sm_stats}
-            stats_red, err_red = fetch("/mensajes/estadisticas/por-foro", params=params_foro, timeout=30)
-            campo_nombre, etiqueta_legenda = "foro", "Foro"
-        else:
-            st.markdown("**Mensajes por red social**")
-            stats_red, err_red = fetch(
-                "/mensajes/estadisticas/por-red-social",
-                params=params_red or None,
-                timeout=30,
-            )
-            campo_nombre, etiqueta_legenda = "red_social", "Red social"
+            if id_sm_stats is not None:
+                # Con una red social puntual elegida, un gráfico "por red social"
+                # sería un solo gajo contra sí mismo, así que en vez de eso
+                # bajamos un nivel: mostramos cómo se reparten sus mensajes
+                # entre sus distintos foros.
+                st.markdown(f"**Mensajes por foro — {red_social_stats}**")
+                params_foro = {**params_red, "id_sm": id_sm_stats}
+                stats_red, err_red = fetch_estadisticas("/mensajes/estadisticas/por-foro", params_foro)
+                campo_nombre, etiqueta_legenda = "foro", "Foro"
+            else:
+                st.markdown("**Mensajes por red social**")
+                stats_red, err_red = fetch_estadisticas("/mensajes/estadisticas/por-red-social", params_red)
+                campo_nombre, etiqueta_legenda = "red_social", "Red social"
 
-        if err_red:
-            st.error(err_red)
-        elif not stats_red:
-            st.info("No hay datos para graficar con este filtro.")
-        else:
-            df_red = pd.DataFrame(stats_red)
-            fig_red = px.pie(
-                df_red,
-                names=campo_nombre,
-                values="cantidad",
-                hole=0.35,
-                template=PLOTLY_TEMPLATE,
-                color_discrete_sequence=COLOR_SEQUENCE,
-            )
-            fig_red.update_traces(textinfo="percent+label")
-            fig_red.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                margin=dict(t=10, b=10, l=10, r=10),
-                legend_title_text=etiqueta_legenda,
-            )
-            st.plotly_chart(fig_red, width="stretch")
-            st.caption(f"Total: {int(df_red['cantidad'].sum()):,} mensajes".replace(",", "."))
+            if err_red:
+                st.error(err_red)
+            elif not stats_red:
+                st.info("No hay datos para graficar con este filtro.")
+            else:
+                df_red = pd.DataFrame(stats_red)
+                # Por red social, cada una con su color de siempre; por foro, la
+                # paleta del tema.
+                colors = ({name: color_red(name, i) for i, name in enumerate(df_red[campo_nombre])}
+                          if campo_nombre == "red_social" else None)
+                fig_red = px.pie(df_red, names=campo_nombre, values="cantidad", hole=0.45,
+                                 color=campo_nombre if colors else None, color_discrete_map=colors,
+                                 color_discrete_sequence=CHART_COLORS)
+                fig_red.update_traces(textinfo="percent+label")
+                fig_red.update_layout(**CHART_LAYOUT, legend_title_text=etiqueta_legenda)
+                st.plotly_chart(fig_red, width="stretch")
+                st.caption(f"Total: {int(df_red['cantidad'].sum()):,} mensajes".replace(",", "."))
 
-    st.divider()
+        st.space("small")
 
-    # ── Vista alternativa en barras, útil cuando hay muchos años ───────────
-    if stats_anio and not err_anio:
-        with st.expander("📈 Ver mensajes por año como barras (más legible con muchos años)"):
-            df_anio_bar = pd.DataFrame(stats_anio)
-            fig_bar = px.bar(
-                df_anio_bar,
-                x="anio",
-                y="cantidad",
-                template=PLOTLY_TEMPLATE,
-                color_discrete_sequence=COLOR_SEQUENCE,
-            )
-            fig_bar.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                margin=dict(t=10, b=10, l=10, r=10),
-                xaxis_title="Año",
-                yaxis_title="Mensajes",
-            )
-            st.plotly_chart(fig_bar, width="stretch")
+        # ── Vista alternativa en barras, útil cuando hay muchos años ───────────
+        if stats_anio and not err_anio:
+            with st.expander("Ver mensajes por año como barras (más legible con muchos años)",
+                             icon=":material/bar_chart:"):
+                df_anio_bar = pd.DataFrame(stats_anio)
+                fig_bar = px.bar(df_anio_bar, x="anio", y="cantidad")
+                fig_bar.update_layout(**CHART_LAYOUT, xaxis_title="Año", yaxis_title="Mensajes")
+                st.plotly_chart(fig_bar, width="stretch")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -755,12 +750,23 @@ with tab_stats:
 # cuando se llega acá. Dos selectores de fecha en la misma página, además de
 # ocupar lugar, invitan a dejarlos desincronizados sin querer.
 with tab_idioma:
-    st.subheader("🌐 Idioma detectado")
+    st.subheader(":green[:material/translate:] Idioma detectado")
     st.caption(
         "Distribución de `language_m` sobre los mensajes que ya pasaron por "
         "detección de idioma. La red social y las fechas se toman de la "
         "pestaña de Estadísticas; el idioma y la confianza se filtran acá."
     )
+    # Los filtros que vienen de Estadísticas, a la vista: sin esto, una red
+    # elegida allá achica los números de acá sin que se note por qué.
+    inherited = []
+    if id_sm_stats is not None:
+        inherited.append(f":blue-badge[:material/lan: red social: {red_social_stats}]")
+    if fecha_inicio_stats or fecha_fin_stats:
+        desde = fecha_inicio_stats.strftime("%d/%m/%Y") if fecha_inicio_stats else "el principio"
+        hasta = fecha_fin_stats.strftime("%d/%m/%Y") if fecha_fin_stats else "hoy"
+        inherited.append(f":blue-badge[:material/calendar_month: fechas: {desde} a {hasta}]")
+    st.markdown(("Filtros de Estadísticas: " + " ".join(inherited)) if inherited
+                else ":gray-badge[sin filtros de Estadísticas: todo el corpus]")
 
     col_idioma_f, col_prob_f = st.columns([2, 1])
 
@@ -769,6 +775,7 @@ with tab_idioma:
             "Idioma(s)",
             idiomas_disponibles,
             default=[],
+            placeholder="Todos",
             help=(
                 "Vacío = todos los idiomas detectados. «Sin detectar» no "
                 "aparece acá: no es un idioma, es trabajo pendiente, y en un "
@@ -791,161 +798,141 @@ with tab_idioma:
             key="prob_stats",
         )
 
-    params_idioma = {}
-    if id_sm_stats is not None:
-        params_idioma["id_sm"] = id_sm_stats
-    if fecha_inicio_stats:
-        params_idioma["fecha_inicio"] = fecha_inicio_stats.isoformat()
-    if fecha_fin_stats:
-        params_idioma["fecha_fin"] = fecha_fin_stats.isoformat()
-    if idiomas_stats:
-        params_idioma["idiomas"] = idiomas_stats
-    params_idioma.update(params_de_probabilidad(rango_prob_stats))
+    # Lo pesado, sólo con la pestaña abierta (ver la nota de las pestañas).
+    if tab_idioma.open:
+        params_idioma = {}
+        if id_sm_stats is not None:
+            params_idioma["id_sm"] = id_sm_stats
+        if fecha_inicio_stats:
+            params_idioma["fecha_inicio"] = fecha_inicio_stats.isoformat()
+        if fecha_fin_stats:
+            params_idioma["fecha_fin"] = fecha_fin_stats.isoformat()
+        if idiomas_stats:
+            params_idioma["idiomas"] = idiomas_stats
+        params_idioma.update(params_de_probabilidad(rango_prob_stats))
 
-    if rango_prob_stats != RANGO_PROB_COMPLETO:
-        st.info(
-            f"Filtrando por confianza entre {rango_prob_stats[0]:.2f} y "
-            f"{rango_prob_stats[1]:.2f}. Los mensajes sin probabilidad guardada "
-            "quedan afuera: una confianza NULL no entra en ningún rango.",
-            icon="ℹ️",
-        )
+        if rango_prob_stats != RANGO_PROB_COMPLETO:
+            st.info(
+                f"Filtrando por confianza entre {rango_prob_stats[0]:.2f} y "
+                f"{rango_prob_stats[1]:.2f}. Los mensajes sin probabilidad guardada "
+                "quedan afuera: una confianza NULL no entra en ningún rango.",
+                icon=":material/info:",
+            )
 
-    stats_idioma, err_idioma = fetch(
-        "/mensajes/estadisticas/por-idioma",
-        params=params_idioma or None,
-        timeout=30,
-    )
+        stats_idioma, err_idioma = fetch_estadisticas("/mensajes/estadisticas/por-idioma", params_idioma)
 
-    if err_idioma:
-        st.error(err_idioma)
-    elif not stats_idioma:
-        st.info(
-            "No hay mensajes con idioma detectado para este filtro. Si la "
-            "base tiene mensajes, puede que todavía no haya corrido "
-            "`detectLanguage.py` de la rama exp/lang-detect sobre ellos."
-        )
-    else:
-        df_idioma = pd.DataFrame(stats_idioma)
-        total_idioma = int(df_idioma["cantidad"].sum())
+        if err_idioma:
+            st.error(err_idioma)
+        elif not stats_idioma:
+            st.info(
+                "No hay mensajes con idioma detectado para este filtro. Si la "
+                "base tiene mensajes, puede que todavía no haya corrido "
+                "`detectLanguage.py` de la rama exp/lang-detect sobre ellos."
+            )
+        else:
+            df_idioma = pd.DataFrame(stats_idioma)
+            total_idioma = int(df_idioma["cantidad"].sum())
 
-        c1, c2, c3 = st.columns(3)
-        c1.metric("💬 Mensajes con idioma", f"{total_idioma:,}".replace(",", "."))
-        c2.metric("🗣️ Idiomas distintos", df_idioma["idioma"].nunique())
-        c3.metric("🥇 Más frecuente", str(df_idioma.iloc[0]["idioma"]))
+            cards = [
+                ("green", "forum", "Mensajes con idioma", f"{total_idioma:,}"),
+                ("green", "translate", "Idiomas distintos", df_idioma["idioma"].nunique()),
+                ("green", "emoji_events", "Más frecuente", str(df_idioma.iloc[0]["idioma"])),
+            ]
+            for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(3), cards)):
+                with col:
+                    metric_card(f"tarjeta_idioma_{i}", color, icon, label, value)
 
-        fig_idioma = px.bar(
-            df_idioma.sort_values("cantidad", ascending=False),
-            x="idioma",
-            y="cantidad",
-            text="cantidad",
-            template=PLOTLY_TEMPLATE,
-            color_discrete_sequence=COLOR_SEQUENCE,
-        )
-        fig_idioma.update_traces(textposition="outside")
-        fig_idioma.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            margin=dict(t=10, b=10, l=10, r=10),
-            xaxis_title="Idioma",
-            yaxis_title="Mensajes",
-        )
-        st.plotly_chart(fig_idioma, width="stretch")
+            fig_idioma = px.bar(
+                df_idioma.sort_values("cantidad", ascending=False),
+                x="idioma",
+                y="cantidad",
+                text="cantidad",
+            )
+            fig_idioma.update_traces(textposition="outside")
+            fig_idioma.update_layout(**CHART_LAYOUT, xaxis_title="Idioma", yaxis_title="Mensajes")
+            st.plotly_chart(fig_idioma, width="stretch")
 
-        # `probabilidad_promedio` puede venir en None si esas filas todavía no
-        # tienen probabilidad guardada (detección vieja): se muestra vacío en
-        # vez de un 0, que se leería como "detección malísima".
-        df_tabla = df_idioma.copy()
-        df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
-        st.dataframe(
-            df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "idioma": st.column_config.TextColumn("Idioma"),
-                "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
-                "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
-                "probabilidad_promedio": st.column_config.NumberColumn(
-                    "Confianza promedio", format="%.2f"
-                ),
-            },
-        )
-        st.caption(
-            "La confianza promedio es el promedio de `language_probability_m` "
-            "de ese idioma dentro del filtro aplicado."
-        )
-
-    st.divider()
-
-    # ── Distribución de la confianza ──────────────────────────────────────
-    # El promedio de arriba esconde la forma del reparto: 0,85 puede ser todo
-    # junto en 0,85, o mitad en 0,99 y mitad en 0,6. Son dos situaciones que
-    # piden umbrales distintos, y la única manera de distinguirlas es ver
-    # cuántos mensajes cayeron en cada tramo.
-    st.markdown("**📐 Distribución de la probabilidad**")
-    st.caption(
-        "Cuántos mensajes detectó el clasificador con cada nivel de confianza, "
-        "con los mismos filtros de arriba."
-    )
-
-    distribucion, err_dist = fetch(
-        "/mensajes/estadisticas/distribucion-probabilidad",
-        params=params_idioma or None,
-        timeout=30,
-    )
-
-    if err_dist:
-        st.error(err_dist)
-    elif not distribucion or not distribucion.get("total"):
-        st.info("No hay mensajes con idioma detectado para este filtro.")
-    else:
-        df_dist = pd.DataFrame(distribucion["tramos"])
-        total_dist = int(distribucion["total"])
-
-        col_tabla, col_graf = st.columns([1.2, 1])
-
-        with col_tabla:
+            # `probabilidad_promedio` puede venir en None si esas filas todavía no
+            # tienen probabilidad guardada (detección vieja): se muestra vacío en
+            # vez de un 0, que se leería como "detección malísima".
+            df_tabla = df_idioma.copy()
+            df_tabla["porcentaje"] = 100 * df_tabla["cantidad"] / total_idioma
             st.dataframe(
-                df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
+                df_tabla[["idioma", "cantidad", "porcentaje", "probabilidad_promedio"]],
                 width="stretch",
                 hide_index=True,
                 column_config={
-                    "etiqueta": st.column_config.TextColumn("Tramo de confianza"),
+                    "idioma": st.column_config.TextColumn("Idioma"),
                     "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
-                    "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
-                    "acumulado_desde": st.column_config.NumberColumn(
-                        "Acumulado ≥",
-                        format="%d",
-                        help=(
-                            "Mensajes en este tramo y en todos los de más "
-                            "confianza: con cuántos te quedás si cortás acá."
-                        ),
+                    "porcentaje": st.column_config.ProgressColumn(
+                        "%", format="%.1f%%", min_value=0.0, max_value=100.0, color="green"),
+                    "probabilidad_promedio": st.column_config.NumberColumn(
+                        "Confianza promedio", format="%.2f"
                     ),
                 },
             )
             st.caption(
-                f"Total con idioma detectado: {total_dist:,}".replace(",", ".")
-                + ". El último tramo incluye el 1,00; «sin confianza guardada» "
-                "son filas con idioma pero sin probabilidad (detección vieja) y "
-                "por eso no entran en el acumulado."
+                "La confianza promedio es el promedio de `language_probability_m` "
+                "de ese idioma dentro del filtro aplicado."
             )
 
-        with col_graf:
-            # Sólo los tramos reales: la barra de "sin confianza guardada" no
-            # tiene lugar en un eje que va de 0 a 1, y ponerla al costado la
-            # haría parecer el tramo más bajo.
-            df_barras = df_dist[df_dist["tramo"] >= 0].sort_values("tramo")
-            fig_dist = px.bar(
-                df_barras,
-                x="etiqueta",
-                y="cantidad",
-                template=PLOTLY_TEMPLATE,
-                color_discrete_sequence=COLOR_SEQUENCE,
-            )
-            fig_dist.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                margin=dict(t=10, b=10, l=10, r=10),
-                xaxis_title="Confianza",
-                yaxis_title="Mensajes",
-            )
-            st.plotly_chart(fig_dist, width="stretch")
+        st.space("small")
+
+        # ── Distribución de la confianza ──────────────────────────────────────
+        # El promedio de arriba esconde la forma del reparto: 0,85 puede ser todo
+        # junto en 0,85, o mitad en 0,99 y mitad en 0,6. Son dos situaciones que
+        # piden umbrales distintos, y la única manera de distinguirlas es ver
+        # cuántos mensajes cayeron en cada tramo.
+        st.markdown(":green[:material/straighten:] **Distribución de la probabilidad**")
+        st.caption(
+            "Cuántos mensajes detectó el clasificador con cada nivel de confianza, "
+            "con los mismos filtros de arriba."
+        )
+
+        distribucion, err_dist = fetch_estadisticas(
+            "/mensajes/estadisticas/distribucion-probabilidad", params_idioma)
+
+        if err_dist:
+            st.error(err_dist)
+        elif not distribucion or not distribucion.get("total"):
+            st.info("No hay mensajes con idioma detectado para este filtro.")
+        else:
+            df_dist = pd.DataFrame(distribucion["tramos"])
+            total_dist = int(distribucion["total"])
+
+            col_tabla, col_graf = st.columns([1.2, 1])
+
+            with col_tabla:
+                st.dataframe(
+                    df_dist[["etiqueta", "cantidad", "porcentaje", "acumulado_desde"]],
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "etiqueta": st.column_config.TextColumn("Tramo de confianza"),
+                        "cantidad": st.column_config.NumberColumn("Mensajes", format="%d"),
+                        "porcentaje": st.column_config.NumberColumn("%", format="%.1f%%"),
+                        "acumulado_desde": st.column_config.NumberColumn(
+                            "Acumulado ≥",
+                            format="%d",
+                            help=(
+                                "Mensajes en este tramo y en todos los de más "
+                                "confianza: con cuántos te quedás si cortás acá."
+                            ),
+                        ),
+                    },
+                )
+                st.caption(
+                    f"Total con idioma detectado: {total_dist:,}".replace(",", ".")
+                    + ". El último tramo incluye el 1,00; «sin confianza guardada» "
+                    "son filas con idioma pero sin probabilidad (detección vieja) y "
+                    "por eso no entran en el acumulado."
+                )
+
+            with col_graf:
+                # Sólo los tramos reales: la barra de "sin confianza guardada" no
+                # tiene lugar en un eje que va de 0 a 1, y ponerla al costado la
+                # haría parecer el tramo más bajo.
+                df_barras = df_dist[df_dist["tramo"] >= 0].sort_values("tramo")
+                fig_dist = px.bar(df_barras, x="etiqueta", y="cantidad")
+                fig_dist.update_layout(**CHART_LAYOUT, xaxis_title="Confianza", yaxis_title="Mensajes")
+                st.plotly_chart(fig_dist, width="stretch")
