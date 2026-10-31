@@ -181,17 +181,20 @@ MOVIMIENTO_CSS = """
 """
 
 
-# El diagrama de flujo de Pipelines: los pasos entran en orden, y después una
-# luz ámbar lo recorre, encendiendo cada tarjeta un instante y empujando la
-# flecha que sigue: el texto atravesando el pipeline. Cada paso necesita su
-# retardo, así que las reglas se generan (`tarjeta_paso<i>_` y `flecha<i>_`,
-# con el índice primero para que `paso1_` no coincida con `paso11_`).
+# El diagrama de flujo (`flujo()`: Pipelines y Prompts): los pasos entran en
+# orden, y después una luz lo recorre, encendiendo cada tarjeta un instante y
+# empujando la flecha que sigue. La luz es ámbar, o violeta en un flujo
+# violeta (`--luz`). Cada paso necesita su retardo, así que las reglas se
+# generan (`tarjeta_paso<i>_` y `flecha<i>_`, con el índice primero para que
+# `paso1_` no coincida con `paso11_`).
 FLUJO_PASOS_MAX = 20
 _FLUJO_CSS = """
 @keyframes encender {
     0%, 100% { box-shadow: none; }
-    35% { border-color: #E0A458; box-shadow: 0 0 0 1px #E0A458, 0 0 18px rgba(224, 164, 88, .45); }
+    35% { border-color: var(--luz, #E0A458);
+          box-shadow: 0 0 0 1px var(--luz, #E0A458), 0 0 18px var(--luz-halo, rgba(224, 164, 88, .45)); }
 }
+[class*="st-key-flujo_violet_"] { --luz: #A994C4; --luz-halo: rgba(169, 148, 196, .45); }
 @keyframes asomar { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes empuje { 0%, 100% { transform: none; } 45% { transform: translateX(5px) scale(1.25); } }
 """ + "".join(
@@ -243,6 +246,25 @@ ESTADO_LEGIBLE = {
     # No es un estado de la base: ver ESTADO_EN_CLUSTER en components/cluster.py.
     "EN EL CLUSTER": ("en el cluster", "violet"),
 }
+
+
+def flujo(pasos: list[dict], lugar: str, color: str = "orange") -> None:
+    """Un diagrama de pasos unidos por flechas, que se acomodan en varias líneas
+    si no entran en una. Entran en orden y una luz del color los recorre (ver
+    _FLUJO_CSS). Cada paso es un dict con `numero` y `nombre`, y opcionales
+    `detalle` (abajo, en gris) y `ayuda` (tooltip). `lugar` distingue las keys:
+    las pestañas se dibujan todas en la misma corrida y no pueden repetirlas."""
+    with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                      key=f"flujo_{color}_{lugar}"):
+        for i, paso in enumerate(pasos):
+            with st.container(border=True, width="content", key=f"tarjeta_paso{i}_{lugar}"):
+                texto = f":{color}-badge[{paso['numero']}] **{paso['nombre']}**"
+                if paso.get("detalle"):
+                    texto += f"  \n:gray[{paso['detalle']}]"
+                st.markdown(texto, help=paso.get("ayuda"))
+            if i < len(pasos) - 1:
+                st.container(key=f"flecha{i}_{lugar}", width="content").markdown(
+                    f":{color}[:material/arrow_forward:]")
 
 
 def badge_md(estado: str | None) -> str:

@@ -35,7 +35,7 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
-from components.ui import metric_card, param_chips
+from components.ui import flujo, metric_card, param_chips
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
@@ -87,20 +87,10 @@ def fetch(endpoint: str, params: dict | None = None, timeout: int = 15):
 # Helpers de renderizado — Pipelines
 # ══════════════════════════════════════════════════════════════════════════
 def render_flujo(pasos: list[dict], lugar: str):
-    """Diagrama de flujo: un nodo por paso, ordenado por order_ps, con flechas
-    entre pasos consecutivos. Los nodos se acomodan en varias líneas si no
-    entran en una: hay pipelines de once pasos. `lugar` distingue las keys: las
-    pestañas se dibujan todas en la misma corrida, y el diagrama está en dos."""
-    # Las tarjetas entran en orden y una luz las recorre (ver _FLUJO_CSS en
-    # components/ui.py); las keys llevan el índice primero.
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        for i, paso in enumerate(pasos):
-            with st.container(border=True, width="content", key=f"tarjeta_paso{i}_{lugar}"):
-                st.markdown(f":orange-badge[{paso['order_ps']}] **{paso['name_p']}**  \n"
-                            f":gray[v{paso['version_p']}]")
-            if i < len(pasos) - 1:
-                st.container(key=f"flecha{i}_{lugar}", width="content").markdown(
-                    ":orange[:material/arrow_forward:]")
+    """El diagrama de flujo de un pipeline: un nodo por paso, ordenado por
+    order_ps (ver `flujo` en components/ui.py)."""
+    flujo([{"numero": paso["order_ps"], "nombre": paso["name_p"], "detalle": f"v{paso['version_p']}"}
+           for paso in pasos], lugar)
 
 
 def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_prefix: str):
