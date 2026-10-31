@@ -155,6 +155,10 @@ MOVIMIENTO_CSS = """
 .st-key-aviso_5 { animation-delay: .40s; }
 .st-key-nada_pendiente { animation: salto .5s ease-out .2s both; }
 
+/* La curva del corpus (Snapshots) se dibuja de izquierda a derecha al entrar. */
+@keyframes revelar { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.st-key-crecimiento { animation: revelar 1.1s cubic-bezier(.3, .7, .2, 1) .1s both; }
+
 /* El conteo de mensajes de "Encolar" (Tareas) lleva el número en la key: al
    cambiar un filtro, la badge es nueva y entra con un salto. */
 [class*="st-key-conteo_v"] { animation: salto .45s ease-out both; transform-origin: left center; }
@@ -168,7 +172,8 @@ MOVIMIENTO_CSS = """
 
 @media (prefers-reduced-motion: reduce) {
     [class*="st-key-tarjeta_"], [class*="st-key-tarjeta_"]::after, [class*="st-key-estado_"],
-    [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo, [class*="st-key-conteo_v"] {
+    [class*="st-key-aviso_"], .st-key-nada_pendiente, .rt-vivo, [class*="st-key-conteo_v"],
+    .st-key-crecimiento {
         animation: none !important; transition: none !important;
     }
 }
