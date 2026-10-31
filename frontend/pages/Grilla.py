@@ -23,6 +23,7 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import grilla
 from components.api import API_PUBLICA, fetch, fetch_binario, subir_archivo
+from components.colores import COLOR_TEMA
 from components.cluster import (
     ESTADO_EN_CLUSTER,
     _render_paso,
@@ -38,17 +39,17 @@ from components.language import (
 )
 from components.sidebar import render_sidebar
 from components.sources import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
-from components.ui import CSS_COMUN
+from components.ui import ESTADO_LEGIBLE, metric_card
 
 st.set_page_config(
-    page_title="Grid search — uy-social",
-    page_icon="🔢",
+    page_title="Grid search · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-IMPORTAR_TAR = "📦 El TAR completo"
-IMPORTAR_ZIPS = "🗂️ Zips sueltos"
+IMPORTAR_TAR = "El TAR completo"
+IMPORTAR_ZIPS = "Zips sueltos"
 
 
 def campo_valores(id_mdl: int, clave: str, prop: dict) -> tuple[list, str | None]:
@@ -97,7 +98,7 @@ def preparar_archivos(ids: list[int]) -> dict:
     """Revisa que el corpus de la grilla esté preprocesado y junta los YAML de sus
     tareas en un .tar (el login del cluster no tiene `unzip`, pero sí `tar`). La
     cobertura se pide una vez: todas comparten corpus y pipeline."""
-    with st.spinner("Revisando el preprocesamiento..."):
+    with st.spinner("Revisando el preprocesamiento…", show_time=True):
         cobertura, err = fetch(f"/runs/{ids[0]}/cobertura", timeout=120)
     if err:
         return {"estado": "error", "detalle": err}
@@ -139,7 +140,7 @@ def importar_resultados(archivos: list[tuple[str, bytes]], pendientes: list[int]
             resultado, err = subir_archivo(f"/runs/{id_r}/importar/modelo", "archivo", nombre, contenido)
             resultados.append(
                 ("error", f"Tarea #{id_r}: {err}") if err
-                else ("success", f"✅ Tarea #{id_r}: {resultado['mensaje']}")
+                else ("success", f"Tarea #{id_r}: {resultado['mensaje']}")
             )
     barra.empty()
     return resultados
@@ -165,16 +166,14 @@ def borrar_grilla(tareas: list[dict]) -> tuple[int, list[str]]:
     return borradas, fallos
 
 
-st.markdown(CSS_COMUN, unsafe_allow_html=True)
 render_sidebar()
 
-st.title("🔢 Grid search")
-st.markdown(
-    "Probá varias combinaciones de hiperparámetros de un modelo de una sola vez: se crea "
-    "una **instancia** y una **tarea de entrenamiento** por cada combinación, todas sobre el "
-    "mismo corpus, pipeline y fuentes, en tu PC o en el cluster."
+st.title("Grid search")
+st.caption(
+    "Varias combinaciones de hiperparámetros de un modelo de una sola vez: una instancia "
+    "y una tarea de entrenamiento por combinación, todas sobre el mismo corpus, pipeline "
+    "y fuentes, en tu PC o en el cluster."
 )
-st.divider()
 
 runs, err_runs = fetch("/runs")
 grillas = grilla.agrupar(runs or [])
@@ -196,15 +195,17 @@ def render_nueva() -> None:
         if creada["tareas"]:
             if creada.get("for_cluster", True):
                 st.success(
-                    f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
+                    f"Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
                     f"creadas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). Los pasos para "
-                    "correrlas están en la pestaña 'Ver grillas'."
+                    "correrlas están en la pestaña 'Ver grillas'.",
+                    icon=":material/check_circle:",
                 )
             else:
                 st.success(
-                    f"✅ Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
+                    f"Grilla **{creada['nombre']}**: {len(creada['tareas'])} instancia(s) y tarea(s) "
                     f"encoladas (#{creada['tareas'][0]} a #{creada['tareas'][-1]}). El orquestador local "
-                    "las irá ejecutando una a una; podés seguir su progreso en la página **⚙️ Tareas**."
+                    "las irá ejecutando una a una; su progreso está en la página **Tareas**.",
+                    icon=":material/check_circle:",
                 )
         if creada["fallo"]:
             st.error(creada["fallo"])
@@ -231,7 +232,7 @@ def render_nueva() -> None:
 
     modelos = [m for m in (modelos_raw or []) if m.get("trainable_mdl")]
     if not modelos:
-        st.info("No hay modelos entrenables cargados.", icon="ℹ️")
+        st.info("No hay modelos entrenables cargados.", icon=":material/info:")
         return
 
     snapshots = snapshots or []
@@ -243,8 +244,12 @@ def render_nueva() -> None:
         s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots
     }
 
-    st.subheader("1. Modelo")
-    col_mdl, col_nombre = st.columns(2)
+    # Bloques numerados con los colores de "Encolar tarea" (Tareas): modelo
+    # violeta, datos celeste, preprocesamiento ámbar.
+    # ── 1 · Modelo ──
+    bloque = st.container(border=True)
+    bloque.markdown(":violet-badge[:material/model_training: 1 · Modelo] **Qué se entrena**")
+    col_mdl, col_nombre = bloque.columns(2)
     id_mdl = col_mdl.selectbox(
         "Modelo base",
         options=list(etiquetas_mdl),
@@ -264,8 +269,10 @@ def render_nueva() -> None:
     if nombre in grillas:
         problemas.append(f"Ya hay una grilla que se llama **{nombre}**: usá otro nombre.")
 
-    st.subheader("2. Hiperparámetros")
-    st.caption(
+    # ── 2 · Hiperparámetros ──
+    bloque = st.container(border=True)
+    bloque.markdown(":violet-badge[:material/tune: 2 · Hiperparámetros] **Qué valores se combinan**")
+    bloque.caption(
         "Varios valores separados por coma (`10, 20, 30` o `\"es\", \"en\"`) se combinan entre sí; "
         "con uno solo, el hiperparámetro queda fijo. El decimal va con punto (`0.5`) y los "
         "textos, entre comillas (`\"` o `'`). "
@@ -274,7 +281,7 @@ def render_nueva() -> None:
     modelo = next(m for m in modelos if m["id_mdl"] == id_mdl)
     props = (modelo.get("params_mdl") or {}).get("properties", {})
     valores = {}
-    columnas = st.columns(2)
+    columnas = bloque.columns(2)
     for n, (clave, prop) in enumerate(props.items()):
         with columnas[n % 2]:
             valores[clave], error = campo_valores(id_mdl, clave, prop)
@@ -282,13 +289,15 @@ def render_nueva() -> None:
             problemas.append(f"`{clave}`: {error}")
 
     # Mismos selectores que "Encolar tarea" en Tareas, con sus propias keys.
-    st.subheader("3. Corpus y pipeline")
     st.session_state.setdefault("gr_fecha_inicio", None)
     st.session_state.setdefault("gr_fecha_fin", None)
     st.session_state.setdefault("gr_idiomas", [])
     st.session_state.setdefault("gr_prob", RANGO_PROB_COMPLETO)
 
-    col_a, col_b = st.columns(2)
+    # ── 3 · Datos ──
+    datos = st.container(border=True)
+    datos.markdown(":blue-badge[:material/database: 3 · Datos] **Qué mensajes entran**")
+    col_a, col_b = datos.columns(2)
     with col_a:
         id_ss = st.selectbox(
             "Corpus",
@@ -301,21 +310,22 @@ def render_nueva() -> None:
         )
         if id_ss is None:
             st.caption(
-                "⚠️ Sin snapshot, si el scraper trae mensajes nuevos las tareas de la grilla "
-                "dejan de comparar sobre el mismo corpus."
+                ":orange[:material/warning:] Sin snapshot, si el scraper trae mensajes nuevos "
+                "las tareas de la grilla dejan de comparar sobre el mismo corpus."
             )
     with col_b:
         fecha_inicio, fecha_fin = st.columns(2)
         f_inicio = fecha_inicio.date_input("Desde", key="gr_fecha_inicio")
         f_fin = fecha_fin.date_input("Hasta", key="gr_fecha_fin")
 
-    col_language, col_prob = st.columns(2)
+    col_language, col_prob = datos.columns(2)
     with col_language:
         selected_languages = st.multiselect(
             "Idioma(s)",
             idiomas_disponibles + [IDIOMA_SIN_DETECTAR],
             format_func=lambda i: "sin detectar" if i == IDIOMA_SIN_DETECTAR else i,
             help="Vacío = todos.",
+            placeholder="Todos",
             key="gr_idiomas",
         )
     with col_prob:
@@ -327,10 +337,10 @@ def render_nueva() -> None:
             help="Todo el rango = sin filtrar.",
             key="gr_prob",
         )
-    aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
-
-    # Las fuentes son scope igual que el idioma. None = no se descartó nada.
-    included_forums = selector_fuentes(redes, "gr")
+    with datos:
+        aviso_filtro_incompatible(selected_languages, IDIOMA_SIN_DETECTAR, prob_range)
+        # Las fuentes son scope igual que el idioma. None = no se descartó nada.
+        included_forums = selector_fuentes(redes, "gr")
     no_sources = included_forums is not None and not included_forums
 
     language_filters = params_de_probabilidad(prob_range)
@@ -360,13 +370,21 @@ def render_nueva() -> None:
         if st.session_state.get("gr_conteo", (None, None))[0] != consulta:
             conteo, err = fetch(f"/mensajes/conteo?{consulta}")
             if err:
-                st.warning(f"No se pudo calcular el conteo: {err}")
+                datos.warning(f"No se pudo calcular el conteo: {err}")
             else:
                 st.session_state["gr_conteo"] = (consulta, conteo["cantidad"])
         if st.session_state.get("gr_conteo", (None, None))[0] == consulta:
-            st.caption(f"📊 **{st.session_state['gr_conteo'][1]:,}** mensajes en ese corpus.")
+            cantidad = st.session_state["gr_conteo"][1]
+            # El número en la key: cuando un filtro lo cambia, la badge es nueva y
+            # entra con un salto (ver MOVIMIENTO_CSS).
+            datos.container(key=f"conteo_v{cantidad}").markdown(
+                f":blue-badge[:material/forum: {cantidad:,} mensajes] :gray[en ese corpus]")
 
-    id_pp = st.selectbox(
+    # ── 4 · Preprocesamiento ──
+    bloque = st.container(border=True)
+    bloque.markdown(":orange-badge[:material/cleaning_services: 4 · Preprocesamiento] "
+                    "**Cómo se limpia el texto**")
+    id_pp = bloque.selectbox(
         "Pipeline de preprocesamiento",
         options=list(etiquetas_pp),
         format_func=lambda i: etiquetas_pp.get(i, str(i)),
@@ -379,7 +397,7 @@ def render_nueva() -> None:
     if id_pp is None:
         problemas.append("No hay ningún pipeline de preprocesamiento cargado.")
 
-    st.subheader("4. Combinaciones")
+    # ── 5 · Combinaciones ──
     total = grilla.cantidad(valores)
     claves = grilla.barridos(valores)
     combinaciones, nombres = [], []
@@ -394,8 +412,13 @@ def render_nueva() -> None:
         if error:
             problemas.append(error)
 
+    bloque = st.container(border=True)
+    # Cuántas salen, como en el conteo de mensajes: entra con un salto al cambiar.
+    bloque.container(key=f"conteo_v_comb{total}").markdown(
+        f":green-badge[:material/grid_view: 5 · Combinaciones] **{total:,}** "
+        f":gray[instancia(s) y tarea(s)]")
     if nombres:
-        st.dataframe(
+        bloque.dataframe(
             [
                 {"Instancia y tarea": n, **{c: grilla.formatear(combo[c]) for c in claves}}
                 for n, combo in zip(nombres, combinaciones)
@@ -404,7 +427,7 @@ def render_nueva() -> None:
             hide_index=True,
         )
         if not claves:
-            st.caption("Ningún hiperparámetro tiene más de un valor: es una sola instancia.")
+            bloque.caption("Ningún hiperparámetro tiene más de un valor: es una sola instancia.")
 
     for problema in problemas:
         st.caption(f":red[• {problema}]")
@@ -412,8 +435,8 @@ def render_nueva() -> None:
     if not nombre:
         st.caption("Poné un nombre a la grilla para poder crearla.")
 
-    for_cluster = st.checkbox(
-        "🖥️ Ejecutar en el cluster",
+    for_cluster = st.toggle(
+        "Ejecutar en el cluster",
         value=True,
         key="gr_for_cluster",
         help=(
@@ -423,12 +446,12 @@ def render_nueva() -> None:
     )
 
     if for_cluster:
-        texto_boton = f"🚀 Crear {total} instancia(s) y mandarlas al cluster" if nombres else "🚀 Crear la grilla"
+        texto_boton = f"Crear {total} instancia(s) y mandarlas al cluster" if nombres else "Crear la grilla"
     else:
-        texto_boton = f"🚀 Crear {total} instancia(s) y encolarlas en la PC" if nombres else "🚀 Crear la grilla"
+        texto_boton = f"Crear {total} instancia(s) y encolarlas en la PC" if nombres else "Crear la grilla"
 
     if st.button(
-        texto_boton,
+        texto_boton, icon=":material/rocket_launch:",
         type="primary", disabled=bool(problemas) or not nombre, width="stretch",
         key="gr_crear",
     ):
@@ -477,11 +500,12 @@ def render_grillas() -> None:
     if borrada:
         nombre_borrada, cantidad, fallos = borrada
         if cantidad:
-            st.success(f"🗑️ Grilla **{nombre_borrada}**: se borraron {cantidad} tarea(s) con sus instancias.")
+            st.success(f"Grilla **{nombre_borrada}**: se borraron {cantidad} tarea(s) con sus instancias.",
+                       icon=":material/delete:")
         for fallo in fallos:
             st.error(fallo)
     if not grillas:
-        st.info("Todavía no hay grillas. Creá una en la pestaña 'Nueva grilla'.", icon="📭")
+        st.info("Todavía no hay grillas. Creá una en la pestaña 'Nueva grilla'.", icon=":material/inbox:")
         return
 
     # Una grilla cuyas tareas se borraron ya no está entre las opciones.
@@ -491,20 +515,27 @@ def render_grillas() -> None:
     elegida = col_sel.selectbox(
         "Grilla",
         options=list(grillas),
-        format_func=lambda g: f"{g} — {len(grillas[g])} tarea(s)",
+        format_func=lambda g: f"{g} · {len(grillas[g])} tarea(s)",
         key="gr_sel",
     )
     # Solo el ícono: con texto, en una ventana angosta se parte en varias líneas.
-    col_recargar.button("🔄", key="gr_recargar", help="Recargar", width="stretch")
+    col_recargar.button("", icon=":material/refresh:", key="gr_recargar", help="Recargar", width="stretch")
 
     tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
     pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
     terminadas = sum(1 for r in tareas if r["status_r"] == "FINISHED")
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Tareas", len(tareas))
-    c2.metric("Esperando el resultado", len(pendientes))
-    c3.metric("Terminadas", terminadas)
+    cards = [
+        ("blue", "grid_view", "Tareas", len(tareas)),
+        ("violet", "dns", "Esperando el resultado", len(pendientes)),
+        ("green", "check_circle", "Terminadas", terminadas),
+    ]
+    for i, (col, (color, icon, label, value)) in enumerate(zip(st.columns(3), cards)):
+        with col:
+            # El valor en la key: al cambiar de grilla, la tarjeta vuelve a entrar.
+            metric_card(f"tarjeta_grilla_{i}_{elegida}_{value}", color, icon, label, value)
+    # Cuánto le falta a la grilla, de un vistazo.
+    st.progress(terminadas / len(tareas), text=f"{terminadas} de {len(tareas)} terminadas")
     # Todas comparten el scope: alcanza con el de la primera.
     st.caption(f"**Fuentes:** {texto_fuentes(fuentes_de_params(tareas[0].get('params_r'), cargar_redes()))}")
 
@@ -518,24 +549,40 @@ def render_grillas() -> None:
         if ev["name_em"] == "topic_diversity" and ev["status_ev"] == "FINISHED" and ev.get("global")
     }
 
+    # El estado como píldora de color, con los mismos textos y colores que las
+    # badges de Tareas. Los tópicos, como barra contra el máximo de la grilla:
+    # se ve qué combinaciones dieron muchos o pocos.
+    max_topicos = max((topicos.get(r["id_r"]) or r.get("topic_qtty_r") or 0 for r in tareas), default=0)
+    legibles = list(ESTADO_LEGIBLE.values())
     st.dataframe(
         [
             {
                 "Tarea": f"#{r['id_r']}",
                 "Instancia": r.get("instancia") or "—",
                 "Modelo": r.get("modelo") or "—",
-                "Estado": ESTADO_EN_CLUSTER if espera_en_cluster(r) else r["status_r"],
+                "Estado": [ESTADO_LEGIBLE.get(
+                    ESTADO_EN_CLUSTER if espera_en_cluster(r) else r["status_r"],
+                    (r["status_r"].lower(), "gray"))[0]],
                 "Tópicos": topicos.get(r["id_r"]) or r.get("topic_qtty_r"),
             }
             for r in tareas
         ],
+        column_config={
+            "Estado": st.column_config.MultiselectColumn(
+                options=[texto for texto, _ in legibles],
+                color=[COLOR_TEMA[color] for _, color in legibles]),
+            "Tópicos": st.column_config.ProgressColumn(
+                format="%d", min_value=0, max_value=max(max_topicos, 1), color="blue",
+                help="Relativo a la tarea de la grilla que dio más tópicos."),
+        },
         width="stretch",
         hide_index=True,
     )
 
     # Las que la API deja borrar: sin resultado. Una FINISHED tiene tópicos.
     borrables = [r for r in tareas if r["status_r"] in ("INTERRUPTED", "ERROR")]
-    with st.popover("🗑️ Borrar la grilla", disabled=not borrables, help="Pide confirmación."):
+    with st.popover("Borrar la grilla", icon=":material/delete:", disabled=not borrables,
+                    help="Pide confirmación."):
         st.error(
             f"Se borran las {len(borrables)} tarea(s) de **{elegida}** que no tienen resultado, "
             "con sus instancias. No se puede deshacer."
@@ -543,7 +590,7 @@ def render_grillas() -> None:
                 f" Las demás ({len(tareas) - len(borrables)}) se quedan."
                 if len(borrables) < len(tareas) else ""
             ),
-            icon="⚠️",
+            icon=":material/warning:",
         )
         st.caption("Lo que ya esté subido o corriendo en el cluster no se toca.")
         if st.button("Sí, borrar", type="primary", key="gr_borrar"):
@@ -564,23 +611,27 @@ def render_grillas() -> None:
             activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", "READY", "RUNNING"))
             if activas:
                 st.info(
-                    f"ℹ️ Esta grilla se configuró para ejecutarse localmente en tu PC. Hay **{activas}** "
-                    "tarea(s) en ejecución o esperando al orquestador local. Podés seguir su progreso y "
-                    "ver sus logs en la página **⚙️ Tareas**."
+                    f"Esta grilla se configuró para ejecutarse localmente en tu PC. Hay **{activas}** "
+                    "tarea(s) en ejecución o esperando al orquestador local. Su progreso y sus logs "
+                    "están en la página **Tareas**.",
+                    icon=":material/computer:",
                 )
             elif terminadas == len(tareas):
-                st.success("✅ Todas las tareas locales de esta grilla finalizaron.")
+                st.success("Todas las tareas locales de esta grilla finalizaron.",
+                           icon=":material/check_circle:")
             else:
                 st.warning(
                     f"Terminaron {terminadas} de {len(tareas)} tarea(s). Las demás quedaron en "
-                    "ERROR o se cortaron: su log está en **⚙️ Tareas**, desde donde se "
-                    "reintentan. Las que no tienen resultado se pueden borrar con 🗑️."
+                    "ERROR o se cortaron: su log está en **Tareas**, desde donde se "
+                    "reintentan. Las que no tienen resultado se pueden borrar con «Borrar la grilla».",
+                    icon=":material/warning:",
                 )
         else:
-            st.success("Ninguna tarea de esta grilla espera un resultado del cluster.")
+            st.success("Ninguna tarea de esta grilla espera un resultado del cluster.",
+                       icon=":material/check_circle:")
         return
 
-    st.subheader("🖥️ Correr la grilla en el cluster")
+    st.subheader(":violet[:material/dns:] Correr la grilla en el cluster")
     st.caption(
         f"Para las {len(pendientes)} tarea(s) que esperan el resultado. Cada una tiene además "
         "sus pasos propios en la página Tareas."
@@ -591,13 +642,14 @@ def render_grillas() -> None:
         st.warning(
             "Falta tu usuario del cluster: los comandos van con `<tu_usuario>`. Para que "
             "salgan completos, agregá `CLUSTER_USUARIO` a tu `.env` y recreá el frontend "
-            "con `docker compose up -d frontend` (ver `.env.example`)."
+            "con `docker compose up -d frontend` (ver `.env.example`).",
+            icon=":material/person_off:",
         )
 
     st.markdown("**1. Bajá los archivos**")
     clave_lote = f"gr_lote_{elegida}"
     if st.button(
-        "🗂️ Preparar archivos", key="gr_preparar", type="primary",
+        "Preparar archivos", icon=":material/folder_zip:", key="gr_preparar", type="primary",
         help=(
             "Revisa que el corpus esté preprocesado y junta la configuración de todas las "
             "tareas. Tarda unos segundos por tarea."
@@ -613,7 +665,8 @@ def render_grillas() -> None:
             f"Faltan preprocesar {lote['faltan']:,} de {lote['total']:,} mensajes del corpus de "
             "la grilla, y así cada tarea preprocesaría por su cuenta en el cluster. Corré "
             "primero una tarea de solo preprocesamiento con el mismo corpus y pipeline, y "
-            "volvé a preparar los archivos."
+            "volvé a preparar los archivos.",
+            icon=":material/hourglass_empty:",
         )
         return
     elif lote and lote["ids"] != pendientes:
@@ -622,11 +675,11 @@ def render_grillas() -> None:
         csv = f"run_{pendientes[0]}_textos.csv"
         col_csv, col_tar = st.columns(2)
         col_csv.link_button(
-            f"⬇️ {csv}", f"{API_PUBLICA}/runs/{pendientes[0]}/exportar/textos",
-            width="stretch",
+            csv, f"{API_PUBLICA}/runs/{pendientes[0]}/exportar/textos",
+            icon=":material/download:", width="stretch",
         )
         col_tar.download_button(
-            f"⬇️ {grilla.tar_de_configs(elegida)}", data=lote["tar"],
+            grilla.tar_de_configs(elegida), icon=":material/download:", data=lote["tar"],
             file_name=grilla.tar_de_configs(elegida), mime="application/x-tar",
             width="stretch", key="gr_bajar_tar",
         )
@@ -677,9 +730,10 @@ def render_grillas() -> None:
         )
         hay_algo = bool(zips)
 
-    if st.button("📥 Importar", key="gr_importar", disabled=not hay_algo, width="stretch"):
+    if st.button("Importar", icon=":material/upload:", key="gr_importar", disabled=not hay_algo,
+                 width="stretch"):
         if modo == IMPORTAR_TAR:
-            with st.spinner(f"Leyendo {tar.name}..."):
+            with st.spinner(f"Leyendo {tar.name}…", show_time=True):
                 archivos, avisos = grilla.zips_de_tar(tar.getvalue())
             resultados = [("error", aviso) for aviso in avisos]
         else:
@@ -690,7 +744,7 @@ def render_grillas() -> None:
         st.rerun()
 
 
-tab_nueva, tab_cluster = st.tabs(["➕ Nueva grilla", "🖥️ Ver grillas"])
+tab_nueva, tab_cluster = st.tabs(["Nueva grilla", "Ver grillas"])
 with tab_nueva:
     render_nueva()
 with tab_cluster:

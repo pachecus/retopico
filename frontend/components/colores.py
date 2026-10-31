@@ -26,6 +26,10 @@ TOPIC_COLOR = _PALETA["_topico"]
 # .streamlit/config.toml). Streamlit se la pasa sola a las barras, pero no a las
 # tortas de Plotly, que si no salen con los colores por defecto de Plotly.
 CHART_COLORS = ["#7FB5E0", "#E0A458", "#8DB580", "#D9776A", "#A994C4", "#C7A76A", "#6FB59A"]
+# Los colores con nombre del tema (`*Color` en config.toml), para lo que no los
+# toma por nombre: las píldoras de una MultiselectColumn con "green" salen grises.
+COLOR_TEMA = {"blue": "#7FB5E0", "orange": "#E0A458", "green": "#8DB580",
+              "red": "#D9776A", "violet": "#A994C4", "gray": "#9A948A"}
 
 
 def color_red(nombre: str, posicion: int = 0) -> str:

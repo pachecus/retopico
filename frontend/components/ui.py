@@ -210,7 +210,7 @@ CARGANDO_HTML = """
 
 
 # El estado como lo lee una persona, y el color de su badge.
-_ESTADO_LEGIBLE = {
+ESTADO_LEGIBLE = {
     "READY":       ("en cola", "blue"),
     "RUNNING":     ("corriendo", "orange"),
     "FINISHED":    ("terminada", "green"),
@@ -225,7 +225,7 @@ def badge_md(estado: str | None) -> str:
     """Badge nativo de Markdown para el estado, sin HTML: toma los colores del tema."""
     if not estado:
         return ":gray-badge[sin calcular]"
-    texto, color = _ESTADO_LEGIBLE.get(estado, (estado.lower(), "gray"))
+    texto, color = ESTADO_LEGIBLE.get(estado, (estado.lower(), "gray"))
     return f":{color}-badge[{texto}]"
 
 
