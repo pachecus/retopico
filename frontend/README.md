@@ -23,6 +23,7 @@ En el orden en que se usan: traer los datos, fijar el corpus, correr sobre él.
 | --- | --- |
 | ⚙️ Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | 🖧 Tópicos | Pendiente. |
+| 📈 Evolución | *Experimento.* Cómo cambian los temas de una ventana de tiempo a la siguiente. **Nueva serie**: un mismo modelo sobre ventanas de N días que se superponen M días (por defecto 6 y 3), con vista previa de los mensajes de cada ventana; crea una instancia y una tarea por ventana, locales o para el cluster, y se puede probar primero con la primera. **Series**: el avance de cada una y el resto de sus ventanas. **Analizar**: empareja los tópicos de las ventanas (por palabras, y por mensajes donde se superponen) y los muestra por hilo, por foro y red, como flujo, como eventos y por ventana, junto con la misma serie sin superposición para ver cuánto de la continuidad pone la superposición. El cálculo lo hace la API (`/evolucion/*`, ver `backend/lib/topic_evolution`). |
 | 🔀 Pipelines | Crear, ver, editar Pipelines y modulos de preprocesamiento. |
 
 ### Sección Corpus
