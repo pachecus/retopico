@@ -1,0 +1,175 @@
+# topic_evolution
+
+**Experimento** (rama `experiment/topicos-en-el-tiempo`). Sigue cómo nacen, cambian,
+se fusionan y desaparecen los temas de una ventana de tiempo a la siguiente,
+vinculando los tópicos de runs sobre ventanas consecutivas, que pueden superponerse.
+
+Hoy cada run produce su lista de tópicos y nada la conecta con la de otro run: la
+tabla `dynamic_topics` guarda un tópico *por run*, no un tema que dure en el
+tiempo. Esta librería arma esa conexión **sin importar el modelo** que produjo los
+tópicos (BTM, BERTopic o el modelo LLM), a partir de lo que ya está en la base.
+
+La librería no escribe en la base: sólo lee runs ya corridos. Las series se crean
+desde la API y el frontend (abajo).
+
+## Conceptos
+
+| Término | Qué es |
+|---|---|
+| Ventana | Un run sobre un período de `largo` días. Las ventanas pueden superponerse: con 6 días y 3 de superposición, cada una empieza 3 días después que la anterior y cada día cae en dos. |
+| Serie | Varias ventanas en orden cronológico, **con la misma instancia de modelo** (mismos parámetros): si cambia el modelo de una semana a otra, cambia también la granularidad de los tópicos y la comparación pierde sentido. |
+| Vínculo | «El tópico `a` de la ventana `t` es el tópico `b` de la ventana `t+1`», con su puntaje. No es uno a uno: así aparecen divisiones y fusiones. |
+| Evento | **nace** (sin predecesor), **muere** (sin sucesor), **continúa**, **se divide** (≥ 2 sucesores), **se fusiona** (≥ 2 predecesores). |
+| Hilo | Una cadena de tópicos vinculados: «el tema» visto en el tiempo. Tolera que un tema falte hasta `--salto` ventanas y vuelva. |
+| Sin tópico | El grupo de mensajes que el modelo no pudo ubicar (el -1 de BERTopic). No se vincula, pero su tamaño por ventana se reporta. |
+| Sin contenido | Un tópico que es casi puro stopword. Tampoco se vincula, y se reporta. |
+
+## Cómo se mide el parecido
+
+- **`palabras`** (la principal): coseno entre las palabras clave de dos tópicos, con
+  los pesos normalizados a suma 1 (así un P(w|z) de BTM y un c-TF-IDF de BERTopic
+  son comparables). A cada tópico se le **resta el promedio de los de su propia
+  ventana**: sin eso, en un modelo que no sacó las stopwords todos los tópicos son
+  «de, que, la, el…» y se parecen entre sí. Anda entre períodos y entre modelos
+  distintos, y no necesita los mensajes.
+- **`mensajes`**: `|A ∩ B| / sqrt(|A|·|B|)` sobre los ids de mensaje, contando en `|A|` y
+  `|B|` sólo los mensajes que están en **las dos ventanas**. Es exacta, pero sólo cuando
+  hay mensajes en común: dos runs sobre el mismo período, o ventanas que se superponen.
+  Entre ventanas contiguas no hay ninguno. Sin el recorte, el mismo tema en dos ventanas
+  superpuestas a medias daría a lo sumo 0,5.
+- **`centroide`**: coseno entre los promedios de los embeddings de los mensajes de
+  cada tópico. No depende de qué palabras eligió cada modelo; necesita los
+  embeddings (hoy quedan en `modelos/embeddings/run_<id>` sólo para BERTopic local).
+  Está implementada (`lectura.con_centroides`) pero todavía no conectada al comando.
+- **`combinado`**: promedia las que tengan señal. Con ventanas superpuestas, palabras y
+  mensajes; entre ventanas que no se pisan (por ejemplo al saltear una), sólo palabras.
+
+## Ventanas superpuestas
+
+`ventanas.generar_ventanas(inicio, fin, largo, superposicion)` arma las ventanas de una
+serie: de `largo` días, cada una empieza `largo - superposicion` días después que la
+anterior, y una última que no llega a completarse se descarta. La superposición da
+continuidad (un tema que cruza el borde de una ventana queda entero en otra) y permite
+usar los mensajes, pero tiene dos efectos que la librería corrige o mide:
+
+- **Los volúmenes se inflarían.** Un mensaje está en dos ventanas. El volumen de un hilo
+  (`unicos`) y la proporción de mensajes en hilos persistentes cuentan cada mensaje una
+  sola vez. El volumen *por ventana* sigue siendo el de esa ventana.
+- **La continuidad también.** Dos ventanas que comparten la mitad de los mensajes se
+  parecen en parte por eso. `comparar_sin_superposicion` repite el análisis sobre la
+  misma serie tomando una ventana cada `m`, con el menor `m` con el que ya no se pisan
+  (con 6/3, las ventanas 0, 2, 4… por un lado y las 1, 3, 5… por otro), y devuelve los
+  números comparables lado a lado: duración de los hilos **en días**, tasas de nacimiento
+  y de muerte (sobre los temas que podían nacer o morir) y proporción en hilos
+  persistentes. No hace falta entrenar nada más. El salto permitido se pasa a días: con
+  6/3, faltar una ventana son 3 días, menos que una ventana de la subserie, y ahí el salto
+  es 0.
+
+En cada par de ventanas superpuestas (30 mensajes en común o más) se mide además el
+**acuerdo de las palabras con los mensajes**, el mismo control de abajo: sirve para ver,
+con los datos de la propia serie, si el umbral de las palabras es razonable.
+
+La geometría de la serie (largo, paso, superposición) se saca de las fechas de los runs
+(`ventanas.geometria`). Se avisa si las ventanas no son regulares o si entre una y otra
+quedan días sin cubrir; que se superpongan no es un aviso.
+
+## Cómo se usa
+
+Desde `backend/`, con el `.venv` y la base arriba (lee de `localhost:3306`):
+
+```bash
+# Dos runs sobre el mismo período: ¿las palabras reencuentran lo que saben los mensajes?
+python -m lib.topic_evolution control --a 13 --b 15
+
+# Una serie, en orden cronológico (el orden sale de la fecha de inicio de cada run)
+python -m lib.topic_evolution serie --runs 16,13,25,33 --salida ../Exp/salida
+```
+
+`serie` imprime las ventanas, los eventos y los hilos más largos; si las ventanas se
+superponen, también el acuerdo de las palabras con los mensajes y la comparación sin
+superposición. Con `--salida` guarda todo en JSON. `--salto` cuenta ventanas, no semanas. Opciones: `--metodo`, `--umbral` (0,30), `--salto` (1),
+`-k` (máximo de vínculos por tópico, 3), `--stopwords` y `--sin-filtro-ruido`.
+
+Desde Python: `from lib.topic_evolution import analizar, leer_serie`.
+
+## En el front
+
+La pestaña **📈 Evolución** (`frontend/pages/Evolucion.py`) tiene tres partes:
+
+- **➕ Nueva serie**: nombre, período, largo de la ventana y superposición (6 y 3 por
+  defecto), snapshot e idiomas, modelo y sus parámetros (copiados de una instancia o los
+  del modelo), pipeline y dónde corre (local o cluster). La vista previa muestra las
+  ventanas y cuántos mensajes tiene cada una, y avisa si alguna queda chica. Se puede
+  crear solo la primera ventana para probar el preprocesamiento y el modelo.
+- **🗂️ Series**: el avance de cada serie, el botón para crear las ventanas que faltan y
+  el que la carga en el análisis.
+- **🔎 Analizar**: se eligen los runs (o una serie), se pide el cálculo y se ve por hilo
+  (mapa de calor de los temas por ventana y detalle de cada uno), por foro y red social,
+  como flujo entre ventanas, como eventos y por ventana. Si las ventanas se superponen,
+  arriba van la comparación con la misma serie sin superposición y el acuerdo de las
+  palabras con los mensajes.
+
+La API (`backend/api/evolucion.py`) crea las series (`POST /evolucion/series`, con
+`generar_ventanas`) y calcula el análisis, de solo lectura, en `POST /evolucion/analizar`
+con `reporte.armar_reporte`, que arma todo lo que dibuja la página: los hilos con su
+volumen (mensajes distintos), sus palabras y su desglose por red y foro por ventana (de
+`crud.topic_counts_by_source`, la misma consulta del Sankey de Tópicos), los eventos con
+nombres legibles, las advertencias de la serie (configuraciones distintas del modelo,
+ventanas irregulares o con huecos, tamaños muy distintos), los acuerdos y la comparación
+sin superposición. La API necesita numpy, que se agregó a `api/requirements.txt`: hay
+que reconstruir su imagen (`docker compose build api`).
+
+La primera lectura de cada run es en frío y puede tardar (con 4 runs, 70 segundos mientras
+otro proceso usaba la máquina); después, la serie entera se calcula en un par de segundos.
+
+## Qué se comprobó
+
+- **Datos inventados** donde se conoce la respuesta: un tema que persiste, uno que
+  muere, uno que nace, uno que falta una semana y vuelve, una división y una
+  fusión. Sale todo bien, y el centrado baja el parecido entre «fútbol» y «política»
+  de 0,81 a 0,00 cuando comparten stopwords dominantes.
+- **Datos inventados con ventanas superpuestas** (6 ventanas de 6 días que avanzan de a
+  3): el mismo tema en dos ventanas da 1 por mensajes, el volumen de un tema que dura
+  todo el período es el de sus mensajes distintos (no el doble), el tema que aparece y
+  el que se termina nacen y mueren en la ventana correcta, y las palabras aciertan el
+  par de los mensajes en todos los pares superpuestos. Sin superposición, la misma serie
+  da tasas de nacimiento y muerte de 14 a 17 % contra 6 % con superposición.
+- **Control con datos reales, misma ventana** (BERTopic, runs 13 y 15, 15 al 21 de
+  marzo de 2020, 140 y 130 tópicos): de los 123 tópicos con un par claro por
+  mensajes, la medida por palabras acierta el mismo par en el **98,4 %** (121), y en
+  el 100 % entre sus tres primeros. Ojo: son dos entrenamientos casi iguales sobre
+  los mismos datos, el caso favorable. Valida que las palabras reencuentran lo que
+  los mensajes ya saben, no que el método aguante tópicos que cambian de semana a
+  semana.
+- **BERTopic en cuatro períodos distintos** (runs 16, 13, 25, 33, de instancias y
+  ventanas distintas, sin respuesta conocida): los hilos más largos son temas
+  reales (video/YouTube, Venezuela, noticias, fútbol, China, policía, liceo y
+  facultad, votos y elecciones, feminismo). Es sólo una mirada a ojo.
+
+## Cuándo no sirve
+
+- **Modelos sin stopwords.** Los runs de BTM de prueba (pipeline sin quitarlas)
+  tienen tópicos cuyas 10 palabras son todas stopwords: no hay con qué vincularlos.
+  La librería no inventa nada: los marca «sin contenido», no los vincula y lo avisa
+  en `advertencias`. Hay que correr BTM con el pipeline «Bolsa de palabras» (con
+  stopwords fuera).
+- **Ventanas confusas.** Si los tópicos de una ventana se parecen demasiado entre sí
+  (parecido medio ≥ 0,15, o ≥ 15 % de los pares sobre el umbral), también avisa.
+- **Series con instancias distintas.** Cambia la granularidad (en las pruebas de
+  arriba, de 15 a 136 tópicos por ventana) y los nacimientos y muertes son en buena
+  parte un artefacto.
+
+## Archivos
+
+```
+topic_evolution/
+├── tipos.py          # Ventana y TopicoVentana
+├── ventanas.py       # generar las ventanas de una serie y su geometría
+├── similitud.py      # las medidas de parecido
+├── vinculos.py       # vínculos, eventos, hilos, `analizar` y la comparación sin superposición
+├── diagnosticos.py   # tópicos sin contenido y ventanas confusas
+├── controles.py      # acuerdo de las palabras con los mensajes
+├── lectura.py        # leer ventanas de la base, en solo lectura
+├── reporte.py        # el reporte que consume el front (hilos, fuentes, eventos)
+└── __main__.py       # el comando
+```
