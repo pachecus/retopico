@@ -8,7 +8,9 @@ con el que se consulta la API —también acepta el id del canal— y `name_f` e
 título que la API devuelve. Agregar un canal es insertar una fila, no tocar
 código.
 
-**Usa `recorrer()`.**
+**Usa `recorrer()`, con un paso antes.** Le pasa a `correr()` su propio
+recorrido, `recorrer_con_refresco`: primero relee los videos vencidos y después
+llama a `recorrer()` con la cuota que sobre.
 
 ## La cuota manda
 
@@ -35,12 +37,38 @@ devuelve a `READY` sin que nadie lo toque. Al día siguiente sigue donde quedó.
 
 El contador propio arranca en cero cada corrida, pero el de Google es acumulado
 por día: la cuota se puede agotar antes de que el contador del cliente llegue al
-límite.
+límite. Cuando Google la da por agotada, la corrida se corta igual que con el
+contador.
+
+## Cada corrida: primero el refresco
+
+Un video se vuelve a leer entero a los `DIAS_REFRESCO` (25) días de su última
+lectura completa, aunque su conteo no se haya movido. Antes de recorrer los
+catálogos, la corrida toma los videos con la marca vencida o sin marca, del más
+viejo al más nuevo, y los relee uno por uno.
+
+- **Va por id de video**, sin pasar por el catálogo. Entran también los videos de
+  canales que ya no se resuelven o no tienen identificador.
+- **Sólo los que tienen mensajes guardados.** Uno vacío no tiene nada que
+  refrescar; si recibe comentarios, lo trae la caminata.
+- **Conserva la revisión guardada.** Así la caminata de después no vuelve a abrir
+  un video recién refrescado si su conteo no cambió.
+- **El orden es la prioridad de la cuota.** Mientras quede algo vencido, la
+  corrida se va en releerlo; la caminata recibe lo que sobre.
+
+El resumen de la corrida suma `hilos_refrescados`, `hilos_por_refrescar` (marca
+de más de 25 días o sin marca) e `hilos_vencidos` (más de `DIAS_VENCIDO`, 30).
+
+Después de mover la ventana, todas las marcas quedan anteriores a
+`ventana_cambiada_en` y la caminata reabre cada video. Esa primera pasada hace
+el trabajo del refresco para todo el corpus: al terminar, cada video tiene una
+marca nueva y el refresco vuelve a repartirse a los 25 días.
 
 ## La revisión: el conteo de comentarios
 
 Sale junto con el catálogo: se pide la página de 50 videos y enseguida el conteo
-de esos mismos 50. Si el conteo no se movió, el video se saltea sin abrirlo.
+de esos mismos 50. Si el conteo no se movió, el video se saltea sin abrirlo,
+salvo que le toque el refresco.
 
 **Los videos publicados después de la ventana se descartan sin pedir su
 conteo**: un comentario no puede ser anterior a su video. Los anteriores a la
@@ -58,8 +86,62 @@ Como un video grande son miles de páginas, si la cuota o la franja se acaban a
 mitad de uno no se pierde lo recorrido: se guarda lo que se lleva, el video
 queda marcado como incompleto y recién ahí se corta la corrida.
 
-Un video con los comentarios desactivados contesta un 403 que no es de cuota. Se
-distingue del otro y se trata como un video sin comentarios, no como un error.
+Sólo dos errores son un final: el video ya no existe (`videoNotFound`) o tiene
+los comentarios desactivados (`commentsDisabled`). En los dos, lo que YouTube
+muestra es nada, y el video se lee como vacío. Cualquier otro error —un 403 sin
+ese motivo, una key que dejó de servir, una falla al traer las respuestas de un
+hilo— deja el video incompleto con lo que se haya traído. El motivo se lee del
+cuerpo JSON de la respuesta, no del texto del error.
+
+## La base queda igual a lo que devuelve YouTube
+
+Cada lectura completa, del refresco o de la caminata, coteja todo lo guardado
+del video en los años ya recolectados: desde `anio_inicio_corpus` hasta el fin
+del año más alto entre la ventana y el mensaje más nuevo de YouTube. No depende
+de dónde esté la ventana.
+
+El emparejamiento es por texto y fecha, por cantidad, como en las demás redes
+(ver [`lib/scrapers`](../README.md)):
+
+| En YouTube | En la base |
+|---|---|
+| Sigue igual | Conserva su `id_m` |
+| Es nuevo | Se inserta |
+| Ya no está | Se borra, con sus `message_versions` y `message_dt` |
+| Fue editado | Se borra el viejo y entra el nuevo, con otro `id_m` |
+
+Entre copias iguales se borran las de `id_m` más alto. Cada snapshot cuyo corte
+incluía un mensaje borrado baja su `msg_qtty_ss`, así `verificar` sigue
+cerrando; el snapshot conserva su corte, pero ya no tiene lo mismo que cuando se
+creó.
+
+Una lectura incompleta nunca borra: que un comentario no haya venido no quiere
+decir que no exista. Guarda lo nuevo que trajo y deja el video sin marca, para
+el próximo intento.
+
+### El freno
+
+Si una lectura completa borraría **más de 20 mensajes y más de la mitad** de lo
+guardado del video, no se escribe nada, ni siquiera lo nuevo. El video queda sin
+marca, se reintenta en cada corrida y el log registra `hilo_frenado` con su
+`id_t`, cuántos tenía (`guardados`) y cuántos se borrarían (`a_borrar`). Una
+lectura que vuelve casi vacía es más probable que sea una falla que un borrado
+real.
+
+El video inexistente y los comentarios desactivados no pasan por el freno.
+
+### Revisar un video frenado
+
+```bash
+docker compose run --rm scraping_orchestrator python -m lib.scrapers.youtube.revisar <id_t>
+```
+
+Relee el video, muestra cuánto insertaría y borraría, con una muestra de los
+textos a borrar, y pregunta antes de aplicar. Lo que muestra es la
+reconciliación hecha de verdad en una transacción que se deshace si no se
+confirma. Para decidir, alcanza con abrir el video en el navegador: si los
+comentarios ya no están, se aplica; si siguen, fue una falla y el video se
+reintenta solo. Gasta cuota como cualquier lectura.
 
 ## Los errores de red
 

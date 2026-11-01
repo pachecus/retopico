@@ -136,6 +136,13 @@ distintos; un conjunto los colapsaría a uno. Como el scraper relee cada hilo
 entero, lo que hace es agregar la diferencia entre lo que trae la fuente y lo
 que ya está.
 
+`reconciliar_mensajes`, que usa YouTube, hace además la resta al revés: borra
+lo guardado que la fuente ya no trae, con el mismo emparejamiento. El borrado
+pasa por `borrar_mensajes`, que se lleva primero lo que cuelga de cada mensaje
+(`message_versions`, `message_dt`) y baja `msg_qtty_ss` en cada snapshot cuyo
+corte lo incluía. Si se borraría más de la mitad de un hilo y más de 20
+mensajes, no escribe nada y lo devuelve como frenado.
+
 ## Aplicar y crear migraciones
 
 Las dos cosas se pueden hacer desde el contenedor de `api` o desde tu máquina,
