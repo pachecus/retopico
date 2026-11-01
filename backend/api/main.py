@@ -37,6 +37,7 @@ from lib import joblog
 from lib.resultado_modelo import (
     NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, ErrorDeSalida, leer_salida,
 )
+from evolucion import router as evolucion_router
 
 
 @asynccontextmanager
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="uy-social-topic-modeling API", version="0.1.0", lifespan=lifespan)
+app.include_router(evolucion_router)  # experimento: evolución de tópicos en el tiempo
 
 
 def get_db():

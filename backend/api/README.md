@@ -105,6 +105,26 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
   mensajes crudos (`/exportar/csv`) y el cluster preprocesa antes del modelo. `GET
   /runs/{id}/cobertura` dice de antemano cuál de los dos caminos toca.
+- **`/evolucion/*` es un experimento, con su propio archivo.** Vive en `evolucion.py` y
+  `main.py` solo lo incluye. Una *serie* es un mismo modelo entrenado sobre ventanas de
+  `largo` días que avanzan de a `largo - superposicion`:
+  - `POST /evolucion/series/vista-previa` devuelve las ventanas y los mensajes de cada
+    una, sin escribir nada.
+  - `POST /evolucion/series` crea una instancia y una tarea de entrenamiento por ventana
+    (una instancia se entrena una sola vez), locales o para el cluster. Cada tarea lleva
+    `params_r.serie` con el nombre, el número de ventana y la configuración: es lo que
+    identifica a la serie, y el orquestador no lo mira, así que no hay tabla ni
+    migración. Es idempotente: con `solo_primera` se prueba la primera ventana y después
+    la misma llamada sin esa opción crea el resto. Un nombre ya usado con otra
+    configuración da 409.
+  - `GET /evolucion/series` lista las series con el estado de sus tareas.
+  - `POST /evolucion/analizar` calcula en el momento, con `lib/topic_evolution` y en solo
+    lectura, cómo se vinculan los tópicos de los runs, y si las ventanas se superponen,
+    también la comparación con la misma serie sin superposición.
+
+  `lib/topic_evolution` necesita numpy (el resto de la API no lo usa). Se importa recién
+  al llamar a un endpoint: si la imagen no lo tiene, la API arranca igual y el endpoint
+  contesta 503 diciendo qué falta.
 
 ## Nada de esto es sincrónico
 
