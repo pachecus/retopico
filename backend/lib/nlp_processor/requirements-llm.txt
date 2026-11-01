@@ -1,28 +1,7 @@
-# Dependencias pesadas de lib/nlp_processor, separadas de requirements.txt
-# para que sólo las instale quien usa el modelo de tópicos LLM
-# (`LLMTopicModel`, ver models/README.md). Sin estas, `import
-# lib.nlp_processor` funciona igual: el modelo importa sus librerías adentro
-# de las funciones, y sólo las del proveedor que se use.
+# El proveedor "gemini" del modelo de tópicos LLM (models/llm_gemini.py): la API
+# de Google, sin torch. El proveedor "huggingface" usa torch y transformers, que
+# están en requirements-bertopic.txt.
 #
-# En la imagen de orchestrators/processing se instalan con CON_LLM=1 (ver
-# docker-compose.yml).
-#
-# Versiones fijadas con las que se probó en el cluster (Python 3.11, run 25
-# con Gemma 3 1B, septiembre de 2026).
-
-# Proveedor "transformers" (modelo local: Gemma, Qwen, Salamandra...).
-# torch se instala desde el índice de sólo CPU de PyTorch (el proyecto no
-# usa GPU): el torch por default de PyPI para Linux trae CUDA y pesa varios
-# GB más. El Dockerfile lo instala primero desde ese índice usando este
-# archivo como restricción (`-c`), así la versión se define sólo acá. A mano:
-#   pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
-# (`==2.14.0` también acepta la build `2.14.0+cpu` de ese índice.)
-torch==2.14.0
-# Con GPU haría falta además `accelerate` (lo pide `device_map="auto"`),
-# que acá no se instala.
-transformers==5.17.0
-huggingface_hub==1.33.0
-
-# Proveedor "gemini" (API de Google; no depende de torch, pero necesita red
-# en cada pedido).
+# Se importa adentro de las funciones: `import lib.nlp_processor` funciona igual
+# sin esto, y sólo lo pide una instancia con `proveedor: gemini`.
 google-genai==2.25.0

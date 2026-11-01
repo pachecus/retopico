@@ -9,8 +9,9 @@ caminos. Lo que cambia es de dónde salen los textos (un CSV) y adónde va el
 resultado (una carpeta, ver `lib/resultado_modelo/__init__.py`), que después se importa
 en la base.
 
-No calcula `thread_dt`: acá no está la relación mensaje-hilo. Eso lo hace el
-importador a partir de las asignaciones por mensaje.
+En modo `unidad: hilo` (por defecto en LDA), `ejecutar_modelo` agrupa internamente los
+mensajes por `id_t` y expande el tópico y score de cada hilo a sus mensajes (`id_m`),
+de modo que `assignments.csv` y el importador de la API operan siempre sobre `id_m`.
 
 Módulos (no es un paquete; `run.sh` invoca este archivo como script):
 - `config.py`: el YAML (`modelo:` y `run:`).
@@ -24,6 +25,7 @@ import platform
 import socket
 import sys
 from argparse import ArgumentParser, Namespace
+from dataclasses import replace
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path
@@ -40,7 +42,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 # resultado y para cargar el modelo después en un entorno igual.
 PAQUETES = (
     "numpy", "bitermplus", "bertopic", "sentence-transformers", "transformers",
-    "torch", "umap-learn", "hdbscan", "scikit-learn",
+    "torch", "umap-learn", "hdbscan", "scikit-learn", "gensim",
 )
 
 
@@ -67,8 +69,8 @@ def _versiones() -> dict[str, str | None]:
 
 
 def _hilos(argumento: int | None) -> int | None:
-    """Hilos para calcular embeddings: el argumento, o los núcleos que SLURM le dio
-    al job. Más hilos que núcleos asignados solo los hace competir entre sí."""
+    """Hilos de torch (embeddings y LLM): el argumento, o los núcleos que SLURM le
+    dio al job. Más hilos que núcleos asignados solo los hace competir entre sí."""
     if argumento is not None:
         return argumento
     slurm = os.environ.get("SLURM_CPUS_PER_TASK")
@@ -120,28 +122,37 @@ def procesar(args: Namespace) -> Path:
     )
     log.info(
         "start", host=socket.gethostname(), entrenar=config.entrenar, id_mi=config.id_mi,
-        hiperparametros=config.hiperparametros, hilos=hilos,
+        unidad=config.ejecucion.unidad, hiperparametros=config.hiperparametros, hilos=hilos,
         embeddings=config.ejecucion.embeddings.modelo if config.ejecucion.embeddings else None,
     )
     inicio = datetime.now()
 
-    corpus = leer_corpus(args.input, args.columna_texto, log)
+    corpus = leer_corpus(args.input, args.columna_texto, log, unidad=config.ejecucion.unidad)
     log.info(
-        "corpus_cargado", documentos=len(corpus.ids), filas_leidas=corpus.filas_leidas,
-        omitidos_vacios=corpus.omitidos_vacios, filas_malformadas=corpus.filas_malformadas,
+        "corpus_cargado", documentos=len(corpus.ids), unidad=config.ejecucion.unidad,
+        filas_leidas=corpus.filas_leidas, omitidos_vacios=corpus.omitidos_vacios,
+        filas_malformadas=corpus.filas_malformadas,
     )
 
     def crear_encoder(cfg):
         return SentenceTransformerEncoder(
             cfg.modelo, normalizar=cfg.normalizar, max_seq_length=cfg.max_seq_length,
-            batch_size=cfg.batch_size, hilos=hilos,
+            batch_size=cfg.batch_size, hilos=hilos, largos=cfg.largos,
         )
+
+    # Los hilos de la máquina mandan sobre los que traiga la instancia: en el
+    # cluster tienen que coincidir con los núcleos pedidos a SLURM.
+    ejecucion = config.ejecucion
+    if hilos is not None:
+        ejecucion = replace(ejecucion, carga=replace(ejecucion.carga, hilos=hilos))
 
     args.salida.mkdir(parents=True, exist_ok=True)
     resultado = ejecutar_modelo(
         config.clase, config.hiperparametros, corpus.textos, corpus.ids,
-        entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=config.ejecucion,
-        directorio_embeddings=directorio_embeddings, crear_encoder=crear_encoder, log=log,
+        ids_hilo=corpus.ids_hilo,
+        entrenar=config.entrenar, ruta_artefacto=ruta_artefacto, config=ejecucion,
+        directorio_embeddings=directorio_embeddings,
+        compartir_embeddings=args.embeddings_compartidos, crear_encoder=crear_encoder, log=log,
     )
 
     fin = datetime.now()
@@ -156,10 +167,12 @@ def procesar(args: Namespace) -> Path:
             },
             "entrada": {
                 "csv": str(args.input), "columna_texto": args.columna_texto,
+                "unidad": config.ejecucion.unidad,
                 "filas_leidas": corpus.filas_leidas, "omitidos_vacios": corpus.omitidos_vacios,
                 "filas_malformadas": corpus.filas_malformadas,
             },
             "embeddings": str(directorio_embeddings) if config.ejecucion.embeddings else None,
+            "embeddings_compartidos": args.embeddings_compartidos,
             "host": socket.gethostname(),
             "hilos": hilos,
             "versiones": _versiones(),
@@ -175,7 +188,12 @@ def procesar(args: Namespace) -> Path:
 
 def _parse_args(argv: list[str]) -> Namespace:
     parser = ArgumentParser(description="Ejecutor standalone de modelos de tópicos, sin base de datos.")
-    parser.add_argument("--input", required=True, type=Path, help="CSV con id_m y los textos preprocesados.")
+    parser.add_argument(
+        "--input",
+        required=True,
+        type=Path,
+        help="CSV con id_m (y id_t si unidad=hilo) y los textos preprocesados.",
+    )
     parser.add_argument("--config", required=True, type=Path, help="YAML con el bloque 'modelo:'.")
     parser.add_argument("--salida", required=True, type=Path, help="Carpeta donde queda el resultado.")
     parser.add_argument("--columna-texto", default=COLUMNA_TEXTO_DEFAULT,
@@ -183,10 +201,15 @@ def _parse_args(argv: list[str]) -> Namespace:
     parser.add_argument("--embeddings", type=Path, default=None,
                         help="Carpeta de los embeddings (por defecto <salida>/embeddings). "
                              "Si ya tiene el cálculo, se reutiliza; si está a medias, se retoma.")
+    parser.add_argument("--embeddings-compartidos", action="store_true",
+                        help="--embeddings es una carpeta común a varias corridas: cada cálculo va "
+                             "a un subdirectorio por modelo y textos, y las corridas que embeben lo "
+                             "mismo lo calculan una sola vez. No lanzar a la vez dos que lo comparten.")
     parser.add_argument("--modelo-entrenado", type=Path, default=None,
                         help="Modelo a usar cuando 'modelo.entrenar' es false.")
     parser.add_argument("--hilos", type=int, default=None,
-                        help="Hilos para los embeddings (por defecto SLURM_CPUS_PER_TASK).")
+                        help="Hilos de torch para los embeddings y el LLM (por defecto "
+                             "SLURM_CPUS_PER_TASK).")
     parser.add_argument("--sobrescribir", action="store_true",
                         help="Reemplazar un resultado completo que ya esté en --salida.")
     return parser.parse_args(argv)

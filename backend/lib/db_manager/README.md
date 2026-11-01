@@ -1,5 +1,7 @@
 # db_manager
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 Único punto de acceso a la base MariaDB. Vive en `backend/lib/`: la API y los dos
 orquestadores lo importan como **librería Python** en su propio proceso — no es
 un servicio con puerto propio, y nadie más se conecta a la base por su cuenta.
@@ -15,11 +17,85 @@ copia entera, sino un corte lógico sobre ésta: la tabla `snapshot` guarda un
 | `crud.py` | Funciones de lectura/escritura sobre una `session` ya abierta. |
 | `menu.py` | Menú interactivo para explorar la base (foros, threads, mensajes, consola SQL). |
 | `backup.py` | Backups: generar, restaurar, listar y borrar. |
+| `corpus_io.py` | Pasa el corpus a otra base: exporta e importa un `.zip` anclado a un snapshot. |
 | `alembic/` | Migraciones versionadas del esquema. |
 
 ## Puesta en marcha
 
 Está en el [README de la raíz](../../../README.md).
+
+## El esquema
+
+Las tablas y cómo se relacionan. La fuente de verdad es `models.py`; el
+diagrama muestra sólo las relaciones, sin columnas.
+
+```mermaid
+erDiagram
+    social_media ||--o{ forum : tiene
+    social_media ||--o{ schedule : "se recolecta con"
+    forum ||--o{ thread : contiene
+    thread ||--o{ messages : contiene
+    preprocessing ||--o{ pipeline_sequence : "es paso en"
+    preprocessing_pipeline ||--o{ pipeline_sequence : ordena
+    messages ||--o{ message_versions : "se limpia en"
+    preprocessing_pipeline ||--o{ message_versions : produce
+    model ||--o{ model_instance : "se configura en"
+    preprocessing_pipeline ||--o{ run : "limpia para"
+    model_instance |o--o{ run : "corre en"
+    snapshot |o--o{ run : acota
+    user |o--o{ run : encola
+    run ||--o{ dynamic_topics : genera
+    dynamic_topics ||--o{ message_dt : agrupa
+    messages ||--o{ message_dt : "se asigna en"
+    dynamic_topics ||--o{ thread_dt : agrupa
+    thread ||--o{ thread_dt : "se asigna en"
+    run ||--o{ evaluation : "se mide en"
+    evaluation_method ||--o{ evaluation : aplica
+    config
+    imported_run
+```
+
+Se lee en tres grupos:
+
+- **El corpus**: `social_media`, `forum`, `thread` y `messages`, más `schedule`
+  (los jobs que lo recolectan), `config` (la ventana de scraping) y `snapshot`
+  (los cortes reproducibles). Lo escribe una sola máquina.
+- **El preprocesamiento**: `preprocessing` es el catálogo de pasos,
+  `preprocessing_pipeline` los encadena por medio de `pipeline_sequence`, y
+  `message_versions` guarda el texto limpio de cada mensaje por pipeline.
+- **El análisis**: `model` y `model_instance` son el catálogo de algoritmos y
+  sus configuraciones; `run` es cada tarea encolada; `dynamic_topics`,
+  `message_dt` y `thread_dt` son su resultado; `evaluation` y
+  `evaluation_method`, sus métricas.
+
+`config` e `imported_run` no tienen claves foráneas. La segunda guarda la ficha
+de un run de otra base, y no depende de tener su pipeline ni sus mensajes.
+
+En un `run`, el pipeline es obligatorio; la instancia de modelo, el snapshot y
+el autor son opcionales.
+
+## Las secciones de `crud.py`
+
+`crud.py` está partido en secciones, una por tabla o por tema, en este orden:
+
+| Sección | Qué cubre |
+|---|---|
+| `TRANSFERENCIA DEL CORPUS` | Las primitivas de `corpus_io`: upsert por clave primaria, lectura paginada de mensajes y verificación de snapshots. |
+| `SOCIAL MEDIA`, `FORUM`, `THREAD` | El catálogo del corpus: redes, foros e hilos, con su cobertura y sus marcas de agua. |
+| `MESSAGE` | Filtros, muestreo y estadísticas de mensajes, y su inserción desde los scrapers. |
+| `MESSAGE VERSION` | Los textos preprocesados de cada pipeline, y qué mensajes le corresponden a un run. |
+| `CONFIG` | La ventana anual de scraping. |
+| `SNAPSHOT` | Los cortes reproducibles del corpus. |
+| `PREPROCESSING`, `PREPROCESSING PIPELINE` | El catálogo de pasos y los pipelines que los encadenan. |
+| `SCHEDULE` | Los jobs de scraping: selección, lock, cierre, reset y parada. |
+| `USER` | El autor de los runs. |
+| `MODEL`, `MODEL INSTANCE` | El catálogo de algoritmos y sus instancias con parámetros. |
+| `RUN` | La cola de procesamiento y el guardado del resultado de un modelo. |
+| `EVALUATION` | La cola de evaluaciones y sus resultados. |
+| `IMPORTED RUN` | Las fichas de runs que se exportan e importan entre bases. |
+| `GENERAL` | Resúmenes que cruzan varias tablas, como el reporte de salud. |
+
+Las dos que tienen reglas propias se detallan abajo.
 
 ## Las funciones de orquestación
 
@@ -28,8 +104,10 @@ detectar corridas colgadas, detener todo, resetear el día, seleccionar la próx
 tarea, tomarla y cerrarla.
 
 Vive acá y no en `orchestrators/` por la misma regla de siempre: **nadie toca
-MariaDB salvo db_manager**. La hora de reset y el máximo de ejecución no son de
-acá — llegan como parámetro desde el orquestador, que los tiene como constantes.
+MariaDB salvo db_manager**. La hora de reset y el máximo de ejecución
+(`HORA_RESET` y `MAX_EXECUTION_TIME`) también son constantes de `crud.py`,
+porque la API las necesita para validar y no puede importar un orquestador. Las
+funciones las reciben igual como parámetro explícito.
 
 Un detalle a tener presente si escribís algo parecido: los orquestadores abren
 **una sesión por ciclo**, no una eterna. MariaDB usa REPEATABLE READ, así que un
@@ -38,7 +116,7 @@ que arrancó y nunca se entera de las filas nuevas.
 
 ## Las funciones de scraping
 
-`crud.py` tiene otra sección para lo que usa `lib/scrapers`: la ventana del
+`crud.py` tiene otra sección para lo que usa [`lib/scrapers`](../scrapers/README.md): la ventana del
 corpus, el orden en que se recorren los foros, el alta de hilos, las marcas de
 agua y la inserción de mensajes.
 
@@ -58,21 +136,26 @@ distintos; un conjunto los colapsaría a uno. Como el scraper relee cada hilo
 entero, lo que hace es agregar la diferencia entre lo que trae la fuente y lo
 que ya está.
 
-## Aplicar vs. crear migraciones
+## Aplicar y crear migraciones
 
-No es lo mismo y conviene tenerlo claro:
+Las dos cosas se pueden hacer desde el contenedor de `api` o desde tu máquina,
+da igual:
 
-| | Dónde se corre |
+| | Comando |
 |---|---|
-| **Aplicar** (`upgrade`, `current`, `stamp`) | Desde el contenedor o desde tu máquina, da igual. |
-| **Crear** (`revision --autogenerate`) | **Solo desde tu máquina.** |
+| **Aplicar** | `alembic upgrade head` (también `current` y `stamp`) |
+| **Crear** | `alembic revision --autogenerate -m "..."` |
 
-`autogenerate` escribe un archivo nuevo en `alembic/versions/`. La imagen copia
-el código con `COPY`, no lo monta: un archivo creado adentro del contenedor
-desaparece cuando se lo recrea. Si generás una migración por `docker exec`, la
-perdés.
+`autogenerate` escribe un archivo nuevo en `alembic/versions/`. Como
+`docker-compose.yml` monta `./backend/lib` adentro del contenedor, ese archivo
+queda en tu carpeta aunque lo generes por `docker exec`, listo para revisar y
+commitear:
 
-Para crear migraciones necesitás el entorno local:
+```bash
+docker exec api sh -c 'cd /app/lib/db_manager && alembic revision --autogenerate -m "descripción corta del cambio"'
+```
+
+Para trabajar desde tu máquina necesitás el entorno local:
 
 ```bash
 cd backend/lib/db_manager

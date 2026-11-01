@@ -12,6 +12,7 @@
 #   2) Corrida (normalmente por sbatch):
 #        ./run.sh --input procesado.csv --config modelo.yaml --salida resultado/
 #        ./run.sh ... --embeddings /scratch/$USER/emb_run_12 --hilos 8
+#        ./run.sh ... --embeddings ~/proyect/embeddings --embeddings-compartidos
 #        ./run.sh ... --modelo-entrenado resultado_anterior/modelo   # inferencia
 #
 # Variables de entorno:
@@ -24,6 +25,8 @@
 #   HF_HOME            Caché de modelos de HuggingFace. Default: ~/proyect/hf_cache.
 #                      Con el modelo ya bajado, exportar HF_HUB_OFFLINE=1.
 #   LOGS_DIR           Dónde van los .jsonl. Default: <esta carpeta>/logs.
+#   ENV_FILE           .env del que se cargan variables (GEMINI_API_KEY, etc.).
+#                      Default: el de la raíz del repo. No pisa lo ya exportado.
 #   NOTIFICAR_A        Correo al que avisar al arrancar y al terminar (ver README,
 #                      "Correos"). Sin ella no se manda nada.
 #   ADJUNTO_MAX_MB     Tamaño máximo del resultado (.zip) adjunto al correo de fin.
@@ -44,6 +47,8 @@ LOGS_DIR="${LOGS_DIR:-${SCRIPT_DIR}/logs}"
 # Por defecto al HOME y no al filesystem de la imagen, que es de solo lectura:
 # así el modelo se baja una vez y lo reutilizan todas las corridas.
 HF_HOME="${HF_HOME:-${HOME}/proyect/hf_cache}"
+# .env de la raíz del repo (GEMINI_API_KEY, etc.); ver ../cluster/entorno.sh.
+ENV_FILE="${ENV_FILE:-${BACKEND_DIR}/../.env}"
 
 # Singularity monta el HOME, el directorio actual y /tmp. /scratch no, y es donde
 # conviene escribir los embeddings (disco local rápido; el HOME es NFS).
@@ -62,6 +67,8 @@ fail() {
 
 # shellcheck source=../cluster/correo.sh
 source "${SCRIPT_DIR}/../cluster/correo.sh"
+# shellcheck source=../cluster/entorno.sh
+source "${SCRIPT_DIR}/../cluster/entorno.sh"
 
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
@@ -120,10 +127,11 @@ run_setup() {
     run_python -m pip install --quiet ${find_links[@]+"${find_links[@]}"} \
         -r "${BACKEND_DIR}/lib/nlp_processor/requirements.txt" \
         -r "${BACKEND_DIR}/lib/nlp_processor/requirements-bertopic.txt" \
+        -r "${BACKEND_DIR}/lib/nlp_processor/requirements-llm.txt" \
         -r "${SCRIPT_DIR}/requirements.txt"
 
     log "comprobando que todo importa"
-    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
+    PYTHONPATH="${BACKEND_DIR}" run_python -c "import bitermplus, bertopic, sentence_transformers, torch, gensim, google.genai, lib.nlp_processor; print('imports OK, torch', torch.__version__)"
     log "setup terminado. Recordá usar la misma SINGULARITY_IMAGE en las corridas."
 }
 
@@ -275,6 +283,7 @@ MODELO_ENTRENADO="${MODELO_ENTRENADO:-}"
 HILOS="${HILOS:-}"
 COLUMNA_TEXTO=""
 SOBRESCRIBIR=0
+EMBEDDINGS_COMPARTIDOS=0
 DO_SETUP=0
 
 while [[ $# -gt 0 ]]; do
@@ -284,6 +293,7 @@ while [[ $# -gt 0 ]]; do
         --config) CONFIG_FILE="$2"; shift 2 ;;
         --salida) SALIDA_DIR="$2"; shift 2 ;;
         --embeddings) EMBEDDINGS_DIR="$2"; shift 2 ;;
+        --embeddings-compartidos) EMBEDDINGS_COMPARTIDOS=1; shift ;;
         --modelo-entrenado) MODELO_ENTRENADO="$2"; shift 2 ;;
         --hilos) HILOS="$2"; shift 2 ;;
         --columna-texto) COLUMNA_TEXTO="$2"; shift 2 ;;
@@ -311,6 +321,7 @@ fi
 
 PYTHON_ARGS=(--input "${INPUT_CSV}" --config "${CONFIG_FILE}" --salida "${SALIDA_DIR}")
 [[ -n "${EMBEDDINGS_DIR}" ]] && PYTHON_ARGS+=(--embeddings "${EMBEDDINGS_DIR}")
+[[ ${EMBEDDINGS_COMPARTIDOS} -eq 1 ]] && PYTHON_ARGS+=(--embeddings-compartidos)
 [[ -n "${MODELO_ENTRENADO}" ]] && PYTHON_ARGS+=(--modelo-entrenado "${MODELO_ENTRENADO}")
 [[ -n "${HILOS}" ]] && PYTHON_ARGS+=(--hilos "${HILOS}")
 [[ -n "${COLUMNA_TEXTO}" ]] && PYTHON_ARGS+=(--columna-texto "${COLUMNA_TEXTO}")
@@ -330,6 +341,9 @@ if [[ -n "${SLURM_CPUS_PER_TASK:-}" ]]; then
     export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${SLURM_CPUS_PER_TASK}}"
 fi
 export PYTHONPATH="${BACKEND_DIR}" LOGS_DIR HF_HOME TOKENIZERS_PARALLELISM=false
+
+# Variables del .env (ej. GEMINI_API_KEY): Singularity hereda el entorno del host.
+cargar_env "${ENV_FILE}"
 
 correo_inicio || true
 

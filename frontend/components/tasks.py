@@ -11,6 +11,7 @@
 import streamlit as st
 
 from components.api import fetch_silencioso
+from components.ui import numero
 
 
 def prefill_task(**values) -> None:
@@ -22,7 +23,7 @@ def prefill_task(**values) -> None:
     dibujarlo.
 
     Claves que entiende: las mismas de `params_r` (`fecha_inicio`,
-    `fecha_fin`, `idiomas`, `prob_min`, `prob_max`, `cluster`) más `id_ss`,
+    `fecha_fin`, `idiomas`, `prob_min`, `prob_max`, `foros`, `cluster`) más `id_ss`,
     `id_pp`, `id_mi` y `desc_r`. Lo que no venga queda en su default.
     """
     st.session_state["_task_prefill"] = values
@@ -55,8 +56,8 @@ def render_progress(id_r: int) -> None:
 
     text = f"**{progress['phase']}**"
     if progress.get("done") is not None:
-        of_total = f" de {progress['total']:,}" if progress.get("total") else ""
-        text += f" · {progress['done']:,}{of_total} {progress.get('unit') or ''}"
+        of_total = f" de {numero(progress['total'])}" if progress.get("total") else ""
+        text += f" · {numero(progress['done'])}{of_total} {progress.get('unit') or ''}"
     if progress.get("eta_secs") is not None:
         text += f" · ~{_duration(progress['eta_secs'])} restantes de esta fase"
     elif progress.get("phase_elapsed_secs") is not None:
@@ -67,4 +68,4 @@ def render_progress(id_r: int) -> None:
     if progress.get("fraction") is not None:
         st.progress(progress["fraction"], text=text)
     else:
-        st.caption(f"⏳ {text}")
+        st.caption(f":material/hourglass_empty: {text}")

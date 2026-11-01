@@ -3,24 +3,23 @@ Página: Preprocesamiento — Pipelines y Módulos.
 
 Estructura de la página (2 tabs de primer nivel, con sub-tabs adentro):
 
-- 📋 Pipelines
-    - 📋 Ver:     tarjetas con los pipelines disponibles y diagrama de flujo
-                  detallado de la secuencia (name_p, version_p) ordenada por
-                  order_ps.
-    - ➕ Crear:    alta de un pipeline nuevo (name_pp, desc_pp) y su secuencia
-                  inicial de pasos.
-    - ✏️ Editar:  modificar name_pp/desc_pp de un pipeline existente,
-                  reordenar/agregar/quitar pasos de su secuencia, y borrarlo.
-    - 🧪 Sandbox: split-screen para comparar mensajes antes/después de un
-                  pipeline ya ejecutado (`messages.message_m` vs
-                  `message_versions.clean_message_mv`).
+- Pipelines
+    - Ver:     tarjetas con los pipelines disponibles y diagrama de flujo
+               detallado de la secuencia (name_p, version_p) ordenada por
+               order_ps.
+    - Sandbox: comparar mensajes antes/después de un pipeline ya ejecutado
+               (`messages.message_m` vs `message_versions.clean_message_mv`).
+    - Crear:   alta de un pipeline nuevo (name_pp, desc_pp) y su secuencia
+               inicial de pasos.
+    - Editar:  modificar name_pp/desc_pp de un pipeline existente,
+               reordenar/agregar/quitar pasos de su secuencia, y borrarlo.
 
-- 🧩 Módulos
-    - 📋 Ver:            catálogo en tarjetas, con modal de parámetros.
-    - 📋 Ver Tabla:      catálogo en tabla, con selector + modal de parámetros.
-    - ➕ Crear:           alta de un módulo nuevo (name_p, version_p, desc_p,
-                          params_p en JSON).
-    - ✏️ Editar:         edición y borrado de un módulo existente.
+- Módulos
+    - Tarjetas: catálogo en tarjetas, con modal de parámetros.
+    - Tabla:    catálogo en tabla, con selector + modal de parámetros.
+    - Crear:    alta de un módulo nuevo (name_p, version_p, desc_p,
+                params_p en JSON).
+    - Editar:   edición y borrado de un módulo existente.
 
 Los datos se leen y escriben a través de la API REST (`/preprocessing/*`,
 `/mensajes/*`, `/social-media`).
@@ -29,8 +28,6 @@ Los datos se leen y escriben a través de la API REST (`/preprocessing/*`,
 import json
 import os
 import sys
-from datetime import date, timedelta
-from html import escape
 
 import pandas as pd
 import requests
@@ -38,178 +35,15 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
+from components.ui import flujo, metric_row, numero, param_chips
 
 API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
 st.set_page_config(
-    page_title="Preprocesamiento — uy-social",
-    page_icon="🔀",
+    page_title="Pipelines · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
-)
-
-# ── Estilos (unificados: pipelines + módulos + sandbox) ───────────────────────
-st.markdown(
-    """
-    <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
-
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
-
-    /* ── Tarjetas de pipeline ── */
-    .pipeline-card {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:10px;
-        padding:.9rem 1.1rem;
-        margin-bottom:.6rem;
-    }
-    .pipeline-card .nombre { color:#f1f5f9; font-size:1.05rem; font-weight:700; }
-    .pipeline-card .desc { color:#94a3b8; font-size:.85rem; margin:.35rem 0; }
-    .pipeline-card .badge {
-        display:inline-block;
-        background:#334155;
-        color:#86efac;
-        border-radius:999px;
-        padding:.05rem .6rem;
-        font-size:.72rem;
-        font-weight:600;
-    }
-
-    /* ── Flujo horizontal (diagrama de secuencia) ── */
-    .flow-wrapper {
-        display:flex;
-        align-items:stretch;
-        overflow-x:auto;
-        padding:1.2rem .2rem 1.6rem .2rem;
-        gap:0;
-    }
-    .flow-step {
-        min-width:190px;
-        max-width:220px;
-        background:#1e293b;
-        border:1px solid #3b82f6;
-        border-radius:12px;
-        padding:.8rem .9rem;
-        box-shadow:0 0 0 1px rgba(59,130,246,.15);
-        flex-shrink:0;
-    }
-    .flow-step .order-badge {
-        display:inline-flex;
-        align-items:center;
-        justify-content:center;
-        width:22px; height:22px;
-        border-radius:50%;
-        background:#3b82f6;
-        color:white;
-        font-size:.72rem;
-        font-weight:700;
-        margin-bottom:.4rem;
-    }
-    .flow-step .nombre { color:#f1f5f9; font-weight:700; font-size:.92rem; }
-    .flow-step .version {
-        display:block;
-        color:#93c5fd;
-        font-size:.72rem;
-        font-family:monospace;
-        margin-top:.15rem;
-    }
-    .flow-arrow {
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        min-width:36px;
-        color:#3b82f6;
-        font-size:1.3rem;
-        flex-shrink:0;
-    }
-
-    .module-pill {
-        display:inline-block;
-        background:#1e293b;
-        border:1px solid #334155;
-        color:#e2e8f0;
-        border-radius:8px;
-        padding:.5rem .8rem;
-        margin:.2rem 0;
-        font-size:.85rem;
-    }
-
-    /* ── Tarjetas de módulo (catálogo) ── */
-    .modulo-card {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:10px;
-        padding:.9rem 1.1rem;
-        margin-bottom:.6rem;
-    }
-    .modulo-card .nombre { color:#f1f5f9; font-size:1.05rem; font-weight:700; }
-    .modulo-card .version {
-        display:inline-block;
-        background:#334155;
-        color:#93c5fd;
-        border-radius:999px;
-        padding:.05rem .6rem;
-        font-size:.72rem;
-        margin-left:.5rem;
-        font-weight:600;
-    }
-    .modulo-card .desc { color:#94a3b8; font-size:.85rem; margin:.35rem 0; }
-    .modulo-card .meta { color:#64748b; font-size:.75rem; }
-
-    .param-kv {
-        display:flex;
-        justify-content:space-between;
-        border-bottom:1px solid #334155;
-        padding:.35rem 0;
-        font-size:.85rem;
-    }
-    .param-kv .k { color:#93c5fd; font-family:monospace; }
-    .param-kv .v { color:#e2e8f0; font-family:monospace; text-align:right; }
-
-    /* ── Sandbox: split-screen antes/después ── */
-    .split-col {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:10px;
-        padding:.9rem 1rem;
-        height:100%;
-    }
-    .split-col.antes { border-left:3px solid #f87171; }
-    .split-col.despues { border-left:3px solid #4ade80; }
-    .split-col .titulo { font-weight:700; font-size:.8rem; letter-spacing:.03em; text-transform:uppercase; margin-bottom:.5rem; }
-    .split-col.antes .titulo { color:#f87171; }
-    .split-col.despues .titulo { color:#4ade80; }
-    .split-col .texto { color:#e2e8f0; font-size:.88rem; white-space:pre-wrap; }
-
-    .steps-track { display:flex; flex-direction:column; gap:.4rem; align-items:center; padding-top:.4rem; }
-    .steps-track .step-pill {
-        background:#334155;
-        border:1px solid #3b82f6;
-        color:#93c5fd;
-        border-radius:999px;
-        padding:.15rem .7rem;
-        font-size:.72rem;
-        font-family:monospace;
-        white-space:nowrap;
-    }
-    .steps-track .connector { color:#3b82f6; font-size:.9rem; }
-
-    .meta-line { color:#64748b; font-size:.75rem; margin-bottom:.5rem; }
-    </style>
-    """,
-    unsafe_allow_html=True,
 )
 
 render_sidebar()
@@ -252,24 +86,11 @@ def fetch(endpoint: str, params: dict | None = None, timeout: int = 15):
 # ══════════════════════════════════════════════════════════════════════════
 # Helpers de renderizado — Pipelines
 # ══════════════════════════════════════════════════════════════════════════
-def render_flujo(pasos: list[dict]):
-    """Diagrama de flujo horizontal: un nodo por paso, ordenado por
-    order_ps, con flechas entre pasos consecutivos."""
-    piezas = ["<div class='flow-wrapper'>"]
-    for i, paso in enumerate(pasos):
-        piezas.append(
-            f"""
-            <div class='flow-step'>
-                <span class='order-badge'>{paso['order_ps']}</span>
-                <div class='nombre'>{paso['name_p']}</div>
-                <span class='version'>v{paso['version_p']}</span>
-            </div>
-            """
-        )
-        if i < len(pasos) - 1:
-            piezas.append("<div class='flow-arrow'>➜</div>")
-    piezas.append("</div>")
-    st.markdown("".join(piezas), unsafe_allow_html=True)
+def render_flujo(pasos: list[dict], lugar: str):
+    """El diagrama de flujo de un pipeline: un nodo por paso, ordenado por
+    order_ps (ver `flujo` en components/ui.py)."""
+    flujo([{"numero": paso["order_ps"], "nombre": paso["name_p"], "detalle": f"v{paso['version_p']}"}
+           for paso in pasos], lugar)
 
 
 def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_prefix: str):
@@ -284,7 +105,8 @@ def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_pre
     if not modulos:
         st.warning(
             "Todavía no hay módulos en el catálogo. Creá al menos uno en la "
-            "pestaña **🧩 Módulos → ➕ Crear** antes de armar un pipeline."
+            "pestaña **Módulos → Crear** antes de armar un pipeline.",
+            icon=":material/warning:",
         )
         return []
 
@@ -305,7 +127,7 @@ def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_pre
     )
 
     if not elegidos_labels:
-        st.info("Elegí al menos un módulo para definir la secuencia.", icon="🧭")
+        st.info("Elegí al menos un módulo para definir la secuencia.", icon=":material/route:")
         return []
 
     # Tabla editable de orden: se pre-llena respetando el orden anterior
@@ -331,7 +153,7 @@ def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_pre
             "módulo": st.column_config.TextColumn("Módulo", disabled=True),
         },
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         key=f"{key_prefix}_orden_editor",
     )
 
@@ -349,19 +171,6 @@ def cargar_redes_sociales():
     return data
 
 
-def render_steps_track(pasos: list[dict]):
-    """Columna central del sandbox: lista vertical de pasos, en orden, todos
-    marcados como 'atravesados' porque el mensaje ya tiene una versión
-    limpia para este pipeline (o no la tendría)."""
-    piezas = ["<div class='steps-track'>"]
-    for i, paso in enumerate(pasos):
-        piezas.append(f"<div class='step-pill'>✓ {paso['order_ps']}. {paso['name_p']} v{paso['version_p']}</div>")
-        if i < len(pasos) - 1:
-            piezas.append("<div class='connector'>↓</div>")
-    piezas.append("</div>")
-    st.markdown("".join(piezas), unsafe_allow_html=True)
-
-
 # ══════════════════════════════════════════════════════════════════════════
 # Helpers de renderizado — Módulos (catálogo + parámetros)
 # ══════════════════════════════════════════════════════════════════════════
@@ -369,129 +178,106 @@ def _render_params(params: dict | list | None):
     """Renderiza `params_p` como árbol JSON navegable y, si es un dict plano
     (o casi plano), también como tabla clave-valor más fácil de leer."""
     if params is None:
-        st.info("Este módulo no tiene parámetros registrados.", icon="ℹ️")
+        st.info("Este módulo no tiene parámetros registrados.", icon=":material/info:")
         return
 
+    # Primero las fichas (lo que se lee de un vistazo), después el JSON entero.
+    if isinstance(params, dict) and params:
+        param_chips({k: v if not isinstance(v, (dict, list)) else f"{type(v).__name__} ({len(v)})"
+                     for k, v in params.items()}, color="orange")
+        st.space("small")
     st.json(params, expanded=True)
 
-    if isinstance(params, dict) and params:
-        st.markdown("**Vista clave-valor**")
-        filas_html = ""
-        for k, v in params.items():
-            v_repr = v if not isinstance(v, (dict, list)) else f"{type(v).__name__} ({len(v)} elementos)"
-            filas_html += f"<div class='param-kv'><span class='k'>{k}</span><span class='v'>{v_repr}</span></div>"
-        st.markdown(f"<div>{filas_html}</div>", unsafe_allow_html=True)
 
-
-# Compatibilidad: st.dialog es relativamente nuevo (Streamlit >= 1.31). Si no
-# existe en la versión instalada, caemos a un expander en la misma página.
-_tiene_dialog = hasattr(st, "dialog")
-
-if _tiene_dialog:
-
-    @st.dialog("Parámetros del módulo", width="large")
-    def _mostrar_dialogo_params(modulo: dict):
-        st.markdown(
-            f"### {modulo['name_p']} "
-            f"<span style='color:#93c5fd;font-size:.85rem'>v{modulo['version_p']}</span>",
-            unsafe_allow_html=True,
-        )
-        if modulo.get("desc_p"):
-            st.caption(modulo["desc_p"])
-        st.divider()
-        _render_params(modulo.get("params_p"))
+@st.dialog("Parámetros del módulo", width="large")
+def _mostrar_dialogo_params(modulo: dict):
+    st.markdown(f"### {modulo['name_p']} :orange-badge[v{modulo['version_p']}]")
+    if modulo.get("desc_p"):
+        st.caption(modulo["desc_p"])
+    _render_params(modulo.get("params_p"))
 
 
 # ── Contenido ─────────────────────────────────────────────────────────────────
-st.title("🔀 Preprocesamiento — Pipelines y Módulos")
-st.markdown(
-    "Un **pipeline** es una secuencia ordenada de **módulos** de "
-    "preprocesamiento (tokenizar, quitar stopwords, normalizar, etc.). "
-    "Desde acá se pueden ver, crear, editar y probar pipelines, y administrar "
-    "el catálogo de módulos."
+st.title("Pipelines")
+st.caption(
+    "Un pipeline es una secuencia ordenada de módulos de preprocesamiento "
+    "(tokenizar, quitar stopwords, normalizar…). Acá se ven, crean, editan y "
+    "prueban, y se administra el catálogo de módulos."
 )
-st.divider()
 
-tab_pipelines, tab_modulos = st.tabs(["🔀 Pipelines", "🧩 Módulos"])
+tab_pipelines, tab_modulos = st.tabs(["Pipelines", "Módulos"])
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB PRINCIPAL: Pipelines
 # ══════════════════════════════════════════════════════════════════════════
 with tab_pipelines:
     tab_ver, tab_sandbox, tab_crear, tab_editar = st.tabs(
-        ["📋 Ver", "🧪 Sandbox", "➕ Crear", "✏️ Editar"]
+        ["Ver", "Sandbox", "Crear", "Editar"]
     )
 
     # ── Sub-tab: Ver ─────────────────────────────────────────────────────
     with tab_ver:
-        with st.spinner("Cargando pipelines..."):
+        with st.spinner("Cargando pipelines…"):
             pipelines, err = fetch("/preprocessing/pipelines")
 
         if err:
             st.error(err)
         elif not pipelines:
-            st.info("Todavía no hay pipelines registrados. Creá uno en la pestaña **➕ Crear**.", icon="🔀")
+            st.info("Todavía no hay pipelines registrados. Creá uno en la pestaña **Crear**.",
+                    icon=":material/inbox:")
         else:
             cols = st.columns(3)
             for i, p in enumerate(pipelines):
-                with cols[i % 3]:
-                    st.markdown(
-                        f"""
-                        <div class='pipeline-card'>
-                            <div class='nombre'>{p['name_pp']}</div>
-                            <div class='desc'>{p.get('desc_pp') or 'Sin descripción.'}</div>
-                            <span class='badge'>🔗 {p['steps_count']} paso(s)</span>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+                # `tarjeta_`: entra y se levanta como las demás (ver MOVIMIENTO_CSS).
+                with cols[i % 3].container(border=True, height="stretch", key=f"tarjeta_pp_{p['id_pp']}"):
+                    st.markdown(f"**{p['name_pp']}**")
+                    st.caption(p.get("desc_pp") or "Sin descripción.")
+                    st.markdown(f":orange-badge[:material/route: {p['steps_count']} paso(s)]")
 
-            st.divider()
-            st.subheader("🧭 Diagrama de flujo")
+            st.space("small")
+            st.subheader(":orange[:material/route:] Diagrama de flujo")
 
             nombres = {p["name_pp"]: p["id_pp"] for p in pipelines}
             seleccion = st.selectbox("Pipeline a visualizar", list(nombres.keys()), key="ver_select")
             id_pp = nombres[seleccion]
 
-            with st.spinner("Cargando detalle del pipeline..."):
+            with st.spinner("Cargando detalle del pipeline…"):
                 detalle, err_det = fetch(f"/preprocessing/pipelines/{id_pp}")
 
             if err_det:
                 st.error(err_det)
             else:
-                st.markdown(
-                    f"**{detalle['name_pp']}**" + (f" — {detalle['desc_pp']}" if detalle.get("desc_pp") else "")
-                )
+                if detalle.get("desc_pp"):
+                    st.caption(detalle["desc_pp"])
                 pasos = detalle["pasos"]
                 if not pasos:
-                    st.info("Este pipeline todavía no tiene pasos configurados.", icon="🧭")
+                    st.info("Este pipeline todavía no tiene pasos configurados.", icon=":material/route:")
                 else:
-                    render_flujo(pasos)
+                    render_flujo(pasos, "ver")
+                    st.space("small")
                     st.markdown("**Parámetros por paso**")
                     st.caption("Expandí cada paso para ver los parámetros del módulo correspondiente.")
                     for paso in pasos:
-                        with st.expander(f"Paso {paso['order_ps']} · {paso['name_p']} (v{paso['version_p']})"):
-                            if paso.get("params_p") is None:
-                                st.info("Este módulo no tiene parámetros registrados.", icon="ℹ️")
-                            else:
-                                st.json(paso["params_p"], expanded=True)
+                        with st.expander(f"Paso {paso['order_ps']} · {paso['name_p']} (v{paso['version_p']})",
+                                         icon=":material/tune:"):
+                            _render_params(paso.get("params_p"))
 
     # ── Sub-tab: Sandbox ─────────────────────────────────────────────────
     with tab_sandbox:
-        st.subheader("🧪 Comparador de mensajes")
+        st.subheader(":orange[:material/compare:] Comparador de mensajes")
         st.caption(
             "Elegí un pipeline ya ejecutado y mirá lado a lado el mensaje "
             "original y el resultado limpio, con los pasos que atravesó en el medio."
         )
 
-        with st.spinner("Cargando pipelines..."):
+        with st.spinner("Cargando pipelines…"):
             pipelines_sb, err_pp_sb = fetch("/preprocessing/pipelines")
         redes_sociales_sb = cargar_redes_sociales()
 
         if err_pp_sb:
             st.error(err_pp_sb)
         elif not pipelines_sb:
-            st.info("Todavía no hay pipelines registrados.", icon="🧪")
+            st.info("Todavía no hay pipelines registrados.", icon=":material/inbox:")
         else:
             col_f1, col_f2, col_f3 = st.columns([1.3, 1, 1])
 
@@ -501,13 +287,12 @@ with tab_pipelines:
                 id_pp_sb = nombres_pp_sb[seleccion_pp_sb]
 
             with col_f2:
-                hoy = date.today()
-                rango_fechas = st.date_input(
-                    "Rango de fechas (opcional)",
-                    value=(hoy - timedelta(days=365), hoy),
-                    help="Filtra por la fecha del mensaje original.",
-                    key="sandbox_rango_fechas",
-                )
+                # Vacías: sin filtro de fechas. (Con el último año por defecto el
+                # comparador arrancaba vacío si lo procesado era más viejo.)
+                col_desde, col_hasta = st.columns(2)
+                fecha_inicio = col_desde.date_input("Desde", value=None, key="sandbox_desde",
+                                                    help="Filtra por la fecha del mensaje original.")
+                fecha_fin = col_hasta.date_input("Hasta", value=None, key="sandbox_hasta")
 
             with col_f3:
                 if redes_sociales_sb:
@@ -516,18 +301,12 @@ with tab_pipelines:
                 else:
                     red_social_sel = "Todas"
 
-            fecha_inicio = fecha_fin = None
-            if isinstance(rango_fechas, tuple) and len(rango_fechas) == 2:
-                fecha_inicio, fecha_fin = rango_fechas
-            elif isinstance(rango_fechas, date):
-                fecha_inicio = fecha_fin = rango_fechas
-
             id_sm = None
             if red_social_sel != "Todas" and redes_sociales_sb:
                 id_sm = next((rs["id_sm"] for rs in redes_sociales_sb if rs["name_sm"] == red_social_sel), None)
 
             # Detalle del pipeline elegido (para la pista central de pasos)
-            with st.spinner("Cargando pasos del pipeline..."):
+            with st.spinner("Cargando pasos del pipeline…"):
                 detalle_pp_sb, err_detalle_sb = fetch(f"/preprocessing/pipelines/{id_pp_sb}")
 
             if err_detalle_sb:
@@ -546,7 +325,7 @@ with tab_pipelines:
                     if id_sm is not None:
                         params_conteo["id_sm"] = id_sm
 
-                    with st.spinner("Calculando mensajes procesados disponibles..."):
+                    with st.spinner("Calculando mensajes procesados disponibles…", show_time=True):
                         conteo, err_conteo = fetch("/preprocessing/sandbox/conteo", params=params_conteo, timeout=30)
 
                     if err_conteo:
@@ -559,10 +338,11 @@ with tab_pipelines:
                                 "Este pipeline todavía no tiene mensajes procesados que cumplan el filtro "
                                 "(no hay filas en `message_versions` para este `id_pp`). Probá con otro "
                                 "pipeline, otra red social o un rango de fechas más amplio.",
-                                icon="🔎",
+                                icon=":material/search_off:",
                             )
                         else:
-                            st.metric("🧪 Mensajes procesados disponibles", f"{cantidad_disponible:,}".replace(",", "."))
+                            st.markdown(f":orange-badge[:material/forum: {numero(cantidad_disponible)} mensajes procesados] "
+                                        ":gray[disponibles con ese filtro]")
 
                     with st.form("form_sandbox"):
                         tope = min(30, cantidad_disponible) if cantidad_disponible else 30
@@ -571,21 +351,22 @@ with tab_pipelines:
 
                         cantidad = st.slider("Cantidad a comparar", min_value=1, max_value=tope, value=valor_default)
                         submitted = st.form_submit_button(
-                            "🎲 Muestrear y comparar",
-                            use_container_width=True,
+                            "Muestrear y comparar", icon=":material/casino:", type="primary",
+                            width="stretch",
                             disabled=bool(cantidad_disponible == 0 or cantidad_disponible is None),
                         )
 
                     if submitted:
                         params = dict(params_conteo)
                         params["cantidad"] = cantidad
-                        with st.spinner("Muestreando mensajes..."):
+                        with st.spinner("Muestreando mensajes…", show_time=True):
                             resultados, err = fetch("/preprocessing/sandbox/muestreo", params=params, timeout=45)
 
                         if err:
                             st.error(err)
                         elif not resultados:
-                            st.info("No se encontraron mensajes procesados que cumplan ese filtro.", icon="🔎")
+                            st.info("No se encontraron mensajes procesados que cumplan ese filtro.",
+                                    icon=":material/search_off:")
                         else:
                             st.session_state["sandbox_resultados"] = resultados
                             st.session_state["sandbox_pasos"] = pasos_pipeline_sb
@@ -593,44 +374,48 @@ with tab_pipelines:
 
                     resultados = st.session_state.get("sandbox_resultados")
                     if resultados:
-                        st.divider()
-                        st.subheader(f"Comparación — pipeline «{st.session_state.get('sandbox_pipeline_nombre', '')}»")
+                        st.space("small")
+                        st.subheader(f":orange[:material/compare_arrows:] Comparación · "
+                                     f"{st.session_state.get('sandbox_pipeline_nombre', '')}")
 
                         pasos_guardados = st.session_state.get("sandbox_pasos", [])
+                        # Los pasos, una vez arriba: son los mismos para todos los mensajes.
+                        if pasos_guardados:
+                            render_flujo(pasos_guardados, "sandbox")
+                            st.space("small")
 
-                        for m in resultados:
-                            st.markdown(
-                                f"<div class='meta-line'>#{m['id_m']} &nbsp;|&nbsp; {escape(str(m['red_social']))} › "
-                                f"{escape(str(m['foro']))} › {escape(str(m['thread']))} "
-                                f"&nbsp;|&nbsp; {escape(str(m['fecha']))} &nbsp;|&nbsp; procesado {escape(str(m['fecha_procesado']))}</div>",
-                                unsafe_allow_html=True,
-                            )
-                            col_antes, col_centro, col_despues = st.columns([2, 1, 2])
-
-                            with col_antes:
-                                st.markdown(
-                                    f"<div class='split-col antes'><div class='titulo'>Antes</div>"
-                                    f"<div class='texto'>{escape(str(m['mensaje_original']))}</div></div>",
-                                    unsafe_allow_html=True,
-                                )
-                            with col_centro:
-                                if pasos_guardados:
-                                    render_steps_track(pasos_guardados)
-                                else:
-                                    st.caption("Sin pasos configurados.")
-                            with col_despues:
-                                texto_limpio = m.get("mensaje_limpio") or "*(sin texto limpio registrado)*"
-                                st.markdown(
-                                    f"<div class='split-col despues'><div class='titulo'>Después</div>"
-                                    f"<div class='texto'>{escape(str(texto_limpio))}</div></div>",
-                                    unsafe_allow_html=True,
-                                )
-                            st.write("")  # separación entre mensajes
+                        for n, m in enumerate(resultados):
+                            # Cada mensaje en su tarjeta: el original a la izquierda y el
+                            # texto limpio a la derecha. Los textos van con st.text: son
+                            # de la gente y no se interpretan.
+                            with st.container(border=True, key=f"tarjeta_sb_{n}_{m['id_m']}"):
+                                fecha = str(m["fecha"]).replace("T", " ")[:16]
+                                procesado = str(m["fecha_procesado"]).replace("T", " ")[:16]
+                                st.caption(f"#{m['id_m']} · {m['red_social']} › {m['foro']} › {m['thread']} · "
+                                           f"{fecha} · procesado {procesado}")
+                                col_antes, col_centro, col_despues = st.columns(
+                                    [5, 1, 5], vertical_alignment="center")
+                                with col_antes:
+                                    st.markdown(":gray-badge[Antes]")
+                                    st.text(str(m["mensaje_original"]))
+                                with col_centro:
+                                    st.markdown(f":orange[:material/arrow_forward:]  \n"
+                                                f":gray[{len(pasos_guardados)} pasos]", text_alignment="center")
+                                with col_despues:
+                                    # Cuánto se sacó: las palabras de antes y las que quedaron.
+                                    antes_n = len(str(m["mensaje_original"]).split())
+                                    despues_n = len(str(m.get("mensaje_limpio") or "").split())
+                                    st.markdown(f":orange-badge[Después] "
+                                                f":gray-badge[{antes_n} → {despues_n} palabras]")
+                                    if m.get("mensaje_limpio"):
+                                        st.text(str(m["mensaje_limpio"]))
+                                    else:
+                                        st.caption("Sin texto limpio registrado.")
 
                         df_sb = pd.DataFrame(resultados)
                         csv = df_sb.to_csv(index=False).encode("utf-8")
                         st.download_button(
-                            "⬇️ Descargar comparación (CSV)",
+                            "Descargar comparación (CSV)", icon=":material/download:",
                             data=csv,
                             file_name="sandbox_comparacion_mensajes.csv",
                             mime="text/csv",
@@ -639,7 +424,7 @@ with tab_pipelines:
 
     # ── Sub-tab: Crear ───────────────────────────────────────────────────
     with tab_crear:
-        st.subheader("➕ Nuevo pipeline")
+        st.subheader(":orange[:material/add:] Nuevo pipeline")
 
         modulos_crear, err_mod = fetch("/preprocessing/modules")
         if err_mod:
@@ -651,7 +436,7 @@ with tab_pipelines:
             desc_pp = st.text_area("Descripción", placeholder="Qué hace este pipeline, para qué se usa...")
             st.markdown("**Secuencia de pasos**")
             secuencia = selector_secuencia(modulos_crear, [], key_prefix="crear")
-            submit_crear = st.form_submit_button("Crear pipeline", type="primary")
+            submit_crear = st.form_submit_button("Crear pipeline", icon=":material/add:", type="primary")
 
         if submit_crear:
             if not name_pp.strip():
@@ -677,13 +462,14 @@ with tab_pipelines:
                                 f"El pipeline se creó (id {id_pp_nuevo}) pero falló al cargar la secuencia: {err_seq}"
                             )
                             st.stop()
-                    st.success(f"✅ Pipeline **{name_pp}** creado correctamente (id {id_pp_nuevo}).")
+                    st.success(f"Pipeline **{name_pp}** creado (id {id_pp_nuevo}).", icon=":material/check_circle:")
                     st.cache_data.clear()
 
     # ── Sub-tab: Editar ──────────────────────────────────────────────────
     with tab_editar:
-        st.subheader("✏️ Editar pipeline existente")
-        st.warning("⚠️ **Zona Debug:** Editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.", icon="🛠️")
+        st.subheader(":orange[:material/edit:] Editar un pipeline")
+        st.warning("**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+                   icon=":material/build:")
 
         pipelines_editar, err_pe = fetch("/preprocessing/pipelines")
         if err_pe:
@@ -691,7 +477,7 @@ with tab_pipelines:
             pipelines_editar = []
 
         if not pipelines_editar:
-            st.info("Todavía no hay pipelines para editar.", icon="✏️")
+            st.info("Todavía no hay pipelines para editar.", icon=":material/inbox:")
         else:
             nombres_e = {p["name_pp"]: p["id_pp"] for p in pipelines_editar}
             seleccion_e = st.selectbox("Pipeline a editar", list(nombres_e.keys()), key="editar_select")
@@ -710,7 +496,7 @@ with tab_pipelines:
                     desc_pp_e = st.text_area("Descripción", value=detalle_e.get("desc_pp") or "")
                     st.markdown("**Secuencia de pasos**")
                     secuencia_e = selector_secuencia(modulos_e, detalle_e["pasos"], key_prefix=f"editar_{id_pp_e}")
-                    guardar = st.form_submit_button("Guardar cambios", type="primary")
+                    guardar = st.form_submit_button("Guardar cambios", icon=":material/save:", type="primary")
 
                 if guardar:
                     if not name_pp_e.strip():
@@ -729,13 +515,14 @@ with tab_pipelines:
                         if err_upd or err_seq:
                             st.error(err_upd or err_seq)
                         else:
-                            st.success("✅ Pipeline actualizado correctamente.")
+                            st.success("Pipeline actualizado.", icon=":material/check_circle:")
                             st.cache_data.clear()
 
-                st.divider()
-                st.markdown("**Zona de riesgo**")
+                st.space("small")
+                st.markdown(":red[:material/warning:] **Zona de riesgo**")
                 confirmar = st.checkbox(f"Confirmo que quiero borrar el pipeline «{seleccion_e}»", key=f"conf_del_{id_pp_e}")
-                if st.button("🗑️ Borrar pipeline", disabled=not confirmar, key=f"btn_del_{id_pp_e}"):
+                if st.button("Borrar pipeline", icon=":material/delete:", disabled=not confirmar,
+                             key=f"btn_del_{id_pp_e}"):
                     _, err_del = api("DELETE", f"/preprocessing/pipelines/{id_pp_e}")
                     if err_del:
                         st.error(err_del)
@@ -749,65 +536,57 @@ with tab_pipelines:
 # ══════════════════════════════════════════════════════════════════════════
 with tab_modulos:
     sub_ver, sub_ver_tabla, sub_crear, sub_editar = st.tabs(
-        ["🗂️ Tarjetas", "📋 Tabla", "➕ Crear", "✏️ Editar"]
+        ["Tarjetas", "Tabla", "Crear", "Editar"]
     )
 
     # ── Sub-tab: Ver (tarjetas) ──────────────────────────────────────────
     with sub_ver:
-        with st.spinner("Cargando módulos..."):
-                modulos_mod, err_mod_top = fetch("/preprocessing/modules")
-        
+        with st.spinner("Cargando módulos…"):
+            modulos_mod, err_mod_top = fetch("/preprocessing/modules")
+
         if err_mod_top:
             st.error(err_mod_top)
             modulos_mod = []
     
         if modulos_mod:
             df_mod = pd.DataFrame(modulos_mod)
-            c1, c2 = st.columns(2)
-            c1.metric("🧩 Módulos registrados", len(df_mod))
-            c2.metric("🔗 Usados en al menos 1 pipeline", int((df_mod["pipelines_count"] > 0).sum()))
-            st.divider()
+            cards = [
+                ("orange", "extension", "Módulos registrados", len(df_mod)),
+                ("blue", "route", "Usados en al menos un pipeline", int((df_mod["pipelines_count"] > 0).sum())),
+            ]
+            metric_row(cards)
+            st.space("small")
         else:
             df_mod = pd.DataFrame()
 
         if not modulos_mod:
-            st.info("Todavía no hay módulos en el catálogo. Creá uno en la pestaña **➕ Crear**.", icon="🧩")
+            st.info("Todavía no hay módulos en el catálogo. Creá uno en la pestaña **Crear**.",
+                    icon=":material/inbox:")
         else:
             cols = st.columns(3)
             for i, m in enumerate(modulos_mod):
-                with cols[i % 3]:
-                    st.markdown(
-                        f"""
-                        <div class='modulo-card'>
-                            <div class='nombre'>{m['name_p']}<span class='version'>v{m['version_p']}</span></div>
-                            <div class='desc'>{m.get('desc_p') or 'Sin descripción.'}</div>
-                            <div class='meta'>📅 {m.get('date_p') or '—'} &nbsp;|&nbsp; 🔗 usado en {m['pipelines_count']} pipeline(s)</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    if st.button("Ver parámetros", key=f"btn_card_{m['id_p']}", use_container_width=True):
-                        with st.spinner("Cargando detalle..."):
+                with cols[i % 3].container(border=True, key=f"tarjeta_mod_{m['id_p']}"):
+                    st.markdown(f"**{m['name_p']}** :orange-badge[v{m['version_p']}]")
+                    st.caption(m.get("desc_p") or "Sin descripción.")
+                    usado = m["pipelines_count"]
+                    fecha = str(m.get("date_p") or "—").replace("T", " ")[:16]
+                    st.markdown(f":gray[:material/calendar_today:] :gray[{fecha}] "
+                                + (f":blue-badge[:material/route: en {usado} pipeline(s)]" if usado
+                                   else ":gray-badge[sin usar]"))
+                    if st.button("Ver parámetros", icon=":material/tune:", key=f"btn_card_{m['id_p']}",
+                                 width="stretch"):
+                        with st.spinner("Cargando detalle…"):
                             detalle, err_det = fetch(f"/preprocessing/modules/{m['id_p']}")
                         if err_det:
                             st.error(err_det)
-                        elif _tiene_dialog:
-                            _mostrar_dialogo_params(detalle)
                         else:
-                            st.session_state["modulo_expandido"] = detalle
-
-            if not _tiene_dialog and st.session_state.get("modulo_expandido"):
-                detalle = st.session_state["modulo_expandido"]
-                st.divider()
-                with st.expander(f"Parámetros de {detalle['name_p']} v{detalle['version_p']}", expanded=True):
-                    if detalle.get("desc_p"):
-                        st.caption(detalle["desc_p"])
-                    _render_params(detalle.get("params_p"))
+                            _mostrar_dialogo_params(detalle)
 
     # ── Sub-tab: Ver Tabla ───────────────────────────────────────────────
     with sub_ver_tabla:
         if not modulos_mod:
-            st.info("Todavía no hay módulos en el catálogo. Creá uno en la pestaña **➕ Crear**.", icon="🧩")
+            st.info("Todavía no hay módulos en el catálogo. Creá uno en la pestaña **Crear**.",
+                    icon=":material/inbox:")
         else:
             st.dataframe(
                 df_mod[["name_p", "version_p", "desc_p", "date_p", "pipelines_count"]].rename(
@@ -819,30 +598,26 @@ with tab_modulos:
                         "pipelines_count": "Pipelines",
                     }
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
             st.markdown("**Ver parámetros de un módulo**")
             nombres_t = {f"{m['name_p']} (v{m['version_p']})": m["id_p"] for m in modulos_mod}
             seleccion_t = st.selectbox("Módulo", list(nombres_t.keys()), key="select_modulo_tabla")
-            if st.button("🔍 Ver parámetros", key="btn_params_tabla"):
+            if st.button("Ver parámetros", icon=":material/tune:", key="btn_params_tabla"):
                 id_p = nombres_t[seleccion_t]
-                with st.spinner("Cargando detalle..."):
+                with st.spinner("Cargando detalle…"):
                     detalle, err_det = fetch(f"/preprocessing/modules/{id_p}")
                 if err_det:
                     st.error(err_det)
-                elif _tiene_dialog:
-                    _mostrar_dialogo_params(detalle)
                 else:
-                    with st.expander(f"Parámetros de {detalle['name_p']} v{detalle['version_p']}", expanded=True):
-                        if detalle.get("desc_p"):
-                            st.caption(detalle["desc_p"])
-                        _render_params(detalle.get("params_p"))
+                    _mostrar_dialogo_params(detalle)
 
     # ── Sub-tab: Crear ───────────────────────────────────────────────────
     with sub_crear:
-        st.warning("⚠️ **Zona Debug:** Crear Módulos de Preprocesamiento puede dar errores si no existen los recursos necesarios.", icon="🛠️")
+        st.warning("**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen "
+                   "los recursos necesarios.", icon=":material/build:")
         with st.form("form_crear_modulo", clear_on_submit=True):
             name_p = st.text_input("Nombre *", placeholder="p. ej. eliminar_stopwords")
             version_p = st.text_input("Versión *", placeholder="p. ej. 1.0.0")
@@ -852,7 +627,7 @@ with tab_modulos:
                 placeholder='{"stopwords_file": "es_v2.txt"}',
                 help="Dejalo vacío si el módulo no necesita parámetros.",
             )
-            crear_mod = st.form_submit_button("Crear módulo", type="primary")
+            crear_mod = st.form_submit_button("Crear módulo", icon=":material/add:", type="primary")
 
         if crear_mod:
             if not name_p.strip() or not version_p.strip():
@@ -878,14 +653,15 @@ with tab_modulos:
                 if err_m:
                     st.error(err_m)
                 else:
-                    st.success(f"✅ Módulo **{name_p}** creado (id {data_m['id_p']}).")
+                    st.success(f"Módulo **{name_p}** creado (id {data_m['id_p']}).", icon=":material/check_circle:")
                     st.cache_data.clear()
 
     # ── Sub-tab: Editar / borrar ─────────────────────────────────────────
     with sub_editar:
-        st.warning("⚠️ **Zona Debug:** Editar Módulos de Preprocesamiento puede dar errores si no existen los recursos necesarios.", icon="🛠️")
+        st.warning("**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen "
+                   "los recursos necesarios.", icon=":material/build:")
         if not modulos_mod:
-            st.info("Todavía no hay módulos para editar.", icon="🧩")
+            st.info("Todavía no hay módulos para editar.", icon=":material/inbox:")
         else:
             nombres_m = {f"{m['name_p']} (v{m['version_p']}) · id {m['id_p']}": m["id_p"] for m in modulos_mod}
             seleccion_m = st.selectbox("Módulo", list(nombres_m.keys()), key="modulo_editar_select")
@@ -904,7 +680,7 @@ with tab_modulos:
                         "Parámetros (JSON)",
                         value=json.dumps(params_actuales, ensure_ascii=False, indent=2) if params_actuales else "",
                     )
-                    guardar_m = st.form_submit_button("Guardar cambios", type="primary")
+                    guardar_m = st.form_submit_button("Guardar cambios", icon=":material/save:", type="primary")
 
                 if guardar_m:
                     if not name_p_m.strip() or not version_p_m.strip():
@@ -930,16 +706,17 @@ with tab_modulos:
                         if err_upd_m:
                             st.error(err_upd_m)
                         else:
-                            st.success("✅ Módulo actualizado correctamente.")
+                            st.success("Módulo actualizado.", icon=":material/check_circle:")
                             st.cache_data.clear()
 
-                st.divider()
-                st.markdown("**Zona de riesgo**")
+                st.space("small")
+                st.markdown(":red[:material/warning:] **Zona de riesgo**")
                 st.caption("No se puede borrar un módulo que esté en uso en algún pipeline.")
                 confirmar_m = st.checkbox(
                     f"Confirmo que quiero borrar «{seleccion_m}»", key=f"conf_del_mod_{id_p_m}"
                 )
-                if st.button("🗑️ Borrar módulo", disabled=not confirmar_m, key=f"btn_del_mod_{id_p_m}"):
+                if st.button("Borrar módulo", icon=":material/delete:", disabled=not confirmar_m,
+                             key=f"btn_del_mod_{id_p_m}"):
                     _, err_del_m = api("DELETE", f"/preprocessing/modules/{id_p_m}")
                     if err_del_m:
                         st.error(err_del_m)

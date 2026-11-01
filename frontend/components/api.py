@@ -135,10 +135,6 @@ def subir_archivo(endpoint: str, nombre_campo: str, nombre_archivo: str,
     except requests.exceptions.Timeout:
         return None, f"La API tardó más de {timeout}s en responder (timeout)."
     except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
+        return None, f"Error {e.response.status_code}: {_detalle_legible(e.response)}"
     except requests.exceptions.RequestException as e:
         return None, f"Error de red al consultar la API: {e}"

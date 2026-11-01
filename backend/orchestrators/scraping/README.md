@@ -1,9 +1,11 @@
 # orchestrators/scraping
 
+[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
-logs. El ejecutor despacha a `lib/scrapers` según la red social del job.
-**Portados hasta ahora: YouTube, GameOver Uruguay, Reddit y UruguayMilitaria**;
-faltan Forobolso y X.
+logs. El ejecutor despacha a [`lib/scrapers`](../../lib/scrapers/README.md) según la red social del job.
+**Están portados los seis: YouTube, GameOver Uruguay, Reddit,
+UruguayMilitaria, Montevideo Portal y ForoBolso.**
 
 Dispara **por reloj**. Lee la tabla `schedule`, se fija cuáles jobs llegaron a su
 hora y los ejecuta. No expone puerto ni recibe pedidos: el frontend cambia la
@@ -14,7 +16,7 @@ Va en un contenedor aparte del de procesamiento porque son dos animales
 distintos: éste es un scheduler y el otro un consumidor de cola. Y porque una
 corrida de modelo puede durar horas sin tener que arrastrar al scraper si se cae.
 
-Importa `lib/db_manager` y `lib/scrapers`.
+Importa [`lib/db_manager`](../../lib/db_manager/README.md) y `lib/scrapers`.
 
 ## Qué se recolecta
 
@@ -101,14 +103,19 @@ menos mensajes de los que deberían.
 ## Selección de tareas
 
 ```sql
-SELECT * FROM schedule
- WHERE enabled_s = TRUE
-   AND status_s = 'READY'
-   AND CURTIME() >= window_start_time_s
-   AND (last_run_s IS NULL OR DATE(last_run_s) < CURDATE())
- ORDER BY window_start_time_s
+SELECT s.* FROM schedule s
+  JOIN social_media sm ON sm.id_sm = s.id_sm
+ WHERE sm.enabled_sm = TRUE
+   AND s.enabled_s = TRUE
+   AND s.status_s = 'READY'
+   AND CURTIME() >= s.window_start_time_s
+   AND CURTIME() <  ADDTIME(s.window_start_time_s, '02:00:00')
+ ORDER BY s.window_start_time_s
  LIMIT 1
 ```
+
+Las dos horas del límite superior son `MAX_EXECUTION_TIME`: es la franja, que se
+explica más abajo. El `JOIN` deja afuera los jobs de una red retirada.
 
 `status_s` es NOT NULL justamente por esto: una fila en NULL quedaría afuera de
 la comparación para siempre, y sería un job invisible que nunca corre sin que
@@ -196,7 +203,8 @@ dominio no puede pasar).
 
 Probamos cuatro chequeos contra datos reales y tres daban falsas alarmas — la
 marca de agua adelantada marcaba el 89% de los threads porque compara la fecha
-del scrape contra la del mensaje, que son dos relojes distintos. Un semáforo
+del scrape contra la del mensaje, que son dos relojes distintos (medido en
+agosto de 2026). Un semáforo
 calculado con reglas que no miden nada es peor que no tenerlo; números concretos
 para comparar contra el reporte anterior sí dicen algo.
 
@@ -247,21 +255,24 @@ páginas y perderlas sería tirar horas de trabajo.
 
 De acá sale la única regla al configurar schedules: **van separados por al menos
 dos horas**. Hay un solo worker, así que dos en la misma ventana no pueden
-correr a la vez y el segundo perdería su franja sin que nada lo avise.
+correr a la vez y el segundo perdería parte de su franja. No se bloquea, pero se
+avisa: `crud.solapamientos` detecta los pares que quedaron demasiado juntos y la
+página de Scraping los muestra.
 
-## Portar los scrapers, no reescribirlos
+## El idioma
 
-El código original vive en la branch `experimentation`, bajo `Exp/Scrappers/`, y
-tiene lógica ganada a los golpes: rotación de API keys entre proyectos, timeout
-de socket, reintentos de red separados de los de cuota. Al portar cada uno hay
-dos cosas que sí cambian:
+Cada mensaje se clasifica al insertarse. `lib/scrapers/lang_detect.py` detecta
+el idioma con `py3langid` y lo guarda junto con el mensaje, en `language_m` y
+`language_probability_m`. Si el clasificador no está instalado o no resuelve,
+los dos campos quedan en NULL y la corrida sigue: el idioma es metadata
+secundaria y un scrape no se cae por eso.
 
-- **Sacarle la orquestación.** Los de `experimentation` consultaban `schedule`
-  ellos mismos, con su propia ventana horaria. Eso ahora es de acá.
-- **Revisar la atomicidad de la marca de agua.** Tienen que avanzar en la misma
-  transacción que los mensajes del lote. Los de YouTube y GameOver la
-  adelantaban sin mirar si un hilo había quedado a medias, y eso pierde datos en
-  silencio.
+`backfill_idioma.py`, en esta carpeta, es un script de una sola vez para los
+mensajes anteriores a esa detección. Es idempotente y reanudable:
+
+```bash
+docker compose exec scraping_orchestrator python backfill_idioma.py
+```
 
 ## Lo que la tabla `schedule` todavía no cubre
 

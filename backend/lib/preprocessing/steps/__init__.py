@@ -70,3 +70,4 @@ from . import normalize_orthography  # noqa: E402,F401
 from . import dictionary_filter  # noqa: E402,F401
 from . import lemmatize  # noqa: E402,F401
 from . import expand_slang  # noqa: E402,F401
+from . import normalize_repetitions  # noqa: E402,F401

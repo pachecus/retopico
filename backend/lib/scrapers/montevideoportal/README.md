@@ -1,5 +1,7 @@
 # lib/scrapers/montevideoportal
 
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
+
 El foro es una **sección del portal** —Noticias, Deportes, Pantallazo—, el hilo
 un **artículo** y los mensajes los **comentarios**. `external_id_f` es el tramo
 de sección de la URL canónica, tal cual: `Ciencia-y-Tecnologia`.
@@ -52,8 +54,7 @@ Anda con un POST pelado: **sin navegador, sin cookies, sin sesión, sin
 `Referer`**. Son 10 comentarios por página y no hay forma de pedir otra cantidad.
 `order=F` es fecha descendente y es el default; `order=C` ordena por valoración.
 
-Por eso este scraper es de `requests`, como GameOver o ForoBolso, y no de
-navegador como X.
+Por eso este scraper es de `requests`, como GameOver o ForoBolso.
 
 ## La ficha cuesta un pedido, y se paga una sola vez
 
@@ -77,9 +78,9 @@ La URL canónica que devuelve el 302 trae la sección en el primer tramo:
 
 O sea que la sección **sale del mismo pedido que el título**, sin costo extra. Es
 la taxonomía del propio portal y el análogo de un subreddit o una categoría de
-ForoBolso. Sobre los 24.314 hilos de 2019, seis secciones y sin cola larga:
-Noticias 49 %, Deportes 25 %, Pantallazo 14 %, Archivo 5 %, Ciencia y Tecnología
-4 %, Tiempo libre 3 %.
+ForoBolso. Sobre los 24.314 hilos de 2019, seis secciones concentran el 99,9 %:
+Noticias 47 %, Deportes 26 %, Pantallazo 14 %, Ciencia y Tecnología 5 %, Archivo
+5 %, Tiempo libre 4 %. Otras cuatro suman 27 hilos (medido en octubre de 2026).
 
 El problema es que `recorrer()` le pide al adaptador **los hilos de un foro**, y
 acá no se sabe a qué sección pertenece un artículo hasta pedirlo. Contestar «los
@@ -97,7 +98,7 @@ antes haría que la frontera del corpus mienta.
 ### Las secciones no son un conjunto fijo
 
 Entre 2019 y 2026 aparecieron `Gastronomia`, `Beat`, `En-Perspectiva`,
-`Columnistas`, `Modo-saludable`, `Especiales` y varias más: 8 secciones en la
+`Columnistas`, `Modo-saludable`, `Especiales` y varias más: 10 secciones en la
 banda de 2019, 11 en la de 2021, 13 en la de 2023.
 
 Una sección desconocida **se da de alta sola**, y queda anotada en el log como
@@ -263,7 +264,8 @@ existe. De ahí que `_sesion()` sea por hilo.
 ## Presupuesto
 
 Para 2019 son **33.732 ids** (`uc` 706.218 a 739.949). De cada 100: unos 10 no
-existen y unos 70 tienen comentarios, a un promedio de ~15 por artículo.
+existen y unos 70 tienen comentarios, a un promedio de ~23 por artículo
+comentado.
 
 | | Pedidos | Se repite |
 | --- | --- | --- |

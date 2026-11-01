@@ -20,6 +20,7 @@ PUERTO_SCP = 10022
 REMOTO_INPUT = "proyect/input/"
 REMOTO_OUTPUT = "proyect/output/"
 LANZAR = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/lanzar.sh"
+PREPARAR_MODELOS = "~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/preparar_modelos.sh"
 
 EN_PC = ":green-background[en tu PC]"
 EN_CLUSTER = ":orange-background[en el cluster]"
@@ -37,6 +38,8 @@ class Paso:
     comando: str | None = None
     lenguaje: str = "bash"
     nota: str | None = None
+    # (qué hace, comando): un bloque por comando, para copiarlos de a uno.
+    comandos: list[tuple[str, str]] = field(default_factory=list)
     # (archivo, endpoint que lo exporta)
     descargas: list[tuple[str, str]] = field(default_factory=list)
     # (sufijo, archivo, extensión, endpoint que lo importa, ayuda, por qué está bloqueado o None)
@@ -138,6 +141,21 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
             f"El que entrenó la tarea #{entrenamiento} en tu PC. Te pide la contraseña.",
         ))
 
+    preparar_modelos = []
+    if es_modelo:
+        preparar_modelos.append(Paso(
+            "Revisá los modelos de HuggingFace del cluster", EN_CLUSTER,
+            f"bash {PREPARAR_MODELOS} --verificar {id_r}",
+            nota=(
+                "Los nodos del cluster no tienen internet: los modelos que usa la tarea "
+                "(el LLM, el de embeddings) tienen que estar en el caché antes de lanzar. "
+                "Este comando solo revisa: cada uno que falte aparece como `falta <modelo>`, "
+                "y sin salida están todos (o la tarea no usa ninguno). Los que falten se "
+                "llevan desde tu PC con `scp`: el cluster no los baja. Los pasos están en "
+                "\"Los modelos de HuggingFace\", en el README del cluster."
+            ),
+        ))
+
     return [
         Paso(
             "Bajá los archivos de la tarea",
@@ -171,11 +189,18 @@ def armar_pasos(id_r: int, es_modelo: bool, preprocesa: bool, usuario: str, carp
                 "`echo $NOTIFICAR_A` muestra tu correo."
             ),
         ),
+        *preparar_modelos,
         Paso(
             "Lanzá la corrida", EN_CLUSTER, f"bash {LANZAR} {id_r}",
             nota=(
                 f"{que_lanza} Si falta algo, avisa qué antes de mandar nada. Al final dice "
                 "a qué correo van los avisos."
+                + (
+                    " El modelo corre con 16 GB de memoria y 4 horas. Para un LLM de 3B o "
+                    "más, o un corpus grande, pedí más adelante del comando: "
+                    f"`MEM_MODELO=32G TIEMPO_MODELO=12:00:00 bash {LANZAR} {id_r}`."
+                    if es_modelo else ""
+                )
             ),
         ),
         Paso(
@@ -221,8 +246,8 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
     )
     if bloqueado:
         st.caption(bloqueado)
-    if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
-                 disabled=archivo is None or bloqueado is not None, use_container_width=True):
+    if st.button("Importar", icon=":material/upload:", key=f"importar_{sufijo}_{id_r}",
+                 disabled=archivo is None or bloqueado is not None, width="stretch"):
         with st.spinner("Importando..."):
             resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
         if err:
@@ -233,12 +258,12 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
             if resultado.get("status_r") == "FINISHED":
                 # La tarea sale de esta sección, y quizás de la cola: el aviso va arriba.
                 st.session_state["aviso_cola"] = (
-                    "success", f"✅ Tarea #{id_r}: {resultado['mensaje']}"
+                    "success", f"Tarea #{id_r}: {resultado['mensaje']}"
                 )
                 st.session_state.pop(f"cobertura_{id_r}", None)
             else:
                 st.session_state[f"csv_importado_{id_r}"] = True
-                st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
+                st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", resultado["mensaje"])
             st.rerun()
     mostrar_aviso(f"aviso_import_{sufijo}_{id_r}")
 
@@ -251,9 +276,12 @@ def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
     )
     if paso.descargas:
         for col, (nombre, endpoint) in zip(st.columns(len(paso.descargas)), paso.descargas):
-            col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)
+            col.link_button(nombre, f"{API_PUBLICA}{endpoint}", icon=":material/download:", width="stretch")
     if paso.comando:
         st.code(paso.comando, language=paso.lenguaje)
+    for explicacion, comando in paso.comandos:
+        st.caption(explicacion)
+        st.code(comando, language=paso.lenguaje)
     if paso.importar:
         for col, spec in zip(st.columns(len(paso.importar)), paso.importar):
             with col:
@@ -280,7 +308,7 @@ def render_cluster(run: dict) -> None:
 
     clave = f"cobertura_{id_r}"
     if st.button(
-        "🗂️ Preparar archivos", key=f"preparar_{id_r}", type="primary",
+        "Preparar archivos", icon=":material/folder_zip:", key=f"preparar_{id_r}", type="primary",
         help=(
             "Revisa cuánto de la tarea ya está preprocesado, para saber qué hay que "
             "mandar al cluster, y arma los pasos. En rangos grandes tarda unos segundos."
@@ -381,7 +409,7 @@ def render_rescate_preprocesamiento(run: dict) -> None:
     id_r = run["id_r"]
     clave = f"cobertura_{id_r}"
     if st.button(
-        "🔍 Revisar el preprocesamiento", key=f"rescate_{id_r}",
+        "Revisar el preprocesamiento", icon=":material/search:", key=f"rescate_{id_r}",
         help="Revisa si a la tarea le faltan textos preprocesados. En rangos grandes tarda unos segundos.",
     ):
         with st.spinner("Revisando el preprocesamiento..."):

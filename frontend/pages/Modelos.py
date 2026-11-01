@@ -3,35 +3,35 @@ Página: Modelado — Algoritmos e Instancias.
 
 Estructura de la página (2 tabs de primer nivel, con sub-tabs adentro):
 
-- ⚙️ Instancias
-    - 📋 Ver:            Listado (tarjetas o tabla) de las instancias ya configuradas 
+- Instancias
+    - Ver:            Listado (tarjetas o tabla) de las instancias ya configuradas 
                          (tabla `model_instance`). Muestra el nombre dado por el usuario, 
                          el algoritmo del que deriva, y permite ver los hiperparámetros 
                          elegidos (`params_mi`). Se muestran los no entrenados primero, 
                          con un botón para generar un Run de entrenamiento.
 
-    - ➕ Crear:          Alta de una nueva instancia. El usuario elige un Modelo
+    - Crear:          Alta de una nueva instancia. El usuario elige un Modelo
                          de un selectbox, y dinámicamente se le presenta un formulario 
                          generado a partir de los `params_mdl` de dicho algoritmo para 
                          llenar los valores de los hiperparámetros.
 
-    - ✏️ Editar:         Modificar el nombre (`name_mi`) de una instancia existente, 
+    - Editar:         Modificar el nombre (`name_mi`) de una instancia existente, 
                          ver/editar sus parámetros o eliminarla (siempre y cuando no esté 
                          asociada ya a un Run en curso/finalizado).
 
-- 🧠 Modelos
-    - 📋 Ver:            Catálogo (tarjetas) de los algoritmos soportados 
+- Modelos
+    - Ver:            Catálogo (tarjetas) de los algoritmos soportados 
                          por el sistema (leídos de la tabla `model`). Muestra nombre, 
                          descripción, si es entrenable y un modal/expander con 
                          el esquema de los hiperparámetros que soporta (`params_mdl`).
 
-    - ➕ Crear:          Alta de un nuevo modelo. El usuario crea un Modelo
+    - Crear:          Alta de un nuevo modelo. El usuario crea un Modelo
                           con un nombre, descripción y un esquema de hiperparámetros 
                           (JSON Schema) que luego se usará para generar los formularios 
                           de las instancias.
                           Debe incluir un cartel que indique que es para debug.
 
-    - ✏️ Editar:         Modificar o eliminar un modelo existente, 
+    - Editar:         Modificar o eliminar un modelo existente, 
                          (siempre y cuando no esté asociado ya a una instancia).
                          Debe incluir un cartel que indique que es para debug.
 
@@ -48,99 +48,102 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
 from components.api import fetch
+from components.ui import param_chips, value_text
 
 st.set_page_config(
-    page_title="Modelado — uy-social",
-    page_icon="🧠",
+    page_title="Modelos · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ── Estilos (Mismo theme oscuro que en Pipelines) ─────────────────────────────
-st.markdown(
-    """
-    <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
-
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
-    
-    /* ── Tarjetas Genéricas ── */
-    .generic-card {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:10px;
-        padding:.9rem 1.1rem;
-        margin-bottom:.6rem;
-    }
-    .generic-card .nombre { color:#f1f5f9; font-size:1.05rem; font-weight:700; }
-    .generic-card .desc { color:#94a3b8; font-size:.85rem; margin:.35rem 0; }
-    .generic-card .badge {
-        display:inline-block;
-        background:#334155;
-        color:#86efac;
-        border-radius:999px;
-        padding:.05rem .6rem;
-        font-size:.72rem;
-        font-weight:600;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 render_sidebar()
 
+
+def _selector_de_prompt(label: str, ayuda: str, st_key: str, inicial: str | None) -> str | None:
+    """Un parámetro marcado `"x-catalogo": "prompts"` en el schema (el `prompt` del
+    modelo LLM) se elige de los prompts del catálogo, no se escribe a mano.
+    Devuelve el id elegido, o None si el catálogo está vacío o no se pudo leer."""
+    prompts, err = fetch("/prompts")
+    if err:
+        st.error(f"{label}: no se pudo leer el catálogo de prompts: {err}")
+        return None
+    # Con la estrategia a la vista: es la forma del proceso que va a usar la instancia.
+    validos = {p["id"]: f"{p['nombre']} ({p['id']}) · estrategia {p.get('estrategia')}"
+               for p in prompts if "error" not in p}
+    if not validos:
+        st.warning(
+            f"{label}: no hay prompts en el catálogo. Creá o importá uno en la página "
+            "Prompts y volvé.",
+            icon=":material/warning:",
+        )
+        st.page_link("pages/Prompts.py", label="Ir a Prompts", icon=":material/edit_note:")
+        return None
+    if st.session_state.get(st_key) not in validos:
+        st.session_state[st_key] = inicial if inicial in validos else next(iter(validos))
+    elegido = st.selectbox(
+        label, list(validos), format_func=lambda i: validos[i], help=ayuda, key=st_key,
+    )
+    # Qué hace la estrategia del prompt elegido, en una línea; el detalle está en
+    # la página Prompts.
+    estrategia = next(p.get("estrategia") for p in prompts if p["id"] == elegido)
+    formato, _ = fetch("/prompt-variables")
+    resumen = ((formato or {}).get("explicaciones", {}).get(estrategia) or {}).get("resumen")
+    if resumen:
+        st.caption(f"Estrategia **{estrategia}**: {resumen} El detalle, en la página Prompts.")
+    return elegido
+
+
 # ── Contenido ─────────────────────────────────────────────────────────────────
-st.title("🧠 Modelado — Algoritmos e Instancias")
-st.markdown(
-    "Definición y configuración de algoritmos de Topic Modeling. Desde aquí puedes "
-    "crear nuevas parametrizaciones (Instancias) a partir de los Modelos base soportados."
+st.title("Modelos")
+st.caption(
+    "Los algoritmos de topic modeling y sus instancias: cada instancia es un modelo "
+    "base con un juego de hiperparámetros, y es lo que corre una tarea."
 )
-st.divider()
 
 # ── Pestañas Principales ──────────────────────────────────────────────────────
-tab_instancias, tab_modelos = st.tabs(["⚙️ Instancias", "🧠 Modelos"])
+def _searchable(inst: dict) -> str:
+    """El texto en el que busca "Buscar instancia": nombre, modelo y cada
+    parámetro como `parámetro=valor`, todo en minúsculas."""
+    params = " ".join(f"{k}={v}" for k, v in (inst.get("params_mi") or {}).items())
+    return f"{inst.get('name_mi', '')} {inst.get('name_mdl', '')} {params}".lower()
 
-if st.session_state.pop("_jump_to_inst_crear", False):
-    import streamlit.components.v1 as components
-    components.html(
-        """
-        <script>
-            setTimeout(function() {
-                const tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
-                if (tabs.length > 3) {
-                    tabs[0].click();
-                    setTimeout(() => tabs[3].click(), 50);
-                }
-            }, 100);
-        </script>
-        """,
-        height=0
-    )
+
+# Instancias que se muestran de cada modelo de una vez (y cuántas suma "Ver más").
+INSTANCES_PAGE = 20
+
+TAB_INSTANCIAS, TAB_MODELOS = "Instancias", "Modelos"
+TAB_INST_VER, TAB_INST_CREAR, TAB_INST_EDITAR = "Ver", "Crear", "Editar"
+
+
+
+def _go_create_instance(id_mdl: int) -> None:
+    """"Crear instancia de este modelo" (pestaña Modelos) salta a Instancias →
+    Crear con el modelo elegido. Va en el callback del botón: escribir la
+    pestaña durante la corrida no la mueve si el usuario la había tocado."""
+    st.session_state["modelos_tab"] = TAB_INSTANCIAS
+    st.session_state["modelos_inst_tab"] = TAB_INST_CREAR
+    st.session_state["_default_id_mdl"] = id_mdl
+
+
+# Con la key, las pestañas guardan cuál está abierta (switchear reejecuta la
+# página) y se pueden elegir desde el código.
+tab_instancias, tab_modelos = st.tabs([TAB_INSTANCIAS, TAB_MODELOS],
+                                      key="modelos_tab", on_change="rerun")
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB PRINCIPAL: Instancias
 # ══════════════════════════════════════════════════════════════════════════
 with tab_instancias:
     sub_inst_ver, sub_inst_crear, sub_inst_editar = st.tabs(
-        ["📋 Ver", "➕ Crear", "✏️ Editar"]
+        [TAB_INST_VER, TAB_INST_CREAR, TAB_INST_EDITAR],
+        key="modelos_inst_tab", on_change="rerun",
     )
     
     with sub_inst_ver:
-        c1, c2 = st.columns([8, 1])
-        c1.subheader("📋 Instancias Configuradas")
-        c2.button("🔄 Recargar", key="btn_reload_inst")
+        c1, c2 = st.columns([8, 1], vertical_alignment="center")
+        c1.subheader(":violet[:material/tune:] Instancias configuradas")
+        c2.button("Recargar", icon=":material/refresh:", key="btn_reload_inst", width="stretch")
 
         with st.spinner("Cargando instancias..."):
             instancias, error_inst = fetch("/model-instances")
@@ -148,8 +151,27 @@ with tab_instancias:
         if error_inst:
             st.error(f"Error al cargar instancias: {error_inst}")
         elif not instancias:
-            st.info("No hay instancias creadas. Ve a la pestaña 'Crear' para configurar una.", icon="ℹ️")
+            st.info("No hay instancias creadas. Andá a la pestaña 'Crear' para configurar una.",
+                    icon=":material/info:")
         else:
+            # Con cientos de instancias (una grilla entera por modelo), buscar es la
+            # forma de llegar a una: por nombre, modelo o valor de parámetro.
+            query = st.text_input(
+                "Buscar instancia",
+                placeholder="ej. bge-m3, mcs=120, num_topics=50",
+                help="Busca en el nombre, en el modelo y en los parámetros (escritos como "
+                     "parámetro=valor). Varias palabras: tienen que estar todas.",
+                key="inst_buscar",
+            ).strip().lower()
+            if query:
+                words = query.split()
+                instancias = [
+                    inst for inst in instancias
+                    if all(w in _searchable(inst) for w in words)
+                ]
+                if not instancias:
+                    st.info(f"Ninguna instancia coincide con «{query}».", icon=":material/search_off:")
+
             # Agrupar instancias por modelo base
             from collections import defaultdict
             modelos_agrupados = defaultdict(list)
@@ -160,47 +182,50 @@ with tab_instancias:
             for id_mdl, grupo_instancias in modelos_agrupados.items():
                 # Tomamos los datos del modelo base de la primera instancia del grupo
                 info_modelo = grupo_instancias[0]
-                trainable_badge = "Entrenable" if info_modelo.get("trainable_mdl") else "Pre-entrenado"
-                
-                titulo_expander = f"🧠 {info_modelo['name_mdl']} ({trainable_badge}) — {len(grupo_instancias)} instancia(s)"
-                
-                with st.expander(titulo_expander, expanded=False):
+                trainable = ":violet-badge[entrenable]" if info_modelo.get("trainable_mdl") else ":gray-badge[pre-entrenado]"
+                titulo_expander = (f"**{info_modelo['name_mdl']}** {trainable} "
+                                   f":gray[· {len(grupo_instancias)} instancia(s)]")
+
+                # Con una búsqueda, los grupos que quedan se abren solos.
+                with st.expander(titulo_expander, expanded=bool(query), icon=":material/model_training:"):
                     st.caption(info_modelo.get("desc_mdl", "Sin descripción"))
-                    
+
                     # Mostrar las instancias de este modelo
-                    for inst in grupo_instancias:
-                        with st.container(border=True):
-                            st.markdown(f"<h4 style='margin:0'>[{inst['id_mi']}] {inst['name_mi']}</h4>", unsafe_allow_html=True)
-                            
+                    # Un modelo puede tener cientos de instancias (una grilla entera):
+                    # las primeras y un "Ver más", como en la cola de Tareas.
+                    limit_key = f"inst_limite_{id_mdl}"
+                    limit = st.session_state.get(limit_key, INSTANCES_PAGE)
+                    for inst in grupo_instancias[:limit]:
+                        with st.container(border=True, key=f"inst_{inst['id_mi']}"):
+                            st.markdown(f":gray[#{inst['id_mi']}] **{inst['name_mi']}**")
                             params_mi = inst.get("params_mi") or {}
-                            params_mdl = inst.get("params_mdl") or {}
-                            props = params_mdl.get("properties", {})
-                            
                             if not params_mi:
-                                st.info("Esta instancia no tiene hiperparámetros configurados.")
+                                st.caption("Esta instancia no tiene hiperparámetros configurados.")
                             else:
-                                st.markdown(f"**⚙️ Valores de Hiperparámetros ({len(params_mi)}):**")
-                                for p_key, p_val in params_mi.items():
-                                    p_title = props.get(p_key, {}).get("title", p_key)
-                                    val_display = "`null` *(automático / default)*" if p_val is None else f"`{p_val}`"
-                                    st.markdown(f"- **`{p_key}`** ({p_title}): {val_display}")
-                                        
+                                # Todos, en las fichas de "Cómo se hizo" (Tópicos); un
+                                # valor vacío es el default del modelo.
+                                param_chips({k: ("default" if v is None else v) for k, v in params_mi.items()},
+                                            schema=inst.get("params_mdl"), color="violet")
                             # Lógica del botón de Run
                             trainable = inst.get("trainable_mdl", False)
                             has_training = inst.get("has_training_run", False)
                             
                             if trainable and not has_training:
-                                btn_label = "▶️ Generar Run de entrenamiento"
+                                btn_label = "Generar run de entrenamiento"
                             else:
-                                btn_label = "▶️ Generar Run de Ejecución"
-                                
-                            if st.button(btn_label, key=f"btn_run_{inst['id_mi']}"):
+                                btn_label = "Generar run de ejecución"
+
+                            if st.button(btn_label, icon=":material/play_arrow:", key=f"btn_run_{inst['id_mi']}"):
                                 st.session_state["_default_id_mi"] = inst['id_mi']
                                 st.session_state["_jump_to_encolar"] = True
                                 st.switch_page("pages/Tareas.py")
+                    if len(grupo_instancias) > limit:
+                        st.button(f"Ver más (quedan {len(grupo_instancias) - limit})",
+                                  icon=":material/expand_more:", key=f"{limit_key}_mas", width="stretch",
+                                  on_click=lambda k=limit_key, n=limit: st.session_state.update({k: n + INSTANCES_PAGE}))
 
     with sub_inst_crear:
-        st.subheader("➕ Crear Instancia")
+        st.subheader(":violet[:material/add:] Crear instancia")
         
         with st.spinner("Cargando catálogo de modelos..."):
             modelos_inst, error_inst = fetch("/models")
@@ -208,7 +233,7 @@ with tab_instancias:
         if error_inst:
             st.error(f"Error al cargar modelos: {error_inst}")
         elif not modelos_inst:
-            st.info("No hay modelos base registrados para instanciar.", icon="ℹ️")
+            st.info("No hay modelos base registrados para instanciar.", icon=":material/info:")
         else:
             modelos_inst_dict = {m["id_mdl"]: m for m in modelos_inst}
 
@@ -224,9 +249,10 @@ with tab_instancias:
                 st.session_state["inst_clear_form"] = False
                 st.session_state["inst_active"] = False
 
-                st.success("✅ Instancia creada exitosamente.")
+                st.success("Instancia creada.", icon=":material/check_circle:")
                 if st.session_state.pop("inst_was_trainable", False):
-                    st.info("💡 Este modelo es entrenable. Ve a la sección de **Tareas** para generar un Run de entrenamiento.")
+                    st.info("Este modelo es entrenable: en **Tareas** se genera su run de entrenamiento.",
+                            icon=":material/lightbulb:")
 
             # ── Selector de modelo base ───────────────────────────────────
             def on_base_model_select():
@@ -259,7 +285,7 @@ with tab_instancias:
             )
 
             if st.session_state.get("inst_active"):
-                st.divider()
+                st.space("small")
                 st.markdown("**Metadatos de la Instancia**")
                 name_mi = st.text_input("Nombre de la Instancia", placeholder="ej. BTM Alpha Alto", key="inst_name")
                 
@@ -288,6 +314,12 @@ with tab_instancias:
                         
                         label = f"{p_title} {'*' if is_required else ''}"
                         st_key = f"inst_p_{p_key}"
+
+                        if p_val.get("x-catalogo") == "prompts":
+                            val = _selector_de_prompt(label, p_desc, st_key, p_val.get("default"))
+                            if val is not None:
+                                inst_params_payload[p_key] = val
+                            continue
                         
                         if p_type in ["integer", "number"]:
                             step_val = 1 if p_type == "integer" else 0.1
@@ -372,12 +404,12 @@ with tab_instancias:
                 if st.session_state.get("inst_last_signature") != inst_current_signature:
                     st.session_state["inst_json_ready"] = False
 
-                st.divider()
+                st.space("small")
 
                 # Botones: Generar JSON (primary) + Guardar Instancia (disabled si no hay JSON listo)
                 col_btn1, col_btn2 = st.columns([1, 4])
                 with col_btn1:
-                    gen_clicked = st.button("💾 Generar JSON", type="primary", key="inst_btn_gen")
+                    gen_clicked = st.button("Generar JSON", icon=":material/data_object:", type="primary", key="inst_btn_gen")
 
                 btn_guardar_ph = col_btn2.empty()
 
@@ -395,7 +427,7 @@ with tab_instancias:
                         }
 
                 # El placeholder se llena DESPUÉS de evaluar gen_clicked para que su estado (disabled) esté actualizado
-                if btn_guardar_ph.button("🚀 Guardar Instancia", disabled=not st.session_state.get("inst_json_ready", False), key="inst_btn_save"):
+                if btn_guardar_ph.button("Guardar instancia", icon=":material/save:", disabled=not st.session_state.get("inst_json_ready", False), key="inst_btn_save"):
                     payload = st.session_state.get("inst_payload", {})
                     with st.spinner("Guardando instancia..."):
                         datos, error = fetch("/model-instances", method="POST", payload=payload)
@@ -414,7 +446,7 @@ with tab_instancias:
                     st.json(st.session_state["inst_payload"])
 
     with sub_inst_editar:
-        st.subheader("✏️ Editar / Borrar Instancia")
+        st.subheader(":violet[:material/edit:] Editar o borrar una instancia")
         
         with st.spinner("Cargando instancias..."):
             instancias_edit, error_edit = fetch("/model-instances")
@@ -422,7 +454,7 @@ with tab_instancias:
         if error_edit:
             st.error(error_edit)
         elif not instancias_edit:
-            st.info("No hay instancias registradas para editar.", icon="ℹ️")
+            st.info("No hay instancias registradas para editar.", icon=":material/info:")
         else:
             instancias_dict = {i["id_mi"]: i for i in instancias_edit}
             
@@ -470,7 +502,7 @@ with tab_instancias:
             
             if st.session_state.get("ie_active"):
                 inst_loaded = st.session_state["ie_loaded_inst"]
-                st.divider()
+                st.space("small")
                 st.markdown("**Metadatos de la Instancia**")
                 name_ie = st.text_input("Nombre de la Instancia", key="ie_name")
                 
@@ -500,6 +532,12 @@ with tab_instancias:
                         initial_val = saved_params.get(p_key)
                         if initial_val is None and "default" in p_val:
                             initial_val = p_val["default"]
+
+                        if p_val.get("x-catalogo") == "prompts":
+                            val = _selector_de_prompt(label, p_desc, st_key, initial_val)
+                            if val is not None:
+                                ie_params_payload[p_key] = val
+                            continue
                             
                         if p_type in ["integer", "number"]:
                             step_val = 1 if p_type == "integer" else 0.1
@@ -580,23 +618,23 @@ with tab_instancias:
                 if st.session_state.get("ie_last_signature") != ie_current_signature:
                     st.session_state["ie_json_ready"] = False
                     
-                st.divider()
+                st.space("small")
                 
                 col_gen, col_del = st.columns([1, 1])
                 
                 with col_gen:
-                    gen_clicked_ie = st.button("🔨 Generar nuevo JSON", key="ie_btn_gen", use_container_width=True)
+                    gen_clicked_ie = st.button("Generar nuevo JSON", icon=":material/data_object:", key="ie_btn_gen", width="stretch")
                     
                 with col_del:
-                    with st.popover("🗑️ Eliminar Instancia", help="Haz clic para confirmar", use_container_width=True):
-                        st.error("¿Estás seguro de que deseas eliminar esta instancia? Si está siendo usada por un Run, la base de datos rechazará la operación.", icon="⚠️")
+                    with st.popover("Eliminar instancia", icon=":material/delete:", help="Pide confirmación", width="stretch"):
+                        st.error("¿Estás seguro de que deseas eliminar esta instancia? Si está siendo usada por un Run, la base de datos rechazará la operación.", icon=":material/warning:")
                         if st.button("Sí, Eliminar Definitivamente", type="primary", key="ie_btn_del_confirm"):
                             with st.spinner("Borrando..."):
                                 datos, error = fetch(f"/model-instances/{inst_loaded['id_mi']}", method="DELETE")
                             if error:
                                 st.error(f"Error al borrar: {error}")
                             else:
-                                st.toast("✅ Instancia borrada exitosamente.")
+                                st.toast("Instancia borrada.", icon=":material/check_circle:")
                                 st.session_state["ie_clear_form"] = True
                                 st.rerun()
                 
@@ -625,20 +663,20 @@ with tab_instancias:
                     
                     diff = list(difflib.unified_diff(orig_str, new_str, fromfile="Original", tofile="Modificado", lineterm=""))
                     
-                    with st.expander("🔍 Ver diferencias (Diff)", expanded=True):
+                    with st.expander("Ver diferencias", expanded=True, icon=":material/difference:"):
                         if not diff:
                             st.info("No hay modificaciones en la instancia.")
                         else:
                             st.code("\n".join(diff), language="diff")
                 if st.session_state.get("ie_json_ready", False):
-                    if st.button("💾 Guardar Cambios", use_container_width=True, key="ie_btn_save"):
+                    if st.button("Guardar cambios", icon=":material/save:", width="stretch", key="ie_btn_save"):
                         payload = st.session_state.get("ie_payload", {})
                         with st.spinner("Actualizando instancia..."):
                             datos, error = fetch(f"/model-instances/{inst_loaded['id_mi']}", method="PATCH", payload=payload)
                         if error:
                             st.error(f"Error al actualizar la instancia: {error}")
                         else:
-                            st.toast("✅ Instancia actualizada exitosamente.")
+                            st.toast("Instancia actualizada.", icon=":material/check_circle:")
                             st.session_state["ie_clear_form"] = True
                             st.rerun()
 
@@ -646,15 +684,13 @@ with tab_instancias:
 # TAB PRINCIPAL: Modelos
 # ══════════════════════════════════════════════════════════════════════════
 with tab_modelos:
-    sub_mod_ver, sub_mod_crear, sub_mod_editar = st.tabs(
-        ["📋 Ver", "➕ Crear", "✏️ Editar"]
-    )
+    sub_mod_ver, sub_mod_crear, sub_mod_editar = st.tabs(["Ver", "Crear", "Editar"], key="modelos_mod_tab")
     
     with sub_mod_ver:
-        c1, c2 = st.columns([8, 1])
-        c1.subheader("📋 Modelos Soportados")
+        c1, c2 = st.columns([8, 1], vertical_alignment="center")
+        c1.subheader(":violet[:material/model_training:] Modelos soportados")
         # El simple hecho de clickear el botón hace que Streamlit recargue el script y vuelva a hacer el fetch
-        c2.button("🔄 Recargar", key="btn_reload_models")
+        c2.button("Recargar", icon=":material/refresh:", key="btn_reload_models", width="stretch")
         
         with st.spinner("Cargando catálogo de modelos..."):
             modelos, error = fetch("/models")
@@ -662,24 +698,16 @@ with tab_modelos:
         if error:
             st.error(f"Error al cargar modelos: {error}")
         elif not modelos:
-            st.info("No hay modelos base registrados. Ve a la pestaña 'Crear' para agregar uno.", icon="ℹ️")
+            st.info("No hay modelos base registrados. Andá a la pestaña 'Crear' para agregar uno.",
+                    icon=":material/info:")
         else:
             # Mostramos los modelos en orden inverso (más reciente primero)
             for modelo in reversed(modelos):
-                with st.container(border=True):
-                    # Título y Badge
-                    trainable_badge = "Entrenable" if modelo.get("trainable_mdl") else "Pre-entrenado"
-                    st.markdown(
-                        f"<div style='display:flex; justify-content:space-between; align-items:center'>"
-                        f"<h3 style='margin:0'>{modelo['name_mdl']}</h3>"
-                        f"<span class='badge'>{trainable_badge}</span>"
-                        f"</div>", 
-                        unsafe_allow_html=True
-                    )
-                    
-                    # Descripción
-                    st.markdown(f"<p class='desc'>{modelo.get('desc_mdl', 'Sin descripción')}</p>", unsafe_allow_html=True)
-                    
+                with st.container(border=True, key=f"tarjeta_modelo_{modelo['id_mdl']}"):
+                    trainable = (":violet-badge[entrenable]" if modelo.get("trainable_mdl")
+                                 else ":gray-badge[pre-entrenado]")
+                    st.markdown(f"#### :violet[{modelo['name_mdl']}] {trainable}")
+                    st.caption(modelo.get("desc_mdl") or "Sin descripción")
                     # Expander de hiperparámetros
                     params = modelo.get("params_mdl", {})
                     props = params.get("properties", {})
@@ -687,35 +715,35 @@ with tab_modelos:
                     if not props:
                         st.info("Este modelo no requiere hiperparámetros configurables.")
                     else:
-                        with st.expander(f"⚙️ Hiperparámetros Configurables ({len(props)})"):
-                            for p_key, p_val in props.items():
-                                req_tag = "*" if p_key in params.get("required", []) else ""
-                                raw_type = p_val.get("type", "unknown")
-                                p_type = ", ".join(raw_type) if isinstance(raw_type, list) else str(raw_type)
-                                p_title = p_val.get("title", p_key)
-                                p_desc = p_val.get("description", "")
-                                
-                                # Extraer info extra (default, min, max)
-                                extra_info = []
-                                if "default" in p_val:
-                                    extra_info.append(f"Default: {p_val['default']}")
-                                if "minimum" in p_val:
-                                    extra_info.append(f"Min: {p_val['minimum']}")
-                                if "maximum" in p_val:
-                                    extra_info.append(f"Max: {p_val['maximum']}")
-                                
-                                extra_str = f" `[{' | '.join(extra_info)}]`" if extra_info else ""
-                                
-                                st.markdown(f"- **`{p_key}`{req_tag}** *({p_type})*: {p_title} - {p_desc}{extra_str}")
-                                
-                    if st.button(f"➕ Crear Instancia de {modelo['name_mdl']}", key=f"btn_cta_{modelo['id_mdl']}", help="Ir a la pestaña de 'Crear Instancia'"):
-                        st.session_state["_jump_to_inst_crear"] = True
-                        st.session_state["_default_id_mdl"] = modelo['id_mdl']
-                        st.rerun()
+                        # Una fila por parámetro: se compara de un vistazo qué
+                        # pide cada modelo y con qué default.
+                        with st.expander(f"Hiperparámetros configurables ({len(props)})", icon=":material/tune:"):
+                            required = set(params.get("required", []))
+                            st.dataframe(
+                                [{
+                                    "Parámetro": f"{k}{' *' if k in required else ''}",
+                                    "Qué es": v.get("title", k),
+                                    "Tipo": ", ".join(v["type"]) if isinstance(v.get("type"), list) else str(v.get("type", "—")),
+                                    "Default": "—" if "default" not in v else value_text(v["default"]),
+                                    "Mín.": value_text(v["minimum"]) if "minimum" in v else "—",
+                                    "Máx.": value_text(v["maximum"]) if "maximum" in v else "—",
+                                    "Descripción": v.get("description", ""),
+                                } for k, v in props.items()],
+                                hide_index=True,
+                                width="stretch",
+                                column_config={"Descripción": st.column_config.TextColumn(width="large")},
+                            )
+                            st.caption(r"\* obligatorio")
+
+                    st.button(f"Crear instancia de {modelo['name_mdl']}", icon=":material/add:",
+                              key=f"btn_cta_{modelo['id_mdl']}",
+                              help="Ir a la pestaña de 'Crear Instancia'",
+                              on_click=_go_create_instance, args=(modelo['id_mdl'],))
         
     with sub_mod_crear:
-        st.subheader("➕ Crear Modelo Base")
-        st.warning("⚠️ **Zona Debug:** Crear un modelo aquí requiere implementación backend para funcionar.", icon="🛠️")
+        st.subheader(":violet[:material/add:] Crear modelo base")
+        st.warning("**Zona de debug:** crear un modelo acá requiere implementarlo en el backend para que funcione.",
+                   icon=":material/construction:")
         
         # 1. Limpieza diferida del formulario (flag)
         if st.session_state.get("mb_clear_form", False):
@@ -730,7 +758,7 @@ with tab_modelos:
             st.session_state["mb_counter"] = 0
             st.session_state["mb_clear_form"] = False
 
-            st.success(f"✅ Modelo guardado con éxito. Ve a la pestaña 'Ver' para revisar el catálogo.")
+            st.success("Modelo guardado. En la pestaña 'Ver' está el catálogo.", icon=":material/check_circle:")
             
         # 2. Estado inicial del Form Builder
         if "mb_params" not in st.session_state:
@@ -769,7 +797,7 @@ with tab_modelos:
             st.markdown("**Configuración de Hiperparámetros**")
             
             # Botón para agregar un nuevo parámetro
-            st.button("➕ Agregar Parámetro", on_click=add_param_callback)
+            st.button("Agregar parámetro", icon=":material/add:", on_click=add_param_callback)
 
             # Renderizar cada parámetro agregado
             for i, param in enumerate(st.session_state["mb_params"]):
@@ -844,7 +872,7 @@ with tab_modelos:
                                 st.number_input("Máximo", step=step_val, format=format_val, key=f"mb_p_max_{pid}", label_visibility="collapsed")
                     
                     # Eliminar parámetro
-                    st.button("🗑️ Eliminar Parámetro", key=f"mb_p_del_{pid}", on_click=del_param_callback, args=(i, pid))
+                    st.button("Eliminar parámetro", icon=":material/delete:", key=f"mb_p_del_{pid}", on_click=del_param_callback, args=(i, pid))
 
         # Calcular firma del estado actual del formulario para invalidar el guardado si hay cambios
         current_state_dict = {
@@ -865,12 +893,12 @@ with tab_modelos:
         if st.session_state.get("mb_last_signature") != current_signature:
             st.session_state["mb_json_ready"] = False
 
-        st.divider()
+        st.space("small")
         
         # 4. Compilación y Guardado
         col_btn1, col_btn2 = st.columns([1, 4])
         with col_btn1:
-            gen_clicked = st.button("💾 Generar JSON", type="primary")
+            gen_clicked = st.button("Generar JSON", icon=":material/data_object:", type="primary")
             
         btn_guardar_ph = col_btn2.empty()
         
@@ -944,7 +972,7 @@ with tab_modelos:
                     st.session_state["mb_json_ready"] = False
                     
         # El placeholder se llena DESPUÉS de evaluar gen_clicked para que su estado (disabled) esté actualizado
-        if btn_guardar_ph.button("🚀 Guardar Modelo", disabled=not st.session_state.get("mb_json_ready", False)):
+        if btn_guardar_ph.button("Guardar modelo", icon=":material/save:", disabled=not st.session_state.get("mb_json_ready", False)):
             st.json(st.session_state.get("mb_payload", {}))
             payload = st.session_state.get("mb_payload", {})
             with st.spinner("Guardando en la base de datos..."):
@@ -963,7 +991,7 @@ with tab_modelos:
             st.json(st.session_state["mb_payload"])
         
     with sub_mod_editar:
-        st.subheader("✏️ Editar / Borrar Modelo Base")
+        st.subheader(":violet[:material/edit:] Editar o borrar un modelo base")
         
         # 1. Limpieza diferida (flag) tras guardar o borrar exitosamente
         if st.session_state.get("me_clear_form", False):
@@ -976,14 +1004,15 @@ with tab_modelos:
             st.session_state["me_active"] = False
             st.session_state["me_clear_form"] = False
             
-        st.warning("⚠️ **Zona Debug:** Editar modelos puede romper instancias existentes si se altera el schema.", icon="🛠️")
+        st.warning("**Zona de debug:** editar un modelo puede romper sus instancias si cambia el schema.",
+                   icon=":material/construction:")
         with st.spinner("Cargando catálogo..."):
             modelos_edit, error_edit = fetch("/models")
             
         if error_edit:
             st.error(error_edit)
         elif not modelos_edit:
-            st.info("No hay modelos registrados para editar.", icon="ℹ️")
+            st.info("No hay modelos registrados para editar.", icon=":material/info:")
         else:
             modelos_dict = {m["id_mdl"]: m for m in modelos_edit}
             
@@ -1082,7 +1111,7 @@ with tab_modelos:
             )
             
             if st.session_state.get("me_active"):
-                st.divider()
+                st.space("small")
                 
                 # METADATOS
                 with st.container(border=True):
@@ -1113,7 +1142,7 @@ with tab_modelos:
                         
                     # FORM BUILDER
                     st.markdown("**Configuración de Hiperparámetros**")
-                    st.button("➕ Agregar Parámetro", on_click=edit_add_param_callback, key="btn_me_add_param")
+                    st.button("Agregar parámetro", icon=":material/add:", on_click=edit_add_param_callback, key="btn_me_add_param")
                     
                     for i, param in enumerate(st.session_state.get("me_params", [])):
                         pid = param["id"]
@@ -1180,7 +1209,7 @@ with tab_modelos:
                                         format_val = None if tipo_actual == "integer" else "%g"
                                         st.number_input("Máximo", step=step_val, format=format_val, key=f"me_p_max_{pid}", label_visibility="collapsed")
 
-                            st.button("🗑️ Eliminar Parámetro", on_click=edit_del_param_callback, args=(i, pid), key=f"me_btn_del_{pid}")
+                            st.button("Eliminar parámetro", icon=":material/delete:", on_click=edit_del_param_callback, args=(i, pid), key=f"me_btn_del_{pid}")
 
                 # RECONSTRUCT JSON
                 import json
@@ -1195,16 +1224,16 @@ with tab_modelos:
                 if st.session_state.get("me_last_signature") != me_current_signature:
                     st.session_state["me_json_ready"] = False
                     
-                st.divider()
+                st.space("small")
                 
                 col_gen, col_del = st.columns([1, 1])
                 
                 with col_gen:
-                    gen_clicked = st.button("🔨 Generar nuevo JSON", key="btn_me_gen_json", use_container_width=True)
+                    gen_clicked = st.button("Generar nuevo JSON", icon=":material/data_object:", key="btn_me_gen_json", width="stretch")
                     
                 with col_del:
-                    with st.popover("🗑️ Eliminar Modelo", help="Haz clic para confirmar", use_container_width=True):
-                        st.error("¿Estás seguro de que deseas eliminar este modelo? Si está siendo usado por alguna instancia, la base de datos rechazará la operación.", icon="⚠️")
+                    with st.popover("Eliminar modelo", icon=":material/delete:", help="Pide confirmación", width="stretch"):
+                        st.error("¿Estás seguro de que deseas eliminar este modelo? Si está siendo usado por alguna instancia, la base de datos rechazará la operación.", icon=":material/warning:")
                         if st.button("Sí, Eliminar Definitivamente", type="primary"):
                             mdl_id = st.session_state.get("me_loaded_id")
                             with st.spinner("Eliminando..."):
@@ -1212,7 +1241,7 @@ with tab_modelos:
                             if error:
                                 st.error(f"No se pudo eliminar: {error}")
                             else:
-                                st.toast("✅ Modelo eliminado correctamente.")
+                                st.toast("Modelo eliminado.", icon=":material/check_circle:")
                                 st.session_state["me_clear_form"] = True
                                 st.rerun()
                 
@@ -1298,12 +1327,12 @@ with tab_modelos:
                     
                     diff = list(difflib.unified_diff(orig_str, new_str, fromfile="Original", tofile="Modificado", lineterm=""))
                     
-                    with st.expander("🔍 Ver diferencias (Diff)", expanded=True):
+                    with st.expander("Ver diferencias", expanded=True, icon=":material/difference:"):
                         if not diff:
                             st.info("No hay modificaciones en el modelo.")
                         else:
                             st.code("\n".join(diff), language="diff")
-                    if st.button("💾 Guardar Cambios", use_container_width=True):
+                    if st.button("Guardar cambios", icon=":material/save:", width="stretch"):
                         payload = st.session_state.get("me_payload", {})
                         mdl_id = st.session_state.get("me_loaded_id")
                         with st.spinner("Actualizando modelo..."):
@@ -1311,6 +1340,6 @@ with tab_modelos:
                         if error:
                             st.error(f"Error al actualizar: {error}")
                         else:
-                            st.toast("✅ Modelo actualizado con éxito.")
+                            st.toast("Modelo actualizado.", icon=":material/check_circle:")
                             st.session_state["me_clear_form"] = True
                             st.rerun()

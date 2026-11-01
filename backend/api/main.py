@@ -33,7 +33,7 @@ import jsonschema
 from lib.db_manager.database import get_session, check_connection, engine
 from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
-from lib import joblog
+from lib import joblog, prompts_llm
 from lib.resultado_modelo import (
     NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, ErrorDeSalida, leer_salida,
 )
@@ -176,6 +176,17 @@ class ModelInstanceUpdate(BaseModel):
     params_mi: Optional[dict] = None
 
 
+class PromptCreate(BaseModel):
+    """Payload para crear un prompt del modelo LLM. El id sale del nombre. `fases`
+    no se tipa acá a propósito: la valida `lib.prompts_llm` contra el contrato de
+    la estrategia, y devuelve todos los errores juntos y no solo el primero."""
+    nombre: str
+    estrategia: str
+    descripcion: Optional[str] = None
+    basado_en: Optional[str] = None
+    fases: dict[str, Any]
+
+
 
 class RunCreate(BaseModel):
     """`status_r` no se acepta: una corrida nueva nace en READY, o en
@@ -203,8 +214,8 @@ MODELOS_DIR = Path(os.getenv("MODELOS_DIR", "/modelos"))
 
 def _modelo_en_pc(id_mi: int) -> Optional[Path]:
     """El modelo entrenado de la instancia en esta PC: `modelo_{id_mi}.pkl`, o una
-    carpeta en BERTopic. Se prueban las dos porque esta imagen no tiene las
-    dependencias de los modelos para preguntarle la extensión a la clase."""
+    carpeta en BERTopic y el ETM. Se prueban las dos porque esta imagen no tiene
+    las dependencias de los modelos para preguntarle la extensión a la clase."""
     for ruta in (MODELOS_DIR / f"modelo_{id_mi}.pkl", MODELOS_DIR / f"modelo_{id_mi}"):
         if ruta.exists():
             return ruta
@@ -465,7 +476,7 @@ def listar_model_instances(db: Session = Depends(get_db)):
 @app.get("/model-instances/{id_mi}/modelo-entrenado")
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
     """El modelo entrenado de la instancia, para inferir con él en el cluster. La
-    carpeta de BERTopic va comprimida."""
+    carpeta (BERTopic, ETM) va comprimida."""
     if db.get(ModelInstance, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)
@@ -501,6 +512,7 @@ def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get
                 jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
             except jsonschema.exceptions.ValidationError as ve:
                 raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+        _validar_prompt_de_instancia(payload.params_mi)
 
         nuevo = crud.crear_model_instance(
             db,
@@ -532,6 +544,7 @@ def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Sessi
                     jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
                 except jsonschema.exceptions.ValidationError as ve:
                     raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+            _validar_prompt_de_instancia(payload.params_mi)
 
         actualizado = crud.modificar_model_instance(
             db,
@@ -570,6 +583,148 @@ def borrar_model_instance(id_mi: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# ── Endpoints de Prompts del modelo LLM ────────────────────────────────────────
+#
+# Los prompts son archivos YAML en lib/prompts_llm/catalogo (fuera de git, ver su
+# README), no filas de la base. Son inmutables: no hay PUT; "modificar" uno es
+# crear otro con `basado_en`.
+
+def _instancias_con_prompt(db: Session, id_prompt: str) -> list[str]:
+    """Nombres de las instancias cuyo `params_mi.prompt` es este id."""
+    return [
+        i.name_mi for i in crud.listar_model_instances(db)
+        if (i.params_mi or {}).get("prompt") == id_prompt
+    ]
+
+
+def _validar_prompt_de_instancia(params_mi: dict | None) -> None:
+    """Una instancia que nombra un prompt tiene que nombrar uno que exista: si
+    no, el run falla recién al arrancar. Solo el modelo LLM usa `prompt`."""
+    id_prompt = (params_mi or {}).get("prompt")
+    if not isinstance(id_prompt, str):
+        return
+    try:
+        prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El prompt '{id_prompt}' no está en el catálogo. Crealo o importalo antes.",
+        )
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El archivo del prompt '{id_prompt}' no es válido: {'; '.join(e.errores)}",
+        )
+
+
+@app.get("/prompts")
+def listar_prompts(db: Session = Depends(get_db)):
+    """Los prompts del catálogo, sin el texto de las fases, con las instancias que
+    usa cada uno. Un archivo roto aparece con `error` en vez de esconderse."""
+    en_uso: dict[str, list[str]] = {}
+    for i in crud.listar_model_instances(db):
+        id_prompt = (i.params_mi or {}).get("prompt")
+        if isinstance(id_prompt, str):
+            en_uso.setdefault(id_prompt, []).append(i.name_mi)
+    return [{**p, "instancias": en_uso.get(p["id"], [])} for p in prompts_llm.listar()]
+
+
+@app.get("/prompts/{id_prompt}")
+def obtener_prompt(id_prompt: str, db: Session = Depends(get_db)):
+    """Un prompt completo, con sus tres fases."""
+    try:
+        prompt = prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=409, detail=e.errores)
+    return {**prompt, "instancias": _instancias_con_prompt(db, id_prompt)}
+
+
+@app.post("/prompts", status_code=201)
+def crear_prompt(payload: PromptCreate):
+    """Crea un prompt nuevo, de cero o a partir de otro (`basado_en`). Nunca pisa uno
+    existente: con un nombre repetido devuelve 409."""
+    try:
+        prompt = prompts_llm.crear(
+            payload.nombre, payload.estrategia, payload.fases,
+            descripcion=payload.descripcion or "", basado_en=payload.basado_en,
+        )
+    except prompts_llm.PromptInvalido as e:
+        # Lista de motivos: el frontend los muestra todos juntos.
+        raise HTTPException(status_code=422, detail=e.errores)
+    except prompts_llm.PromptYaExiste as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=400, detail=f"'basado_en' no existe: {e}")
+    return {"id": prompt["id"], "mensaje": "Prompt creado correctamente"}
+
+
+@app.get("/prompt-variables")
+def variables_de_prompt():
+    """Las estrategias, con sus fases en orden y las variables que tiene que tener
+    la consigna de cada una, más cómo se explica cada estrategia y cada fase.
+    Viajan desde acá para que el frontend no repita la lista."""
+    return {
+        "estrategias": prompts_llm.ESTRATEGIAS,
+        "explicaciones": prompts_llm.EXPLICACIONES,
+        "fases": prompts_llm.FASES_INFO,
+    }
+
+
+@app.get("/prompts/{id_prompt}/yaml")
+def bajar_prompt_yaml(id_prompt: str):
+    """El archivo del prompt, para compartirlo por fuera del repo (Drive)."""
+    try:
+        prompt = prompts_llm.leer(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=409, detail=e.errores)
+    return Response(
+        content=prompts_llm.a_yaml(prompt),
+        media_type="application/x-yaml",
+        headers={"Content-Disposition": f'attachment; filename="{id_prompt}.yaml"'},
+    )
+
+
+@app.post("/prompts/importar", status_code=201)
+async def importar_prompt(archivo: UploadFile = File(...)):
+    """Crea un prompt a partir del `.yaml` bajado de otro catálogo. Mismos errores
+    que `POST /prompts`; `basado_en` se descarta porque puede no estar acá."""
+    try:
+        texto = (await archivo.read()).decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="El archivo no es texto UTF-8: ¿es un .yaml?")
+    try:
+        prompt = prompts_llm.importar(texto)
+    except prompts_llm.PromptInvalido as e:
+        raise HTTPException(status_code=422, detail=e.errores)
+    except prompts_llm.PromptYaExiste as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"id": prompt["id"], "mensaje": f"Prompt '{prompt['nombre']}' importado correctamente"}
+
+
+@app.delete("/prompts/{id_prompt}")
+def borrar_prompt(id_prompt: str, db: Session = Depends(get_db)):
+    """Borra un prompt, solo si ninguna instancia lo usa: una instancia que apunta a
+    un prompt borrado no se puede volver a entrenar."""
+    instancias = _instancias_con_prompt(db, id_prompt)
+    if instancias:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"No se puede borrar: lo usan las instancias {', '.join(instancias)}. "
+                "Borralas o cambiales el prompt antes."
+            ),
+        )
+    try:
+        prompts_llm.borrar(id_prompt)
+    except prompts_llm.PromptNoEncontrado as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"mensaje": "Prompt eliminado correctamente"}
+
+
 # ── Endpoints de Mensajes ──────────────────────────────────────────────────────
 
 def _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max):
@@ -588,6 +743,36 @@ def _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max):
 
     if prob_min is not None and prob_max is not None and prob_min > prob_max:
         raise HTTPException(status_code=400, detail="prob_min no puede ser mayor que prob_max")
+
+
+def _validar_foros_de_run(db: Session, params: dict) -> None:
+    """Rechaza un `params_r["foros"]` con el que el run no correría sobre lo
+    que dice.
+
+    Sin la clave no hay nada que validar: entran todos los foros. Con la clave,
+    la lista vacía es un run sin mensajes, y un `id_f` que no existe es uno que
+    arranca con menos fuentes de las elegidas sin que nada lo avise.
+    """
+    if "foros" not in params:
+        return
+    foros = params["foros"]
+    # `bool` es subclase de `int`: sin excluirlo, `[true]` pasaría como el foro 1.
+    if not isinstance(foros, list) or not all(
+        isinstance(f, int) and not isinstance(f, bool) for f in foros
+    ):
+        raise HTTPException(status_code=400, detail="foros debe ser una lista de id_f")
+    if not foros:
+        raise HTTPException(
+            status_code=400,
+            detail="foros no puede estar vacío: el run no tendría mensajes. "
+                   "Para incluir todos los foros, no mandar la clave.",
+        )
+    faltan = crud.foros_inexistentes(db, foros)
+    if faltan:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No existen los foros con id_f {', '.join(map(str, faltan))}",
+        )
 
 
 @app.get("/mensajes/idiomas")
@@ -616,6 +801,7 @@ def contar_mensajes(
     idiomas: Optional[list[str]] = Query(default=None),
     prob_min: Optional[float] = None,
     prob_max: Optional[float] = None,
+    foros: Optional[list[int]] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """
@@ -628,10 +814,16 @@ def contar_mensajes(
     idiomas, rango de probabilidad— porque su razón de ser es anticipar cuántos
     mensajes va a devolver ese muestreo. Si aceptara menos, el número mostrado
     sería el de otro universo.
+
+    `foros` es el filtro de fuentes de un run (`id_f` incluidos), repetido para
+    pedir varios (`?foros=3&foros=4`). Está acá y no en el muestreo porque este
+    conteo también anticipa cuántos mensajes va a tener una tarea al encolarla.
+    Sin el parámetro, todos los foros.
     """
     _validar_filtros_mensajes(fecha_inicio, fecha_fin, prob_min, prob_max)
     total = crud.contar_mensajes_filtrados(
-        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+        db, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+        foros=foros,
     )
     return {"cantidad": total}
 
@@ -683,6 +875,7 @@ def _generar_csv_mensajes(
     idiomas=None,
     prob_min=None,
     prob_max=None,
+    foros=None,
 ):
     """
     Generador compartido por `/mensajes/exportar` y
@@ -707,13 +900,14 @@ def _generar_csv_mensajes(
         # de `exportar_mensajes_filtrados`).
         contexto = crud.mapa_contexto_threads(session)
 
-        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje"])
+        writer.writerow(["id_m", "red_social", "foro", "thread", "fecha", "mensaje", "id_t"])
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
 
         query = crud.exportar_mensajes_filtrados(
-            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max
+            session, fecha_inicio, fecha_fin, id_sm, id_ss, idiomas, prob_min, prob_max,
+            foros=foros,
         )
         # `stream_results=True` le pide al driver (pymysql) un cursor
         # server-side: sin esto, `.yield_per()` no sirve de mucho porque
@@ -724,7 +918,7 @@ def _generar_csv_mensajes(
         filas_en_buffer = 0
         for fila in query.yield_per(2000):
             thread, foro, red_social = contexto.get(fila.id_t, ("", "", ""))
-            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m])
+            writer.writerow([fila.id_m, red_social, foro, thread, fila.date_m, fila.message_m, fila.id_t])
             filas_en_buffer += 1
             # Se junta un lote de filas antes de flushear la respuesta:
             # emitir un chunk HTTP por fila desperdicia I/O de red.
@@ -1394,6 +1588,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     # otro 400 con el detalle aplanado a string.
     params = payload.params_r or {}
     _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
+    _validar_foros_de_run(db, params)
     try:
         if payload.is_training_r and payload.id_mi is not None:
             instancia = db.get(ModelInstance, payload.id_mi)
@@ -1678,6 +1873,7 @@ def _cobertura_de_run(db: Session, run) -> dict:
     cobertura = crud.cobertura_preprocesamiento(
         db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
         **crud.run_language_filters(run),
+        **crud.run_forum_filter(run),
     )
     total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
     return {
@@ -1705,8 +1901,8 @@ def cobertura_run(id_r: int, db: Session = Depends(get_db)):
 def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     """
     CSV con el universo de mensajes que le corresponden a esta corrida —
-    scope de `run.id_ss` + el rango de fechas y el filtro de idioma/confianza
-    de `run.params_r`, sin filtro de red social — para llevar al cluster junto con
+    scope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y
+    los foros de `run.params_r` — para llevar al cluster junto con
     `GET /runs/{id_r}/exportar/yaml`.
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
@@ -1725,6 +1921,7 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
         _generar_csv_mensajes(
             fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         ),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
@@ -1774,14 +1971,26 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 
     if run.id_mi is not None:
         # Lo que lee `orchestrators/modeling_standalone`: la instancia tal cual está
-        # en la base, con sus params_mi sin tocar (los separa `separar_config`).
+        # en la base, con sus params_mi sin tocar (los separa `separar_config`)...
         mi = run.model_instance_1
+        params = dict(mi.params_mi or {})
+        # ...salvo el prompt del modelo LLM: en la base es el id de un archivo del
+        # catálogo (lib/prompts_llm), que el cluster no tiene porque no se versiona.
+        # Va el prompt completo, que el modelo acepta en lugar del id.
+        if isinstance(params.get("prompt"), str):
+            try:
+                params["prompt"] = prompts_llm.leer(params["prompt"])
+            except (prompts_llm.PromptNoEncontrado, prompts_llm.PromptInvalido) as e:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"La instancia '{mi.name_mi}' usa un prompt que no se puede exportar: {e}",
+                )
         doc["modelo"] = {
             "nombre": mi.model_1.name_mdl,
             "id_mi": run.id_mi,
             "instancia": mi.name_mi,
             "entrenar": bool(run.is_training_r),
-            "params": mi.params_mi or {},
+            "params": params,
         }
         if not run.is_training_r:
             # Para que `cluster/lanzar.sh` encuentre el modelo con el que se infiere.
@@ -1905,6 +2114,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         crud.contar_ids_en_alcance(
             db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
             **crud.run_language_filters(run),
+            **crud.run_forum_filter(run),
         )
         for i in range(0, len(ids), TAMANO_LOTE)
     )
@@ -1913,7 +2123,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             status_code=409,
             detail=(
                 f"{len(ids) - en_alcance} de los {len(ids)} mensajes del CSV no son de "
-                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot o idioma, o no "
+                f"la corrida {id_r} (quedan fuera de sus fechas, snapshot, idioma o foros, o no "
                 "están en esta base). "
                 "¿Es el CSV de otra corrida? No se importó nada."
             ),
@@ -1955,7 +2165,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 @app.get("/runs/{id_r}/exportar/textos")
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
-    CSV `id_m,mensaje_procesado` con los textos ya limpios de la corrida: la
+    CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la
     entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
 
     409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
@@ -1988,11 +2198,11 @@ def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
         writer = csv.writer(buffer)
         try:
             corrida = crud.obtener_run(session, id_r)
-            writer.writerow(["id_m", "mensaje_procesado"])
+            writer.writerow(["id_m", "mensaje_procesado", "id_t"])
             query = crud.mensajes_limpios_para_run(session, corrida).execution_options(stream_results=True)
             filas = 0
             for fila in query.yield_per(2000):
-                writer.writerow([fila.id_m, fila.clean_message_mv])
+                writer.writerow([fila.id_m, fila.clean_message_mv, fila.id_t])
                 filas += 1
                 if filas % 500 == 0:
                     yield buffer.getvalue()
@@ -2225,8 +2435,11 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(status_code=409, detail="No corresponde a esta corrida: " + "; ".join(problemas) + ".")
 
     # `derivar_hilos` se lee de la instancia en la base, que es la fuente de verdad,
-    # con el mismo default que `separar_config` (verdadero salvo que diga false).
-    derivar_hilos = (mi.params_mi or {}).get("derivar_hilos", True) is not False
+    # con las reglas de `separar_config`: verdadero salvo que diga false, y siempre
+    # verdadero con `unidad = "hilo"`. Se replican porque la API no importa
+    # `lib.nlp_processor` (su imagen no tiene numpy).
+    params = mi.params_mi or {}
+    derivar_hilos = params.get("unidad") == "hilo" or params.get("derivar_hilos", True) is not False
     try:
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,

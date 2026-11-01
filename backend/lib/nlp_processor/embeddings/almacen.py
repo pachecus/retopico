@@ -105,7 +105,7 @@ class _SinLog:
 
 # Lo que identifica un cálculo. Las versiones de las librerías no entran: cambiar
 # de entorno no invalida los vectores, aunque se avise.
-_CLAVES_DE_IDENTIDAD = ("nombre", "dim", "normalizar", "max_seq_length")
+_CLAVES_DE_IDENTIDAD = ("nombre", "dim", "normalizar", "max_seq_length", "largos")
 
 
 def _identidad(descripcion: dict[str, Any]) -> dict[str, Any]:
@@ -137,6 +137,43 @@ def huella_de_textos(textos: Sequence[str]) -> str:
         h.update(texto.encode("utf-8", errors="surrogatepass"))
         h.update(b"\x00")
     return h.hexdigest()
+
+
+def directorio_compartido(
+    base: str | Path,
+    modelo: str,
+    ids: Sequence[int],
+    textos: Sequence[str],
+    *,
+    normalizar: bool = False,
+    max_seq_length: int | None = None,
+    largos: str = "cortar",
+) -> Path:
+    """El directorio dentro de `base` para el cálculo de `modelo` sobre estos textos.
+
+    Dos runs que embeben los mismos textos con los mismos ids y la misma
+    configuración (las combinaciones de una grilla, que comparten corpus y pipeline)
+    caen en el mismo directorio y calculan una sola vez. El nombre lleva el modelo,
+    para que se reconozca a mano, y una huella de todo lo demás. Mismo texto y mismo
+    modelo dan el mismo vector: el modelo ve cada texto por separado, y cambiar el
+    orden o el tamaño de los lotes mueve los valores en el orden de 1e-7 (medido en
+    octubre de 2026).
+
+    Que el directorio coincida no reemplaza la verificación de `generar_embeddings`,
+    que sigue comparando ids, huella de textos y modelo antes de reutilizar.
+    `largos` entra en la huella: cortar y promediar dan vectores distintos para
+    los textos largos.
+    """
+    h = hashlib.sha256()
+    h.update(json.dumps(
+        {"modelo": modelo, "normalizar": normalizar, "max_seq_length": max_seq_length,
+         "largos": largos},
+        sort_keys=True,
+    ).encode("utf-8"))
+    h.update(np.asarray(ids, dtype=np.int64).tobytes())
+    h.update(huella_de_textos(textos).encode("ascii"))
+    legible = "".join(c if c.isalnum() or c in "._-" else "-" for c in modelo.replace("/", "--"))
+    return Path(base) / f"{legible}_{h.hexdigest()[:16]}"
 
 
 def _hay_algo(directorio: Path) -> bool:
