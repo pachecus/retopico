@@ -94,16 +94,16 @@ Desde Python: `from lib.topic_evolution import analizar, leer_serie`.
 
 ## En el front
 
-La pestaña **📈 Evolución** (`frontend/pages/Evolucion.py`) tiene tres partes:
+La pestaña **Evolución** (grupo Evaluación del sidebar) (`frontend/pages/Evolucion.py`) tiene tres partes:
 
-- **➕ Nueva serie**: nombre, período, largo de la ventana y superposición (6 y 3 por
+- **Nueva serie**: nombre, período, largo de la ventana y superposición (6 y 3 por
   defecto), snapshot e idiomas, modelo y sus parámetros (copiados de una instancia o los
   del modelo), pipeline y dónde corre (local o cluster). La vista previa muestra las
   ventanas y cuántos mensajes tiene cada una, y avisa si alguna queda chica. Se puede
   crear solo la primera ventana para probar el preprocesamiento y el modelo.
-- **🗂️ Series**: el avance de cada serie, el botón para crear las ventanas que faltan y
+- **Series**: el avance de cada serie, el botón para crear las ventanas que faltan y
   el que la carga en el análisis.
-- **🔎 Analizar**: se eligen los runs (o una serie), se pide el cálculo y se ve por hilo
+- **Analizar**: se eligen los runs (o una serie), se pide el cálculo y se ve por hilo
   (mapa de calor de los temas por ventana y detalle de cada uno), por foro y red social,
   como flujo entre ventanas, como eventos y por ventana. Si las ventanas se superponen,
   arriba van la comparación con la misma serie sin superposición y el acuerdo de las

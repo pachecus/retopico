@@ -16,11 +16,17 @@ Tres pestañas:
 - **Nueva serie**: un mismo modelo sobre ventanas de N días que se superponen M
   días. Vista previa de las ventanas y sus mensajes, y después se crean las tareas
   (`POST /evolucion/series`), locales o para el cluster.
+
+Los colores tienen el significado del resto de la app: violeta lo que se vincula
+por parecido (hilos, vínculos), celeste los datos y las palabras, ámbar los
+mensajes, verde y rojo lo que nace y lo que muere.
 """
 
 import json
 import os
+import re
 import sys
+import time
 from datetime import date
 
 import pandas as pd
@@ -30,13 +36,15 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import evolucion as ev
 from components.api import fetch
+from components.cluster import ESTADO_EN_CLUSTER
+from components.colores import color_tema
 from components.language import cargar_idiomas
 from components.sidebar import render_sidebar
-from components.ui import CSS_COMUN
+from components.ui import ESTADO_LEGIBLE, con_miles, numero
 
 st.set_page_config(
-    page_title="Evolución — uy-social",
-    page_icon="📈",
+    page_title="Evolución · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -46,22 +54,49 @@ TIMEOUT_ANALISIS = 900
 # Una ventana con menos mensajes que esto, o con menos de la mitad que la mediana
 # de la serie, da tópicos poco comparables: se avisa en la vista previa.
 MINIMO_DE_MENSAJES = 500
+# Cada cuánto se refresca sola la pestaña Series, y cuánto queda marcada como
+# «recién terminada» una ventana (el salto con el anillo), como en Tópicos.
+REFRESCO_SERIES = "10s"
+RECIEN_SEGUNDOS = 12
 
-st.markdown(CSS_COMUN, unsafe_allow_html=True)
+# El movimiento propio de la página. Lo común (las tarjetas que entran, el latido
+# de lo que corre, el salto de lo que termina) está en components/ui.py; acá:
+# - las tarjetas de cada fila entran escalonadas: sus keys terminan en `_e<i>`;
+# - el mapa de hilos se revela de izquierda a derecha, en el sentido del tiempo.
+#   Su key lleva lo que cambia el mapa: con otro orden o más hilos, se revela de
+#   nuevo; sin cambios, queda quieto.
+EVOLUCION_CSS = """
+<style>
+[class*="st-key-tarjeta_"][class*="_e1"] { animation-delay: .06s; }
+[class*="st-key-tarjeta_"][class*="_e2"] { animation-delay: .12s; }
+[class*="st-key-tarjeta_"][class*="_e3"] { animation-delay: .18s; }
+[class*="st-key-tarjeta_"][class*="_e4"] { animation-delay: .24s; }
+@keyframes rt-revelar { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+[class*="st-key-mapa_hilos_"] { animation: rt-revelar 1.2s cubic-bezier(.3, .7, .2, 1) .25s both; }
+@media (prefers-reduced-motion: reduce) {
+    [class*="st-key-mapa_hilos_"] { animation: none !important; }
+}
+</style>
+"""
+
 render_sidebar()
+st.html(EVOLUCION_CSS)
+if aviso := st.session_state.pop("_evo_toast", None):
+    st.toast(aviso, icon=":material/check:")
 
-st.title("📈 Evolución de tópicos")
-st.markdown(
-    "Cómo cambian los temas de una **ventana de tiempo a la siguiente**: cuáles aparecen, cuáles crecen, "
-    "cuáles se apagan, cuáles se dividen o se juntan. *Experimento.*"
+st.title("Evolución de tópicos")
+st.caption(
+    ":violet-badge[:material/science: experimento] Cómo cambian los temas de una ventana de tiempo a la "
+    "siguiente: cuáles aparecen, cuáles crecen, cuáles se apagan, cuáles se dividen o se juntan."
 )
-with st.expander("📖 Cómo leer esta página"):
+with st.expander("Cómo leer esta página", icon=":material/menu_book:"):
     st.markdown(
         "**En simple.** El modelo se corre por separado sobre cada **ventana** de tiempo (por ejemplo, 6 días) "
         "y cada vez sale una lista de tópicos nueva, sin relación con la anterior. Esta página los **empareja**: "
         "dos tópicos de ventanas seguidas son «el mismo tema» si hablan con palabras parecidas (y, si las "
         "ventanas se superponen, si comparten mensajes). Un tema seguido de ventana en ventana es un **hilo**.\n\n"
-        "- **Nace**: un tema que no estaba en la ventana anterior. **Muere**: uno que no sigue en la siguiente.\n"
+        "- :green[**Nace**]: un tema que no estaba en la ventana anterior. :red[**Muere**]: uno que no sigue en "
+        "la siguiente.\n"
         "- **Se divide**: un tema pasa a ser dos o más. **Se fusiona**: varios se juntan en uno.\n"
         "- **Sin tópico**: los mensajes que el modelo no pudo ubicar en ningún tema. No se emparejan.\n"
         "- Si un tema falta una ventana y vuelve, sigue siendo el mismo hilo (se cambia con *Ventanas que un "
@@ -70,20 +105,20 @@ with st.expander("📖 Cómo leer esta página"):
         "anterior y cada día cae en dos. Da continuidad (un tema que cruza el borde de una ventana queda entero "
         "en otra), pero también la infla: dos ventanas que comparten la mitad de los mensajes se parecen en "
         "parte por eso. Por eso los volúmenes cuentan cada mensaje **una sola vez**, y el análisis se compara "
-        "con la **misma serie sin superposición** (tomando una ventana sí y una no).\n\n"
+        "con la **misma serie sin superposición** (tomando una ventana sí y una no). Los números de arriba del "
+        "análisis son los de la serie completa, con superposición.\n\n"
         "**Qué hay que mirar con cuidado.** Todas las ventanas tienen que correrse con la **misma configuración** "
         "del modelo: si cambia, cambia cuántos tópicos salen y los «nacimientos» y «muertes» son un efecto de "
         "eso. La página avisa cuando lo detecta."
     )
-st.divider()
 
 runs, err_runs = fetch("/runs")
 if err_runs:
-    st.error(f"No se pudo leer la lista de tareas: {err_runs}")
+    st.error(f"No se pudo leer la lista de tareas: {err_runs}", icon=":material/error:")
     st.stop()
 series, err_series = fetch("/evolucion/series")
 if err_series:
-    st.warning(f"No se pudieron leer las series: {err_series}")
+    st.warning(f"No se pudieron leer las series: {err_series}", icon=":material/warning:")
     series = []
 
 
@@ -122,68 +157,157 @@ def _payload_de_serie(nombre: str, config: dict, cluster: bool, solo_primera: bo
     }
 
 
-tab_analizar, tab_series, tab_nueva = st.tabs(["🔎 Analizar", "🗂️ Series", "➕ Nueva serie"])
+def _clave(texto: str) -> str:
+    """Un nombre de serie apto para la key de un widget (y su clase CSS)."""
+    return re.sub(r"[^0-9a-zA-Z_]+", "_", texto)
+
+
+def _fila_de_tarjetas(prefijo: str, tarjetas: list[tuple]) -> None:
+    """Como `ui.metric_row`, con una nota en gris abajo del número. Cada tarjeta es
+    `(color, ícono, título, valor, ayuda, nota)`; ayuda y nota pueden ser None. Las
+    keys terminan en `_e<i>`: así entran escalonadas (EVOLUCION_CSS)."""
+    for i, (col, (color, icono, titulo, valor, ayuda, nota)) in enumerate(zip(st.columns(len(tarjetas)), tarjetas)):
+        with col.container(border=True, height="stretch", key=f"tarjeta_{prefijo}_e{i}"):
+            st.markdown(f":{color}[:material/{icono}:] {titulo}", help=ayuda)
+            st.metric(titulo, valor, label_visibility="collapsed")
+            if nota:
+                st.caption(nota)
+
+
+def _estado(tarea: dict) -> str:
+    """El estado legible, con el «en el cluster» de Tareas y Grid search."""
+    clave = ESTADO_EN_CLUSTER if tarea.get("cluster") and tarea["status_r"] == "INTERRUPTED" else tarea["status_r"]
+    return ESTADO_LEGIBLE.get(clave, (tarea["status_r"].lower(), "gray"))[0]
+
+
+tab_analizar, tab_series, tab_nueva = st.tabs(["Analizar", "Series", "Nueva serie"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # SERIES (va antes que Analizar en el código: Analizar corta con `return`, y el
 # botón «Analizar» de acá tiene que cargar los runs antes de que se dibuje el
 # selector de allá).
 # ══════════════════════════════════════════════════════════════════════════════
-with tab_series:
-    if not series:
-        st.info("Todavía no hay series. Se crean en la pestaña **➕ Nueva serie**.", icon="🗂️")
-    for serie in series:
+def _ventanas_recien_cambiadas(tareas: list[dict]) -> set[int]:
+    """Las tareas que pasaron a terminada o a error hace menos de RECIEN_SEGUNDOS,
+    vistas desde esta sesión: la primera vez que se ve una serie no hay nada recién."""
+    previos = st.session_state.setdefault("evo_estados_previos", {})
+    cuando = st.session_state.setdefault("evo_recien", {})
+    ahora = time.time()
+    for t in tareas:
+        antes = previos.get(t["id_r"])
+        if antes is not None and antes != t["status_r"] and t["status_r"] in ("FINISHED", "ERROR"):
+            cuando[t["id_r"]] = ahora
+        previos[t["id_r"]] = t["status_r"]
+    return {id_r for id_r, momento in cuando.items() if ahora - momento < RECIEN_SEGUNDOS}
+
+
+@st.fragment(run_every=REFRESCO_SERIES)
+def _series() -> None:
+    """Las series con el avance de sus ventanas. Se refresca sola: la que corre late
+    y la que termina entra con un salto y un anillo (verde, o rojo si dio error)."""
+    actuales, err = fetch("/evolucion/series")
+    if err:
+        st.warning(f"No se pudieron leer las series: {err}", icon=":material/warning:")
+        return
+    if not actuales:
+        st.info("Todavía no hay series. Se crean en la pestaña **Nueva serie**.", icon=":material/inbox:")
+        return
+    # `topic_qtty_r` no lo escribe nadie: los tópicos salen de `topic_diversity`,
+    # que el orquestador corre al terminar cada tarea (como en Grid search).
+    evaluaciones, _ = fetch("/evaluations")
+    topicos = {
+        e["id_r"]: e["global"].get("topics")
+        for e in evaluaciones or []
+        if e["name_em"] == "topic_diversity" and e["status_ev"] == "FINISHED" and e.get("global")
+    }
+    legibles = list(ESTADO_LEGIBLE.values())
+    recien = _ventanas_recien_cambiadas([t for serie in actuales for t in serie["tareas"]])
+
+    for serie in actuales:
+        clave = _clave(serie["nombre"])
         total = serie["ventanas_total"] or len(serie["tareas"])
         creadas = len(serie["tareas"])
         terminadas = serie["terminadas"]
         donde = "cluster" if serie["cluster"] else "local"
         with st.container(border=True):
-            c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
-            c1.markdown(f"#### {serie['nombre']}")
-            c1.caption(
+            st.subheader(f":violet[:material/timeline:] {serie['nombre']}")
+            st.caption(
                 f"{serie['modelo'] or 'modelo ?'} · ventanas de {serie['largo']} días con {serie['superposicion']} "
                 f"de superposición · {serie['config']['inicio']} a {serie['config']['fin']} · {donde}"
             )
-            c2.metric("Terminadas", f"{terminadas} de {total}")
-            c3.metric("Creadas", f"{creadas} de {total}")
-            c4.metric("Con error", serie["estados"].get("ERROR", 0))
-            st.progress(terminadas / total if total else 0.0)
-
-            tabla = pd.DataFrame([
-                {"Ventana": f"V{t['ventana']}", "Desde": t["desde"], "Hasta": t["hasta"], "Estado": t["status_r"],
-                 "Tópicos": t["topic_qtty_r"], "Tarea": f"#{t['id_r']}"}
-                for t in serie["tareas"]
+            _fila_de_tarjetas(f"serie_{clave}", [
+                ("green", "check_circle", "Terminadas", f"{terminadas} de {total}", None, None),
+                ("blue", "calendar_view_week", "Creadas", f"{creadas} de {total}", None, None),
+                ("red", "error", "Con error", serie["estados"].get("ERROR", 0), None, None),
             ])
-            with st.expander("Tareas"):
-                st.dataframe(tabla, use_container_width=True, hide_index=True)
+            st.progress(terminadas / total if total else 0.0, text=f"{terminadas} de {total} ventanas terminadas")
+
+            # Una badge por ventana, con los colores de estado de Tareas.
+            with st.container(horizontal=True, gap="small", key=f"ventanas_serie_{clave}"):
+                for t in serie["tareas"]:
+                    estado = (ESTADO_EN_CLUSTER if t.get("cluster") and t["status_r"] == "INTERRUPTED"
+                              else t["status_r"])
+                    texto, color = ESTADO_LEGIBLE.get(estado, (t["status_r"].lower(), "gray"))
+                    key = f"estado_{clave}_{t['id_r']}_{t['status_r']}" + ("_recien" if t["id_r"] in recien else "")
+                    st.container(key=key, width="content").markdown(
+                        f":{color}-badge[V{t['ventana']}]",
+                        help=f"{t['desde']} a {t['hasta']} · {texto} · tarea #{t['id_r']}",
+                    )
+
+            with st.expander("Tareas", icon=":material/list:"):
+                max_topicos = max((topicos.get(t["id_r"]) or t.get("topic_qtty_r") or 0 for t in serie["tareas"]),
+                                  default=0)
+                st.dataframe(
+                    [
+                        {"Ventana": f"V{t['ventana']}", "Desde": t["desde"], "Hasta": t["hasta"],
+                         "Estado": [_estado(t)], "Tópicos": topicos.get(t["id_r"]) or t.get("topic_qtty_r"),
+                         "Tarea": f"#{t['id_r']}"}
+                        for t in serie["tareas"]
+                    ],
+                    column_config={
+                        "Estado": st.column_config.MultiselectColumn(
+                            options=[texto for texto, _ in legibles],
+                            color=[color_tema()[color] for _, color in legibles]),
+                        "Tópicos": st.column_config.ProgressColumn(
+                            format="%d", min_value=0, max_value=max(max_topicos, 1), color="blue",
+                            help="Relativo a la ventana de la serie que dio más tópicos."),
+                    },
+                    width="stretch", hide_index=True,
+                )
                 st.caption("El detalle de cada tarea (log, progreso, pasos del cluster) está en la página **Tareas**.")
 
             b1, b2 = st.columns(2)
-            if b1.button("🔎 Analizar esta serie", key=f"evo_analizar_{serie['nombre']}",
-                         disabled=terminadas < 2, use_container_width=True,
+            if b1.button("Analizar esta serie", icon=":material/insights:", key=f"evo_analizar_{clave}",
+                         disabled=terminadas < 2, width="stretch",
                          help="Carga sus ventanas terminadas en la pestaña Analizar." if terminadas >= 2
                          else "Hacen falta al menos dos ventanas terminadas."):
-                _cargar_serie_en_analisis(serie["nombre"])
-                st.success("Listo: sus ventanas terminadas quedaron elegidas en la pestaña **🔎 Analizar**.")
+                st.session_state["evo_runs"] = _terminadas_de(serie)
+                st.session_state["_evo_toast"] = f"Las ventanas de «{serie['nombre']}» quedaron elegidas en Analizar."
+                # El selector de Analizar está fuera de este fragment: hace falta la página entera.
+                st.rerun(scope="app")
             if creadas < total:
-                if b2.button(f"▶️ Crear las {total - creadas} ventanas que faltan", key=f"evo_resto_{serie['nombre']}",
-                             use_container_width=True,
+                if b2.button(f"Crear las {total - creadas} ventanas que faltan", icon=":material/playlist_add:",
+                             key=f"evo_resto_{clave}", width="stretch",
                              help="Misma configuración que la primera. Conviene esperar a que la primera termine bien."):
                     respuesta, err = fetch(
                         "/evolucion/series", method="POST",
                         payload=_payload_de_serie(serie["nombre"], serie["config"], serie["cluster"], False),
                     )
                     if err:
-                        st.error(err)
+                        st.error(err, icon=":material/error:")
                     else:
-                        st.success(f"Se crearon {respuesta['creadas']} tareas.")
-                        st.rerun()
+                        st.session_state["_evo_toast"] = f"Se crearon {respuesta['creadas']} tareas."
+                        st.rerun(scope="app")
+
+
+with tab_series:
+    _series()
 
 # ══════════════════════════════════════════════════════════════════════════════
 # NUEVA SERIE
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_nueva:
-    st.markdown(
+    st.caption(
         "Una serie es **un mismo modelo, con los mismos parámetros**, entrenado sobre cada ventana. Se crea una "
         "instancia y una tarea de entrenamiento por ventana (una instancia se entrena una sola vez)."
     )
@@ -193,45 +317,24 @@ with tab_nueva:
     pipelines = fetch("/preprocessing/pipelines")[0] or []
     idiomas_disponibles, _ = cargar_idiomas()
 
-    nombre = st.text_input("Nombre de la serie", placeholder="ej. covid 2020 6-3", key="evo_nueva_nombre",
+    # Bloques numerados con los colores de Grid search: modelo violeta, datos
+    # celeste, preprocesamiento ámbar, el resultado verde.
+    # ── 1 · Modelo ──
+    bloque = st.container(border=True)
+    bloque.markdown(":violet-badge[:material/model_training: 1 · Modelo] **Qué se entrena en cada ventana**")
+    c1, c2 = bloque.columns(2)
+    nombre = c1.text_input("Nombre de la serie", placeholder="ej. covid 2020 6-3", key="evo_nueva_nombre",
                            help="Identifica a la serie: las instancias se llaman serie-<nombre>-v01, v02…")
-
-    st.markdown("**Período y ventanas**")
-    c1, c2, c3, c4 = st.columns(4)
-    inicio = c1.date_input("Desde", value=date(2020, 3, 2), key="evo_nueva_inicio")
-    fin = c2.date_input("Hasta", value=date(2020, 3, 31), key="evo_nueva_fin")
-    largo = c3.number_input("Largo de la ventana (días)", 1, 90, 6, key="evo_nueva_largo")
-    superposicion = c4.number_input(
-        "Superposición (días)", 0, 89, 3, key="evo_nueva_superposicion",
-        help="Días que comparte cada ventana con la siguiente. La mitad del largo hace que cada día caiga en dos "
-             "ventanas. 0 = ventanas contiguas.",
-    )
-    if superposicion >= largo:
-        st.error("La superposición tiene que ser menor que el largo.")
-    else:
-        st.caption(f"Cada ventana empieza {largo - superposicion} día(s) después que la anterior.")
-
-    st.markdown("**Corpus**")
-    c1, c2 = st.columns(2)
-    etiquetas_snap = {s["id_ss"]: f"{s['name_ss']} ({s['msg_qtty_ss']:,} mensajes)" for s in snapshots}
-    id_ss = c1.selectbox(
-        "Snapshot", [None, *etiquetas_snap], key="evo_nueva_id_ss",
-        format_func=lambda i: "Corpus completo (sin snapshot)" if i is None else etiquetas_snap[i],
-        help="Un snapshot fija el corte del corpus y hace la serie reproducible.",
-    )
-    idiomas = c2.multiselect("Idioma(s)", idiomas_disponibles, default=["es"] if "es" in idiomas_disponibles else [],
-                             key="evo_nueva_idiomas", help="Vacío = todos.")
-
-    st.markdown("**Modelo**")
-    c1, c2 = st.columns(2)
     etiquetas_mdl = {m["id_mdl"]: m["name_mdl"] for m in modelos}
-    id_mdl = c1.selectbox("Modelo", list(etiquetas_mdl), format_func=etiquetas_mdl.get, key="evo_nueva_id_mdl")
+    id_mdl = c2.selectbox("Modelo", list(etiquetas_mdl), format_func=lambda i: etiquetas_mdl.get(i, str(i)),
+                          key="evo_nueva_id_mdl")
     de_este_modelo = {i["id_mi"]: i for i in instancias if i["id_mdl"] == id_mdl}
-    copiar = c2.selectbox(
+    copiar = bloque.selectbox(
         "Copiar los parámetros de", [None, *de_este_modelo], key="evo_nueva_copiar",
-        format_func=lambda i: "Los valores por defecto del modelo" if i is None else de_este_modelo[i]["name_mi"],
+        format_func=lambda i: "Los valores por defecto del modelo" if i is None
+        else de_este_modelo.get(i, {}).get("name_mi", str(i)),
     )
-    if copiar is not None:
+    if copiar is not None and copiar in de_este_modelo:
         base = de_este_modelo[copiar]["params_mi"] or {}
     else:
         esquema = next((m["params_mdl"] for m in modelos if m["id_mdl"] == id_mdl), None) or {}
@@ -241,39 +344,76 @@ with tab_nueva:
     if st.session_state.get("evo_nueva_origen") != origen:
         st.session_state["evo_nueva_origen"] = origen
         st.session_state["evo_nueva_params"] = json.dumps(base, ensure_ascii=False, indent=2)
-    texto_params = st.text_area("Parámetros (JSON)", key="evo_nueva_params", height=220,
-                                help="Los mismos para todas las ventanas. Se validan contra el esquema del modelo.")
+    texto_params = bloque.text_area("Parámetros (JSON)", key="evo_nueva_params", height=220,
+                                    help="Los mismos para todas las ventanas. Se validan contra el esquema del modelo.")
     try:
         params_mi = json.loads(texto_params or "{}")
         if not isinstance(params_mi, dict):
             raise ValueError("tiene que ser un objeto")
     except ValueError as e:
         params_mi = None
-        st.error(f"Los parámetros no son un JSON válido: {e}")
+        bloque.caption(f":red[Los parámetros no son un JSON válido: {e}]")
 
-    st.markdown("**Preprocesamiento y ejecución**")
-    c1, c2, c3 = st.columns(3)
-    etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
-    id_pp = c1.selectbox("Pipeline", list(etiquetas_pp), format_func=etiquetas_pp.get, key="evo_nueva_id_pp")
-    donde = c2.radio("Dónde corre", ["Local", "Cluster"], horizontal=True, key="evo_nueva_donde",
-                     help="Local: el orquestador las toma de a una, en orden. Cluster: quedan esperando y cada "
-                          "tarjeta de la página Tareas tiene los pasos.")
-    solo_primera = c3.checkbox(
-        "Crear solo la primera ventana", value=True, key="evo_nueva_solo_primera",
-        help="Para probar el preprocesamiento y el modelo antes de encolar el resto. Las demás se crean después "
-             "desde la pestaña Series.",
+    # ── 2 · Datos ──
+    bloque = st.container(border=True)
+    bloque.markdown(":blue-badge[:material/database: 2 · Datos] **Qué período y cómo se corta en ventanas**")
+    c1, c2, c3, c4 = bloque.columns(4)
+    inicio = c1.date_input("Desde", value=date(2020, 3, 2), key="evo_nueva_inicio", format="DD/MM/YYYY")
+    fin = c2.date_input("Hasta", value=date(2020, 3, 31), key="evo_nueva_fin", format="DD/MM/YYYY")
+    largo = c3.number_input("Largo de la ventana (días)", 1, 90, 6, key="evo_nueva_largo")
+    superposicion = c4.number_input(
+        "Superposición (días)", 0, 89, 3, key="evo_nueva_superposicion",
+        help="Días que comparte cada ventana con la siguiente. La mitad del largo hace que cada día caiga en dos "
+             "ventanas. 0 = ventanas contiguas.",
     )
+    if superposicion >= largo:
+        bloque.caption(":red[La superposición tiene que ser menor que el largo.]")
+    else:
+        bloque.caption(f"Cada ventana empieza {largo - superposicion} día(s) después que la anterior.")
+    c1, c2 = bloque.columns(2)
+    etiquetas_snap = {s["id_ss"]: f"{s['name_ss']} ({numero(s['msg_qtty_ss'])} mensajes)" for s in snapshots}
+    id_ss = c1.selectbox(
+        "Snapshot", [None, *etiquetas_snap], key="evo_nueva_id_ss",
+        format_func=lambda i: "Corpus completo (sin snapshot)" if i is None else etiquetas_snap.get(i, str(i)),
+        help="Un snapshot fija el corte del corpus y hace la serie reproducible.",
+    )
+    idiomas = c2.multiselect("Idioma(s)", idiomas_disponibles, default=["es"] if "es" in idiomas_disponibles else [],
+                             key="evo_nueva_idiomas", help="Vacío = todos.")
 
+    # ── 3 · Preprocesamiento y ejecución ──
+    bloque = st.container(border=True)
+    bloque.markdown(":orange-badge[:material/cleaning_services: 3 · Preprocesamiento] **Cómo y dónde se corre**")
+    c1, c2 = bloque.columns(2)
+    etiquetas_pp = {p["id_pp"]: p["name_pp"] for p in pipelines}
+    id_pp = c1.selectbox("Pipeline", list(etiquetas_pp), format_func=lambda i: etiquetas_pp.get(i, str(i)),
+                         key="evo_nueva_id_pp")
+    with c2:
+        en_cluster = st.toggle(
+            "Ejecutar en el cluster", value=False, key="evo_nueva_cluster",
+            help="Desmarcado: el orquestador local las toma de a una, en orden. Marcado: quedan esperando el "
+                 "resultado del cluster y cada tarjeta de la página Tareas tiene los pasos.",
+        )
+        solo_primera = st.toggle(
+            "Crear solo la primera ventana", value=True, key="evo_nueva_solo_primera",
+            help="Para probar el preprocesamiento y el modelo antes de encolar el resto. Las demás se crean después "
+                 "desde la pestaña Series.",
+        )
+
+    # ── 4 · Ventanas ──
     consulta = {
         "inicio": inicio.isoformat(), "fin": fin.isoformat(), "largo": int(largo),
         "superposicion": int(superposicion), "id_ss": id_ss, "idiomas": idiomas or None,
     }
-    if st.button("👁️ Vista previa", disabled=superposicion >= largo):
+    bloque = st.container(border=True)
+    bloque.markdown(":green-badge[:material/calendar_view_week: 4 · Ventanas] **Cuántas salen y cuántos mensajes "
+                    "tiene cada una**")
+    if bloque.button("Vista previa", icon=":material/visibility:", disabled=superposicion >= largo,
+                     key="evo_nueva_ver"):
         with st.spinner("Contando los mensajes de cada ventana…"):
             previa, err = fetch("/evolucion/series/vista-previa", method="POST", payload=consulta)
         if err:
             st.session_state.pop("evo_nueva_previa", None)
-            st.error(err)
+            bloque.error(err, icon=":material/error:")
         else:
             st.session_state["evo_nueva_previa"] = (consulta, previa)
 
@@ -281,45 +421,56 @@ with tab_nueva:
     if guardada:
         consulta_previa, previa = guardada
         if consulta_previa != consulta:
-            st.warning("Cambiaron las fechas, las ventanas o el corpus desde la vista previa: volvé a pedirla.",
-                       icon="🔄")
+            bloque.warning("Cambiaron las fechas, las ventanas o el corpus desde la vista previa: volvé a pedirla.",
+                           icon=":material/refresh:")
         else:
             tabla = pd.DataFrame(previa["ventanas"])
             mediana = float(tabla["mensajes"].median()) if len(tabla) else 0.0
             chicas = tabla[(tabla["mensajes"] < MINIMO_DE_MENSAJES) | (tabla["mensajes"] < mediana / 2)]
-            st.markdown(
-                f"**{len(tabla)} ventanas** de {largo} días, cada una {previa['paso']} día(s) después que la "
-                f"anterior; la última termina el {previa['cubre_hasta']}."
+            bloque.markdown(
+                f":green-badge[{len(tabla)} ventanas] de {largo} días, cada una {previa['paso']} día(s) después "
+                f"que la anterior; la última termina el {previa['cubre_hasta']}."
             )
             if not chicas.empty:
-                st.warning(
-                    f"{len(chicas)} ventana(s) con pocos mensajes (menos de {MINIMO_DE_MENSAJES:,} o menos de la "
-                    "mitad de la mediana): sus tópicos van a ser pocos y poco comparables.", icon="⚠️",
+                bloque.warning(
+                    f"{len(chicas)} ventana(s) con pocos mensajes (menos de {numero(MINIMO_DE_MENSAJES)} o menos de "
+                    "la mitad de la mediana): sus tópicos van a ser pocos y poco comparables.",
+                    icon=":material/warning:",
                 )
-            st.bar_chart(tabla.set_index("ventana")["mensajes"], height=200)
-            st.dataframe(
-                tabla.rename(columns={"ventana": "Ventana", "desde": "Desde", "hasta": "Hasta", "mensajes": "Mensajes"}),
-                use_container_width=True, hide_index=True,
+            c1, c2 = bloque.columns([3, 2])
+            with c1:
+                st.html(ev.linea_de_ventanas(previa["ventanas"], minimo=MINIMO_DE_MENSAJES))
+                st.caption("Cada barra es una ventana sobre el calendario (una raya por día); más tinta, más "
+                           "mensajes. En ámbar, las que quedan chicas.")
+            c2.dataframe(
+                con_miles(tabla.rename(columns={"ventana": "Ventana", "desde": "Desde", "hasta": "Hasta",
+                                                "mensajes": "Mensajes"}), ["Mensajes"]),
+                width="stretch", hide_index=True, height=240,
             )
+
             listo = bool(nombre.strip()) and params_mi is not None and id_mdl is not None and id_pp is not None
             if not nombre.strip():
-                st.caption("Falta el nombre de la serie.")
+                st.caption("Poné un nombre a la serie para poder crearla.")
             cuantas = 1 if solo_primera else len(tabla)
-            if st.button(f"✅ Crear la serie ({cuantas} tarea{'s' if cuantas != 1 else ''})", type="primary",
-                         disabled=not listo):
+            destino = "mandarlas al cluster" if en_cluster else "encolarlas en la PC"
+            if cuantas == 1:
+                destino = "mandarla al cluster" if en_cluster else "encolarla en la PC"
+            if st.button(f"Crear {cuantas} tarea{'s' if cuantas != 1 else ''} y {destino}",
+                         icon=":material/rocket_launch:", type="primary", disabled=not listo, width="stretch",
+                         key="evo_nueva_crear"):
                 payload = {
                     **consulta, "nombre": nombre.strip(), "id_mdl": id_mdl, "params_mi": params_mi,
-                    "id_pp": id_pp, "cluster": donde == "Cluster", "solo_primera": solo_primera,
+                    "id_pp": id_pp, "cluster": en_cluster, "solo_primera": solo_primera,
                 }
                 respuesta, err = fetch("/evolucion/series", method="POST", payload=payload)
                 if err:
-                    st.error(err)
+                    st.error(err, icon=":material/error:")
                 else:
                     ids = ", ".join(f"#{t['id_r']}" for t in respuesta["tareas"])
                     extra = (f" Cuando termine bien, las {respuesta['faltan']} restantes se crean desde la pestaña "
                              "**Series**." if respuesta["faltan"] else "")
                     st.success(f"Serie **{respuesta['nombre']}**: {respuesta['creadas']} tarea(s) creada(s) ({ids})."
-                               + extra)
+                               + extra, icon=":material/check:")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -333,8 +484,8 @@ def _analizar() -> None:
     if len(terminadas) < 2:
         st.info(
             "Hacen falta al menos **dos runs de modelo terminados**, de períodos distintos, para ver cómo "
-            "evolucionan los temas. Una serie se crea en la pestaña **➕ Nueva serie**.",
-            icon="⏳",
+            "evolucionan los temas. Una serie se crea en la pestaña **Nueva serie**.",
+            icon=":material/hourglass_empty:",
         )
         return
 
@@ -347,18 +498,18 @@ def _analizar() -> None:
     if analizables:
         st.selectbox(
             "Cargar una serie", [None, *analizables], key="evo_serie_elegida", on_change=_cargar_serie_elegida,
-            format_func=lambda n: "— elegir —" if n is None else n,
+            format_func=lambda n: "Elegir…" if n is None else n,
             help="Pone en la lista de abajo las ventanas terminadas de la serie.",
         )
     seleccion = st.multiselect(
         "Runs de la serie, en cualquier orden (se ordenan por fecha)",
         options=list(opciones),
-        format_func=lambda i: _etiqueta_run(opciones[i]),
+        format_func=lambda i: _etiqueta_run(opciones[i]) if i in opciones else f"#{i}",
         key="evo_runs",
         help="Un run por ventana, con la misma configuración del modelo. Solo aparecen los runs de modelo terminados.",
     )
 
-    with st.expander("⚙️ Parámetros del análisis"):
+    with st.expander("Parámetros del análisis", icon=":material/tune:"):
         c1, c2, c3 = st.columns(3)
         metodo = c1.radio(
             "Cómo se emparejan", ["combinado", "palabras"], key="evo_metodo",
@@ -379,13 +530,14 @@ def _analizar() -> None:
                               help="Los de más mensajes. Los temas de una sola ventana no se muestran.")
         max_por_topico = c5.slider("Máximo de vínculos por tópico", 1, 6, 3, key="evo_k",
                                    help="Evita marañas cuando muchos tópicos se parecen entre sí.")
-        filtrar_ruido = c6.checkbox(
+        filtrar_ruido = c6.toggle(
             "Descartar tópicos que son casi puro stopword", value=True, key="evo_ruido",
             help="Un tópico como «de, que, la, el…» que aparece en todas las ventanas sería el hilo más largo sin "
                  "decir nada.",
         )
 
-    if st.button("📈 Analizar", type="primary", disabled=len(seleccion) < 2):
+    if st.button("Analizar", icon=":material/insights:", type="primary", disabled=len(seleccion) < 2,
+                 key="evo_analizar"):
         with st.spinner("Leyendo los runs y emparejando los tópicos… la primera vez puede tardar un par de minutos."):
             reporte, err = fetch(
                 "/evolucion/analizar", method="POST", timeout=TIMEOUT_ANALISIS,
@@ -397,7 +549,7 @@ def _analizar() -> None:
             )
         if err:
             st.session_state.pop("evo_reporte", None)
-            st.error(f"No se pudo analizar: {err}")
+            st.error(f"No se pudo analizar: {err}", icon=":material/error:")
         else:
             st.session_state["evo_reporte"] = (sorted(seleccion), reporte)
     elif len(seleccion) < 2:
@@ -409,55 +561,67 @@ def _analizar() -> None:
     runs_del_reporte, reporte = guardado
     if sorted(seleccion) != runs_del_reporte:
         st.warning("Cambió la selección de runs desde el último análisis. Lo que se ve es del anterior: volvé a "
-                   "analizar.", icon="🔄")
+                   "analizar.", icon=":material/refresh:")
 
-    st.divider()
+    st.space("medium")
     _resultado(reporte)
 
 
 def _resultado(reporte: dict) -> None:
     for aviso in reporte["advertencias"]:
-        st.warning(aviso, icon="⚠️")
+        st.warning(aviso, icon=":material/warning:")
 
     resumen = reporte["resumen"]
     eventos = resumen["eventos"]
+    # Identifica al análisis en las keys: con otra serie, las tarjetas y el mapa entran de nuevo.
+    clave_reporte = "_".join(str(v["id_r"]) for v in reporte["ventanas"])
     geo = reporte.get("geometria")
+    st.subheader(":blue[:material/monitoring:] Resumen de la serie")
     if geo:
         st.caption(
             f"Ventanas de {geo['largo']} días, cada una {geo['paso']} día(s) después que la anterior"
-            + (f" ({geo['superposicion']} de superposición)." if geo["superposicion"] else " (sin superposición).")
+            + (f" ({geo['superposicion']} de superposición: estos números son con superposición)."
+               if geo["superposicion"] else " (sin superposición).")
             + f" Emparejadas por {'palabras y mensajes' if reporte['config']['metodo'] == 'combinado' else 'palabras'}."
         )
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Ventanas", resumen["ventanas"])
-    k2.metric("Temas en total", f"{resumen['topicos']:,}", help="Sin contar «sin tópico» ni los tópicos de ruido.")
-    k3.metric("Hilos persistentes", reporte["hilos_persistentes"],
-              help="Temas que aparecen en 2 ventanas o más. El más largo dura "
-                   f"{resumen['dias_maximo'] or '?'} días ({resumen['largo_maximo']} ventanas).")
-    k4.metric("Mensajes en hilos persistentes", f"{resumen['proporcion_en_hilos_persistentes']:.0%}",
-              help="De los mensajes que cayeron en algún tema, cada uno contado una vez.")
-    k5.metric("Nacen / mueren", f"{resumen['tasa_nace']:.0%} / {resumen['tasa_muere']:.0%}",
-              help=f"De los temas que podían nacer (desde la 2.ª ventana) y morir (hasta la anteúltima): "
-                   f"{eventos['nace']} nacen y {eventos['muere']} mueren.")
+    # Con superposición, abajo de lo que se infla va lo mismo sin ella (el promedio
+    # de las subseries): lo inflado se ve en la tarjeta, no sólo en la tabla.
+    sin = (reporte.get("comparacion") or {}).get("promedio") or {}
+    nota_persistentes = (f":gray[sin superposición: {sin['proporcion_en_hilos_persistentes']:.0%}]"
+                         if sin.get("proporcion_en_hilos_persistentes") is not None else None)
+    nota_tasas = (f":gray[sin superposición: {sin['tasa_nace']:.0%} / {sin['tasa_muere']:.0%}]"
+                  if sin.get("tasa_nace") is not None and sin.get("tasa_muere") is not None else None)
+    _fila_de_tarjetas(f"evo_{clave_reporte}", [
+        ("blue", "calendar_view_week", "Ventanas", resumen["ventanas"], None, None),
+        ("blue", "text_fields", "Temas en total", numero(resumen["topicos"]),
+         "Sin contar «sin tópico» ni los tópicos de ruido.", None),
+        ("violet", "timeline", "Hilos persistentes", numero(reporte["hilos_persistentes"]),
+         f"Temas que aparecen en 2 ventanas o más. El más largo dura {resumen['dias_maximo'] or '?'} días "
+         f"({resumen['largo_maximo']} ventanas).", None),
+        ("orange", "forum", "Mensajes en hilos persistentes", f"{resumen['proporcion_en_hilos_persistentes']:.0%}",
+         "De los mensajes que cayeron en algún tema, cada uno contado una vez.", nota_persistentes),
+        ("green", "swap_vert", "Nacen / mueren", f"{resumen['tasa_nace']:.0%} / {resumen['tasa_muere']:.0%}",
+         f"De los temas que podían nacer (desde la 2.ª ventana) y morir (hasta la anteúltima): "
+         f"{eventos['nace']} nacen y {eventos['muere']} mueren.", nota_tasas),
+    ])
 
     comparacion = ev.tabla_de_comparacion(reporte)
     if comparacion is not None:
-        with st.container(border=True):
-            st.markdown("**Con y sin superposición**")
-            st.dataframe(comparacion, use_container_width=True, hide_index=True)
-            st.caption(
-                "La misma serie tomando una ventana cada "
-                f"{reporte['comparacion']['geometria']['cada']}, así no se pisan. Lo que cambia entre la primera "
-                "columna y el promedio es lo que aporta la superposición: si con superposición los temas duran "
-                "mucho más y nacen y mueren mucho menos, buena parte de la continuidad sale de que las ventanas "
-                "comparten mensajes. Las duraciones van en días porque las ventanas de una y otra no empiezan "
-                "igual de seguido. Los hilos persistentes no se comparan: la serie sin superposición tiene la "
-                "mitad de ventanas."
-            )
+        st.subheader(":violet[:material/compare_arrows:] Con y sin superposición")
+        st.dataframe(comparacion, width="stretch", hide_index=True)
+        st.caption(
+            "La misma serie tomando una ventana cada "
+            f"{reporte['comparacion']['geometria']['cada']}, así no se pisan. Lo que cambia entre la primera "
+            "columna y el promedio es lo que aporta la superposición: si con superposición los temas duran "
+            "mucho más y nacen y mueren mucho menos, buena parte de la continuidad sale de que las ventanas "
+            "comparten mensajes. Las duraciones van en días porque las ventanas de una y otra no empiezan "
+            "igual de seguido. Los hilos persistentes no se comparan: la serie sin superposición tiene la "
+            "mitad de ventanas."
+        )
     acuerdos = ev.tabla_de_acuerdos(reporte)
     if acuerdos is not None:
-        with st.expander("🎯 ¿Las palabras encuentran lo mismo que los mensajes?"):
-            st.dataframe(acuerdos, use_container_width=True, hide_index=True)
+        with st.expander("¿Las palabras encuentran lo mismo que los mensajes?", icon=":material/text_fields:"):
+            st.dataframe(con_miles(acuerdos, ["Mensajes en común"]), width="stretch", hide_index=True)
             st.caption(
                 "En cada par de ventanas que se superponen, los mensajes en común dicen con exactitud qué tópico "
                 "de una es cuál de la otra. Acá se mide si las palabras solas eligen ese mismo par: si aciertan "
@@ -467,80 +631,94 @@ def _resultado(reporte: dict) -> None:
     hilos = reporte["hilos"]
     if not hilos:
         st.info("Con estos parámetros no hay ningún hilo persistente: ningún tema se repite entre ventanas. "
-                "Probá con un parecido mínimo más bajo.", icon="🔍")
+                "Probá con un parecido mínimo más bajo.", icon=":material/search_off:")
 
+    st.space("small")
     tab_hilo, tab_fuente, tab_flujo, tab_eventos, tab_ventanas = st.tabs(
-        ["🧵 Por hilo", "🌐 Por foro y red", "🔀 Flujo entre ventanas", "⚡ Eventos", "📊 Ventanas"]
+        ["Por hilo", "Por foro y red", "Flujo entre ventanas", "Eventos", "Ventanas"]
     )
 
     with tab_hilo:
         if hilos:
             c1, c2, c3 = st.columns([3, 2, 2])
-            orden = c1.radio("Orden", list(ev.ORDENES), format_func=ev.ORDENES.get, horizontal=True, key="evo_orden")
+            orden = c1.segmented_control("Orden", list(ev.ORDENES), default="volumen", key="evo_orden",
+                                         format_func={"volumen": "Volumen", "inicio": "Inicio",
+                                                      "duracion": "Duración"}.get) or "volumen"
             cantidad = c2.slider("Hilos a mostrar", 5, max(5, len(hilos)), min(25, max(5, len(hilos))),
                                  key="evo_cantidad")
-            valor = c3.radio("Color según", ["% de la ventana", "Mensajes"], horizontal=True, key="evo_valor",
-                             help="El porcentaje compara ventanas de distinto tamaño; los mensajes, el volumen absoluto.")
+            valor = c3.segmented_control("Color según", ["% de la ventana", "Mensajes"], default="% de la ventana",
+                                         key="evo_valor",
+                                         help="El porcentaje compara ventanas de distinto tamaño; los mensajes, el "
+                                              "volumen absoluto.") or "% de la ventana"
             figura = ev.mapa_de_hilos(reporte, orden, cantidad, valor == "% de la ventana")
-            st.plotly_chart(figura, use_container_width=True)
+            pct = "pct" if valor == "% de la ventana" else "n"
+            with st.container(key=f"mapa_hilos_{clave_reporte}_{orden}_{cantidad}_{pct}"):
+                st.plotly_chart(figura, width="stretch")
             st.caption("Cada fila es un hilo (un tema seguido en el tiempo) y cada columna una ventana. "
                        "Pasá el mouse para ver los mensajes y las palabras de esa ventana.")
 
-            st.subheader("Un hilo en detalle")
+            st.subheader(":violet[:material/timeline:] Un hilo en detalle")
             por_id = {h["id"]: h for h in hilos}
             elegido = st.selectbox(
                 "Hilo", list(por_id), key="evo_hilo",
                 format_func=lambda i: f"#{i} · {por_id[i]['etiqueta']} · {por_id[i].get('dias') or '?'} días · "
-                                      f"{ev.volumen(por_id[i]):,} mensajes",
+                                      f"{numero(ev.volumen(por_id[i]))} mensajes" if i in por_id else f"#{i}",
             )
             hilo = por_id[elegido]
-            d1, d2, d3, d4, d5 = st.columns(5)
-            d1.metric("Ventanas con el tema", hilo["largo"])
-            d2.metric("Días que cubre", hilo.get("dias") or "?")
-            d3.metric("Primera / última", f"V{hilo['primera'] + 1} / V{hilo['ultima'] + 1}")
-            d4.metric("Ventanas que falta", hilo["huecos"])
-            d5.metric("Mensajes", f"{ev.volumen(hilo):,}", help="Distintos: cada mensaje contado una vez, aunque "
-                                                                  "caiga en dos ventanas.")
-            st.plotly_chart(ev.figura_de_hilo(reporte, hilo), use_container_width=True)
-            st.dataframe(ev.tabla_de_hilo(reporte, hilo), use_container_width=True, hide_index=True)
+            _fila_de_tarjetas(f"hilo_{clave_reporte}_{elegido}", [
+                ("violet", "calendar_view_week", "Ventanas con el tema", hilo["largo"], None, None),
+                ("violet", "date_range", "Días que cubre", hilo.get("dias") or "?", None, None),
+                ("blue", "first_page", "Primera / última", f"V{hilo['primera'] + 1} / V{hilo['ultima'] + 1}",
+                 None, None),
+                ("gray", "hide_source", "Ventanas que falta", hilo["huecos"], None, None),
+                ("orange", "forum", "Mensajes", numero(ev.volumen(hilo)),
+                 "Distintos: cada mensaje contado una vez, aunque caiga en dos ventanas.", None),
+            ])
+            st.plotly_chart(ev.figura_de_hilo(reporte, hilo), width="stretch")
+            st.dataframe(con_miles(ev.tabla_de_hilo(reporte, hilo), ["Mensajes"]), width="stretch",
+                         hide_index=True)
 
     with tab_fuente:
         if not hilos:
-            st.info("Sin hilos no hay nada que repartir.", icon="🔍")
+            st.info("Sin hilos no hay nada que repartir.", icon=":material/search_off:")
         else:
-            modo = st.radio(
-                "Mirar", ["Un hilo, repartido por foro o red", "Un foro o red, repartido por hilo"],
-                horizontal=True, key="evo_modo",
-            )
-            nivel_nombre = st.radio("Nivel", ["Foro", "Red social"], horizontal=True, key="evo_nivel")
+            c1, c2 = st.columns([3, 2])
+            modo = c1.segmented_control(
+                "Mirar", ["hilo", "fuente"], default="hilo", key="evo_modo",
+                format_func={"hilo": "Un hilo, por foro o red", "fuente": "Un foro o red, por hilo"}.get,
+            ) or "hilo"
+            nivel_nombre = c2.segmented_control("Nivel", ["Foro", "Red social"], default="Foro",
+                                                key="evo_nivel") or "Foro"
             nivel = "foros" if nivel_nombre == "Foro" else "redes"
-            if modo.startswith("Un hilo"):
+            if modo == "hilo":
                 por_id = {h["id"]: h for h in hilos}
                 elegido = st.selectbox(
                     "Hilo", list(por_id), key="evo_hilo_fuente",
-                    format_func=lambda i: f"#{i} · {por_id[i]['etiqueta']} · {ev.volumen(por_id[i]):,} mensajes",
+                    format_func=lambda i: f"#{i} · {por_id[i]['etiqueta']} · {numero(ev.volumen(por_id[i]))} "
+                                          "mensajes" if i in por_id else f"#{i}",
                 )
                 figura = ev.hilo_por_fuente(reporte, por_id[elegido], nivel)
                 if figura is None:
-                    st.info("Este hilo no tiene desglose por fuente.", icon="🔍")
+                    st.info("Este hilo no tiene desglose por fuente.", icon=":material/search_off:")
                 else:
-                    st.plotly_chart(figura, use_container_width=True)
+                    st.plotly_chart(figura, width="stretch")
                     st.caption("De dónde vienen los mensajes del tema en cada ventana. Si la composición cambia, "
                                "el tema se mudó de un foro a otro.")
             else:
                 disponibles = ev.fuentes_disponibles(reporte, nivel)
-                c1, c2 = st.columns([3, 1])
+                c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
                 clave = c1.selectbox(
                     "Foro" if nivel == "foros" else "Red social", disponibles, key=f"evo_fuente_{nivel}",
-                    format_func=lambda k: f"{k} · {sum(reporte['totales'][nivel][k]):,} mensajes por ventana, sumados",
+                    format_func=lambda k: f"{k} · {numero(sum(reporte['totales'][nivel].get(k, [])))} mensajes "
+                                          "por ventana, sumados",
                 )
-                porcentaje = c2.checkbox("En %", value=True, key="evo_pct_fuente",
-                                         help="Qué parte de los mensajes del foro cae en cada hilo, en cada ventana.")
+                porcentaje = c2.toggle("En %", value=True, key="evo_pct_fuente",
+                                       help="Qué parte de los mensajes del foro cae en cada hilo, en cada ventana.")
                 figura = ev.fuente_por_hilo(reporte, clave, nivel, en_porcentaje=porcentaje)
                 if figura is None:
-                    st.info("Esta fuente no tiene mensajes en la serie.", icon="🔍")
+                    st.info("Esta fuente no tiene mensajes en la serie.", icon=":material/search_off:")
                 else:
-                    st.plotly_chart(figura, use_container_width=True)
+                    st.plotly_chart(figura, width="stretch")
                     st.caption("Qué temas dominan en este foro y cómo cambian de ventana en ventana (los 8 hilos con "
                                "más mensajes ahí). «Resto» agrupa lo demás: otros hilos, temas de una sola ventana, "
                                "«sin tópico» y ruido.")
@@ -550,9 +728,10 @@ def _resultado(reporte: dict) -> None:
                                 help="Los más grandes de cada ventana. Con más, el diagrama se vuelve ilegible.")
         figura = ev.flujo(reporte, por_ventana)
         if figura is None:
-            st.info("Con estos parámetros ningún tópico grande se vincula con otro de otra ventana.", icon="🔍")
+            st.info("Con estos parámetros ningún tópico grande se vincula con otro de otra ventana.",
+                    icon=":material/search_off:")
         else:
-            st.plotly_chart(figura, use_container_width=True)
+            st.plotly_chart(figura, width="stretch")
             st.caption("Cada columna es una ventana. Una línea une dos tópicos que son el mismo tema, y su ancho es "
                        "el tamaño del más chico de los dos. Un tema que se divide tiene varias líneas hacia la "
                        "derecha; uno que se fusiona, varias hacia la izquierda.")
@@ -560,23 +739,26 @@ def _resultado(reporte: dict) -> None:
     with tab_eventos:
         minimo = st.slider("Tamaño mínimo del tema (mensajes)", 0, 500, 30, 10, key="evo_min",
                            help="Los temas muy chicos nacen y mueren todo el tiempo y tapan lo importante.")
-        st.plotly_chart(ev.nacimientos_y_muertes(reporte, minimo), use_container_width=True)
-        c1, c2 = st.columns([2, 2])
+        st.plotly_chart(ev.nacimientos_y_muertes(reporte, minimo), width="stretch")
+        c1, c2 = st.columns(2)
         tipo = c1.selectbox("Qué listar", list(ev.TIPOS_DE_EVENTO), format_func=ev.TIPOS_DE_EVENTO.get,
                             key="evo_tipo")
         etiquetas = ev.etiquetas_de_ventanas(reporte)
         ventana = c2.selectbox("Ventana", [None, *range(len(etiquetas))], key="evo_ventana_evento",
-                               format_func=lambda i: "Todas" if i is None else etiquetas[i])
+                               format_func=lambda i: "Todas" if i is None
+                               else (etiquetas[i] if i < len(etiquetas) else f"V{i + 1}"))
         tabla = ev.tabla_de_eventos(reporte, tipo, ventana, minimo)
         st.caption(f"{len(tabla)} tema(s) con al menos {minimo} mensajes. «Nace» no se puede saber en la primera "
                    "ventana, ni «muere» en la última.")
-        st.dataframe(tabla, use_container_width=True, hide_index=True)
+        st.dataframe(con_miles(tabla, ["Mensajes"]), width="stretch", hide_index=True)
 
     with tab_ventanas:
-        st.plotly_chart(ev.composicion_de_ventanas(reporte), use_container_width=True)
+        st.plotly_chart(ev.composicion_de_ventanas(reporte), width="stretch")
         st.caption("Qué hay en cada ventana. Si «Sin tópico» crece, aparece algo que el modelo no sabe ubicar: "
                    "a veces es un tema nuevo todavía sin masa suficiente.")
-        st.dataframe(ev.tabla_de_ventanas(reporte), use_container_width=True, hide_index=True)
+        # El Styler de `con_miles` pasa los demás decimales a 6 cifras: el % va con una.
+        st.dataframe(con_miles(ev.tabla_de_ventanas(reporte), ["Mensajes"]).format({"% sin tópico": "{:.1f}"}),
+                     width="stretch", hide_index=True)
 
 
 with tab_analizar:

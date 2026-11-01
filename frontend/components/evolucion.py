@@ -13,6 +13,12 @@ superponerse), un «hilo» es un tema seguido a lo largo de las ventanas, y
 El volumen de un hilo es `unicos`, sus mensajes distintos: con ventanas
 superpuestas la suma de sus mensajes por ventana contaría dos veces los que caen
 en dos ventanas.
+
+Los colores son los del tema (`components/colores.py`), con el significado que
+tienen en el resto de la app: violeta lo que se vincula por parecido (los hilos),
+celeste los datos y las palabras, ámbar la asignación de mensajes, verde y rojo lo
+que nace y lo que muere, gris lo que no tiene tema. El fondo, las fuentes y la
+grilla de cada figura los pone `st.plotly_chart` con el tema de Streamlit.
 """
 
 from __future__ import annotations
@@ -23,12 +29,46 @@ from typing import Any
 import pandas as pd
 import plotly.graph_objects as go
 
-PLOTLY_TEMPLATE = "plotly_dark"
+from components import colores
+
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 
-# Los colores del resto de la app (ver components/ui.py).
-AZUL, VERDE, NARANJA, ROJO, VIOLETA, GRIS = "#60a5fa", "#6ee7b7", "#fdba74", "#fca5a5", "#c4b5fd", "#64748b"
-PALETA = ["#60a5fa", "#6ee7b7", "#fbbf24", "#f472b6", "#c4b5fd", "#fb923c", "#22d3ee", "#a3e635", "#f87171", "#94a3b8"]
+
+
+def _tema() -> str:
+    """El tema de la sesión; fuera de Streamlit (en una prueba), el oscuro."""
+    try:
+        return colores.tema()
+    except Exception:
+        return "dark"
+
+
+def _color(nombre: str) -> str:
+    """Un color con nombre del tema: blue, orange, green, red, violet, gray, text."""
+    return colores._COLOR_TEMA[_tema()][nombre]
+
+
+def _paleta() -> list[str]:
+    """La paleta de categorías del tema."""
+    return colores._CHART_COLORS[_tema()]
+
+
+def _escala() -> list[list]:
+    """Celeste, de lo más tenue a lo más fuerte del tema. La celda en 0 (el tema no
+    está en esa ventana) es transparente: se ve el fondo."""
+    pasos = colores._CHART_SEQUENTIAL[_tema()]
+    return [[0, "rgba(0,0,0,0)"]] + [[max(0.001, i / (len(pasos) - 1)), c] for i, c in enumerate(pasos)]
+
+
+def _rgba(hex_: str, alfa: float) -> str:
+    r, g, b = (int(hex_[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alfa})"
+
+
+def _miles(n: int | float) -> str:
+    """Con punto de miles, como `ui.numero`."""
+    return f"{int(n):,}".replace(",", ".")
+
 
 ORDENES = {
     "volumen": "Por volumen (los más grandes arriba)",
@@ -58,7 +98,7 @@ def clasificados(reporte: dict[str, Any]) -> list[int]:
 
 def _layout(fig: go.Figure, alto: int = 420) -> go.Figure:
     fig.update_layout(
-        template=PLOTLY_TEMPLATE, height=alto, margin=dict(l=10, r=10, t=30, b=10),
+        height=alto, margin=dict(l=10, r=10, t=30, b=10), separators=",.",
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
     )
@@ -100,7 +140,7 @@ def mapa_de_hilos(reporte: dict[str, Any], orden: str = "volumen", cantidad: int
             fila.append(valor)
             palabras = ", ".join(hilo["palabras"].get(str(w), [])[:5])
             fila_texto.append(
-                f"<b>{hilo['etiqueta']}</b><br>{columnas[w]}<br>{n:,} mensajes"
+                f"<b>{hilo['etiqueta']}</b><br>{columnas[w]}<br>{_miles(n)} mensajes"
                 + (f" ({100 * n / base[w]:.1f}% de la ventana)" if base[w] else "")
                 + (f"<br><i>{palabras}</i>" if palabras else "")
             )
@@ -110,7 +150,7 @@ def mapa_de_hilos(reporte: dict[str, Any], orden: str = "volumen", cantidad: int
     fig = go.Figure(go.Heatmap(
         z=z, x=columnas, y=[f"#{h['id']} {h['etiqueta']}" for h in hilos], text=texto,
         hovertemplate="%{text}<extra></extra>",
-        colorscale=[[0, "#0f172a"], [0.001, "#1e3a5f"], [1, AZUL]], xgap=2, ygap=2,
+        colorscale=_escala(), xgap=2, ygap=2,
         colorbar=dict(title="% de la<br>ventana" if en_porcentaje else "mensajes"),
     ))
     fig.update_yaxes(autorange="reversed")
@@ -125,10 +165,10 @@ def figura_de_hilo(reporte: dict[str, Any], hilo: dict[str, Any]) -> go.Figure:
     base = clasificados(reporte)
     porcentaje = [100 * n / b if b else 0.0 for n, b in zip(hilo["mensajes"], base)]
     fig = go.Figure()
-    fig.add_bar(x=columnas, y=hilo["mensajes"], name="Mensajes", marker_color=AZUL,
+    fig.add_bar(x=columnas, y=hilo["mensajes"], name="Mensajes", marker_color=_color("blue"),
                 hovertemplate="%{y:,} mensajes<extra></extra>")
     fig.add_scatter(x=columnas, y=porcentaje, name="% de la ventana", yaxis="y2", mode="lines+markers",
-                    line=dict(color=NARANJA, width=3), hovertemplate="%{y:.1f}% de la ventana<extra></extra>")
+                    line=dict(color=_color("orange"), width=2), hovertemplate="%{y:.1f}% de la ventana<extra></extra>")
     fig.update_layout(yaxis=dict(title="Mensajes"),
                       yaxis2=dict(title="% de lo clasificado", overlaying="y", side="right", showgrid=False))
     return _layout(fig, alto=340)
@@ -152,11 +192,12 @@ def tabla_de_hilo(reporte: dict[str, Any], hilo: dict[str, Any]) -> pd.DataFrame
 def _apilado(columnas: list[str], series: dict[str, list[float]], restante: list[float] | None,
              titulo_y: str, nombre_restante: str) -> go.Figure:
     fig = go.Figure()
+    paleta = _paleta()
     for k, (nombre, valores) in enumerate(series.items()):
-        fig.add_bar(x=columnas, y=valores, name=nombre, marker_color=PALETA[k % len(PALETA)],
+        fig.add_bar(x=columnas, y=valores, name=nombre, marker_color=paleta[k % len(paleta)],
                     hovertemplate=f"{nombre}<br>%{{y:,.1f}}<extra></extra>")
     if restante is not None and any(v > 0 for v in restante):
-        fig.add_bar(x=columnas, y=restante, name=nombre_restante, marker_color=GRIS,
+        fig.add_bar(x=columnas, y=restante, name=nombre_restante, marker_color=_rgba(_color("gray"), 0.45),
                     hovertemplate=f"{nombre_restante}<br>%{{y:,.1f}}<extra></extra>")
     fig.update_layout(barmode="stack", yaxis_title=titulo_y)
     return _layout(fig, alto=380)
@@ -214,14 +255,13 @@ def flujo(reporte: dict[str, Any], por_ventana: int = 8) -> go.Figure | None:
     del más chico de los dos tópicos."""
     ventanas = reporte["ventanas"]
     elegidos: dict[tuple[int, int], int] = {}
-    etiquetas, colores, hover = [], [], []
+    etiquetas, hover = [], []
     for w, ventana in enumerate(ventanas):
         temas = [t for t in ventana["topicos"] if not t["es_outlier"] and not t["sin_contenido"]]
         for t in sorted(temas, key=lambda t: -t["mensajes"])[:por_ventana]:
             elegidos[(w, t["posicion"])] = len(etiquetas)
             etiquetas.append(f"{etiqueta_corta(ventana)} · {t['etiqueta']}")
-            colores.append(PALETA[w % len(PALETA)])
-            hover.append(f"{t['etiqueta']}<br>{t['mensajes']:,} mensajes")
+            hover.append(f"{t['etiqueta']}<br>{_miles(t['mensajes'])} mensajes")
     origen, destino, valor, texto = [], [], [], []
     tamanio = {(w, t["posicion"]): t["mensajes"] for w, v in enumerate(ventanas) for t in v["topicos"]}
     for v in reporte["vinculos"]:
@@ -233,18 +273,23 @@ def flujo(reporte: dict[str, Any], por_ventana: int = 8) -> go.Figure | None:
             texto.append(f"parecido {v['score']:.2f}" + (f" · salta {v['salto']} ventana(s)" if v["salto"] else ""))
     if not valor:
         return None
+    # Los tópicos en celeste (son datos) y los vínculos en violeta (parecido). Al
+    # pasar el mouse, el vínculo se enciende, como en el Sankey de Tópicos.
+    violeta = _color("violet")
     fig = go.Figure(go.Sankey(
         arrangement="snap",
-        node=dict(label=etiquetas, color=colores, customdata=hover, pad=14, thickness=16,
-                  hovertemplate="%{customdata}<extra></extra>", line=dict(color="#0f172a", width=0.5)),
+        node=dict(label=etiquetas, color=_color("blue"), customdata=hover, pad=14, thickness=16,
+                  hovertemplate="%{customdata}<extra></extra>", line=dict(width=0)),
         link=dict(source=origen, target=destino, value=valor, customdata=texto,
                   hovertemplate="%{source.label} → %{target.label}<br>%{customdata}<extra></extra>",
-                  color="rgba(148,163,184,0.35)"),
+                  color=_rgba(violeta, 0.3), hovercolor=_rgba(violeta, 0.85)),
+        # Sin el halo de Plotly en las etiquetas: sobre el tema claro las desenfoca.
+        textfont=dict(shadow="none"),
     ))
     # El alto lo manda la columna con más nodos: unos 45 px por tópico para que las
     # etiquetas no se pisen.
-    fig.update_layout(template=PLOTLY_TEMPLATE, height=max(520, 45 * por_ventana),
-                      font_size=12, margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)")
+    fig.update_layout(height=max(520, 45 * por_ventana), font_size=12, separators=",.",
+                      margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)")
     return fig
 
 
@@ -286,8 +331,8 @@ def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 30) -> go.Figur
             elif e["tipo"] == "muere":
                 muere[e["ventana"]] += 1
     fig = go.Figure()
-    fig.add_bar(x=columnas, y=nace, name="Nacen", marker_color=VERDE)
-    fig.add_bar(x=columnas, y=[-m for m in muere], name="Mueren", marker_color=ROJO,
+    fig.add_bar(x=columnas, y=nace, name="Nacen", marker_color=_color("green"))
+    fig.add_bar(x=columnas, y=[-m for m in muere], name="Mueren", marker_color=_color("red"),
                 customdata=muere, hovertemplate="%{customdata} mueren<extra></extra>")
     fig.update_layout(barmode="relative", yaxis_title="Temas")
     return _layout(fig, alto=320)
@@ -302,10 +347,10 @@ def composicion_de_ventanas(reporte: dict[str, Any]) -> go.Figure:
     otros = [max(0, b - h) for b, h in zip(base, en_hilos)]
     fig = go.Figure()
     for nombre, valores, color in (
-        ("En hilos persistentes", en_hilos, AZUL),
-        ("Otros temas (de una sola ventana)", otros, VIOLETA),
-        ("Tópicos de ruido", [v["sin_contenido"] for v in reporte["ventanas"]], NARANJA),
-        ("Sin tópico", [v["sin_topico"] for v in reporte["ventanas"]], GRIS),
+        ("En hilos persistentes", en_hilos, _color("violet")),
+        ("Otros temas (de una sola ventana)", otros, _color("blue")),
+        ("Tópicos de ruido", [v["sin_contenido"] for v in reporte["ventanas"]], _color("red")),
+        ("Sin tópico", [v["sin_topico"] for v in reporte["ventanas"]], _rgba(_color("gray"), 0.45)),
     ):
         fig.add_bar(x=columnas, y=valores, name=nombre, marker_color=color,
                     hovertemplate=f"{nombre}<br>%{{y:,}} mensajes<extra></extra>")
@@ -349,7 +394,8 @@ def _formato(valor: Any, patron: str) -> str:
     if valor is None:
         return "—"
     try:
-        return patron.format(valor)
+        # Las cantidades con punto de miles, como `ui.numero`.
+        return patron.format(valor).replace(",", ".") if "{:," in patron else patron.format(valor)
     except (TypeError, ValueError):
         return str(valor)
 
@@ -392,3 +438,73 @@ def tabla_de_acuerdos(reporte: dict[str, Any]) -> pd.DataFrame | None:
         }
         for a in acuerdos
     ])
+
+
+# ── Vista previa de una serie ────────────────────────────────────────────────
+
+# Las barras de la línea de ventanas se dibujan una tras otra; con muchas
+# ventanas, más rápido, para que la última no tarde más de un par de segundos.
+_PASO_MAXIMO, _DIBUJO_TOTAL = 0.09, 1.6
+
+_LINEA_CSS = """
+<style>
+@keyframes rt-ventana { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes rt-ventana-texto { from { opacity: 0; } to { opacity: 1; } }
+.rt-ventanas { font-size: 12px; color: var(--rt-texto); }
+.rt-ventanas .pista {
+    position: relative; height: 22px; margin: 3px 0;
+    /* Una raya por día: así se cuenta cuántos días comparte cada par. */
+    background-image: repeating-linear-gradient(to right, var(--rt-borde) 0 1px, transparent 1px 100%);
+    background-size: var(--rt-dia) 100%;
+}
+.rt-ventanas .barra {
+    position: absolute; top: 0; bottom: 0; border-radius: 2px;
+    background: color-mix(in srgb, var(--rt-celeste) var(--rt-tinta), transparent);
+    border-left: 2px solid var(--rt-celeste);
+    transform-origin: left; animation: rt-ventana .45s cubic-bezier(.3, .7, .2, 1) both;
+    display: flex; align-items: center; padding-left: 6px; white-space: nowrap; overflow: hidden;
+}
+.rt-ventanas .barra span { animation: rt-ventana-texto .3s ease-out both; animation-delay: inherit; }
+.rt-ventanas .barra.chica { background: color-mix(in srgb, var(--rt-ambar) 35%, transparent);
+                            border-left-color: var(--rt-ambar); }
+.rt-ventanas .eje { display: flex; justify-content: space-between; color: var(--rt-gris); margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) {
+    .rt-ventanas .barra, .rt-ventanas .barra span { animation: none !important; }
+}
+</style>
+"""
+
+
+def linea_de_ventanas(ventanas: list[dict[str, Any]], minimo: int = 0) -> str:
+    """Las ventanas de una serie sobre el calendario, una barra por ventana que
+    se dibuja de izquierda a derecha, una tras otra. Muestra lo que el texto
+    explica mal: con 6/3, cada día cae en dos ventanas. La tinta de cada barra es
+    la cantidad de mensajes; las que tienen menos de `minimo`, en ámbar.
+
+    Devuelve HTML para `st.html`: `ventanas` es lo que da
+    `POST /evolucion/series/vista-previa` (`ventana`, `desde`, `hasta`, `mensajes`)."""
+    if not ventanas:
+        return ""
+    desdes = [date.fromisoformat(v["desde"]) for v in ventanas]
+    hastas = [date.fromisoformat(v["hasta"]) for v in ventanas]
+    inicio, fin = min(desdes), max(hastas)
+    dias = (fin - inicio).days + 1
+    maximo = max(v["mensajes"] for v in ventanas) or 1
+    paso = min(_PASO_MAXIMO, _DIBUJO_TOTAL / len(ventanas))
+    filas = []
+    for i, (v, d, h) in enumerate(zip(ventanas, desdes, hastas)):
+        izquierda = 100 * (d - inicio).days / dias
+        ancho = 100 * ((h - d).days + 1) / dias
+        tinta = round(20 + 45 * v["mensajes"] / maximo)
+        chica = " chica" if v["mensajes"] < minimo else ""
+        titulo = (f"V{v['ventana']} · {d.day} {MESES[d.month - 1]} al {h.day} {MESES[h.month - 1]} · "
+                  f"{_miles(v['mensajes'])} mensajes")
+        filas.append(
+            f'<div class="pista"><div class="barra{chica}" title="{titulo}" '
+            f'style="left:{izquierda:.3f}%;width:{ancho:.3f}%;--rt-tinta:{tinta}%;animation-delay:{i * paso:.2f}s">'
+            f'<span>V{v["ventana"]} · {_miles(v["mensajes"])}</span></div></div>'
+        )
+    medio = inicio + (fin - inicio) / 2
+    eje = "".join(f"<span>{x.day} {MESES[x.month - 1]}</span>" for x in (inicio, medio, fin))
+    return (f'{_LINEA_CSS}<div class="rt-ventanas" style="--rt-dia:calc(100% / {dias})">'
+            f'{"".join(filas)}<div class="eje">{eje}</div></div>')
