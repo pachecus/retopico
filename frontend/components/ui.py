@@ -204,7 +204,9 @@ CARGANDO_HTML = """
 <style>
 /* El logo más grande que el máximo de st.logo (28 px de alto), para que se
    lea y se vea su animación. Cuelga del data-testid del logo. */
-[data-testid="stSidebarLogo"] { height: 3.4rem !important; max-width: 100%; }
+[data-testid="stSidebarLogo"], [data-testid="stHeaderLogo"] { height: 3.4rem !important; max-width: 100%; }
+/* Con la barra cerrada, "RT" en el mismo lugar que el logo con la barra abierta. */
+[data-testid="stHeaderLogo"] { margin: 1.2rem 0 0 1rem; }
 [data-testid="stSidebarHeader"] { height: auto !important; padding-top: 1.2rem; }
 .rt-cargando { position: fixed; top: 1.05rem; right: 4.2rem; z-index: 999990; width: 26px; height: 26px;
                opacity: 0; pointer-events: none; transition: opacity .2s ease-out 0s; }
