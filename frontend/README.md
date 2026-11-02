@@ -22,7 +22,7 @@ qué se corre, y los datos.
 | | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, el scraping), qué requiere atención, y cómo van los modelos. |
 | Tareas | Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | Tareas | Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
-| Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
+| Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), un mapa con todos los tópicos como burbujas unidas por palabras o hilos en común y los mensajes crudos de cada uno, cuánto pesó cada tópico en el tiempo, cuántos mensajes tuvo cada uno y quién lideró (por día, semana o mes), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
 | Modelo | Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | Modelo | Pipelines | Crear, ver y editar pipelines y módulos de preprocesamiento, con el diagrama de cada pipeline y un sandbox para comparar un mensaje antes y después. |
 | Modelo | Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
@@ -106,6 +106,8 @@ Dos detalles de la 1.66 que no son errores:
 | `components/grilla.py` | Lo que el grid search no dibuja: leer los valores de cada hiperparámetro, combinarlos, nombrar las combinaciones y armar los pasos del cluster para la grilla entera. |
 | `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
+| `components/topic_map.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
+| `components/tendencias.py` | Ridgeline, mapa de calor y ranking (bump chart, con temas resaltables desde un selector o con un clic) de temas en el tiempo: los tópicos de un run por día, semana o mes en Tópicos. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
 
 ## Las fuentes de una tarea
