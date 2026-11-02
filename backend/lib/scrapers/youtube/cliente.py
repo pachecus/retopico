@@ -7,9 +7,11 @@ golpes contra la API real: el timeout de socket, la rotación entre proyectos y
 la distinción entre "se terminó" y "se cortó" no son detalles de estilo.
 """
 
+import json
 import os
 import time
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 import httplib2
 from googleapiclient.discovery import build
@@ -31,6 +33,25 @@ class CuotaSinKeys(Exception):
     """No queda ninguna key con presupuesto. Lo traduce `scraper.py`."""
 
 
+# Cómo terminó la lectura de un video. Las tres primeras son finales en los que
+# lo que se devuelve es todo lo que YouTube tiene; la última no.
+COMPLETO = "completo"
+INEXISTENTE = "inexistente"
+DESACTIVADOS = "desactivados"
+INCOMPLETO = "incompleto"
+
+
+class Lectura(NamedTuple):
+    """Los mensajes en rango de un video y cómo terminó de leerlo."""
+    mensajes: list[tuple[str, datetime]]
+    final: str
+
+    @property
+    def completo(self) -> bool:
+        """Si `mensajes` es todo lo que YouTube tiene en rango para el video."""
+        return self.final != INCOMPLETO
+
+
 def leer_keys() -> list[str]:
     """`YT_API_KEY_1`, `_2`, `_3`... Una por proyecto de Google Cloud."""
     keys, i = [], 1
@@ -48,13 +69,30 @@ def _utc(iso: str) -> datetime:
             .astimezone(timezone.utc).replace(tzinfo=None))
 
 
+def _estado(error: HttpError) -> int | None:
+    return getattr(getattr(error, "resp", None), "status", None)
+
+
+def _motivo(error: HttpError) -> str | None:
+    """El `reason` que da la API (`commentsDisabled`, `videoNotFound`...).
+
+    Sale del cuerpo JSON de la respuesta, no del texto del error: el mismo 403
+    lo dan la cuota, los comentarios desactivados y una key inválida, y sólo el
+    motivo los distingue.
+    """
+    try:
+        cuerpo = json.loads(error.content)
+        return cuerpo["error"]["errors"][0]["reason"]
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 def _es_cuota(error: HttpError) -> bool:
     """Distingue el 403 de cuota de los otros 403, como el de comentarios
     desactivados en un video puntual."""
-    if not hasattr(error, "resp") or error.resp.status != 403:
+    if _estado(error) != 403:
         return False
-    cuerpo = str(error)
-    return "quotaExceeded" in cuerpo or "dailyLimitExceeded" in cuerpo
+    return _motivo(error) in ("quotaExceeded", "dailyLimitExceeded")
 
 
 class ClienteYouTube:
@@ -113,9 +151,12 @@ class ClienteYouTube:
             try:
                 return pedido()
             except HttpError as e:
-                if _es_cuota(e) and self._rotar():
+                if not _es_cuota(e):
+                    raise
+                if self._rotar():
                     continue
-                raise
+                raise CuotaSinKeys(f"Google la dio por agotada en {self.usada} "
+                                   f"de {self.limite} unidades") from e
             except OSError as e:
                 intentos += 1
                 if intentos > REINTENTOS_DE_RED:
@@ -189,28 +230,32 @@ class ClienteYouTube:
                 self._log.warning("conteos_error", error=str(e))
         return out
 
-    def _replies(self, id_hilo: str) -> list[dict]:
-        """Todas las respuestas de un hilo. 1 unidad por página de 100."""
+    def _replies(self, id_hilo: str) -> tuple[list[dict], bool]:
+        """`(respuestas, completas)` de un hilo. 1 unidad por página de 100.
+
+        Un error a mitad devuelve lo que trajo con `completas=False`: que una
+        respuesta no haya venido no quiere decir que no exista.
+        """
         out, vistas, token = [], set(), None
         while True:
             try:
                 resp = self._ejecutar(lambda: self._cli.comments().list(
                     part="snippet", parentId=id_hilo, maxResults=100,
                     textFormat="plainText", pageToken=token).execute())
-            except HttpError:
-                break
+            except HttpError as e:
+                self._log.warning("respuestas_error", hilo=id_hilo, error=str(e))
+                return out, False
             for r in resp.get("items", []):
                 if r["id"] not in vistas:
                     vistas.add(r["id"])
                     out.append(r)
             token = resp.get("nextPageToken")
             if not token:
-                break
-        return out
+                return out, True
 
-    def comentarios(self, video_id: str, ventana: tuple[datetime, datetime],
-                    cortar=None) -> tuple[list[tuple[str, datetime]], bool]:
-        """`(mensajes en rango, completo)` de un video.
+    def comentarios(self, video_id: str, rango: tuple[datetime, datetime],
+                    cortar=None) -> Lectura:
+        """Los mensajes de un video que caen en `rango`, y cómo terminó.
 
         **Recorre la lista de hilos entera**, sin cortar por posición. Se
         verificó contra la API: `order=time` ordena por la fecha del comentario
@@ -219,30 +264,38 @@ class ClienteYouTube:
         2.034 de 2.217, y el comentario fijado va a la posición 0 sin importar
         su fecha. Ningún margen de páginas es seguro.
 
-        La ventana filtra en el momento para no acumular en memoria lo que se
+        El rango filtra en el momento para no acumular en memoria lo que se
         va a descartar; el filtro que vale es el de `Corrida.guardar()`.
 
+        Sólo dos errores son un final: YouTube dice que el video no existe o
+        que tiene los comentarios desactivados. Cualquier otro —una key
+        inválida, un 403 sin motivo conocido, una falla al traer las respuestas
+        de un hilo— termina en `INCOMPLETO`, con lo que se haya traído.
+
         `cortar()` es un predicado opcional: si devuelve True entre páginas, se
-        devuelve lo que se lleva con `completo=False` en vez de perderlo.
+        devuelve lo que se lleva como `INCOMPLETO` en vez de perderlo.
         """
-        inicio, fin = ventana
+        inicio, fin = rango
         mensajes, token = [], None
         vistos: set[str] = set()
+        faltan_respuestas = False
 
         while True:
             try:
                 resp = self._ejecutar(lambda: self._cli.commentThreads().list(
                     part="snippet,replies", videoId=video_id, maxResults=100,
                     textFormat="plainText", order="time", pageToken=token).execute())
-            except CuotaSinKeys:
-                raise
             except HttpError as e:
-                if "commentsDisabled" in str(e) or (
-                        hasattr(e, "resp") and e.resp.status == 403 and not _es_cuota(e)):
-                    # Desactivados: no hay nada más que traer, es un final legítimo.
-                    return mensajes, True
+                motivo = _motivo(e)
+                # Los dos finales descartan lo que se llevaba: si el video ya no
+                # existe o se le apagaron los comentarios a mitad de la lectura,
+                # lo que YouTube muestra ahora es nada.
+                if motivo == "commentsDisabled":
+                    return Lectura([], DESACTIVADOS)
+                if _estado(e) == 404 and motivo == "videoNotFound":
+                    return Lectura([], INEXISTENTE)
                 self._log.warning("comentarios_error", video=video_id, error=str(e))
-                return mensajes, False
+                return Lectura(mensajes, INCOMPLETO)
 
             for item in resp.get("items", []):
                 # La paginación no es un corte estable: si la lista se mueve
@@ -262,7 +315,11 @@ class ClienteYouTube:
                 embebidas = item.get("replies", {}).get("comments", [])
                 # Las embebidas son a lo sumo 5 y no hay garantía de que sean las
                 # más nuevas, así que no alcanzan para descartar el resto.
-                respuestas = self._replies(item["id"]) if declaradas > len(embebidas) else embebidas
+                if declaradas > len(embebidas):
+                    respuestas, completas = self._replies(item["id"])
+                    faltan_respuestas = faltan_respuestas or not completas
+                else:
+                    respuestas = embebidas
                 for r in respuestas:
                     rs = r["snippet"]
                     f = _utc(rs["publishedAt"])
@@ -271,6 +328,6 @@ class ClienteYouTube:
 
             token = resp.get("nextPageToken")
             if not token:
-                return mensajes, True
+                return Lectura(mensajes, INCOMPLETO if faltan_respuestas else COMPLETO)
             if cortar is not None and cortar():
-                return mensajes, False
+                return Lectura(mensajes, INCOMPLETO)

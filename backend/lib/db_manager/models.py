@@ -306,7 +306,9 @@ class Snapshot(Base):
     name_ss = Column(String(100), nullable=False)
     max_id_m_ss = Column(BigInteger, nullable=False)
     desc_ss = Column(String(500))
-    # Cache: si se borran mensajes por debajo del corte, queda mintiendo.
+    # Cuántos mensajes hay por debajo del corte. Se fija al crear el snapshot y
+    # sólo lo baja `crud.borrar_mensajes`; un borrado por otro camino lo deja
+    # mintiendo.
     msg_qtty_ss = Column(Integer)
     date_ss = Column(TIMESTAMP)
 
