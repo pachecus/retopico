@@ -9,7 +9,7 @@ juntos para que no puedan divergir.
 
     <directorio>/
         manifest.json     qué se corrió, sobre qué, con qué versiones, cuánto tardó
-        topics.json       un objeto por tópico (índice, nombre, palabras, outlier)
+        topics.json       un objeto por tópico (índice, nombre, descripción, palabras, outlier)
         assignments.csv   id,topic_idx,score — un documento por fila
 
 `manifest.json` se escribe **último**: una carpeta sin manifiesto, o con
@@ -49,7 +49,7 @@ class SalidaModelo:
     Attributes:
         manifiesto: El contenido de `manifest.json`.
         topicos: Formato de `get_topics()`: `topic_id`, `words` (pares palabra,
-            peso) y, si vienen, `name` e `is_outlier`.
+            peso) y, si vienen, `name`, `description` e `is_outlier`.
         asignaciones: `(id, topic_idx, score)` por documento.
     """
 
@@ -100,6 +100,7 @@ def escribir_salida(
         {
             "topic_idx": int(t["topic_id"]),
             "name": t.get("name"),
+            "description": t.get("description"),
             "keywords": [[str(w), float(p)] for w, p in t.get("words", [])],
             "is_outlier": bool(t.get("is_outlier", False)),
         }
@@ -162,6 +163,9 @@ def leer_salida(directorio: str | Path) -> SalidaModelo:
             }
             if t.get("name"):
                 topico["name"] = t["name"]
+            # Opcional: los resultados escritos antes de que existiera no la traen.
+            if t.get("description"):
+                topico["description"] = t["description"]
             topicos.append(topico)
 
         with (directorio / NOMBRE_ASIGNACIONES).open(encoding="utf-8", newline="") as f:

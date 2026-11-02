@@ -449,12 +449,17 @@ class LLMTopicModel(BaseTopicModel):
 
     def get_topics(self, top_n: int = 10) -> list[dict[str, Any]]:
         """Los tópicos finales más "Otros", en el orden de las columnas de
-        `transform`. Las ``words`` llevan peso 1.0: el LLM no da pesos."""
+        `transform`. El peso de cada palabra es en cuántos lotes del
+        descubrimiento apareció (`keyword_weights`), si salió de los mensajes; si
+        la escribió el LLM, 1.0."""
         self._ensure_fitted()
         topics = [
             {
                 "topic_id": i,
-                "words": [(word, 1.0) for word in topic["keywords"][:top_n]],
+                "words": list(zip(
+                    topic["keywords"][:top_n],
+                    topic.get("keyword_weights") or [1.0] * len(topic["keywords"]),
+                )),
                 "name": topic["name"],
                 "description": topic["description"],
             }
