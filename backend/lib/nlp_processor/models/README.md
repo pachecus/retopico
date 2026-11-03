@@ -153,20 +153,39 @@ palabras entiende mucho peor los mensajes.
 
 `GeminiGenerator` le pide la respuesta a la API de Google (`google-genai`) y la
 devuelve como texto, igual que el generador local. **Manda el texto de los
-mensajes a Google**, necesita `GEMINI_API_KEY` y red en cada pedido.
+mensajes a Google**, necesita al menos una key y red en cada pedido.
 
 - **Respuesta en JSON forzado** (`response_mime_type`) y **filtros de seguridad
   apagados**: en comentarios de redes bloquean mensajes que no tienen nada de malo.
 - **Reintentos**: 5, con espera exponencial, ante errores transitorios (saturación
   503, cuota por minuto 429) y respuestas vacías.
-- **Cuota diaria**: si se agota, el run no se corta: espera y vuelve a probar
-  cada hora, con un aviso en el log cada 15 minutos (`llm_gemini_cuota_latido`).
+- **Varias keys**: `GEMINI_API_KEY` y, opcionalmente, más en `GEMINI_API_KEYS`,
+  separadas por comas. Se usa una hasta que se le agota la cuota diaria y ahí se
+  pasa a la siguiente, sin esperar (`llm_gemini_rotar_clave`). La cuota es **por
+  proyecto de Google Cloud, no por key**: cada key tiene que ser de un proyecto
+  distinto, o no suma nada. El log nombra las keys por su posición ("2/3").
+  Al cargar se valida cada key con una consulta de metadatos del modelo (no gasta
+  cuota de generación). Las que la API rechaza (401, 403, "API key not valid") se
+  reconfirman a los 30 segundos y, si siguen igual, se avisan en el log por su
+  posición (`llm_gemini_clave_invalida`, ej. "5/11") y no se usan en ese run. El
+  `llm_gemini_listo` informa cuántas quedaron válidas, inválidas y sin validar.
+  Solo corta si ninguna es válida o si el modelo no existe. Un error de red o de
+  saturación en esa consulta solo avisa (`llm_gemini_validacion_omitida`) y la key
+  se usa igual.
+- **Key que se invalida durante el run** (401, 403 o "API key not valid", ej. un
+  proyecto cancelado): se confirma con un segundo intento a los 30 segundos, por si
+  fue un fallo pasajero de Google, y se la descarta (`llm_gemini_rotar_clave` con
+  `motivo=invalida`): no vuelve a usarse en ese run y se sigue con las demás. Solo
+  corta si todas quedan inválidas, listando sus posiciones.
+- **Cuota diaria**: si se agota en todas las keys, el run no se corta: espera y
+  vuelve a probarlas cada hora, con un aviso en el log cada 15 minutos
+  (`llm_gemini_cuota_latido`). Después de 48 horas así, corta.
 - **Pausa entre pedidos** (`pausa_segundos`, 3.5 por defecto, la del nivel
   gratuito), para no pasar la cuota por minuto.
 - **Una respuesta vacía o bloqueada** después de los reintentos cuenta como una
   respuesta inválida: el lote se reintenta y lo que siga sin respuesta va a
   "Otros", como con un modelo local. Un error que no es de la respuesta (red,
-  clave, modelo inexistente) corta el run.
+  modelo inexistente) corta el run.
 
 Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 `trust_remote_code`) no aplican: si la instancia los trae, el log lo avisa
@@ -185,7 +204,7 @@ Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 | `sample_size` | 500 | Mensajes que se leen para descubrir. 0 = todos. |
 | `lote_descubrimiento`, `lote_asignacion` | 20 | Mensajes por pedido. 1 = de a uno; 0 = todos en uno. Más grande es más rápido, pero un modelo chico se pierde. |
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
-| `max_new_tokens` | 2048 | Límite de la respuesta. |
+| `max_new_tokens` | 2048 | Límite de la respuesta. `None` = el máximo del modelo: Gemini usa el suyo (no se manda el campo) y HuggingFace lo calcula por pedido como contexto menos prompt. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
 | `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 
@@ -199,7 +218,8 @@ millones de parámetros en `float32`, y la mitad en `bfloat16`.
 
 Con Gemini la cantidad de pedidos es la misma, y el tiempo lo ponen la API y la
 pausa entre pedidos, no la máquina. La cuota diaria del nivel gratuito es baja:
-un corpus grande puede llevar más de un día, que el run espera solo.
+un corpus grande puede llevar más de un día, que el run espera solo. Con keys de
+varios proyectos (`GEMINI_API_KEYS`) la cuota del día se multiplica.
 
 ### Dónde corre
 
@@ -211,11 +231,12 @@ modelo local usa `torch` y `transformers`, las mismas dependencias de BERTopic
 
 - **Docker:** el modelo local se baja la primera vez y queda en el volumen
   `modelos_cache`. Los gated (Gemma, Llama) necesitan `HF_TOKEN`. Gemini
-  necesita `GEMINI_API_KEY` en el `.env`, que compose le pasa al orquestador.
+  necesita `GEMINI_API_KEY` (y `GEMINI_API_KEYS`, si hay más) en el `.env`, que
+  compose le pasa al orquestador.
 - **Cluster:** el modelo local tiene que estar en el caché de HuggingFace antes
   de lanzar: se lleva desde la PC con `scp` (ver "Los modelos de HuggingFace" en
   `orchestrators/cluster/README.md`). Un modelo de Gemini no va en ese caché.
-  `run.sh` carga el `.env` de la raíz del repo (`GEMINI_API_KEY`). El prompt
+  `run.sh` carga el `.env` de la raíz del repo (`GEMINI_API_KEY`, `GEMINI_API_KEYS`). El prompt
   viaja completo dentro del YAML que exporta la API.
 
 ---

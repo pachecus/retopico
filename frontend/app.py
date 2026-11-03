@@ -36,6 +36,9 @@ st.set_page_config(
 # Los números cambian despacio: con diez minutos de atraso dicen lo mismo, y
 # /resumen cuenta millones de filas.
 CACHE_SECS = 600
+# Con la base recién levantada, la primera cuenta del corpus puede pasar de los
+# 10 segundos que `fetch` espera por defecto.
+API_TIMEOUT = 60
 # Las burbujas de la constelación: más no entran legibles.
 MAX_BUBBLES = 36
 # Las páginas de "Por dónde empezar", del NAV del sidebar.
@@ -45,31 +48,41 @@ render_sidebar()
 
 
 # ── Datos ─────────────────────────────────────────────────────────────────────
-@st.cache_data(ttl=CACHE_SECS, show_spinner=False)
-def load_numbers():
-    summary, err = fetch("/resumen")
-    networks, err_net = fetch("/social-media")
-    return summary, len(networks or []), err or err_net
+class _ErrorDeAPI(Exception):
+    """Para que un error de la API no quede guardado en la caché: las funciones
+    cacheadas lo lanzan en vez de devolverlo, y quien las llama lo atrapa. Si no,
+    una falla de un momento se seguiría mostrando hasta que venza la caché."""
 
 
-@st.cache_data(ttl=CACHE_SECS, show_spinner=False)
-def load_latest_flow():
-    """Los tópicos de la última corrida con `source_flow` terminada: trae, por
-    tópico, sus palabras, cuántos mensajes tiene y cuántos de cada red."""
-    evaluations, err = fetch("/evaluations")
+def _pedir(endpoint: str):
+    data, err = fetch(endpoint, timeout=API_TIMEOUT)
     if err:
-        return None, err
-    done = [ev["id_r"] for ev in evaluations
+        raise _ErrorDeAPI(err)
+    return data
+
+
+@st.cache_data(ttl=CACHE_SECS, show_spinner=False)
+def _numbers_cached():
+    return _pedir("/resumen"), len(_pedir("/social-media") or [])
+
+
+def load_numbers():
+    """(resumen del corpus, cantidad de redes, error)."""
+    try:
+        return (*_numbers_cached(), None)
+    except _ErrorDeAPI as e:
+        return None, 0, str(e)
+
+
+@st.cache_data(ttl=CACHE_SECS, show_spinner=False)
+def _latest_flow_cached():
+    done = [ev["id_r"] for ev in _pedir("/evaluations")
             if ev["name_em"] == "source_flow" and ev["status_ev"] == "FINISHED"]
     if not done:
-        return None, None
+        return None
     id_r = max(done)
-    full, err = fetch(f"/runs/{id_r}/evaluations")
-    if err:
-        return None, err
-    runs, _ = fetch("/runs")
-    run = next((r for r in runs or [] if r["id_r"] == id_r), {})
-    results = finished_results(full)
+    results = finished_results(_pedir(f"/runs/{id_r}/evaluations"))
+    run = next((r for r in _pedir("/runs") if r["id_r"] == id_r), {})
     flow = results["source_flow"]
     rows = [r for r in topic_rows(results) if not r["is_outlier"]]
     return {
@@ -78,7 +91,17 @@ def load_latest_flow():
         "rows": rows,
         "per_topic": flow.get("per_topic") or {},
         "sources": (flow.get("detail") or {}).get("sources") or {},
-    }, None
+    }
+
+
+def load_latest_flow():
+    """Los tópicos de la última corrida con `source_flow` terminada: trae, por
+    tópico, sus palabras, cuántos mensajes tiene y cuántos de cada red. Devuelve
+    (datos, error)."""
+    try:
+        return _latest_flow_cached(), None
+    except _ErrorDeAPI as e:
+        return None, str(e)
 
 
 # ── La constelación ───────────────────────────────────────────────────────────

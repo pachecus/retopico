@@ -153,7 +153,7 @@ class HFGenerator:
     def __init__(
         self,
         model_id: str,
-        max_new_tokens: int,
+        max_new_tokens: int | None,
         temperature: float,
         prompt_format: str,
         log: Any,
@@ -215,6 +215,11 @@ class HFGenerator:
 
         self._tokenizer, self._model = tokenizer, model
         self.context_window = _context_window(model)
+        if self.max_new_tokens is None and not self.context_window:
+            raise ValueError(
+                f"'{self.model_id}' no declara su largo de contexto, así que con max_new_tokens=None "
+                "no se puede calcular el máximo de la respuesta: indicar un max_new_tokens."
+            )
         self._log.info(
             "llm_hf_loaded",
             model=self.model_id,
@@ -244,6 +249,8 @@ class HFGenerator:
         return self._tokenizer(_completion_text(instruction, examples), return_tensors="pt")
 
     def _warn_if_too_long(self, prompt_tokens: int) -> None:
+        if self.max_new_tokens is None:
+            return  # el máximo se calcula con lo que queda del contexto
         if self.context_window and prompt_tokens + self.max_new_tokens > self.context_window:
             self._log.warning(
                 "llm_prompt_too_long",
@@ -267,6 +274,18 @@ class HFGenerator:
         inputs = self._encode(instruction, examples).to(self._model.device)
         prompt_tokens = inputs["input_ids"].shape[-1]
         self._warn_if_too_long(prompt_tokens)
+        if self.max_new_tokens is None:
+            # Sin tope propio: lo que queda del contexto después del prompt.
+            disponibles = self.context_window - prompt_tokens
+            if disponibles < 1:
+                raise ValueError(
+                    f"el prompt ({prompt_tokens} tokens) ocupa todo el contexto del modelo "
+                    f"({self.context_window}): bajar el tamaño del lote, max_chars_per_message "
+                    "o la cantidad de ejemplos."
+                )
+            max_tokens = min(max_new_tokens or disponibles, disponibles)
+        else:
+            max_tokens = min(max_new_tokens or self.max_new_tokens, self.max_new_tokens)
 
         tokenizer = self._tokenizer
         # En "completion" la `{` quedó abierta en el prompt y se corta al cerrarla:
@@ -282,7 +301,7 @@ class HFGenerator:
         with torch.no_grad():
             output_ids = self._model.generate(
                 **inputs,
-                max_new_tokens=min(max_new_tokens or self.max_new_tokens, self.max_new_tokens),
+                max_new_tokens=max_tokens,
                 do_sample=self.temperature > 0,
                 temperature=self.temperature if self.temperature > 0 else None,
                 pad_token_id=_pad_token_id(self._tokenizer),

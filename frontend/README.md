@@ -49,7 +49,9 @@ repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 El tema se llama **Grafito celeste**, en oscuro y en claro: grafito cálido (o
 papel, en el claro), ámbar para las acciones y celeste para los datos; títulos
 en Fraunces y el resto en IBM Plex. El logo está en `static/`, en versión
-oscura y clara.
+oscura y clara. Con la barra lateral cerrada se ve "RT" con los puntos, y al
+abrirla o cerrarla el logo se transforma (`retopico_transicion.svg`): lo dispara
+un script chico de `components/sidebar.py`, sólo en ese momento.
 
 **El tema** está en `.streamlit/config.toml`: lo común en `[theme]` y los
 colores de cada uno en `[theme.dark]` y `[theme.light]`. Por defecto se usa el
