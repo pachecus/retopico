@@ -6,8 +6,8 @@ en los que no:
 
 - **Tópicos de ruido**: casi todo su peso está en stopwords («de, que, la, los…»).
   Es lo que pasa con un pipeline que no las saca. Se marcan `sin_contenido`: no se
-  vinculan (si no, un tópico basura que aparece todas las semanas sería el hilo más
-  largo) pero se reportan.
+  vinculan (si no, un tópico basura que aparece todas las semanas sería la corriente más
+  larga) pero se reportan.
 - **Ventanas confusas**: los tópicos de la misma ventana se parecen tanto entre sí
   que, aunque tengan algo de contenido, no hay cómo decir cuál es cuál. Se avisa:
   cualquier vínculo que salga de ahí no es de fiar.

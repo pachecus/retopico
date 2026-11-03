@@ -1,6 +1,6 @@
 """
-Línea de comandos de la evolución de tópicos (experimento, solo lectura)
-========================================================================
+Línea de comandos de la evolución de tópicos (solo lectura)
+===========================================================
 Desde `backend/`:
 
     python -m lib.topic_evolution control --a 13 --b 15
@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import METODOS, acuerdo_con_mensajes, analizar
+from . import METODOS, MODOS_DE_CORRIENTES, acuerdo_con_mensajes, analizar
 from .lectura import STOPWORDS_POR_DEFECTO as _STOPWORDS_POR_DEFECTO
 from .lectura import cargar_stopwords, leer_serie
 from .similitud import por_mensajes
@@ -45,7 +45,7 @@ def _sesion():
 def _texto_serie(analisis: Analisis) -> str:
     r = analisis.resumen()
     lineas = [
-        f"Método: {analisis.metodo} (umbral {analisis.umbral}); medidas por par de ventanas: "
+        f"Método: {analisis.metodo} (umbral {analisis.umbral}, corrientes {analisis.modo_corrientes}); medidas por par de ventanas: "
         f"{analisis.medidas}",
         "",
         f"{'#':>2}  {'run':>4}  {'ventana':<24} {'temas':>6} {'sin contenido':>14} {'mensajes':>9} {'sin tópico':>11}",
@@ -64,15 +64,15 @@ def _texto_serie(analisis: Analisis) -> str:
         f"Vínculos: {r['vinculos']} ({r['vinculos_con_salto']} saltando una ventana)",
         f"Eventos: nacen {e['nace']}, mueren {e['muere']}, continúan {e['continua']}, "
         f"se dividen {e['se_divide']}, se fusionan {e['se_fusiona']}",
-        f"Hilos: {r['hilos']} en total, {r['hilos_de_2_o_mas']} de 2 ventanas o más "
+        f"Corrientes: {r['corrientes']} en total, {r['corrientes_de_2_o_mas']} de 2 ventanas o más "
         f"(largo medio {r['largo_medio']}, máximo {r['largo_maximo']}); "
-        f"{r['proporcion_en_hilos_persistentes']:.0%} de los mensajes con tema están en un hilo persistente",
+        f"{r['proporcion_en_corrientes_persistentes']:.0%} de los mensajes con tema están en una corriente persistente",
         "",
-        "Hilos más largos:",
+        "Corrientes más largas:",
     ]
-    for hilo in [h for h in analisis.hilos if h.largo >= 2][:15]:
-        presencia = "".join("█" if w in hilo.ventanas else "·" for w in range(len(analisis.ventanas)))
-        lineas.append(f"  #{hilo.id:<3} {presencia}  largo {hilo.largo}, huecos {hilo.huecos}  {hilo.nombre[:60]}")
+    for corriente in [h for h in analisis.corrientes if h.largo >= 2][:15]:
+        presencia = "".join("█" if w in corriente.ventanas else "·" for w in range(len(analisis.ventanas)))
+        lineas.append(f"  #{corriente.id:<3} {presencia}  largo {corriente.largo}, huecos {corriente.huecos}  {corriente.nombre[:60]}")
     if analisis.acuerdos:
         lineas += ["", "Acuerdo de las palabras con los mensajes en las ventanas que se superponen:"]
         for a in analisis.acuerdos:
@@ -122,7 +122,8 @@ def _serie(args: argparse.Namespace) -> int:
         ventanas: list[Ventana] = leer_serie(session, ids)
     try:
         stopwords = None if args.sin_filtro_ruido else _stopwords(args.stopwords)
-        analisis = analizar(ventanas, args.metodo, args.umbral, args.salto, args.k, stopwords=stopwords)
+        analisis = analizar(ventanas, args.metodo, args.umbral, args.salto, args.k, stopwords=stopwords,
+                           modo_corrientes=args.corrientes)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -161,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--salto", type=int, default=1,
                    help="ventanas (no semanas) que un tema puede faltar y seguir siendo el mismo")
     s.add_argument("-k", type=int, default=3, help="máximo de vínculos por tópico")
+    s.add_argument("--corrientes", default="conectadas", choices=MODOS_DE_CORRIENTES,
+                   help="qué vínculos arman las corrientes: todos o solo los mejores pares mutuos")
     s.add_argument("--stopwords", default=STOPWORDS_POR_DEFECTO,
                    help="listas de lib/preprocessing/hardware para detectar tópicos de ruido (separadas por coma)")
     s.add_argument("--sin-filtro-ruido", action="store_true",

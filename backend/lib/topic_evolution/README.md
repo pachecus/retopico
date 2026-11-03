@@ -1,6 +1,6 @@
 # topic_evolution
 
-**Experimento** (rama `experiment/topicos-en-el-tiempo`). Sigue cómo nacen, cambian,
+Sigue cómo nacen, cambian,
 se fusionan y desaparecen los temas de una ventana de tiempo a la siguiente,
 vinculando los tópicos de runs sobre ventanas consecutivas, que pueden superponerse.
 
@@ -20,7 +20,7 @@ desde la API y el frontend (abajo).
 | Serie | Varias ventanas en orden cronológico, **con la misma instancia de modelo** (mismos parámetros): si cambia el modelo de una semana a otra, cambia también la granularidad de los tópicos y la comparación pierde sentido. |
 | Vínculo | «El tópico `a` de la ventana `t` es el tópico `b` de la ventana `t+1`», con su puntaje. No es uno a uno: así aparecen divisiones y fusiones. |
 | Evento | **nace** (sin predecesor), **muere** (sin sucesor), **continúa**, **se divide** (≥ 2 sucesores), **se fusiona** (≥ 2 predecesores). |
-| Hilo | Una cadena de tópicos vinculados: «el tema» visto en el tiempo. Tolera que un tema falte hasta `--salto` ventanas y vuelva. |
+| Corriente | Tópicos seguidos a lo largo de las ventanas a partir de los vínculos, armados de una de las dos formas de abajo. Tolera que un tema falte hasta `--salto` ventanas y vuelva. no es un hilo de un foro. |
 | Sin tópico | El grupo de mensajes que el modelo no pudo ubicar (el -1 de BERTopic). No se vincula, pero su tamaño por ventana se reporta. |
 | Sin contenido | Un tópico que es casi puro stopword. Tampoco se vincula, y se reporta. |
 
@@ -44,6 +44,18 @@ desde la API y el frontend (abajo).
 - **`combinado`**: promedia las que tengan señal. Con ventanas superpuestas, palabras y
   mensajes; entre ventanas que no se pisan (por ejemplo al saltear una), sólo palabras.
 
+## Dos formas de armar corrientes
+
+Salen de los mismos vínculos, y los eventos usan siempre todos. `comparar_modos` da los
+números de las dos sin volver a analizar.
+
+- **`conectadas`** (por defecto): todo lo unido por vínculos, directamente o a través de
+  otros, es la misma corriente. Puede abrirse, juntarse y tener varios tópicos en una
+  ventana, pero dos tópicos conectados a través de otros pueden no parecerse en nada.
+- **`mutuas`**: solo los vínculos en los que cada tópico es el más parecido del otro. Da
+  cadenas de un tópico por ventana. Mezcla menos, pero reparte un tema en más corrientes y
+  a lo largo de varias ventanas puede ir derivando.
+
 ## Ventanas superpuestas
 
 `ventanas.generar_ventanas(inicio, fin, largo, superposicion)` arma las ventanas de una
@@ -52,15 +64,15 @@ anterior, y una última que no llega a completarse se descarta. La superposició
 continuidad (un tema que cruza el borde de una ventana queda entero en otra) y permite
 usar los mensajes, pero tiene dos efectos que la librería corrige o mide:
 
-- **Los volúmenes se inflarían.** Un mensaje está en dos ventanas. El volumen de un hilo
-  (`unicos`) y la proporción de mensajes en hilos persistentes cuentan cada mensaje una
+- **Los volúmenes se inflarían.** Un mensaje está en dos ventanas. El volumen de una corriente
+  (`unicos`) y la proporción de mensajes en corrientes persistentes cuentan cada mensaje una
   sola vez. El volumen *por ventana* sigue siendo el de esa ventana.
 - **La continuidad también.** Dos ventanas que comparten la mitad de los mensajes se
   parecen en parte por eso. `comparar_sin_superposicion` repite el análisis sobre la
   misma serie tomando una ventana cada `m`, con el menor `m` con el que ya no se pisan
   (con 6/3, las ventanas 0, 2, 4… por un lado y las 1, 3, 5… por otro), y devuelve los
-  números comparables lado a lado: duración de los hilos **en días**, tasas de nacimiento
-  y de muerte (sobre los temas que podían nacer o morir) y proporción en hilos
+  números comparables lado a lado: duración de las corrientes **en días**, tasas de nacimiento
+  y de muerte (sobre los temas que podían nacer o morir) y proporción en corrientes
   persistentes. No hace falta entrenar nada más. El salto permitido se pasa a días: con
   6/3, faltar una ventana son 3 días, menos que una ventana de la subserie, y ahí el salto
   es 0.
@@ -85,10 +97,10 @@ python -m lib.topic_evolution control --a 13 --b 15
 python -m lib.topic_evolution serie --runs 16,13,25,33 --salida ../Exp/salida
 ```
 
-`serie` imprime las ventanas, los eventos y los hilos más largos; si las ventanas se
+`serie` imprime las ventanas, los eventos y las corrientes más largas; si las ventanas se
 superponen, también el acuerdo de las palabras con los mensajes y la comparación sin
 superposición. Con `--salida` guarda todo en JSON. `--salto` cuenta ventanas, no semanas. Opciones: `--metodo`, `--umbral` (0,30), `--salto` (1),
-`-k` (máximo de vínculos por tópico, 3), `--stopwords` y `--sin-filtro-ruido`.
+`-k` (máximo de vínculos por tópico, 3), `--corrientes` (`conectadas` o `mutuas`), `--stopwords` y `--sin-filtro-ruido`.
 
 Desde Python: `from lib.topic_evolution import analizar, leer_serie`.
 
@@ -103,15 +115,16 @@ La pestaña **Evolución** (grupo Evaluación del sidebar) (`frontend/pages/Evol
   crear solo la primera ventana para probar el preprocesamiento y el modelo.
 - **Series**: el avance de cada serie, el botón para crear las ventanas que faltan y
   el que la carga en el análisis.
-- **Analizar**: se eligen los runs (o una serie), se pide el cálculo y se ve por hilo
-  (mapa de calor de los temas por ventana y detalle de cada uno), por foro y red social,
+- **Analizar**: se eligen los runs (o una serie), se pide el cálculo y se ve por corriente
+  (mapa de calor de los temas por ventana y detalle de cada uno), como tendencias
+  (ridgeline y ranking de las corrientes por ventana), por foro y red social,
   como flujo entre ventanas, como eventos y por ventana. Si las ventanas se superponen,
   arriba van la comparación con la misma serie sin superposición y el acuerdo de las
   palabras con los mensajes.
 
 La API (`backend/api/evolucion.py`) crea las series (`POST /evolucion/series`, con
 `generar_ventanas`) y calcula el análisis, de solo lectura, en `POST /evolucion/analizar`
-con `reporte.armar_reporte`, que arma todo lo que dibuja la página: los hilos con su
+con `reporte.armar_reporte`, que arma todo lo que dibuja la página: las corrientes con su
 volumen (mensajes distintos), sus palabras y su desglose por red y foro por ventana (de
 `crud.topic_counts_by_source`, la misma consulta del Sankey de Tópicos), los eventos con
 nombres legibles, las advertencias de la serie (configuraciones distintas del modelo,
@@ -142,9 +155,23 @@ otro proceso usaba la máquina); después, la serie entera se calcula en un par 
   los mensajes ya saben, no que el método aguante tópicos que cambian de semana a
   semana.
 - **BERTopic en cuatro períodos distintos** (runs 16, 13, 25, 33, de instancias y
-  ventanas distintas, sin respuesta conocida): los hilos más largos son temas
+  ventanas distintas, sin respuesta conocida): las corrientes más largas son temas
   reales (video/YouTube, Venezuela, noticias, fútbol, China, policía, liceo y
   facultad, votos y elecciones, feminismo). Es sólo una mirada a ojo.
+
+- **Las dos formas de armar corrientes** (combinado, umbral 0,30, salto 1). En BTM (`covid
+  btm50 v2 6-3`, 400 tópicos), la corriente más grande pasa de 175 tópicos a 8, las
+  persistentes de 36 a 88 y los mensajes cubiertos del 96 % al 90 %. En BERTopic (`covid
+  6-3`, 1.493 tópicos), la más grande pasa de 62 a 8, las persistentes de 245 a 310 y los
+  mensajes del 90 % al 88 %. Son dos series de un solo período.
+
+- **Los vínculos que saltean una ventana** (salto 1). En BTM con el método combinado
+  (`covid btm50 v2 6-3`) son el 7 % con umbral 0,30, el 33 % con 0,40 y el 46 % con 0,50, y
+  con 0,50 en dos de cada tres había, por palabras, un par para cada punta en la ventana del
+  medio: el tema no faltó, lo cortó el promedio con los mensajes, que entre ventanas seguidas
+  baja el parecido del mejor par de 0,54 a 0,38. El salto, en cambio, no comparte mensajes y
+  se mide solo por palabras. Solo por palabras saltean el 1 % o menos. En BERTopic (`covid
+  6-3`) es el 5 % con cualquier umbral y el combinado casi no cambia el parecido (0,48 y 0,48).
 
 ## Cuándo no sirve
 
@@ -166,10 +193,10 @@ topic_evolution/
 ├── tipos.py          # Ventana y TopicoVentana
 ├── ventanas.py       # generar las ventanas de una serie y su geometría
 ├── similitud.py      # las medidas de parecido
-├── vinculos.py       # vínculos, eventos, hilos, `analizar` y la comparación sin superposición
+├── vinculos.py       # vínculos, eventos, corrientes, `analizar` y la comparación sin superposición
 ├── diagnosticos.py   # tópicos sin contenido y ventanas confusas
 ├── controles.py      # acuerdo de las palabras con los mensajes
 ├── lectura.py        # leer ventanas de la base, en solo lectura
-├── reporte.py        # el reporte que consume el front (hilos, fuentes, eventos)
+├── reporte.py        # el reporte que consume el front (corrientes, fuentes, eventos)
 └── __main__.py       # el comando
 ```

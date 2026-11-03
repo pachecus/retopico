@@ -2,7 +2,7 @@
 El reporte que consume la pestaña de Evolución
 ==============================================
 Junta en un solo diccionario (tipos de JSON) todo lo que hace falta para
-mirar una serie: las ventanas, los hilos con su volumen por semana, sus palabras
+mirar una serie: las ventanas, las corrientes con su volumen por semana, sus palabras
 y su desglose por red social y por foro, los eventos con nombres legibles y los
 vínculos para el diagrama de flujo.
 
@@ -10,11 +10,11 @@ vínculos para el diagrama de flujo.
 leídos), así se prueba sin base. `armar_reporte` es el que lee de la base, en
 solo lectura, y lo llama la API.
 
-Los hilos del reporte son los persistentes (2 ventanas o más), de mayor a menor
-volumen y hasta `max_hilos`: miles de temas de una sola semana no se pueden
+Las corrientes del reporte son las persistentes (2 ventanas o más), de mayor a menor
+volumen y hasta `max_corrientes`: miles de temas de una sola semana no se pueden
 mirar y recargarían todo. Sus totales sí están en `resumen`.
 
-El volumen de un hilo es `unicos`: sus mensajes distintos. Con ventanas
+El volumen de una corriente es `unicos`: sus mensajes distintos. Con ventanas
 superpuestas un mensaje está en dos ventanas, y la suma de `mensajes` (que es por
 ventana) lo contaría dos veces.
 """
@@ -27,7 +27,7 @@ from typing import Any, Collection
 from .lectura import cargar_stopwords, leer_serie
 from .tipos import TopicoVentana, Ventana
 from .ventanas import geometria
-from .vinculos import Analisis, analizar, comparar_sin_superposicion
+from .vinculos import Analisis, analizar, comparar_modos, comparar_sin_superposicion
 
 PALABRAS_DE_ETIQUETA = 3
 PALABRAS_POR_TOPICO = 8
@@ -101,7 +101,7 @@ def construir_reporte(
     fuentes: dict[int, list[dict]],
     avisos: list[str],
     stopwords: Collection[str] = (),
-    max_hilos: int = 80,
+    max_corrientes: int = 80,
     comparacion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """El reporte a partir del análisis y de los mensajes por (red, foro, tópico).
@@ -111,7 +111,7 @@ def construir_reporte(
             (`source`, `forum`, `id_dt`, `messages`). Vacío si no se cargaron: el
             reporte sale igual, sin el desglose por red y por foro.
         avisos: Los del análisis y los de la serie, para mostrar arriba.
-        max_hilos: Cuántos hilos persistentes incluir.
+        max_corrientes: Cuántas corrientes persistentes incluir.
         comparacion: La de `comparar_sin_superposicion`, o `None` si las ventanas
             no se pisan.
     """
@@ -120,7 +120,7 @@ def construir_reporte(
     por_dt = {v.id_r: _fuentes_por_topico(fuentes.get(v.id_r, [])) for v in ventanas}
 
     # Totales de cada red y foro por ventana, con todos los tópicos y el grupo
-    # sin tópico: sirven para ver qué parte de un foro cae en cada hilo.
+    # sin tópico: sirven para ver qué parte de un foro cae en cada corriente.
     totales_red: dict[str, list[int]] = defaultdict(lambda: [0] * n)
     totales_foro: dict[str, list[int]] = defaultdict(lambda: [0] * n)
     for w, v in enumerate(ventanas):
@@ -132,15 +132,15 @@ def construir_reporte(
     def nombre_del_topico(w: int, k: int) -> str:
         return etiqueta_de(ventanas[w].topicos[k], stopwords)
 
-    hilos_persistentes = [h for h in analisis.hilos if h.largo >= 2]
-    hilos_persistentes.sort(key=lambda h: -h.unicos)
-    hilos_json = []
-    for hilo in hilos_persistentes[:max_hilos]:
+    corrientes_persistentes = [h for h in analisis.corrientes if h.largo >= 2]
+    corrientes_persistentes.sort(key=lambda h: -h.unicos)
+    corrientes_json = []
+    for corriente in corrientes_persistentes[:max_corrientes]:
         por_red: dict[str, list[int]] = defaultdict(lambda: [0] * n)
         por_foro: dict[str, list[int]] = defaultdict(lambda: [0] * n)
         topicos: dict[str, list[dict]] = defaultdict(list)
         mayor_por_ventana: dict[int, tuple[int, int]] = {}
-        for w, k in hilo.miembros:
+        for w, k in corriente.miembros:
             t = ventanas[w].topicos[k]
             topicos[str(w)].append({"etiqueta": nombre_del_topico(w, k), "mensajes": t.n, "id_dt": t.id_dt})
             if w not in mayor_por_ventana or t.n > ventanas[w].topicos[mayor_por_ventana[w][1]].n:
@@ -148,17 +148,17 @@ def construir_reporte(
             for fila in por_dt[ventanas[w].id_r].get(t.id_dt, []):
                 por_red[fila["source"]][w] += fila["messages"]
                 por_foro[f"{fila['source']} / {fila['forum']}"][w] += fila["messages"]
-        mayor = max(hilo.miembros, key=lambda m: ventanas[m[0]].topicos[m[1]].n)
-        hilos_json.append({
-            "id": hilo.id,
+        mayor = max(corriente.miembros, key=lambda m: ventanas[m[0]].topicos[m[1]].n)
+        corrientes_json.append({
+            "id": corriente.id,
             "etiqueta": nombre_del_topico(*mayor),
-            "largo": hilo.largo,
-            "huecos": hilo.huecos,
-            "dias": analisis.dias(hilo),
-            "unicos": hilo.unicos,
-            "primera": hilo.ventanas[0],
-            "ultima": hilo.ventanas[-1],
-            "mensajes": [hilo.mensajes.get(w, 0) for w in range(n)],
+            "largo": corriente.largo,
+            "huecos": corriente.huecos,
+            "dias": analisis.dias(corriente),
+            "unicos": corriente.unicos,
+            "primera": corriente.ventanas[0],
+            "ultima": corriente.ventanas[-1],
+            "mensajes": [corriente.mensajes.get(w, 0) for w in range(n)],
             "palabras": {
                 str(w): palabras_utiles(ventanas[w].topicos[k], stopwords, PALABRAS_POR_TOPICO)
                 for w, (_, k) in mayor_por_ventana.items()
@@ -168,18 +168,29 @@ def construir_reporte(
             "foros": dict(por_foro),
         })
 
+    parecido = {(x.desde, x.hasta): x.score for x in analisis.vinculos}
+
     def evento_json(e) -> dict[str, Any]:
         t = ventanas[e.ventana].topicos[e.topico]
+        clave = (e.ventana, e.topico)
+
+        def con_json(w: int, k: int) -> dict[str, Any]:
+            # Un sucesor (se divide) va después del tema; un predecesor (se fusiona), antes.
+            par = (clave, (w, k)) if e.tipo == "se_divide" else ((w, k), clave)
+            return {"ventana": w, "etiqueta": nombre_del_topico(w, k), "mensajes": ventanas[w].topicos[k].n,
+                    "parecido": round(parecido[par], 4)}
+
         return {
             "tipo": e.tipo, "ventana": e.ventana, "etiqueta": nombre_del_topico(e.ventana, e.topico),
             "mensajes": t.n,
-            "con": [{"ventana": w, "etiqueta": nombre_del_topico(w, k), "mensajes": ventanas[w].topicos[k].n}
-                    for w, k in e.con],
+            "con": [con_json(w, k) for w, k in e.con],
         }
 
     geo = geometria(ventanas)
     return {
-        "config": {"metodo": analisis.metodo, "umbral": analisis.umbral},
+        "config": {"metodo": analisis.metodo, "umbral": analisis.umbral,
+                   "modo_corrientes": analisis.modo_corrientes},
+        "comparacion_modos": comparar_modos(analisis),
         "geometria": (
             {"largo": geo.largo, "paso": geo.paso, "superposicion": geo.superposicion, "regular": geo.regular}
             if geo else None
@@ -203,8 +214,8 @@ def construir_reporte(
             }
             for w, v in enumerate(ventanas)
         ],
-        "hilos": hilos_json,
-        "hilos_persistentes": len(hilos_persistentes),
+        "corrientes": corrientes_json,
+        "corrientes_persistentes": len(corrientes_persistentes),
         "vinculos": [
             {"desde": list(x.desde), "hasta": list(x.hasta), "score": round(x.score, 4), "salto": x.salto}
             for x in analisis.vinculos
@@ -222,8 +233,9 @@ def armar_reporte(
     salto_max: int = 1,
     max_por_topico: int = 3,
     filtrar_ruido: bool = True,
-    max_hilos: int = 80,
+    max_corrientes: int = 80,
     con_fuentes: bool = True,
+    modo_corrientes: str = "conectadas",
 ) -> dict[str, Any]:
     """Lee los runs, los analiza y arma el reporte. Solo lectura.
 
@@ -246,8 +258,9 @@ def armar_reporte(
             )
     analisis = analizar(
         ventanas, metodo, umbral, salto_max, max_por_topico, stopwords=stopwords or None,
+        modo_corrientes=modo_corrientes,
     )
     comparacion = comparar_sin_superposicion(analisis, salto_max, max_por_topico)
     avisos = avisos_de_serie(ventanas) + analisis.advertencias + avisos
     fuentes = {v.id_r: crud.topic_counts_by_source(session, v.id_r) for v in ventanas} if con_fuentes else {}
-    return construir_reporte(analisis, fuentes, avisos, stopwords, max_hilos, comparacion)
+    return construir_reporte(analisis, fuentes, avisos, stopwords, max_corrientes, comparacion)
