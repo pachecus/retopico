@@ -282,6 +282,132 @@ def test_youtube_sin_keys_es_un_error_de_configuracion(foro, monkeypatch):
         _ejecutar(youtube, id_sm)
 
 
+# ── YouTube: la revisión a mano de un video frenado ──────────────────────────
+
+@pytest.fixture
+def video_guardado(foro, monkeypatch, refresco_solo_de):
+    """Un video con dos comentarios ya guardados, como lo deja una corrida. Devuelve
+    su `id_t`."""
+    from lib.db_manager.database import SessionLocal
+
+    id_sm, id_f = foro("Youtube", "@canal-simulado")
+    refresco_solo_de(id_f)
+    _youtube_simulado(monkeypatch, ["bárbaro", "tremendo"], 2)
+    _ejecutar(youtube, id_sm)
+    with SessionLocal() as sesion:
+        hilo = sesion.query(Thread).filter(Thread.id_f == id_f).one()
+        # Como lo deja el freno: con mensajes, pero sin marca de lectura completa.
+        hilo.last_update_t = None
+        sesion.commit()
+        return hilo.id_t, id_f
+
+
+def _marca(id_t):
+    from lib.db_manager.database import SessionLocal
+
+    with SessionLocal() as sesion:
+        return sesion.get(Thread, id_t).last_update_t
+
+
+def _revisar(monkeypatch, id_t, comentarios, respuesta=None):
+    """Corre la revisión con YouTube devolviendo esos comentarios y, si pregunta,
+    contestando `respuesta`."""
+    from lib.scrapers.youtube import revisar
+
+    _youtube_simulado(monkeypatch, comentarios, len(comentarios))
+    preguntas = []
+
+    def contestar(pregunta):
+        preguntas.append(pregunta)
+        assert respuesta is not None, "preguntó si aplicar y el test no lo esperaba"
+        return respuesta
+    monkeypatch.setattr("builtins.input", contestar)
+    return revisar.revisar(id_t), preguntas
+
+
+def test_revisar_un_hilo_que_no_existe(capsys):
+    from lib.scrapers.youtube import revisar
+
+    assert revisar.revisar(999_999_999) == 1
+    assert "No existe el hilo 999999999." in capsys.readouterr().out
+
+
+def test_revisar_un_hilo_que_no_es_de_youtube(foro, capsys):
+    from lib.db_manager.database import SessionLocal
+    from lib.scrapers.youtube import revisar
+
+    _, id_f = foro("Reddit", nombre_unico("sub"))
+    with SessionLocal() as sesion:
+        id_t = crud.crear_hilo(sesion, id_f, "post1", "Un post")
+        sesion.commit()
+    assert revisar.revisar(id_t) == 1
+    assert f"El hilo {id_t} es de Reddit, no de YouTube." in capsys.readouterr().out
+
+
+def test_revisar_sin_cambios_marca_el_hilo_sin_preguntar(video_guardado, monkeypatch, capsys):
+    id_t, id_f = video_guardado
+    codigo, preguntas = _revisar(monkeypatch, id_t, ["bárbaro", "tremendo"])
+    assert (codigo, preguntas) == (0, [])
+    assert "No hay nada que cambiar. El hilo quedó marcado como leído." in capsys.readouterr().out
+    assert _marca(id_t) is not None
+    assert _mensajes(id_f) == [("vid801", "bárbaro"), ("vid801", "tremendo")]
+
+
+def test_revisar_muestra_lo_que_cambiaria_y_al_cancelar_no_toca_nada(video_guardado, monkeypatch, capsys):
+    id_t, id_f = video_guardado
+    codigo, preguntas = _revisar(monkeypatch, id_t, ["bárbaro", "nuevo"], respuesta="n")
+    salida = capsys.readouterr().out
+    assert (codigo, len(preguntas)) == (0, 1)
+    for linea in ("YouTube devolvió:  2 (completo)", "Guardados antes:   2", "Se insertarían:    1",
+                  "Se borrarían:      1", "   - tremendo", "Cancelado. No se cambió nada"):
+        assert linea in salida
+    # La reconciliación se hizo en la transacción y se deshizo: el hilo sigue pendiente.
+    assert _mensajes(id_f) == [("vid801", "bárbaro"), ("vid801", "tremendo")]
+    assert _marca(id_t) is None
+
+
+def test_revisar_confirmado_aplica_sin_freno(video_guardado, monkeypatch, capsys):
+    id_t, id_f = video_guardado
+    # Borrar todo lo guardado activaría el freno en una corrida; acá se fuerza.
+    codigo, _ = _revisar(monkeypatch, id_t, [], respuesta="s")
+    assert codigo == 0
+    assert "Aplicado. El hilo quedó marcado como leído." in capsys.readouterr().out
+    assert _mensajes(id_f) == []
+    assert _marca(id_t) is not None
+
+
+def test_revisar_muestra_solo_algunos_de_los_que_borraria(video_guardado, monkeypatch, capsys):
+    id_t, id_f = video_guardado
+    _revisar(monkeypatch, id_t, [f"comentario {i}" for i in range(8)], respuesta="s")
+    _revisar(monkeypatch, id_t, [], respuesta="n")
+    salida = capsys.readouterr().out
+    assert "Se borrarían:      8" in salida and "   ... y 3 más" in salida
+    assert len(_mensajes(id_f)) == 8                     # se canceló
+
+
+@pytest.mark.parametrize("error, aviso", [
+    ("quotaExceeded", "Sin cuota:"),
+    ("backendError", "La lectura no terminó bien. No se cambió nada"),
+])
+def test_revisar_sin_una_lectura_completa_no_cambia_nada(video_guardado, monkeypatch, capsys, error, aviso):
+    import json
+
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    from lib.scrapers.youtube import revisar
+
+    id_t, id_f = video_guardado
+    falla = HttpError(httplib2.Response({"status": 403 if error == "quotaExceeded" else 500}),
+                      json.dumps({"error": {"errors": [{"reason": error}]}}).encode())
+    monkeypatch.setattr(yt, "build", lambda *a, **k: ApiYouTube(commentThreads=falla))
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("no tenía que preguntar"))
+    assert revisar.revisar(id_t) == 1
+    assert aviso in capsys.readouterr().out
+    assert _mensajes(id_f) == [("vid801", "bárbaro"), ("vid801", "tremendo")]
+    assert _marca(id_t) is None
+
+
 # ── Reddit ───────────────────────────────────────────────────────────────────
 
 class RedditSimulado(ClienteRedditFalso):
