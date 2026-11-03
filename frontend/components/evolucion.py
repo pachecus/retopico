@@ -6,16 +6,16 @@ Funciones que reciben el reporte de `POST /evolucion/analizar` (ver
 usan Streamlit, así se pueden probar solas.
 
 Una «ventana» es un run sobre un período (las ventanas de una serie pueden
-superponerse), un «hilo» es un tema seguido a lo largo de las ventanas, y
+superponerse), una «corriente» son tópicos conectados a lo largo de las ventanas, y
 «clasificados» son los mensajes de una ventana que cayeron en un tema (sin contar
 «sin tópico» ni los tópicos que son puro ruido).
 
-El volumen de un hilo es `unicos`, sus mensajes distintos: con ventanas
+El volumen de una corriente es `unicos`, sus mensajes distintos: con ventanas
 superpuestas la suma de sus mensajes por ventana contaría dos veces los que caen
 en dos ventanas.
 
 Los colores son los del tema (`components/colores.py`), con el significado que
-tienen en el resto de la app: violeta lo que se vincula por parecido (los hilos),
+tienen en el resto de la app: violeta lo que se vincula por parecido (las corrientes),
 celeste los datos y las palabras, ámbar la asignación de mensajes, verde y rojo lo
 que nace y lo que muere, gris lo que no tiene tema. El fondo, las fuentes y la
 grilla de cada figura los pone `st.plotly_chart` con el tema de Streamlit.
@@ -58,6 +58,14 @@ def _escala() -> list[list]:
     está en esa ventana) es transparente: se ve el fondo."""
     pasos = colores._CHART_SEQUENTIAL[_tema()]
     return [[0, "rgba(0,0,0,0)"]] + [[max(0.001, i / (len(pasos) - 1)), c] for i, c in enumerate(pasos)]
+
+
+def _texto_sobre(fraccion: float) -> str:
+    """Negro o blanco, el que se lea mejor sobre el tono de `_escala` en esa fracción."""
+    pasos = colores._CHART_SEQUENTIAL[_tema()]
+    fondo = pasos[round(fraccion * (len(pasos) - 1))]
+    r, g, b = (int(fondo[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return "#111111" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else "#FFFFFF"
 
 
 def _rgba(hex_: str, alfa: float) -> str:
@@ -105,42 +113,42 @@ def _layout(fig: go.Figure, alto: int = 420) -> go.Figure:
     return fig
 
 
-def volumen(hilo: dict[str, Any]) -> int:
-    """Mensajes distintos del hilo, cada uno contado una vez."""
-    return hilo.get("unicos") or sum(hilo["mensajes"])
+def volumen(corriente: dict[str, Any]) -> int:
+    """Mensajes distintos de la corriente, cada uno contado una vez."""
+    return corriente.get("unicos") or sum(corriente["mensajes"])
 
 
-def ordenar_hilos(hilos: list[dict[str, Any]], orden: str) -> list[dict[str, Any]]:
-    """Los hilos en el orden pedido (ver `ORDENES`)."""
+def ordenar_corrientes(corrientes: list[dict[str, Any]], orden: str) -> list[dict[str, Any]]:
+    """Las corrientes en el orden pedido (ver `ORDENES`)."""
     if orden == "inicio":
-        return sorted(hilos, key=lambda h: (h["primera"], -volumen(h)))
+        return sorted(corrientes, key=lambda h: (h["primera"], -volumen(h)))
     if orden == "duracion":
-        return sorted(hilos, key=lambda h: (-(h.get("dias") or h["largo"]), -volumen(h)))
-    return sorted(hilos, key=lambda h: -volumen(h))
+        return sorted(corrientes, key=lambda h: (-(h.get("dias") or h["largo"]), -volumen(h)))
+    return sorted(corrientes, key=lambda h: -volumen(h))
 
 
-def mapa_de_hilos(reporte: dict[str, Any], orden: str = "volumen", cantidad: int = 25,
+def mapa_de_corrientes(reporte: dict[str, Any], orden: str = "volumen", cantidad: int | None = None,
                   en_porcentaje: bool = True) -> go.Figure | None:
-    """El mapa de calor: una fila por hilo, una columna por ventana. Se lee de un
+    """El mapa de calor: una fila por corriente, una columna por ventana. Se lee de un
     vistazo cuándo aparece un tema, cuándo crece y cuándo se apaga."""
-    if not reporte["hilos"]:
+    if not reporte["corrientes"]:
         return None
     # Los `cantidad` de mayor volumen, y recién después se ordenan como se pidió:
     # si no, «por inicio» mostraría los más viejos aunque sean diminutos.
-    elegidos = sorted(reporte["hilos"], key=lambda h: -volumen(h))[:cantidad]
-    hilos = ordenar_hilos(elegidos, orden)
+    elegidos = sorted(reporte["corrientes"], key=lambda h: -volumen(h))[:cantidad]
+    corrientes = ordenar_corrientes(elegidos, orden)
     columnas = etiquetas_de_ventanas(reporte)
     base = clasificados(reporte)
 
     z, texto = [], []
-    for hilo in hilos:
+    for corriente in corrientes:
         fila, fila_texto = [], []
-        for w, n in enumerate(hilo["mensajes"]):
+        for w, n in enumerate(corriente["mensajes"]):
             valor = (100 * n / base[w] if base[w] else 0.0) if en_porcentaje else n
             fila.append(valor)
-            palabras = ", ".join(hilo["palabras"].get(str(w), [])[:5])
+            palabras = ", ".join(corriente["palabras"].get(str(w), [])[:5])
             fila_texto.append(
-                f"<b>{hilo['etiqueta']}</b><br>{columnas[w]}<br>{_miles(n)} mensajes"
+                f"<b>{corriente['etiqueta']}</b><br>{columnas[w]}<br>{_miles(n)} mensajes"
                 + (f" ({100 * n / base[w]:.1f}% de la ventana)" if base[w] else "")
                 + (f"<br><i>{palabras}</i>" if palabras else "")
             )
@@ -148,24 +156,24 @@ def mapa_de_hilos(reporte: dict[str, Any], orden: str = "volumen", cantidad: int
         texto.append(fila_texto)
 
     fig = go.Figure(go.Heatmap(
-        z=z, x=columnas, y=[f"#{h['id']} {h['etiqueta']}" for h in hilos], text=texto,
+        z=z, x=columnas, y=[f"#{h['id']} {h['etiqueta']}" for h in corrientes], text=texto,
         hovertemplate="%{text}<extra></extra>",
         colorscale=_escala(), xgap=2, ygap=2,
         colorbar=dict(title="% de la<br>ventana" if en_porcentaje else "mensajes"),
     ))
     fig.update_yaxes(autorange="reversed")
-    return _layout(fig, alto=max(360, 24 * len(hilos) + 90))
+    return _layout(fig, alto=max(360, 24 * len(corrientes) + 90))
 
 
-def figura_de_hilo(reporte: dict[str, Any], hilo: dict[str, Any]) -> go.Figure:
-    """Un hilo: los mensajes por ventana (barras) y qué parte de lo clasificado de
+def figura_de_corriente(reporte: dict[str, Any], corriente: dict[str, Any]) -> go.Figure:
+    """Una corriente: los mensajes por ventana (barras) y qué parte de lo clasificado de
     la ventana son (línea). La línea separa «el tema crece» de «la ventana tuvo más
     mensajes»."""
     columnas = etiquetas_de_ventanas(reporte)
     base = clasificados(reporte)
-    porcentaje = [100 * n / b if b else 0.0 for n, b in zip(hilo["mensajes"], base)]
+    porcentaje = [100 * n / b if b else 0.0 for n, b in zip(corriente["mensajes"], base)]
     fig = go.Figure()
-    fig.add_bar(x=columnas, y=hilo["mensajes"], name="Mensajes", marker_color=_color("blue"),
+    fig.add_bar(x=columnas, y=corriente["mensajes"], name="Mensajes", marker_color=_color("blue"),
                 hovertemplate="%{y:,} mensajes<extra></extra>")
     fig.add_scatter(x=columnas, y=porcentaje, name="% de la ventana", yaxis="y2", mode="lines+markers",
                     line=dict(color=_color("orange"), width=2), hovertemplate="%{y:.1f}% de la ventana<extra></extra>")
@@ -174,17 +182,17 @@ def figura_de_hilo(reporte: dict[str, Any], hilo: dict[str, Any]) -> go.Figure:
     return _layout(fig, alto=340)
 
 
-def tabla_de_hilo(reporte: dict[str, Any], hilo: dict[str, Any]) -> pd.DataFrame:
-    """Qué había en el hilo en cada ventana: sus palabras y los tópicos que lo
+def tabla_de_corriente(reporte: dict[str, Any], corriente: dict[str, Any]) -> pd.DataFrame:
+    """Qué había en la corriente en cada ventana: sus palabras y los tópicos que la
     forman (más de uno cuando el tema se dividió o se fusionó)."""
     filas = []
     for w, etiqueta in enumerate(etiquetas_de_ventanas(reporte)):
-        topicos = hilo["topicos"].get(str(w), [])
+        topicos = corriente["topicos"].get(str(w), [])
         filas.append({
             "Ventana": etiqueta,
-            "Mensajes": hilo["mensajes"][w],
+            "Mensajes": corriente["mensajes"][w],
             "Tópicos": len(topicos),
-            "Palabras": ", ".join(hilo["palabras"].get(str(w), [])) or "—",
+            "Palabras": ", ".join(corriente["palabras"].get(str(w), [])) or "—",
         })
     return pd.DataFrame(filas)
 
@@ -203,18 +211,18 @@ def _apilado(columnas: list[str], series: dict[str, list[float]], restante: list
     return _layout(fig, alto=380)
 
 
-def hilo_por_fuente(reporte: dict[str, Any], hilo: dict[str, Any], nivel: str = "redes",
+def corriente_por_fuente(reporte: dict[str, Any], corriente: dict[str, Any], nivel: str = "redes",
                     maximo: int = 8) -> go.Figure | None:
-    """Un hilo repartido por red social (`nivel="redes"`) o por foro (`"foros"`):
+    """Una corriente repartida por red social (`nivel="redes"`) o por foro (`"foros"`):
     de dónde sale cada tema y si eso cambia con el tiempo. Los `maximo` mayores y
     el resto junto."""
-    fuentes: dict[str, list[int]] = hilo[nivel]
+    fuentes: dict[str, list[int]] = corriente[nivel]
     if not fuentes:
         return None
     ordenadas = sorted(fuentes, key=lambda k: -sum(fuentes[k]))
     principales = ordenadas[:maximo]
     series = {k: [float(n) for n in fuentes[k]] for k in principales}
-    resto = [float(sum(fuentes[k][w] for k in ordenadas[maximo:])) for w in range(len(hilo["mensajes"]))]
+    resto = [float(sum(fuentes[k][w] for k in ordenadas[maximo:])) for w in range(len(corriente["mensajes"]))]
     return _apilado(etiquetas_de_ventanas(reporte), series, resto, "Mensajes", "Otros")
 
 
@@ -224,98 +232,308 @@ def fuentes_disponibles(reporte: dict[str, Any], nivel: str = "foros") -> list[s
     return sorted(totales, key=lambda k: -sum(totales[k]))
 
 
-def fuente_por_hilo(reporte: dict[str, Any], clave: str, nivel: str = "foros", maximo: int = 8,
+def fuente_por_corriente(reporte: dict[str, Any], clave: str, nivel: str = "foros", maximo: int = 8,
                     en_porcentaje: bool = True) -> go.Figure | None:
-    """Un foro (o una red) repartido por hilo: qué temas dominan ahí y cómo cambian.
-    Lo que no es de los `maximo` hilos dibujados (otros hilos, temas de una sola
+    """Un foro (o una red) repartido por corriente: qué temas dominan ahí y cómo cambian.
+    Lo que no es de las `maximo` corrientes dibujadas (otras corrientes, temas de una sola
     ventana, «sin tópico», ruido) queda junto como «Resto»."""
     total = reporte["totales"][nivel].get(clave)
     if not total:
         return None
     n = len(total)
-    hilos = [h for h in reporte["hilos"] if h[nivel].get(clave)]
-    hilos.sort(key=lambda h: -sum(h[nivel][clave]))
-    principales = hilos[:maximo]
+    corrientes = [h for h in reporte["corrientes"] if h[nivel].get(clave)]
+    corrientes.sort(key=lambda h: -sum(h[nivel][clave]))
+    principales = corrientes[:maximo]
     factor = [100 / t if (en_porcentaje and t) else 1.0 for t in total]
     series = {f"#{h['id']} {h['etiqueta']}": [h[nivel][clave][w] * factor[w] for w in range(n)] for h in principales}
     # Lo dibujado son sólo los principales: el resto es todo lo demás del foro,
-    # incluidos los hilos que no entraron entre los `maximo`.
+    # incluidos las corrientes que no entraron entre los `maximo`.
     usado = [sum(h[nivel][clave][w] for h in principales) for w in range(n)]
     resto = [(total[w] - usado[w]) * factor[w] for w in range(n)]
     return _apilado(
         etiquetas_de_ventanas(reporte), series, resto,
         "% de los mensajes del foro" if en_porcentaje else "Mensajes",
-        "Resto (otros hilos, temas de una ventana, sin tópico)",
+        "Resto (otras corrientes, temas de una ventana, sin tópico)",
     )
 
 
 def flujo(reporte: dict[str, Any], por_ventana: int = 8) -> go.Figure | None:
-    """El diagrama de flujo entre ventanas: los `por_ventana` tópicos más grandes
-    de cada una y los vínculos entre ellos. El ancho de un vínculo es el tamaño
-    del más chico de los dos tópicos."""
+    """El diagrama de flujo entre ventanas: una columna por ventana, con los
+    `por_ventana` tópicos más grandes de cada una que tengan algún vínculo dibujable.
+    El ancho de un vínculo es el tamaño del más chico de los dos tópicos.
+
+    La columna se le indica a Plotly: si no, ubica cada tópico según sus conexiones y
+    uno sin vínculos hacia atrás cae en la primera columna, sea de la ventana que sea."""
     ventanas = reporte["ventanas"]
-    elegidos: dict[tuple[int, int], int] = {}
-    etiquetas, hover = [], []
+    n = len(ventanas)
+    candidatos: dict[tuple[int, int], dict[str, Any]] = {}
     for w, ventana in enumerate(ventanas):
         temas = [t for t in ventana["topicos"] if not t["es_outlier"] and not t["sin_contenido"]]
         for t in sorted(temas, key=lambda t: -t["mensajes"])[:por_ventana]:
-            elegidos[(w, t["posicion"])] = len(etiquetas)
-            etiquetas.append(f"{etiqueta_corta(ventana)} · {t['etiqueta']}")
-            hover.append(f"{t['etiqueta']}<br>{_miles(t['mensajes'])} mensajes")
-    origen, destino, valor, texto = [], [], [], []
-    tamanio = {(w, t["posicion"]): t["mensajes"] for w, v in enumerate(ventanas) for t in v["topicos"]}
-    for v in reporte["vinculos"]:
-        a, b = tuple(v["desde"]), tuple(v["hasta"])
-        if a in elegidos and b in elegidos:
-            origen.append(elegidos[a])
-            destino.append(elegidos[b])
-            valor.append(max(1, min(tamanio[a], tamanio[b])))
-            texto.append(f"parecido {v['score']:.2f}" + (f" · salta {v['salto']} ventana(s)" if v["salto"] else ""))
-    if not valor:
+            candidatos[(w, t["posicion"])] = t
+    vinculos = [v for v in reporte["vinculos"]
+                if tuple(v["desde"]) in candidatos and tuple(v["hasta"]) in candidatos]
+    if not vinculos:
         return None
+
+    predecesores: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    conectados: set[tuple[int, int]] = set()
+    for v in vinculos:
+        a, b = tuple(v["desde"]), tuple(v["hasta"])
+        conectados |= {a, b}
+        predecesores.setdefault(b, []).append(a)
+
+    # Cada tópico cerca de sus predecesores, para que se crucen menos líneas.
+    altura: dict[tuple[int, int], float] = {}
+    columnas = [[c for c in candidatos if c[0] == w and c in conectados] for w in range(n)]
+    for columna in columnas:
+        def orden(c: tuple[int, int]) -> tuple[float, int]:
+            previas = [altura[p] for p in predecesores.get(c, [])]
+            return (sum(previas) / len(previas) if previas else 1.0, -candidatos[c]["mensajes"])
+
+        for i, c in enumerate(sorted(columna, key=orden)):
+            altura[c] = (i + 0.5) / len(columna)
+
+    etiquetas = etiquetas_de_ventanas(reporte)
+    nodos = [c for columna in columnas for c in columna]
+    # Las etiquetas van a la derecha del tópico, salvo en la última columna, que van a
+    # la izquierda: ese último tramo es el doble de ancho para que entren las dos.
+    x_de = [w / n for w in range(n - 1)] + [1.0]
+    largo_etiqueta = max(22, 180 // n)
+
+    def corta(texto_tema: str) -> str:
+        return texto_tema if len(texto_tema) <= largo_etiqueta else texto_tema[:largo_etiqueta - 1] + "…"
+
+    indice = {c: i for i, c in enumerate(nodos)}
+    violeta, gris = _color("violet"), _color("gray")
+    origen, destino, valor, texto, color, color_hover = [], [], [], [], [], []
+    for v in vinculos:
+        a, b = tuple(v["desde"]), tuple(v["hasta"])
+        origen.append(indice[a])
+        destino.append(indice[b])
+        valor.append(max(1, min(candidatos[a]["mensajes"], candidatos[b]["mensajes"])))
+        texto.append(f"{etiquetas[a[0]]} → {etiquetas[b[0]]}<br>parecido {v['score']:.2f}".replace(".", ",")
+                     + (f"<br>saltea {v['salto']} ventana(s)" if v["salto"] else ""))
+        # Los que saltean en gris: un Sankey no tiene líneas punteadas.
+        base = gris if v["salto"] else violeta
+        color.append(_rgba(base, 0.3))
+        color_hover.append(_rgba(base, 0.85))
     # Los tópicos en celeste (son datos) y los vínculos en violeta (parecido). Al
     # pasar el mouse, el vínculo se enciende, como en el Sankey de Tópicos.
-    violeta = _color("violet")
     fig = go.Figure(go.Sankey(
         arrangement="snap",
-        node=dict(label=etiquetas, color=_color("blue"), customdata=hover, pad=14, thickness=16,
-                  hovertemplate="%{customdata}<extra></extra>", line=dict(width=0)),
+        node=dict(label=[corta(candidatos[c]["etiqueta"]) for c in nodos], color=_color("blue"),
+                  x=[min(0.999, max(0.001, x_de[c[0]])) for c in nodos], y=[altura[c] for c in nodos],
+                  customdata=[f"{etiquetas[c[0]]}<br>{candidatos[c]['etiqueta']}<br>"
+                              f"{_miles(candidatos[c]['mensajes'])} mensajes" for c in nodos],
+                  pad=14, thickness=16, hovertemplate="%{customdata}<extra></extra>", line=dict(width=0)),
         link=dict(source=origen, target=destino, value=valor, customdata=texto,
                   hovertemplate="%{source.label} → %{target.label}<br>%{customdata}<extra></extra>",
-                  color=_rgba(violeta, 0.3), hovercolor=_rgba(violeta, 0.85)),
+                  color=color, hovercolor=color_hover),
         # Sin el halo de Plotly en las etiquetas: sobre el tema claro las desenfoca.
         textfont=dict(shadow="none"),
     ))
+    for w, etiqueta in enumerate(etiquetas):
+        fig.add_annotation(x=x_de[w], y=1.0, xref="paper", yref="paper", yanchor="bottom", showarrow=False,
+                           xanchor="left" if w == 0 else ("right" if w == n - 1 else "center"),
+                           text=f"<b>{etiqueta}</b>", font=dict(size=12))
     # El alto lo manda la columna con más nodos: unos 45 px por tópico para que las
     # etiquetas no se pisen.
-    fig.update_layout(height=max(520, 45 * por_ventana), font_size=12, separators=",.",
-                      margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)")
+    fig.update_layout(height=max(520, 45 * max(len(c) for c in columnas)), font_size=12, separators=",.",
+                      margin=dict(l=10, r=10, t=34, b=10), paper_bgcolor="rgba(0,0,0,0)")
     return fig
 
 
 TIPOS_DE_EVENTO = {
     "nace": "Nace (aparece un tema nuevo)",
     "muere": "Muere (desaparece)",
-    "se_divide": "Se divide en varios",
-    "se_fusiona": "Se fusiona con otros",
+    "se_divide": "Un tema se abre en varios",
+    "se_fusiona": "Varios temas se juntan en uno",
 }
+# Cómo se llama cada tipo en las filas del mapa de eventos.
+FILAS_DE_EVENTO = {"nace": "Nacen", "muere": "Mueren", "se_divide": "Se abren", "se_fusiona": "Se juntan"}
+# Cómo se llama, en la tabla, la columna con los temas relacionados con el evento.
+COLUMNA_RELACIONADOS = {"se_divide": "Pasa a", "se_fusiona": "Viene de"}
 
 
-def tabla_de_eventos(reporte: dict[str, Any], tipo: str, ventana: int | None = None,
-                     minimo: int = 30) -> pd.DataFrame:
-    """Los eventos de un tipo, de más a menos mensajes. `con` son los tópicos con
-    los que se divide o se fusiona."""
+def eventos_de(reporte: dict[str, Any], tipo: str, ventana: int | None = None,
+               minimo: int = 30) -> list[dict[str, Any]]:
+    """Los eventos de un tipo, de más a menos mensajes. `minimo` mira el tema del
+    evento, no los relacionados con él."""
+    return sorted(
+        (e for e in reporte["eventos"] if e["tipo"] == tipo and e["mensajes"] >= minimo
+         and (ventana is None or e["ventana"] == ventana)),
+        key=lambda e: -e["mensajes"],
+    )
+
+
+def tabla_de_eventos(reporte: dict[str, Any], tipo: str, eventos: list[dict[str, Any]]) -> pd.DataFrame:
+    """Una fila por evento de `eventos_de`, en el mismo orden. En las divisiones y
+    las fusiones, una columna más con los temas relacionados y sus mensajes."""
     etiquetas = etiquetas_de_ventanas(reporte)
+    relacionados = COLUMNA_RELACIONADOS.get(tipo)
     filas = []
-    for e in reporte["eventos"]:
-        if e["tipo"] != tipo or e["mensajes"] < minimo or (ventana is not None and e["ventana"] != ventana):
-            continue
+    for e in eventos:
         fila = {"Ventana": etiquetas[e["ventana"]], "Tema": e["etiqueta"], "Mensajes": e["mensajes"]}
-        if tipo in ("se_divide", "se_fusiona"):
-            fila["Con"] = " | ".join(f"{etiquetas[c['ventana']]}: {c['etiqueta']}" for c in e["con"])
+        if relacionados:
+            fila[relacionados] = " | ".join(
+                f"{etiquetas[c['ventana']]}: {c['etiqueta']} ({_miles(c['mensajes'])})"
+                for c in sorted(e["con"], key=lambda c: -c["mensajes"])
+            )
+            saltea = max(abs(c["ventana"] - e["ventana"]) - 1 for c in e["con"])
+            fila["Saltea"] = f"{saltea} ventana(s)" if saltea else "—"
         filas.append(fila)
-    columnas = ["Ventana", "Tema", "Mensajes"] + (["Con"] if tipo in ("se_divide", "se_fusiona") else [])
-    return pd.DataFrame(filas, columns=columnas).sort_values("Mensajes", ascending=False, ignore_index=True)
+    columnas = ["Ventana", "Tema", "Mensajes"] + ([relacionados, "Saltea"] if relacionados else [])
+    return pd.DataFrame(filas, columns=columnas)
+
+
+def _evento_posible(tipo: str, ventana: int, cantidad: int) -> bool:
+    """La primera ventana no tiene anteriores con las que comparar, y la última no
+    tiene siguientes: ahí no se puede saber si un tema nace o muere, por ejemplo."""
+    if tipo in ("nace", "se_fusiona"):
+        return ventana > 0
+    return ventana < cantidad - 1
+
+
+def mapa_de_eventos(reporte: dict[str, Any], minimo: int = 30,
+                    seleccion: tuple[str, int] | None = None) -> go.Figure:
+    """Cuántos temas (de al menos `minimo` mensajes) tienen cada tipo de evento en
+    cada ventana, con el número escrito. `seleccion` es la celda `(tipo, ventana)`
+    que va marcada.
+
+    Las celdas de un mapa de calor no se pueden elegir con un clic en Plotly: encima
+    va un punto invisible por celda, que es lo que recibe el hover y el clic.
+    """
+    columnas = etiquetas_de_ventanas(reporte)
+    tipos = list(FILAS_DE_EVENTO)
+    conteo = {(t, w): 0 for t in tipos for w in range(len(columnas))}
+    for e in reporte["eventos"]:
+        if e["mensajes"] >= minimo and (e["tipo"], e["ventana"]) in conteo:
+            conteo[e["tipo"], e["ventana"]] += 1
+
+    posible = {c: _evento_posible(c[0], c[1], len(columnas)) for c in conteo}
+    z = [[conteo[t, w] if posible[t, w] else None for w in range(len(columnas))] for t in tipos]
+    tope = max(1, *conteo.values())
+    fig = go.Figure()
+    fig.add_heatmap(
+        z=z, x=list(range(len(columnas))), y=list(range(len(tipos))), colorscale=_escala(), zmin=0, zmax=tope,
+        hoverinfo="skip", xgap=2, ygap=2, showscale=False,
+    )
+
+    celdas = list(conteo)
+    invisible = dict(marker=dict(opacity=0))
+    fig.add_scatter(
+        x=[w for _, w in celdas], y=[tipos.index(t) for t, _ in celdas], mode="markers",
+        marker=dict(symbol="square", size=30, opacity=0), selected=invisible, unselected=invisible,
+        customdata=[[t, w, posible[t, w]] for t, w in celdas],
+        text=[f"<b>{FILAS_DE_EVENTO[t]}</b> · {columnas[w]}<br>"
+              + (f"{_miles(conteo[t, w])} tema(s). Clic para verlos en la tabla." if posible[t, w]
+                 else "No se puede saber en esta ventana.")
+              for t, w in celdas],
+        hovertemplate="%{text}<extra></extra>", showlegend=False,
+    )
+    # El número va aparte para elegir su color: el de Plotly queda gris sobre los tonos medios.
+    for t, w in celdas:
+        n = conteo[t, w]
+        if not posible[t, w]:
+            texto, color = "—", _color("gray")
+        else:
+            texto, color = _miles(n), _texto_sobre(n / tope) if n else _color("gray")
+        fig.add_annotation(x=w, y=tipos.index(t), text=texto, showarrow=False, font=dict(size=13, color=color))
+    if seleccion is not None and seleccion in conteo:
+        y = tipos.index(seleccion[0])
+        fig.add_shape(type="rect", x0=seleccion[1] - 0.5, x1=seleccion[1] + 0.5, y0=y - 0.5, y1=y + 0.5,
+                      line=dict(color=_color("text"), width=2))
+
+    fig.update_layout(
+        hovermode="closest", hoverdistance=-1, dragmode=False,
+        xaxis=dict(tickvals=list(range(len(columnas))), ticktext=columnas, range=[-0.5, len(columnas) - 0.5],
+                   showgrid=False, zeroline=False, fixedrange=True, tickangle=0 if len(columnas) <= 10 else -45),
+        yaxis=dict(tickvals=list(range(len(tipos))), ticktext=list(FILAS_DE_EVENTO.values()),
+                   range=[len(tipos) - 0.5, -0.5], showgrid=False, zeroline=False, fixedrange=True),
+    )
+    return _layout(fig, alto=290)
+
+
+def celda_clickeada(estado) -> tuple[str, int] | None:
+    """La celda `(tipo, ventana)` clickeada en `mapa_de_eventos`, del estado que
+    Streamlit guarda para el gráfico. None si no hay ninguna o si en esa celda no se
+    puede saber."""
+    try:
+        puntos = estado["selection"]["points"] if estado else []
+    except (KeyError, TypeError):
+        return None
+    for punto in puntos:
+        datos = punto.get("customdata")
+        if isinstance(datos, list) and len(datos) == 3 and datos[2]:
+            return str(datos[0]), int(datos[1])
+    return None
+
+
+def diagrama_de_evento(reporte: dict[str, Any], evento: dict[str, Any]) -> go.Figure:
+    """Una división o una fusión: los temas de antes a la izquierda y los de después
+    a la derecha. El largo de cada barra son los mensajes del tema en su ventana, con
+    la misma escala para todas. Las líneas dicen qué temas se parecen, con su parecido:
+    tienen todas el mismo grosor porque no miden mensajes que pasen de uno a otro, y
+    van punteadas si saltean alguna ventana."""
+    etiquetas = etiquetas_de_ventanas(reporte)
+    relacionados = sorted(evento["con"], key=lambda c: -c["mensajes"])
+    izquierda, derecha = ([evento], relacionados) if evento["tipo"] == "se_divide" else (relacionados, [evento])
+    borde_izq, borde_der, largo_max, grosor = 0.42, 0.58, 0.38, 0.13
+    filas = max(len(izquierda), len(derecha))
+    mayor = max(max(t["mensajes"] for t in izquierda + derecha), 1)
+    azul, violeta = _color("blue"), _color("violet")
+
+    def altura(i: int, cantidad: int) -> float:
+        return (filas - cantidad) / 2 + i
+
+    fig = go.Figure()
+    for lado, temas in (("izq", izquierda), ("der", derecha)):
+        for i, t in enumerate(temas):
+            y = altura(i, len(temas))
+            largo = max(0.004, largo_max * t["mensajes"] / mayor)
+            x0, x1 = (borde_izq - largo, borde_izq) if lado == "izq" else (borde_der, borde_der + largo)
+            texto = f"{etiquetas[t['ventana']]} · {t['etiqueta']}<br>{_miles(t['mensajes'])} mensajes"
+            fig.add_scatter(
+                x=[x0, x1, x1, x0, x0], y=[y - grosor, y - grosor, y + grosor, y + grosor, y - grosor],
+                mode="lines", fill="toself", fillcolor=azul, line=dict(width=0), hoveron="fills",
+                text=texto, hoverinfo="text", showlegend=False,
+            )
+            fig.add_annotation(
+                x=borde_izq if lado == "izq" else borde_der, y=y - grosor, yanchor="bottom",
+                xanchor="right" if lado == "izq" else "left", showarrow=False, font=dict(size=12),
+                text=f"{etiquetas[t['ventana']]} · <b>{t['etiqueta']}</b> · {_miles(t['mensajes'])}",
+            )
+
+    # La línea sale del único tema de un lado hacia cada uno de los varios del otro.
+    pasos = [i / 24 for i in range(25)]
+    curva = [p * p * (3 - 2 * p) for p in pasos]
+    y_tema = altura(0, 1)
+    divide = evento["tipo"] == "se_divide"
+    for i, c in enumerate(relacionados):
+        y_c = altura(i, len(relacionados))
+        y_a, y_b = (y_tema, y_c) if divide else (y_c, y_tema)
+        valor = f"{c['parecido']:.2f}".replace(".", ",")
+        saltea = abs(c["ventana"] - evento["ventana"]) - 1
+        fig.add_scatter(
+            x=[borde_izq + (borde_der - borde_izq) * p for p in pasos], y=[y_a + (y_b - y_a) * k for k in curva],
+            mode="lines", line=dict(color=violeta, width=2, dash="dash" if saltea else "solid"),
+            text=f"Parecido {valor}" + (f"<br>Saltea {saltea} ventana(s)" if saltea else ""), hoverinfo="text",
+            showlegend=False,
+        )
+        # El número, del lado de los varios: ahí las líneas ya se separaron.
+        p = 0.78 if divide else 0.22
+        k = p * p * (3 - 2 * p)
+        fig.add_annotation(x=borde_izq + (borde_der - borde_izq) * p, y=y_a + (y_b - y_a) * k, yshift=9,
+                           text=valor, showarrow=False, font=dict(size=11, color=_color("violet")))
+
+    for x, xanchor, texto in ((borde_izq, "right", "Antes"), (borde_der, "left", "Después")):
+        fig.add_annotation(x=x, y=-0.62, xanchor=xanchor, showarrow=False, text=f"<b>{texto}</b>",
+                           font=dict(color=_color("gray")))
+    oculto = dict(visible=False, fixedrange=True)
+    fig.update_layout(hovermode="closest", dragmode=False, xaxis=dict(range=[0, 1], **oculto),
+                      yaxis=dict(range=[filas - 0.45, -0.85], **oculto))
+    return _layout(fig, alto=70 + 72 * filas)
 
 
 def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 30) -> go.Figure:
@@ -339,15 +557,15 @@ def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 30) -> go.Figur
 
 
 def composicion_de_ventanas(reporte: dict[str, Any]) -> go.Figure:
-    """Qué hay en cada ventana: lo que está en los hilos mostrados, los otros temas,
+    """Qué hay en cada ventana: lo que está en las corrientes mostradas, los otros temas,
     lo que es puro ruido y lo que quedó sin tópico."""
     columnas = etiquetas_de_ventanas(reporte)
-    en_hilos = [sum(h["mensajes"][w] for h in reporte["hilos"]) for w in range(len(columnas))]
+    en_corrientes = [sum(h["mensajes"][w] for h in reporte["corrientes"]) for w in range(len(columnas))]
     base = clasificados(reporte)
-    otros = [max(0, b - h) for b, h in zip(base, en_hilos)]
+    otros = [max(0, b - h) for b, h in zip(base, en_corrientes)]
     fig = go.Figure()
     for nombre, valores, color in (
-        ("En hilos persistentes", en_hilos, _color("violet")),
+        ("En corrientes persistentes", en_corrientes, _color("violet")),
         ("Otros temas (de una sola ventana)", otros, _color("blue")),
         ("Tópicos de ruido", [v["sin_contenido"] for v in reporte["ventanas"]], _color("red")),
         ("Sin tópico", [v["sin_topico"] for v in reporte["ventanas"]], _rgba(_color("gray"), 0.45)),
@@ -378,13 +596,13 @@ def tabla_de_ventanas(reporte: dict[str, Any]) -> pd.DataFrame:
 # ── Superposición ────────────────────────────────────────────────────────────
 
 FILAS_DE_COMPARACION = {
-    "hilos_de_2_o_mas": ("Hilos persistentes", "{:,}"),
-    "dias_medio": ("Duración media de un hilo (días)", "{:.1f}"),
+    "corrientes_de_2_o_mas": ("Corrientes persistentes", "{:,}"),
+    "dias_medio": ("Duración media de una corriente (días)", "{:.1f}"),
     "dias_mediano": ("Duración mediana (días)", "{:.1f}"),
     "dias_maximo": ("Duración máxima (días)", "{:.0f}"),
     "tasa_nace": ("Temas que nacen", "{:.0%}"),
     "tasa_muere": ("Temas que mueren", "{:.0%}"),
-    "proporcion_en_hilos_persistentes": ("Mensajes en hilos persistentes", "{:.0%}"),
+    "proporcion_en_corrientes_persistentes": ("Mensajes en corrientes persistentes", "{:.0%}"),
     "ventanas": ("Ventanas", "{:,}"),
     "topicos": ("Temas", "{:,}"),
 }
@@ -417,6 +635,31 @@ def tabla_de_comparacion(reporte: dict[str, Any]) -> pd.DataFrame | None:
         fila = {"": nombre}
         for titulo, valores in columnas.items():
             fila[titulo] = _formato(valores.get(clave), patron)
+        filas.append(fila)
+    return pd.DataFrame(filas)
+
+
+MODOS_DE_CORRIENTES = {"conectadas": "Todo lo conectado", "mutuas": "Mejor par mutuo"}
+FILAS_DE_MODOS = {
+    "corrientes_persistentes": ("Corrientes persistentes", "{:,}"),
+    "topicos_en_la_mayor": ("Tópicos en la corriente más grande", "{:,}"),
+    "max_topicos_por_ventana": ("Máximo de tópicos de una corriente en una ventana", "{:,}"),
+    "proporcion_en_corrientes_persistentes": ("Mensajes en corrientes persistentes", "{:.0%}"),
+    "dias_mediano": ("Duración mediana (días)", "{:.1f}"),
+    "dias_maximo": ("Duración máxima (días)", "{:.0f}"),
+}
+
+
+def tabla_de_modos(reporte: dict[str, Any]) -> pd.DataFrame:
+    """Los números de las corrientes con cada forma de armarlas, lado a lado. La
+    columna del modo con el que se analizó lo dice en el título."""
+    elegido = reporte["config"]["modo_corrientes"]
+    filas = []
+    for clave, (nombre, patron) in FILAS_DE_MODOS.items():
+        fila = {"": nombre}
+        for modo, titulo in MODOS_DE_CORRIENTES.items():
+            columna = f"{titulo} (la de este análisis)" if modo == elegido else titulo
+            fila[columna] = _formato(reporte["comparacion_modos"][modo].get(clave), patron)
         filas.append(fila)
     return pd.DataFrame(filas)
 

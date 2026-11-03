@@ -1,12 +1,13 @@
 """
-Página: Evolución de tópicos (EXPERIMENTO).
+Página: Evolución de tópicos.
 
 Sigue cómo nacen, crecen, se dividen, se fusionan y desaparecen los temas de una
 ventana de tiempo a la otra. Cada run de modelo (una ventana) tiene sus propios
 tópicos y nada los conecta con los de otro run: esta página los vincula, sin
-importar el modelo, y deja ver el resultado por hilo (un tema seguido en el
-tiempo), por foro y red social, como flujo entre ventanas, como eventos y por
-ventana.
+importar el modelo, y deja ver el resultado por corriente (tópicos conectados a lo largo del
+tiempo), como tendencias (ridgeline y ranking de las corrientes, con
+`components/tendencias.py`), por foro y red social, como flujo entre ventanas,
+como eventos y por ventana.
 
 Tres pestañas:
 
@@ -18,7 +19,7 @@ Tres pestañas:
   (`POST /evolucion/series`), locales o para el cluster.
 
 Los colores tienen el significado del resto de la app: violeta lo que se vincula
-por parecido (hilos, vínculos), celeste los datos y las palabras, ámbar los
+por parecido (corrientes, vínculos), celeste los datos y las palabras, ámbar los
 mensajes, verde y rojo lo que nace y lo que muere.
 """
 
@@ -35,6 +36,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import evolucion as ev
+from components import tendencias
 from components.api import fetch
 from components.cluster import ESTADO_EN_CLUSTER
 from components.colores import color_tema
@@ -62,8 +64,8 @@ RECIEN_SEGUNDOS = 12
 # El movimiento propio de la página. Lo común (las tarjetas que entran, el latido
 # de lo que corre, el salto de lo que termina) está en components/ui.py; acá:
 # - las tarjetas de cada fila entran escalonadas: sus keys terminan en `_e<i>`;
-# - el mapa de hilos se revela de izquierda a derecha, en el sentido del tiempo.
-#   Su key lleva lo que cambia el mapa: con otro orden o más hilos, se revela de
+# - el mapa de corrientes se revela de izquierda a derecha, en el sentido del tiempo.
+#   Su key lleva lo que cambia el mapa: con otro orden o más corrientes, se revela de
 #   nuevo; sin cambios, queda quieto.
 EVOLUCION_CSS = """
 <style>
@@ -72,9 +74,9 @@ EVOLUCION_CSS = """
 [class*="st-key-tarjeta_"][class*="_e3"] { animation-delay: .18s; }
 [class*="st-key-tarjeta_"][class*="_e4"] { animation-delay: .24s; }
 @keyframes rt-revelar { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-[class*="st-key-mapa_hilos_"] { animation: rt-revelar 1.2s cubic-bezier(.3, .7, .2, 1) .25s both; }
+[class*="st-key-mapa_corrientes_"] { animation: rt-revelar 1.2s cubic-bezier(.3, .7, .2, 1) .25s both; }
 @media (prefers-reduced-motion: reduce) {
-    [class*="st-key-mapa_hilos_"] { animation: none !important; }
+    [class*="st-key-mapa_corrientes_"] { animation: none !important; }
 }
 </style>
 """
@@ -86,20 +88,44 @@ if aviso := st.session_state.pop("_evo_toast", None):
 
 st.title("Evolución de tópicos")
 st.caption(
-    ":violet-badge[:material/science: experimento] Cómo cambian los temas de una ventana de tiempo a la "
+    "Cómo cambian los temas de una ventana de tiempo a la "
     "siguiente: cuáles aparecen, cuáles crecen, cuáles se apagan, cuáles se dividen o se juntan."
 )
+QUE_ES_UNA_CORRIENTE = (
+    "**Qué es una corriente.** Tópicos de distintas ventanas seguidos a lo largo del tiempo, a partir de los "
+    "vínculos: dos tópicos quedan vinculados si se parecen lo suficiente. Se muestran las **persistentes**, "
+    "las que están en 2 ventanas o más."
+)
+QUE_NO_ES_UNA_CORRIENTE = (
+    "**Qué no es.** No es un tópico: el modelo da los tópicos de una sola ventana, y la corriente los reúne a "
+    "lo largo de varias. No es un hilo de un foro, que es una conversación entre usuarios."
+)
+FORMAS_DE_CORRIENTE = {
+    "conectadas": "**Todo lo conectado**: todo lo que queda unido por vínculos, directamente o a través de "
+                  "otros, es la misma corriente. Puede abrirse, juntarse y tener varios tópicos en una ventana. "
+                  "Cubre más, pero dos tópicos conectados a través de otros pueden no parecerse en nada, sobre "
+                  "todo en las corrientes con muchos tópicos por ventana.",
+    "mutuas": "**Mejor par mutuo**: dos tópicos siguen en la misma corriente solo si cada uno es el vínculo más "
+              "parecido del otro. Da cadenas de un tópico por ventana, que no se abren ni se juntan: una rama "
+              "pasa a ser otra corriente. Mezcla menos, pero reparte un mismo tema en más corrientes y, a lo "
+              "largo de varias ventanas, puede ir derivando de a poco.",
+}
 with st.expander("Cómo leer esta página", icon=":material/menu_book:"):
     st.markdown(
         "**En simple.** El modelo se corre por separado sobre cada **ventana** de tiempo (por ejemplo, 6 días) "
         "y cada vez sale una lista de tópicos nueva, sin relación con la anterior. Esta página los **empareja**: "
         "dos tópicos de ventanas seguidas son «el mismo tema» si hablan con palabras parecidas (y, si las "
-        "ventanas se superponen, si comparten mensajes). Un tema seguido de ventana en ventana es un **hilo**.\n\n"
+        "ventanas se superponen, si comparten mensajes).\n\n"
+        f"{QUE_ES_UNA_CORRIENTE} Se pueden armar de dos formas, a elegir en *Parámetros del análisis*:\n\n"
+        f"- {FORMAS_DE_CORRIENTE['conectadas']}\n"
+        f"- {FORMAS_DE_CORRIENTE['mutuas']}\n\n"
+        f"{QUE_NO_ES_UNA_CORRIENTE}\n\n"
         "- :green[**Nace**]: un tema que no estaba en la ventana anterior. :red[**Muere**]: uno que no sigue en "
         "la siguiente.\n"
-        "- **Se divide**: un tema pasa a ser dos o más. **Se fusiona**: varios se juntan en uno.\n"
+        "- **Se abre** (se divide): un tema se parece a dos o más de una ventana posterior. **Se juntan** (se "
+        "fusionan): dos o más temas se parecen a uno de una ventana posterior.\n"
         "- **Sin tópico**: los mensajes que el modelo no pudo ubicar en ningún tema. No se emparejan.\n"
-        "- Si un tema falta una ventana y vuelve, sigue siendo el mismo hilo (se cambia con *Ventanas que un "
+        "- Si un tema falta una ventana y vuelve, sigue en la misma corriente (se cambia con *Ventanas que un "
         "tema puede faltar*).\n\n"
         "**Ventanas superpuestas.** Con 6 días y 3 de superposición, cada ventana empieza 3 días después que la "
         "anterior y cada día cae en dos. Da continuidad (un tema que cruza el borde de una ventana queda entero "
@@ -510,31 +536,103 @@ def _analizar() -> None:
     )
 
     with st.expander("Parámetros del análisis", icon=":material/tune:"):
+        st.markdown(
+            "**Cómo se arma el análisis.** Para cada par de ventanas seguidas se mide **cuánto se parece** cada "
+            "tópico de una a cada tópico de la otra, de 0 a 1. Los pares que llegan al **parecido mínimo** quedan "
+            "**vinculados** (son el mismo tema), y con esos vínculos se arman las **corrientes**, de la forma que elijas abajo. Un tópico sin vínculo "
+            "hacia atrás **nace**, sin vínculo hacia adelante **muere**, con dos o más hacia adelante **se "
+            "divide** y con dos o más hacia atrás **se fusiona**.\n\n"
+            "El que más cambia el resultado es el **parecido mínimo**; después, las ventanas que un tema puede "
+            "faltar y el máximo de vínculos. *Corrientes a mostrar* no cambia el análisis, solo cuántas corrientes se ven."
+        )
         c1, c2, c3 = st.columns(3)
         metodo = c1.radio(
             "Cómo se emparejan", ["combinado", "palabras"], key="evo_metodo",
             format_func={"combinado": "Palabras y mensajes", "palabras": "Solo palabras"}.get,
-            help="Con ventanas superpuestas, «Palabras y mensajes» suma los mensajes que comparten dos ventanas, "
-                 "que es una medida exacta. Entre ventanas que no se pisan las dos opciones dan lo mismo.",
+            help="Cómo se mide el parecido entre dos tópicos de ventanas seguidas.\n\n"
+                 "- **Solo palabras**: compara los pesos de las palabras clave de los dos tópicos (coseno). Antes "
+                 "le resta a cada tópico el promedio de su ventana, para que no cuenten las palabras que tienen "
+                 "todos.\n"
+                 "- **Palabras y mensajes**: promedia lo anterior con la proporción de mensajes que los dos "
+                 "tópicos tienen en común, contando solo los mensajes que están en las dos ventanas. Que el "
+                 "mismo mensaje haya caído en los dos tópicos es la prueba más directa de que son el mismo "
+                 "tema. Solo se usa en los pares de ventanas que comparten 30 mensajes o más; en los demás da "
+                 "lo mismo que «Solo palabras».\n\n"
+                 "**Cuál elegir**: con ventanas superpuestas, «Palabras y mensajes». Sin superposición, las dos "
+                 "dan lo mismo.",
         )
+        c1.caption("Qué se compara para decidir si dos tópicos son el mismo tema.")
         umbral = c2.slider(
             "Parecido mínimo para ser el mismo tema", 0.10, 0.90, 0.30, 0.05, key="evo_umbral",
-            help="Más alto: se exige más parecido, hay menos vínculos y más temas nacen y mueren.",
+            help="Dos tópicos de ventanas distintas quedan vinculados si su parecido (de 0 a 1) llega a este "
+                 "valor.\n\n"
+                 "- **Más bajo**: más vínculos, corrientes más largas, menos temas que nacen y mueren. Pero también "
+                 "corrientes que mezclan temas distintos, y divisiones y fusiones que no son reales.\n"
+                 "- **Más alto**: corrientes más limpias pero más cortas. Un tema que cambió un poco sus palabras "
+                 "queda cortado: muere y renace en otra corriente.\n\n"
+                 "**Cómo elegirlo**: arrancá en 0,30 y mirá algunas corrientes largas y algunos nacimientos. Si una "
+                 "corriente junta temas que no tienen que ver, subilo o probá *Mejor par mutuo*; si un tema obvio aparece cortado en dos "
+                 "corrientes, bajalo. Movelo de a 0,05. Si no aparece ninguna corriente, está demasiado alto.",
         )
+        c2.caption("Más bajo: corrientes más largas pero más mezcladas. Más alto: corrientes limpias pero cortadas.")
         salto = c3.slider(
             "Ventanas que un tema puede faltar", 0, 3, 1, key="evo_salto",
-            help="Con 1, un tema que falta una ventana y vuelve sigue siendo el mismo hilo. Con 0, muere y renace.",
+            help="Un tópico que quedó sin vínculo hacia adelante se busca en hasta esta cantidad de ventanas más "
+                 "adelante, entre los tópicos que quedaron sin vínculo hacia atrás, con el mismo parecido "
+                 "mínimo. Si lo encuentra, el tema sigue en la misma corriente, con un hueco.\n\n"
+                 "- **0**: si falta una ventana, el tema muere y vuelve a nacer en una corriente nueva.\n"
+                 "- **1**: tolera un hueco. Muchas veces el tema siguió, pero esa ventana el modelo no lo "
+                 "separó como tópico propio.\n"
+                 "- **2 o 3**: corrientes más largas, pero más riesgo de unir dos temas distintos que se parecen.\n\n"
+                 "Cuenta ventanas, no días: con ventanas de 6 días que avanzan de a 3, faltar una son 3 días. "
+                 "**1 es lo razonable** salvo para temas que van y vienen.",
         )
+        c3.caption("Cuántas ventanas puede desaparecer un tema y seguir en la misma corriente al volver.")
         c4, c5, c6 = st.columns(3)
-        max_hilos = c4.slider("Hilos a incluir", 10, 200, 80, 10, key="evo_max_hilos",
-                              help="Los de más mensajes. Los temas de una sola ventana no se muestran.")
-        max_por_topico = c5.slider("Máximo de vínculos por tópico", 1, 6, 3, key="evo_k",
-                                   help="Evita marañas cuando muchos tópicos se parecen entre sí.")
+        max_corrientes = c4.slider(
+            "Corrientes a mostrar", 10, 200, 80, 10, key="evo_max_corrientes",
+            help="**No cambia el análisis**: los vínculos, los eventos y el resumen son los mismos. Solo decide "
+                 "cuántas corrientes aparecen en el mapa de calor y en los gráficos, empezando por las que tienen "
+                 "más mensajes distintos. Los temas de una sola ventana no se muestran nunca.\n\n"
+                 "Subilo para ver también los temas chicos; el mapa de calor queda más largo.",
+        )
+        c4.caption("Solo cuántas corrientes se ven, de más a menos mensajes. No cambia los resultados.")
+        max_por_topico = c5.slider(
+            "Máximo de vínculos por tópico", 1, 6, 3, key="evo_k",
+            help="De todos los pares que llegan al parecido mínimo, cada tópico conserva solo sus N mejores, "
+                 "mirando hacia adelante y hacia atrás. Si varios tópicos chicos se juntan en uno grande, "
+                 "se conservan todos esos vínculos, porque para cada chico el grande es su mejor par.\n\n"
+                 "No es un tope estricto: un tópico puede terminar con más vínculos si es el mejor par de otros.\n\n"
+                 "- **1**: cada tópico conserva su mejor par en cada sentido. Es lo más simple, pero no es uno "
+                 "a uno: siguen quedando divisiones y fusiones.\n"
+                 "- **4 a 6**: aparecen más divisiones y fusiones, pero el flujo se vuelve una maraña cuando "
+                 "muchos tópicos se parecen entre sí.\n\n"
+                 "**3 está bien**; bajalo si el flujo entre ventanas no se puede leer. Con *Mejor par mutuo* no cambia "
+                 "las corrientes, porque el mejor par de cada tópico siempre se conserva: cambia los eventos "
+                 "y el flujo.",
+        )
+        c5.caption("Menos: menos divisiones y fusiones, sin eliminarlas. Más: más divisiones, más maraña.")
         filtrar_ruido = c6.toggle(
             "Descartar tópicos que son casi puro stopword", value=True, key="evo_ruido",
-            help="Un tópico como «de, que, la, el…» que aparece en todas las ventanas sería el hilo más largo sin "
-                 "decir nada.",
+            help="Los tópicos con el 70 % o más del peso de sus palabras clave en stopwords se marcan «sin "
+                 "contenido» y no se vinculan con nada. Sin esto, un tópico como «de, que, la, el…» aparece en "
+                 "todas las ventanas y forma la corriente más larga sin decir nada.\n\n"
+                 "Solo cambia algo si el pipeline del modelo no sacó las stopwords; si las sacó, casi no marca "
+                 "ningún tópico. **Dejalo prendido.**",
         )
+        c6.caption("Saca del análisis los tópicos tipo «de, que, la, el…», que no dicen de qué se habla.")
+        modo_corrientes = st.segmented_control(
+            "Cómo se forman las corrientes", list(ev.MODOS_DE_CORRIENTES), default="conectadas",
+            key="evo_modo_corrientes", format_func=ev.MODOS_DE_CORRIENTES.get,
+            help=f"- {FORMAS_DE_CORRIENTE['conectadas']}\n"
+                 f"- {FORMAS_DE_CORRIENTE['mutuas']}\n\n"
+                 "**Cuál elegir**: ninguna es la correcta. *Todo lo conectado* muestra cómo se relacionan los "
+                 "temas, aunque se mezclen; *Mejor par mutuo*, cada tema por separado, aunque se corte. El "
+                 "resultado trae una tabla con las dos, para ver cuánto cambia.\n\n"
+                 "Los vínculos, los eventos y el flujo entre ventanas son los mismos con las dos.",
+        ) or "conectadas"
+        st.caption("Todo lo conectado: corrientes que se abren y se juntan, pero pueden mezclar temas. Mejor par "
+                   "mutuo: cadenas de un tópico por ventana, que mezclan menos pero se cortan más.")
 
     if st.button("Analizar", icon=":material/insights:", type="primary", disabled=len(seleccion) < 2,
                  key="evo_analizar"):
@@ -544,7 +642,8 @@ def _analizar() -> None:
                 payload={
                     "runs": sorted(seleccion, key=lambda i: (_inicio(opciones[i]), i)),
                     "metodo": metodo, "umbral": umbral, "salto": salto, "max_por_topico": max_por_topico,
-                    "filtrar_ruido": filtrar_ruido, "max_hilos": max_hilos,
+                    "filtrar_ruido": filtrar_ruido, "max_corrientes": max_corrientes,
+                    "modo_corrientes": modo_corrientes,
                 },
             )
         if err:
@@ -567,6 +666,184 @@ def _analizar() -> None:
     _resultado(reporte)
 
 
+def _tendencias(reporte: dict, corrientes: list[dict], clave_reporte: str) -> None:
+    """Las corrientes como ridgeline (cuánto pesó cada uno en cada ventana) y como
+    ranking (quién lideró)."""
+    c1, c2, c3 = st.columns([1.4, 1.6, 1.2])
+    medida = c1.segmented_control(
+        "Medir", ["% de la ventana", "Mensajes"], default="% de la ventana", key="evo_tend_medida",
+        help="**% de la ventana**: qué parte de los mensajes con tema de cada ventana cayó en la corriente; compara "
+             "ventanas de distinto tamaño. **Mensajes**: el volumen absoluto.",
+    ) or "% de la ventana"
+    cantidad = int(c2.number_input(
+        "Corrientes a mostrar", min_value=1, max_value=len(corrientes), value=len(corrientes), step=1,
+        key=f"evo_tend_cantidad_{clave_reporte}_{len(corrientes)}",
+        help="Por defecto, todos los del análisis. Con menos, quedan los de más mensajes distintos, en los dos "
+             "gráficos.",
+    ))
+    propia = c3.toggle("Cada fila con su escala", value=False, key="evo_tend_escala",
+                       help="Apagado: todas las filas en la misma escala, para comparar cuánto pesó cada corriente. "
+                            "Prendido: cada fila llega a su propio máximo, para ver cuándo se enciende cada uno "
+                            "aunque sea chico.")
+    pct = medida == "% de la ventana"
+    base = ev.clasificados(reporte)
+
+    def nombre(h: dict) -> str:
+        texto = f"#{h['id']} · {h['etiqueta']}"
+        return texto if len(texto) <= 42 else texto[:41] + "…"
+
+    filas = {nombre(h): [100 * n / b if b else 0.0 for n, b in zip(h["mensajes"], base)] if pct
+             else h["mensajes"] for h in corrientes}
+    tabla = pd.DataFrame.from_dict(filas, orient="index")
+    etiquetas = ev.etiquetas_de_ventanas(reporte)
+    orden = [nombre(h) for h in sorted(corrientes, key=lambda h: -ev.volumen(h))]
+
+    st.markdown("**Cuánto pesó cada corriente**")
+    st.plotly_chart(tendencias.ridgeline(tabla.loc[orden[:cantidad]], etiquetas, pct, escala_comun=not propia,
+                                         color="violet"),
+                    width="stretch", key=f"evo_ridge_{clave_reporte}_{medida}_{cantidad}_{propia}")
+    st.caption(
+        "Una fila por corriente, de más a menos mensajes distintos. La altura de la montaña es el peso del tema en "
+        "cada ventana: un pico es un momento en que se habló mucho de eso, y una fila que se apaga es un tema "
+        "que se termina. " + ("Cada fila llega a su propio máximo: dos filas no se comparan en tamaño."
+                              if propia else "Todas las filas están en la misma escala.")
+        + " Una ventana en 0 es una en la que el tema faltó."
+    )
+
+    mostrados = orden[:cantidad]
+    st.markdown("**Quién lideró en cada ventana**")
+    clave_rank = f"evo_rank_{clave_reporte}"
+    resaltados, clave_grafico = tendencias.selector_de_resaltados(mostrados, clave_rank,
+                                                                  f"evo_resaltar_{clave_reporte}", "corrientes")
+    st.plotly_chart(tendencias.ranking(tabla, mostrados, etiquetas, pct, resaltados=resaltados), width="stretch",
+                    key=clave_grafico, on_select="rerun", selection_mode="points")
+    st.caption(
+        ("El puesto de cada corriente del análisis" if len(mostrados) == len(tabla) else
+         f"El puesto de las {len(mostrados)} corrientes más grandes, entre los {len(tabla)} del análisis,")
+        + " en cada ventana: 1º es el que más mensajes tuvo. Las líneas que se cruzan son cambios de liderazgo"
+        + ("" if len(mostrados) == len(tabla) else
+           "; una que baja a «más abajo» es un tema que esa ventana quedó fuera de los que se muestran")
+        + ". Una línea cortada es un tema que ese período no tuvo mensajes; el nombre está a la derecha si llega "
+        "al último período, y si no, en el hover. Muestra el orden, no la distancia: pasar del 3º al 2º por "
+        "diez mensajes se ve igual que por mil. "
+        + ("Un color por corriente." if len(mostrados) <= tendencias.MAX_COLORES else
+           "Con tantas corrientes los colores no alcanzan: el tono dice el tamaño de la corriente (más fuerte, más grande).")
+    )
+
+
+# La opción «Todas» del selector de ventana. No es None: si el estado de un selector
+# vale None, Streamlit lo deja vacío en vez de mostrar esa opción.
+TODAS_LAS_VENTANAS = -1
+# Cómo se lee la tabla de eventos, según lo que lista.
+LECTURA_DE_EVENTOS = {
+    "nace": "Cada fila es un tema sin ningún parecido suficiente con las ventanas anteriores. «Ventana» es la "
+            "primera en la que aparece.",
+    "muere": "Cada fila es un tema sin ningún parecido suficiente con las ventanas siguientes. «Ventana» es la "
+             "última en la que aparece.",
+    "se_divide": "Cada fila es un tema que se parece a dos o más temas de una ventana posterior. «Tema» y "
+                 "«Mensajes» son los del tema de **antes**; «Pasa a» son los de después, con sus mensajes entre "
+                 "paréntesis. «Saltea» es cuántas ventanas hay en el medio.",
+    "se_fusiona": "Cada fila es un tema al que se parecen dos o más temas de una ventana anterior. «Tema» y "
+                  "«Mensajes» son los del tema de **después**, el que resulta; «Viene de» son los de antes, con "
+                  "sus mensajes entre paréntesis. «Saltea» es cuántas ventanas hay en el medio.",
+}
+
+
+# A partir de esta parte de los vínculos saltando ventanas, se avisa en vez de solo contarlo.
+MUCHOS_SALTOS = 0.25
+
+
+def _aviso_de_saltos(reporte: dict) -> None:
+    """Cuántos vínculos saltean ventanas, y qué quiere decir. Solo si hay alguno."""
+    total, con_salto = reporte["resumen"]["vinculos"], reporte["resumen"]["vinculos_con_salto"]
+    if not con_salto:
+        return
+    texto = (f"{con_salto} de {total} vínculos ({con_salto / total:.0%}) saltean alguna ventana: unen un tópico "
+             "que quedó sin par con otro más adelante. ")
+    if con_salto / total < MUCHOS_SALTOS:
+        st.caption(texto + "Puede ser un tema que faltó y volvió.")
+        return
+    st.warning(
+        texto + "Son muchos: no todos son temas que faltaron. Muchos pueden haber seguido en la ventana del medio "
+                "y quedado cortados por el parecido mínimo. Además, si las dos ventanas no comparten mensajes, el "
+                "parecido sale solo de las palabras. Para ver lo que pasa entre ventanas seguidas, probá con "
+                "*Ventanas que un tema puede faltar* en 0.",
+        icon=":material/warning:",
+    )
+
+
+def _eventos(reporte: dict, clave_reporte: str) -> None:
+    st.caption("Los eventos salen de todos los vínculos: no cambian con la forma de armar las corrientes.")
+    _aviso_de_saltos(reporte)
+    minimo = st.slider("Tamaño mínimo del tema (mensajes)", 0, 500, 30, 10, key="evo_min",
+                       help="Los temas muy chicos nacen y mueren todo el tiempo y tapan lo importante. Se aplica al "
+                            "tema de cada evento, no a los relacionados con él.")
+    st.markdown("**Temas que aparecen y temas que se van**")
+    st.plotly_chart(ev.nacimientos_y_muertes(reporte, minimo), width="stretch")
+    st.caption("Por ventana, cuántos temas aparecen por primera vez (hacia arriba) y cuántos aparecen por última "
+               "vez (hacia abajo). La primera ventana no puede tener nacimientos ni la última muertes: ahí el "
+               "cero no significa que no pasó nada.")
+
+    # Un clic en una celda elige lo que lista la tabla. Va antes de los selectores,
+    # que toman su valor de acá. La clave cambia con cada clic: si no, el gráfico
+    # recuerda la celda elegida y un segundo clic en ella no avisa nada.
+    clave_vuelta = f"evo_mapa_eventos_{clave_reporte}_vuelta"
+    vuelta = st.session_state.get(clave_vuelta, 0)
+    celda = ev.celda_clickeada(st.session_state.get(f"evo_mapa_eventos_{clave_reporte}_{vuelta}"))
+    if celda is not None:
+        vuelta += 1
+        st.session_state[clave_vuelta] = vuelta
+        repetida = (st.session_state.get("evo_tipo"), st.session_state.get("evo_ventana_evento")) == celda
+        st.session_state["evo_tipo"] = celda[0]
+        st.session_state["evo_ventana_evento"] = TODAS_LAS_VENTANAS if repetida else celda[1]
+
+    tipo_elegido = st.session_state.get("evo_tipo", next(iter(ev.TIPOS_DE_EVENTO)))
+    ventana_elegida = st.session_state.get("evo_ventana_evento", TODAS_LAS_VENTANAS)
+    st.markdown("**Todos los eventos por ventana**")
+    st.plotly_chart(
+        ev.mapa_de_eventos(reporte, minimo,
+                           None if ventana_elegida == TODAS_LAS_VENTANAS else (tipo_elegido, ventana_elegida)),
+        width="stretch", key=f"evo_mapa_eventos_{clave_reporte}_{vuelta}", on_select="rerun",
+        selection_mode="points",
+    )
+    st.caption("Cuántos temas tuvieron cada evento en cada ventana. Más fuerte, más temas. Un «—» es que en esa "
+               "ventana no se puede saber, porque no hay con qué comparar. Un clic en una celda lista esos eventos "
+               "en la tabla, y otro clic en ella vuelve a todas las ventanas.")
+
+    c1, c2 = st.columns(2)
+    tipo = c1.selectbox("Qué listar", list(ev.TIPOS_DE_EVENTO), format_func=ev.TIPOS_DE_EVENTO.get,
+                        key="evo_tipo")
+    etiquetas = ev.etiquetas_de_ventanas(reporte)
+    ventana = c2.selectbox("Ventana", [TODAS_LAS_VENTANAS, *range(len(etiquetas))], key="evo_ventana_evento",
+                           format_func=lambda i: "Todas" if i == TODAS_LAS_VENTANAS
+                           else (etiquetas[i] if i < len(etiquetas) else f"V{i + 1}"))
+    eventos = ev.eventos_de(reporte, tipo, None if ventana == TODAS_LAS_VENTANAS else ventana, minimo)
+    tabla = con_miles(ev.tabla_de_eventos(reporte, tipo, eventos), ["Mensajes"])
+    st.caption(f"{len(eventos)} tema(s) con al menos {minimo} mensajes. {LECTURA_DE_EVENTOS[tipo]}")
+
+    if tipo not in ev.COLUMNA_RELACIONADOS:
+        st.dataframe(tabla, width="stretch", hide_index=True)
+        return
+    # La clave cambia con lo que se lista: si no, la fila elegida sería otra al filtrar.
+    fila = st.dataframe(tabla, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
+                        key=f"evo_tabla_eventos_{clave_reporte}_{tipo}_{ventana}_{minimo}")
+    if not eventos:
+        return
+    filas = fila.selection.rows
+    evento = eventos[filas[0] if filas else 0]
+    st.markdown("**El evento en detalle**")
+    st.plotly_chart(ev.diagrama_de_evento(reporte, evento), width="stretch")
+    st.caption(
+        ("Elegiste este evento en la tabla. " if filas else "El evento más grande de la tabla: elegí una fila para "
+                                                            "ver otro. ")
+        + "Cada barra es un tema, y su largo son sus mensajes en esa ventana. Una línea punteada saltea alguna "
+          "ventana. Cada línea une dos temas que se "
+          "parecen, con su parecido de 0 a 1. Las líneas no miden mensajes: el evento dice que los temas se "
+          "parecen, no que los mensajes de uno hayan pasado al otro. Como cada ventana se entrena aparte, puede "
+          "ser el modelo ordenando distinto un mismo tema, sobre todo en los muy genéricos."
+    )
+
+
 def _resultado(reporte: dict) -> None:
     for aviso in reporte["advertencias"]:
         st.warning(aviso, icon=":material/warning:")
@@ -574,7 +851,8 @@ def _resultado(reporte: dict) -> None:
     resumen = reporte["resumen"]
     eventos = resumen["eventos"]
     # Identifica al análisis en las keys: con otra serie, las tarjetas y el mapa entran de nuevo.
-    clave_reporte = "_".join(str(v["id_r"]) for v in reporte["ventanas"])
+    modo_corrientes = reporte["config"]["modo_corrientes"]
+    clave_reporte = "_".join(str(v["id_r"]) for v in reporte["ventanas"]) + f"_{modo_corrientes}"
     geo = reporte.get("geometria")
     st.subheader(":blue[:material/monitoring:] Resumen de la serie")
     if geo:
@@ -583,22 +861,23 @@ def _resultado(reporte: dict) -> None:
             + (f" ({geo['superposicion']} de superposición: estos números son con superposición)."
                if geo["superposicion"] else " (sin superposición).")
             + f" Emparejadas por {'palabras y mensajes' if reporte['config']['metodo'] == 'combinado' else 'palabras'}."
+            + f" Corrientes armadas con «{ev.MODOS_DE_CORRIENTES[modo_corrientes]}»."
         )
     # Con superposición, abajo de lo que se infla va lo mismo sin ella (el promedio
     # de las subseries): lo inflado se ve en la tarjeta, no sólo en la tabla.
     sin = (reporte.get("comparacion") or {}).get("promedio") or {}
-    nota_persistentes = (f":gray[sin superposición: {sin['proporcion_en_hilos_persistentes']:.0%}]"
-                         if sin.get("proporcion_en_hilos_persistentes") is not None else None)
+    nota_persistentes = (f":gray[sin superposición: {sin['proporcion_en_corrientes_persistentes']:.0%}]"
+                         if sin.get("proporcion_en_corrientes_persistentes") is not None else None)
     nota_tasas = (f":gray[sin superposición: {sin['tasa_nace']:.0%} / {sin['tasa_muere']:.0%}]"
                   if sin.get("tasa_nace") is not None and sin.get("tasa_muere") is not None else None)
     _fila_de_tarjetas(f"evo_{clave_reporte}", [
         ("blue", "calendar_view_week", "Ventanas", resumen["ventanas"], None, None),
         ("blue", "text_fields", "Temas en total", numero(resumen["topicos"]),
          "Sin contar «sin tópico» ni los tópicos de ruido.", None),
-        ("violet", "timeline", "Hilos persistentes", numero(reporte["hilos_persistentes"]),
-         f"Temas que aparecen en 2 ventanas o más. El más largo dura {resumen['dias_maximo'] or '?'} días "
+        ("violet", "timeline", "Corrientes persistentes", numero(reporte["corrientes_persistentes"]),
+         f"Están en 2 ventanas o más. La más larga dura {resumen['dias_maximo'] or '?'} días "
          f"({resumen['largo_maximo']} ventanas).", None),
-        ("orange", "forum", "Mensajes en hilos persistentes", f"{resumen['proporcion_en_hilos_persistentes']:.0%}",
+        ("orange", "forum", "Mensajes en corrientes persistentes", f"{resumen['proporcion_en_corrientes_persistentes']:.0%}",
          "De los mensajes que cayeron en algún tema, cada uno contado una vez.", nota_persistentes),
         ("green", "swap_vert", "Nacen / mueren", f"{resumen['tasa_nace']:.0%} / {resumen['tasa_muere']:.0%}",
          f"De los temas que podían nacer (desde la 2.ª ventana) y morir (hasta la anteúltima): "
@@ -615,7 +894,7 @@ def _resultado(reporte: dict) -> None:
             "columna y el promedio es lo que aporta la superposición: si con superposición los temas duran "
             "mucho más y nacen y mueren mucho menos, buena parte de la continuidad sale de que las ventanas "
             "comparten mensajes. Las duraciones van en días porque las ventanas de una y otra no empiezan "
-            "igual de seguido. Los hilos persistentes no se comparan: la serie sin superposición tiene la "
+            "igual de seguido. Las corrientes persistentes no se comparan: la serie sin superposición tiene la "
             "mitad de ventanas."
         )
     acuerdos = ev.tabla_de_acuerdos(reporte)
@@ -625,81 +904,122 @@ def _resultado(reporte: dict) -> None:
             st.caption(
                 "En cada par de ventanas que se superponen, los mensajes en común dicen con exactitud qué tópico "
                 "de una es cuál de la otra. Acá se mide si las palabras solas eligen ese mismo par: si aciertan "
-                "casi siempre, emparejar por palabras es confiable también donde no hay mensajes en común."
+                "casi siempre, emparejar por palabras es confiable también donde no hay mensajes en común. "
+                "Mide el orden de las palabras (cuál ponen primero), no el parecido mínimo: un acierto alto no "
+                "dice que el umbral esté bien."
             )
 
-    hilos = reporte["hilos"]
-    if not hilos:
-        st.info("Con estos parámetros no hay ningún hilo persistente: ningún tema se repite entre ventanas. "
+    corrientes = reporte["corrientes"]
+    if not corrientes:
+        st.info("Con estos parámetros no hay ninguna corriente persistente: ningún tema se repite entre ventanas. "
                 "Probá con un parecido mínimo más bajo.", icon=":material/search_off:")
 
     st.space("small")
-    tab_hilo, tab_fuente, tab_flujo, tab_eventos, tab_ventanas = st.tabs(
-        ["Por hilo", "Por foro y red", "Flujo entre ventanas", "Eventos", "Ventanas"]
+    with st.container(border=True):
+        st.markdown(f"{QUE_ES_UNA_CORRIENTE} En este análisis:\n\n- {FORMAS_DE_CORRIENTE[modo_corrientes]}\n\n"
+                    f"{QUE_NO_ES_UNA_CORRIENTE}")
+    with st.expander("Las dos formas de armar corrientes, lado a lado", icon=":material/compare_arrows:"):
+        st.dataframe(ev.tabla_de_modos(reporte), width="stretch", hide_index=True)
+        st.caption(
+            "Salen de los mismos vínculos: solo cambia cuáles cuentan para armar las corrientes. Una corriente "
+            "con muchos tópicos, o muchos en una misma ventana, suele estar mezclando temas. Muchas más "
+            "corrientes y menos mensajes cubiertos quieren decir que los temas quedaron más cortados. La tabla "
+            "no dice cuál está bien: muestra cuánto depende el resultado de esta decisión. Para ver la otra "
+            "forma en los gráficos, cambiala en *Parámetros del análisis* y volvé a analizar."
+        )
+    st.space("small")
+    tab_corriente, tab_tendencias, tab_fuente, tab_flujo, tab_eventos, tab_ventanas = st.tabs(
+        ["Por corriente", "Tendencias", "Por foro y red", "Flujo entre ventanas", "Eventos", "Ventanas"]
     )
 
-    with tab_hilo:
-        if hilos:
+    with tab_tendencias:
+        if not corrientes:
+            st.info("Sin corrientes no hay tendencias que mostrar.", icon=":material/search_off:")
+        else:
+            _tendencias(reporte, corrientes, clave_reporte)
+
+    with tab_corriente:
+        if corrientes:
             c1, c2, c3 = st.columns([3, 2, 2])
             orden = c1.segmented_control("Orden", list(ev.ORDENES), default="volumen", key="evo_orden",
                                          format_func={"volumen": "Volumen", "inicio": "Inicio",
                                                       "duracion": "Duración"}.get) or "volumen"
-            cantidad = c2.slider("Hilos a mostrar", 5, max(5, len(hilos)), min(25, max(5, len(hilos))),
-                                 key="evo_cantidad")
+            # Con la cantidad de corrientes en la clave: otro análisis arranca mostrándolos todos,
+            # y un valor guardado mayor que el nuevo máximo haría fallar al widget.
+            cantidad = int(c2.number_input(
+                "Corrientes a mostrar", min_value=1, max_value=len(corrientes), value=len(corrientes), step=1,
+                key=f"evo_cantidad_{clave_reporte}_{len(corrientes)}",
+                help="Por defecto, todos los del análisis. Con menos, quedan los de más mensajes distintos.",
+            ))
             valor = c3.segmented_control("Color según", ["% de la ventana", "Mensajes"], default="% de la ventana",
                                          key="evo_valor",
                                          help="El porcentaje compara ventanas de distinto tamaño; los mensajes, el "
                                               "volumen absoluto.") or "% de la ventana"
-            figura = ev.mapa_de_hilos(reporte, orden, cantidad, valor == "% de la ventana")
+            figura = ev.mapa_de_corrientes(reporte, orden, cantidad, valor == "% de la ventana")
             pct = "pct" if valor == "% de la ventana" else "n"
-            with st.container(key=f"mapa_hilos_{clave_reporte}_{orden}_{cantidad}_{pct}"):
+            with st.container(key=f"mapa_corrientes_{clave_reporte}_{orden}_{cantidad}_{pct}"):
                 st.plotly_chart(figura, width="stretch")
-            st.caption("Cada fila es un hilo (un tema seguido en el tiempo) y cada columna una ventana. "
+            st.caption("Cada fila es una corriente y cada columna una ventana. "
                        "Pasá el mouse para ver los mensajes y las palabras de esa ventana.")
 
-            st.subheader(":violet[:material/timeline:] Un hilo en detalle")
-            por_id = {h["id"]: h for h in hilos}
+            st.subheader(":violet[:material/timeline:] Una corriente en detalle")
+            por_id = {h["id"]: h for h in corrientes}
             elegido = st.selectbox(
-                "Hilo", list(por_id), key="evo_hilo",
+                "Corriente", list(por_id), key="evo_corriente",
                 format_func=lambda i: f"#{i} · {por_id[i]['etiqueta']} · {por_id[i].get('dias') or '?'} días · "
                                       f"{numero(ev.volumen(por_id[i]))} mensajes" if i in por_id else f"#{i}",
             )
-            hilo = por_id[elegido]
-            _fila_de_tarjetas(f"hilo_{clave_reporte}_{elegido}", [
-                ("violet", "calendar_view_week", "Ventanas con el tema", hilo["largo"], None, None),
-                ("violet", "date_range", "Días que cubre", hilo.get("dias") or "?", None, None),
-                ("blue", "first_page", "Primera / última", f"V{hilo['primera'] + 1} / V{hilo['ultima'] + 1}",
+            corriente = por_id[elegido]
+            _fila_de_tarjetas(f"corriente_{clave_reporte}_{elegido}", [
+                ("violet", "calendar_view_week", "Ventanas con el tema", corriente["largo"], None, None),
+                ("violet", "date_range", "Días que cubre", corriente.get("dias") or "?", None, None),
+                ("blue", "first_page", "Primera / última", f"V{corriente['primera'] + 1} / V{corriente['ultima'] + 1}",
                  None, None),
-                ("gray", "hide_source", "Ventanas que falta", hilo["huecos"], None, None),
-                ("orange", "forum", "Mensajes", numero(ev.volumen(hilo)),
+                ("gray", "hide_source", "Ventanas que falta", corriente["huecos"], None, None),
+                ("orange", "forum", "Mensajes", numero(ev.volumen(corriente)),
                  "Distintos: cada mensaje contado una vez, aunque caiga en dos ventanas.", None),
             ])
-            st.plotly_chart(ev.figura_de_hilo(reporte, hilo), width="stretch")
-            st.dataframe(con_miles(ev.tabla_de_hilo(reporte, hilo), ["Mensajes"]), width="stretch",
+            st.plotly_chart(ev.figura_de_corriente(reporte, corriente), width="stretch")
+            st.dataframe(con_miles(ev.tabla_de_corriente(reporte, corriente), ["Mensajes"]), width="stretch",
                          hide_index=True)
+            st.caption(
+                "**Cómo se lee.** Una fila por ventana, con lo que era esta corriente en ella. **Mensajes**: los de sus "
+                "tópicos en esa ventana. Las ventanas se superponen, así que dos filas seguidas comparten mensajes "
+                "y la columna no se suma: el total sin repetir es la tarjeta *Mensajes* de arriba. **Tópicos**: "
+                "cuántos "
+                "tópicos de esa ventana forman la corriente (con *Mejor par mutuo*, siempre 1). Con más de uno, el tema llegó "
+                "dividido en varios tópicos, o la corriente juntó tópicos conectados entre sí. **Palabras**: las del "
+                "tópico más grande de la corriente en esa ventana, sin stopwords. Una fila con 0 y «—» es una ventana "
+                "en la que el tema faltó y después volvió.\n\n"
+                "**Cómo se interpreta.** Leída de arriba abajo, cuenta cómo cambió el tema: si las palabras se "
+                "mantienen, es el mismo tema que sigue; si cambian, el tema derivó a otra cosa (por ejemplo, de "
+                "precios a medidas). Con muchos tópicos por ventana y palabras genéricas («gente, cosa, día»), "
+                "la corriente es una bolsa de temas encadenados por parecidos y no un tema único: probá con un "
+                "parecido mínimo más alto o con *Mejor par mutuo*."
+            )
 
     with tab_fuente:
-        if not hilos:
-            st.info("Sin hilos no hay nada que repartir.", icon=":material/search_off:")
+        if not corrientes:
+            st.info("Sin corrientes no hay nada que repartir.", icon=":material/search_off:")
         else:
             c1, c2 = st.columns([3, 2])
             modo = c1.segmented_control(
-                "Mirar", ["hilo", "fuente"], default="hilo", key="evo_modo",
-                format_func={"hilo": "Un hilo, por foro o red", "fuente": "Un foro o red, por hilo"}.get,
-            ) or "hilo"
+                "Mirar", ["corriente", "fuente"], default="corriente", key="evo_modo",
+                format_func={"corriente": "Una corriente, por foro o red", "fuente": "Un foro o red, por corriente"}.get,
+            ) or "corriente"
             nivel_nombre = c2.segmented_control("Nivel", ["Foro", "Red social"], default="Foro",
                                                 key="evo_nivel") or "Foro"
             nivel = "foros" if nivel_nombre == "Foro" else "redes"
-            if modo == "hilo":
-                por_id = {h["id"]: h for h in hilos}
+            if modo == "corriente":
+                por_id = {h["id"]: h for h in corrientes}
                 elegido = st.selectbox(
-                    "Hilo", list(por_id), key="evo_hilo_fuente",
+                    "Corriente", list(por_id), key="evo_corriente_fuente",
                     format_func=lambda i: f"#{i} · {por_id[i]['etiqueta']} · {numero(ev.volumen(por_id[i]))} "
                                           "mensajes" if i in por_id else f"#{i}",
                 )
-                figura = ev.hilo_por_fuente(reporte, por_id[elegido], nivel)
+                figura = ev.corriente_por_fuente(reporte, por_id[elegido], nivel)
                 if figura is None:
-                    st.info("Este hilo no tiene desglose por fuente.", icon=":material/search_off:")
+                    st.info("Esta corriente no tiene desglose por fuente.", icon=":material/search_off:")
                 else:
                     st.plotly_chart(figura, width="stretch")
                     st.caption("De dónde vienen los mensajes del tema en cada ventana. Si la composición cambia, "
@@ -713,14 +1033,14 @@ def _resultado(reporte: dict) -> None:
                                           "por ventana, sumados",
                 )
                 porcentaje = c2.toggle("En %", value=True, key="evo_pct_fuente",
-                                       help="Qué parte de los mensajes del foro cae en cada hilo, en cada ventana.")
-                figura = ev.fuente_por_hilo(reporte, clave, nivel, en_porcentaje=porcentaje)
+                                       help="Qué parte de los mensajes del foro cae en cada corriente, en cada ventana.")
+                figura = ev.fuente_por_corriente(reporte, clave, nivel, en_porcentaje=porcentaje)
                 if figura is None:
                     st.info("Esta fuente no tiene mensajes en la serie.", icon=":material/search_off:")
                 else:
                     st.plotly_chart(figura, width="stretch")
-                    st.caption("Qué temas dominan en este foro y cómo cambian de ventana en ventana (los 8 hilos con "
-                               "más mensajes ahí). «Resto» agrupa lo demás: otros hilos, temas de una sola ventana, "
+                    st.caption("Qué temas dominan en este foro y cómo cambian de ventana en ventana (las 8 corrientes con "
+                               "más mensajes ahí). «Resto» agrupa lo demás: otras corrientes, temas de una sola ventana, "
                                "«sin tópico» y ruido.")
 
     with tab_flujo:
@@ -732,25 +1052,13 @@ def _resultado(reporte: dict) -> None:
                     icon=":material/search_off:")
         else:
             st.plotly_chart(figura, width="stretch")
-            st.caption("Cada columna es una ventana. Una línea une dos tópicos que son el mismo tema, y su ancho es "
+            st.caption("Cada columna es una ventana, con los temas que tienen algún vínculo. Una línea une dos tópicos que se parecen, y su ancho es "
                        "el tamaño del más chico de los dos. Un tema que se divide tiene varias líneas hacia la "
-                       "derecha; uno que se fusiona, varias hacia la izquierda.")
+                       "derecha; uno que se fusiona, varias hacia la izquierda. Muestra todos los vínculos, sea cual "
+                       "sea la forma de armar las corrientes. Las grises saltean alguna ventana.")
 
     with tab_eventos:
-        minimo = st.slider("Tamaño mínimo del tema (mensajes)", 0, 500, 30, 10, key="evo_min",
-                           help="Los temas muy chicos nacen y mueren todo el tiempo y tapan lo importante.")
-        st.plotly_chart(ev.nacimientos_y_muertes(reporte, minimo), width="stretch")
-        c1, c2 = st.columns(2)
-        tipo = c1.selectbox("Qué listar", list(ev.TIPOS_DE_EVENTO), format_func=ev.TIPOS_DE_EVENTO.get,
-                            key="evo_tipo")
-        etiquetas = ev.etiquetas_de_ventanas(reporte)
-        ventana = c2.selectbox("Ventana", [None, *range(len(etiquetas))], key="evo_ventana_evento",
-                               format_func=lambda i: "Todas" if i is None
-                               else (etiquetas[i] if i < len(etiquetas) else f"V{i + 1}"))
-        tabla = ev.tabla_de_eventos(reporte, tipo, ventana, minimo)
-        st.caption(f"{len(tabla)} tema(s) con al menos {minimo} mensajes. «Nace» no se puede saber en la primera "
-                   "ventana, ni «muere» en la última.")
-        st.dataframe(con_miles(tabla, ["Mensajes"]), width="stretch", hide_index=True)
+        _eventos(reporte, clave_reporte)
 
     with tab_ventanas:
         st.plotly_chart(ev.composicion_de_ventanas(reporte), width="stretch")
