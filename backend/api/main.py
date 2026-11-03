@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="uy-social-topic-modeling API", version="0.1.0", lifespan=lifespan)
-app.include_router(evolucion_router)  # experimento: evolución de tópicos en el tiempo
+app.include_router(evolucion_router)  # evolución de tópicos en el tiempo
 
 
 def get_db():

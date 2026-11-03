@@ -1,8 +1,7 @@
 """
-Evolución de tópicos en el tiempo (EXPERIMENTO).
+Evolución de tópicos en el tiempo.
 
-Dos cosas, en su propio archivo para que el experimento no ensucie `main.py`, que
-sólo lo incluye:
+Dos cosas, en su propio archivo para no agrandar `main.py`, que sólo lo incluye:
 
 - **Series**: una serie es un mismo modelo, con los mismos parámetros, entrenado
   sobre ventanas de `largo` días que avanzan de a `largo - superposicion`. Se
@@ -34,7 +33,7 @@ from lib.db_manager import crud
 from lib.db_manager.database import get_session
 from lib.db_manager.models import Model, ModelInstance
 
-router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos (experimento)"])
+router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos"])
 
 MAX_VENTANAS = 60
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -307,7 +306,10 @@ class EvolucionIn(BaseModel):
     salto: int = Field(1, ge=0, le=3, description="ventanas que un tema puede faltar y seguir siendo el mismo")
     max_por_topico: int = Field(3, ge=1, le=10)
     filtrar_ruido: bool = True
-    max_hilos: int = Field(80, ge=1, le=300)
+    max_corrientes: int = Field(80, ge=1, le=300)
+    modo_corrientes: Literal["conectadas", "mutuas"] = Field(
+        "conectadas", description="qué vínculos arman las corrientes: todos o solo los mejores pares mutuos",
+    )
 
     @field_validator("runs")
     @classmethod
@@ -320,7 +322,7 @@ class EvolucionIn(BaseModel):
 @router.post("/analizar")
 def analizar_serie(payload: EvolucionIn, db: Session = Depends(_get_db)):
     """Vincula los tópicos de los runs de la serie y devuelve el reporte: ventanas,
-    hilos (con su volumen, palabras y desglose por red y por foro por ventana),
+    corrientes (con su volumen, palabras y desglose por red y por foro por ventana),
     eventos, vínculos, advertencias y, si las ventanas se superponen, la
     comparación con la misma serie sin superposición."""
     try:
@@ -330,7 +332,8 @@ def analizar_serie(payload: EvolucionIn, db: Session = Depends(_get_db)):
     try:
         return armar_reporte(
             db, payload.runs, payload.metodo, payload.umbral, payload.salto,
-            payload.max_por_topico, payload.filtrar_ruido, payload.max_hilos,
+            payload.max_por_topico, payload.filtrar_ruido, payload.max_corrientes,
+            modo_corrientes=payload.modo_corrientes,
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
