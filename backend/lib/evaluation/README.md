@@ -39,6 +39,16 @@ minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes de un run d
 BERTopic cuando aparece en 72 (medido en octubre de 2026), y la coherencia y la cobertura de BERTopic daban más
 bajas de lo que son.
 
+**Palabras sueltas.** Las palabras clave de varias palabras se separan por
+espacios antes de medir ("frente amplio" → "frente", "amplio"), igual que los
+textos, y el top 10 cuenta las palabras ya separadas (`Topic.top_words`). Los
+LLM escriben frases y los demás modelos sólo dan palabras sueltas: sin
+separarlas, una frase no coincidía nunca con un token (en un run de LLM de
+noviembre de 2026, el tópico de política perdía "frente amplio" y "partido
+nacional"), y unirlas en un solo token mediría al LLM en otra unidad que al
+resto. Cada parte lleva el peso de su frase. `keywords_dt` no cambia: la página
+sigue mostrando las frases.
+
 **El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
 tema, así que no entra en el valor global de ningún método de calidad:
 
