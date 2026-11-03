@@ -304,11 +304,9 @@ class EvolucionIn(BaseModel):
     metodo: Literal["palabras", "combinado"] = "palabras"
     umbral: float = Field(0.30, gt=0.0, le=1.0, description="puntaje mínimo para dar dos tópicos por el mismo tema")
     salto: int = Field(1, ge=0, le=3, description="ventanas que un tema puede faltar y seguir siendo el mismo")
-    max_por_topico: int = Field(3, ge=1, le=10)
     filtrar_ruido: bool = True
-    max_corrientes: int = Field(80, ge=1, le=300)
     modo_corrientes: Literal["conectadas", "mutuas"] = Field(
-        "conectadas", description="qué vínculos arman las corrientes: todos o solo los mejores pares mutuos",
+        "conectadas", description="qué vínculos arman las corrientes y los eventos: todos o solo los mejores pares mutuos",
     )
 
     @field_validator("runs")
@@ -332,7 +330,7 @@ def analizar_serie(payload: EvolucionIn, db: Session = Depends(_get_db)):
     try:
         return armar_reporte(
             db, payload.runs, payload.metodo, payload.umbral, payload.salto,
-            payload.max_por_topico, payload.filtrar_ruido, payload.max_corrientes,
+            payload.filtrar_ruido,
             modo_corrientes=payload.modo_corrientes,
         )
     except LookupError as e:
