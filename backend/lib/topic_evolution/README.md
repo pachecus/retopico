@@ -19,8 +19,8 @@ desde la API y el frontend (abajo).
 | Ventana | Un run sobre un período de `largo` días. Las ventanas pueden superponerse: con 6 días y 3 de superposición, cada una empieza 3 días después que la anterior y cada día cae en dos. |
 | Serie | Varias ventanas en orden cronológico, **con la misma instancia de modelo** (mismos parámetros): si cambia el modelo de una semana a otra, cambia también la granularidad de los tópicos y la comparación pierde sentido. |
 | Vínculo | «El tópico `a` de la ventana `t` es el tópico `b` de la ventana `t+1`», con su puntaje. No es uno a uno: así aparecen divisiones y fusiones. |
-| Evento | **nace** (sin predecesor), **muere** (sin sucesor), **continúa**, **se divide** (≥ 2 sucesores), **se fusiona** (≥ 2 predecesores). |
-| Corriente | Tópicos seguidos a lo largo de las ventanas a partir de los vínculos, armados de una de las dos formas de abajo. Tolera que un tema falte hasta `--salto` ventanas y vuelva. no es un hilo de un foro. |
+| Evento | **nace** (sin predecesor), **muere** (sin sucesor), **continúa**, **se divide** (≥ 2 sucesores), **se fusiona** (≥ 2 predecesores), según los vínculos del modo elegido. |
+| Corriente | Tópicos seguidos a lo largo de las ventanas a partir de los vínculos, armados de una de las dos formas de abajo. Tolera que un tema falte hasta `--salto` ventanas y vuelva. No es un hilo de un foro. |
 | Sin tópico | El grupo de mensajes que el modelo no pudo ubicar (el -1 de BERTopic). No se vincula, pero su tamaño por ventana se reporta. |
 | Sin contenido | Un tópico que es casi puro stopword. Tampoco se vincula, y se reporta. |
 
@@ -46,15 +46,25 @@ desde la API y el frontend (abajo).
 
 ## Dos formas de armar corrientes
 
-Salen de los mismos vínculos, y los eventos usan siempre todos. `comparar_modos` da los
-números de las dos sin volver a analizar.
+Salen de los mismos vínculos. Las corrientes, los eventos y el flujo usan los del modo
+elegido, y `comparar_modos` da los números de las dos sin volver a analizar.
 
 - **`conectadas`** (por defecto): todo lo unido por vínculos, directamente o a través de
   otros, es la misma corriente. Puede abrirse, juntarse y tener varios tópicos en una
-  ventana, pero dos tópicos conectados a través de otros pueden no parecerse en nada.
+  ventana, pero dos tópicos conectados a través de otros pueden no parecerse en nada. Es la
+  única forma en la que hay divisiones y fusiones.
 - **`mutuas`**: solo los vínculos en los que cada tópico es el más parecido del otro. Da
   cadenas de un tópico por ventana. Mezcla menos, pero reparte un tema en más corrientes y
-  a lo largo de varias ventanas puede ir derivando.
+  a lo largo de varias ventanas puede ir derivando. Un tópico cuyo vínculo no es mutuo queda
+  como que nace o muere, así que estas tasas son más altas.
+
+## Vínculos que saltean una ventana
+
+Un tópico sin vínculo hacia adelante se busca hasta `--salto` ventanas más adelante, entre
+los que quedaron sin vínculo hacia atrás. No se vincula si, por palabras, los dos tenían un
+par en una misma ventana del medio: ahí el tema no faltó. Si uno solo lo tenía, sí se
+vincula, porque el otro pudo no estar. `resumen.saltos_descartados` cuenta los pares que no
+se vincularon por esto.
 
 ## Ventanas superpuestas
 
@@ -100,7 +110,7 @@ python -m lib.topic_evolution serie --runs 16,13,25,33 --salida ../Exp/salida
 `serie` imprime las ventanas, los eventos y las corrientes más largas; si las ventanas se
 superponen, también el acuerdo de las palabras con los mensajes y la comparación sin
 superposición. Con `--salida` guarda todo en JSON. `--salto` cuenta ventanas, no semanas. Opciones: `--metodo`, `--umbral` (0,30), `--salto` (1),
-`-k` (máximo de vínculos por tópico, 3), `--corrientes` (`conectadas` o `mutuas`), `--stopwords` y `--sin-filtro-ruido`.
+`--corrientes` (`conectadas` o `mutuas`), `--stopwords` y `--sin-filtro-ruido`.
 
 Desde Python: `from lib.topic_evolution import analizar, leer_serie`.
 
@@ -160,18 +170,23 @@ otro proceso usaba la máquina); después, la serie entera se calcula en un par 
   facultad, votos y elecciones, feminismo). Es sólo una mirada a ojo.
 
 - **Las dos formas de armar corrientes** (combinado, umbral 0,30, salto 1). En BTM (`covid
-  btm50 v2 6-3`, 400 tópicos), la corriente más grande pasa de 175 tópicos a 8, las
-  persistentes de 36 a 88 y los mensajes cubiertos del 96 % al 90 %. En BERTopic (`covid
-  6-3`, 1.493 tópicos), la más grande pasa de 62 a 8, las persistentes de 245 a 310 y los
-  mensajes del 90 % al 88 %. Son dos series de un solo período.
+  btm50 v2 6-3`, 400 tópicos), la corriente más grande pasa de 165 tópicos a 8, las
+  persistentes de 37 a 85, los mensajes cubiertos del 94 % al 88 % y los temas que nacen del
+  33 % al 48 %. En BERTopic (`covid 6-3`, 1.493 tópicos), la más grande pasa de 54 a 8, las
+  persistentes de 247 a 312, los mensajes del 90 % al 88 % y los que nacen del 33 % al 39 %.
+  Son dos series de un solo período.
 
 - **Los vínculos que saltean una ventana** (salto 1). En BTM con el método combinado
-  (`covid btm50 v2 6-3`) son el 7 % con umbral 0,30, el 33 % con 0,40 y el 46 % con 0,50, y
-  con 0,50 en dos de cada tres había, por palabras, un par para cada punta en la ventana del
-  medio: el tema no faltó, lo cortó el promedio con los mensajes, que entre ventanas seguidas
-  baja el parecido del mejor par de 0,54 a 0,38. El salto, en cambio, no comparte mensajes y
-  se mide solo por palabras. Solo por palabras saltean el 1 % o menos. En BERTopic (`covid
-  6-3`) es el 5 % con cualquier umbral y el combinado casi no cambia el parecido (0,48 y 0,48).
+  (`covid btm50 v2 6-3`), entre ventanas seguidas el promedio con los mensajes baja el
+  parecido del mejor par de 0,54 a 0,38, mientras que el salto no comparte mensajes y se mide
+  solo por palabras. Por eso muchos temas que seguían saltaban una ventana. Sin la regla de no
+  unirlos, los saltos eran el 7 %, el 33 % y el 46 % de los vínculos con umbral 0,30, 0,40 y
+  0,50. La regla descarta 18, 60 y 51 pares, y deja el 2 %, el 9 % y el 22 %. Los temas que
+  se abren pasan de 69 a 64, de 34 a 17 y de 20 a 4; los que nacen, del 29 % al 33 %, del 45 %
+  al 55 % y del 57 % al 68 %; los mensajes en corrientes persistentes, del 96 % al 94 %, del
+  91 % al 84 % y del 86 % al 73 %. En BERTopic (`covid 6-3`) descarta 7, 5 y 2 pares, y casi
+  nada cambia. Solo por palabras no descarta ninguno: ahí un tópico sin vínculo no tiene par
+  en la ventana siguiente.
 
 ## Cuándo no sirve
 

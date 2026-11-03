@@ -1,6 +1,6 @@
 """
-Vínculos, eventos e hilos temáticos
-===================================
+Vínculos, eventos y corrientes
+==============================
 De las matrices de parecido entre ventanas consecutivas a la historia de cada
 tema:
 
@@ -8,16 +8,18 @@ tema:
   `t+1`», con su puntaje. Se vinculan los pares que pasan un umbral, sin forzar
   que sea uno a uno: así aparecen las divisiones y las fusiones.
 - **Evento**: nace (sin predecesor), muere (sin sucesor), continúa, se divide (dos
-  o más sucesores) o se fusiona (dos o más predecesores).
-- **Hilo**: una cadena de tópicos vinculados a lo largo de la serie: «el tema»
-  visto en el tiempo.
+  o más sucesores) o se fusiona (dos o más predecesores). Con `mutuas` no hay
+  divisiones ni fusiones: salen solo de los mejores pares mutuos.
+- **Corriente**: un grupo de tópicos conectados por vínculos, directamente o a través
+  de otros, o solo por sus mejores pares mutuos (ver `MODOS_DE_CORRIENTES`).
 
 Un tema que baja una semana y vuelve a la siguiente no muere y renace: con
 `salto_max` se intenta vincular, entre ventanas separadas por hasta ese número de
-ventanas, los tópicos que quedaron sin vincular.
+ventanas, los tópicos que quedaron sin vincular. No se vinculan si, por palabras, los
+dos tenían un par en una ventana del medio: ahí el tema no faltó, lo cortó el umbral.
 
 Si las ventanas se superponen, un mismo mensaje cae en dos de ellas. Los volúmenes
-de los hilos y del resumen cuentan cada mensaje **una sola vez** (la unión de los
+de las corrientes y del resumen cuentan cada mensaje **una sola vez** (la unión de los
 ids), así la superposición no los infla.
 """
 
@@ -32,7 +34,7 @@ import numpy as np
 
 from .controles import acuerdo_con_mensajes
 from .diagnosticos import RUIDO_MAX, advertencias, marcar_sin_contenido
-from .similitud import matriz_score, mensajes_compartidos
+from .similitud import matriz_score, mensajes_compartidos, por_palabras
 from .tipos import Ventana
 from .ventanas import dias_entre, geometria
 
@@ -41,6 +43,10 @@ from .ventanas import dias_entre, geometria
 MIN_COMPARTIDOS = 30
 
 TIPOS_DE_EVENTO = ("nace", "muere", "continua", "se_divide", "se_fusiona")
+# Qué vínculos arman las corrientes y los eventos.
+# - "conectadas": todos. Lo conectado a través de otros es la misma corriente.
+# - "mutuas": solo los mejores pares mutuos. Da cadenas de un tópico por ventana.
+MODOS_DE_CORRIENTES = ("conectadas", "mutuas")
 
 
 @dataclass(frozen=True)
@@ -66,14 +72,14 @@ class Evento:
 
 
 @dataclass
-class Hilo:
-    """Un tema a lo largo de la serie."""
+class Corriente:
+    """Tópicos conectados a lo largo de la serie."""
 
     id: int
     miembros: list[tuple[int, int]]
     nombre: str
     mensajes: dict[int, int]  # ventana -> mensajes de sus tópicos en esa ventana
-    unicos: int = 0  # mensajes distintos en todo el hilo: con ventanas superpuestas, menos que la suma
+    unicos: int = 0  # mensajes distintos en toda la corriente: con ventanas superpuestas, menos que la suma
 
     @property
     def ventanas(self) -> list[int]:
@@ -95,49 +101,58 @@ class Analisis:
     ventanas: list[Ventana]
     metodo: str
     umbral: float
+    modo_corrientes: str = "conectadas"
     medidas: list[list[str]] = field(default_factory=list)  # por par consecutivo
-    vinculos: list[Vinculo] = field(default_factory=list)
+    vinculos: list[Vinculo] = field(default_factory=list)  # todos, con cualquier modo
     eventos: list[Evento] = field(default_factory=list)
-    hilos: list[Hilo] = field(default_factory=list)
+    corrientes: list[Corriente] = field(default_factory=list)
     advertencias: list[str] = field(default_factory=list)
     # Por cada par de ventanas consecutivas que comparten mensajes (se superponen):
     # cuánto encuentran las palabras el mismo par que los mensajes. Ver `controles`.
     acuerdos: list[dict[str, Any]] = field(default_factory=list)
+    # Pares que pasaban el umbral salteando una ventana y no se vincularon, porque por
+    # palabras los dos tenían un par en una ventana del medio.
+    saltos_descartados: int = 0
 
-    def dias(self, hilo: Hilo) -> int | None:
-        """Cuántos días cubre el hilo, del inicio de su primera ventana al fin de la
+    @property
+    def vinculos_usados(self) -> list[Vinculo]:
+        """Los vínculos del modo elegido: de ellos salen las corrientes y los eventos."""
+        return _vinculos_del_modo(self.vinculos, self.modo_corrientes)
+
+    def dias(self, corriente: Corriente) -> int | None:
+        """Cuántos días cubre la corriente, del inicio de su primera ventana al fin de la
         última. Es lo que se compara entre series con distinta superposición: el
         largo en ventanas depende de cada cuánto empieza una."""
-        return dias_entre(self.ventanas, hilo.ventanas[0], hilo.ventanas[-1])
+        return dias_entre(self.ventanas, corriente.ventanas[0], corriente.ventanas[-1])
 
     def resumen(self) -> dict[str, Any]:
         """Números para mirar de un vistazo. Los mensajes se cuentan una sola vez
         aunque caigan en dos ventanas."""
-        largos = [h.largo for h in self.hilos]
-        persistentes = [h for h in self.hilos if h.largo >= 2]
-        con_hilo: set[int] = set()
+        largos = [h.largo for h in self.corrientes]
+        persistentes = [h for h in self.corrientes if h.largo >= 2]
+        con_corriente: set[int] = set()
         for h in persistentes:
             for w, k in h.miembros:
-                con_hilo |= self.ventanas[w].topicos[k].mensajes
+                con_corriente |= self.ventanas[w].topicos[k].mensajes
         con_tema: set[int] = set()
         for v in self.ventanas:
             for k in v.indices_validos():
                 con_tema |= v.topicos[k].mensajes
         dias = [d for d in (self.dias(h) for h in persistentes) if d is not None]
-        eventos = {t: sum(1 for e in self.eventos if e.tipo == t) for t in TIPOS_DE_EVENTO}
-        # Nacer sólo se puede desde la segunda ventana, y morir hasta la anteúltima.
-        pueden_nacer = sum(len(v.indices_validos()) for v in self.ventanas[1:])
-        pueden_morir = sum(len(v.indices_validos()) for v in self.ventanas[:-1])
+        eventos, tasa_nace, tasa_muere = _conteo_de_eventos(self.ventanas, self.eventos)
+        usados = self.vinculos_usados
         return {
             "ventanas": len(self.ventanas),
             "topicos": sum(len(v.indices_validos()) for v in self.ventanas),
-            "vinculos": len(self.vinculos),
-            "vinculos_con_salto": sum(1 for x in self.vinculos if x.salto > 0),
+            "vinculos": len(usados),
+            "vinculos_con_salto": sum(1 for x in usados if x.salto > 0),
+            "vinculos_de_todos_los_modos": len(self.vinculos),
+            "saltos_descartados": self.saltos_descartados,
             "eventos": eventos,
-            "tasa_nace": round(eventos["nace"] / pueden_nacer, 3) if pueden_nacer else 0.0,
-            "tasa_muere": round(eventos["muere"] / pueden_morir, 3) if pueden_morir else 0.0,
-            "hilos": len(self.hilos),
-            "hilos_de_2_o_mas": len(persistentes),
+            "tasa_nace": tasa_nace,
+            "tasa_muere": tasa_muere,
+            "corrientes": len(self.corrientes),
+            "corrientes_de_2_o_mas": len(persistentes),
             "largo_medio": round(mean(largos), 2) if largos else 0,
             "largo_mediano": median(largos) if largos else 0,
             "largo_maximo": max(largos, default=0),
@@ -145,8 +160,8 @@ class Analisis:
             "dias_mediano": median(dias) if dias else None,
             "dias_maximo": max(dias, default=None),
             "mensajes_con_tema": len(con_tema),
-            "mensajes_en_hilos_persistentes": len(con_hilo),
-            "proporcion_en_hilos_persistentes": round(len(con_hilo) / len(con_tema), 3) if con_tema else 0.0,
+            "mensajes_en_corrientes_persistentes": len(con_corriente),
+            "proporcion_en_corrientes_persistentes": round(len(con_corriente) / len(con_tema), 3) if con_tema else 0.0,
             "sin_topico_por_ventana": [
                 {"ventana": i, "mensajes": v.sin_topico,
                  "proporcion": round(v.sin_topico / v.total, 3) if v.total else 0.0,
@@ -162,6 +177,7 @@ class Analisis:
         return {
             "metodo": self.metodo,
             "umbral": self.umbral,
+            "modo_corrientes": self.modo_corrientes,
             "medidas_por_par": self.medidas,
             "acuerdos": self.acuerdos,
             "ventanas": [
@@ -179,44 +195,22 @@ class Analisis:
             "vinculos": [
                 {"desde": list(x.desde), "hasta": list(x.hasta), "score": round(x.score, 4),
                  "salto": x.salto}
-                for x in self.vinculos
+                for x in self.vinculos_usados
             ],
             "eventos": [
                 {"tipo": e.tipo, "ventana": e.ventana, "topico": e.topico, "con": [list(c) for c in e.con]}
                 for e in self.eventos
             ],
-            "hilos": [
+            "corrientes": [
                 {"id": h.id, "nombre": h.nombre, "largo": h.largo, "huecos": h.huecos,
                  "dias": self.dias(h), "unicos": h.unicos,
                  "miembros": [list(m) for m in h.miembros],
                  "mensajes": {str(v): n for v, n in sorted(h.mensajes.items())}}
-                for h in self.hilos
+                for h in self.corrientes
             ],
             "advertencias": self.advertencias,
             "resumen": self.resumen(),
         }
-
-
-def seleccionar(score: np.ndarray, umbral: float, max_por_topico: int = 3) -> list[tuple[int, int, float]]:
-    """Los pares `(i, j, puntaje)` que pasan el umbral.
-
-    Para que una zona difusa de la matriz no arme una maraña, de cada tópico se
-    conservan sus `max_por_topico` mejores pares, mirando tanto por fila como por
-    columna: un tópico grande que absorbe a varios chicos conserva todos sus
-    vínculos, porque para cada chico el grande es su mejor par.
-    """
-    por_fila: dict[int, list[int]] = defaultdict(list)
-    por_columna: dict[int, list[int]] = defaultdict(list)
-    for i, j in np.argwhere(score >= umbral):
-        por_fila[int(i)].append(int(j))
-        por_columna[int(j)].append(int(i))
-
-    conservados: set[tuple[int, int]] = set()
-    for i, js in por_fila.items():
-        conservados.update((i, j) for j in sorted(js, key=lambda j: -score[i, j])[:max_por_topico])
-    for j, is_ in por_columna.items():
-        conservados.update((i, j) for i in sorted(is_, key=lambda i: -score[i, j])[:max_por_topico])
-    return sorted((i, j, float(score[i, j])) for i, j in conservados)
 
 
 def _clasificar(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Evento]:
@@ -245,7 +239,20 @@ def _clasificar(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Evento
     return eventos
 
 
-def _hilos(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Hilo]:
+def _conteo_de_eventos(ventanas: list[Ventana], eventos: list[Evento]) -> tuple[dict[str, int], float, float]:
+    """Cuántos eventos hay de cada tipo, y las tasas de nacimiento y de muerte."""
+    conteo = {t: sum(1 for e in eventos if e.tipo == t) for t in TIPOS_DE_EVENTO}
+    # Nacer sólo se puede desde la segunda ventana, y morir hasta la anteúltima.
+    pueden_nacer = sum(len(v.indices_validos()) for v in ventanas[1:])
+    pueden_morir = sum(len(v.indices_validos()) for v in ventanas[:-1])
+    return (
+        conteo,
+        round(conteo["nace"] / pueden_nacer, 3) if pueden_nacer else 0.0,
+        round(conteo["muere"] / pueden_morir, 3) if pueden_morir else 0.0,
+    )
+
+
+def _corrientes(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Corriente]:
     """Componentes conexos de los vínculos, ordenados de más largo a más corto."""
     padre: dict[tuple[int, int], tuple[int, int]] = {}
 
@@ -266,7 +273,7 @@ def _hilos(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Hilo]:
     for miembro in list(padre):
         grupos[raiz(miembro)].append(miembro)
 
-    hilos = []
+    corrientes = []
     for miembros in grupos.values():
         miembros.sort()
         mensajes: dict[int, int] = defaultdict(int)
@@ -275,11 +282,83 @@ def _hilos(ventanas: list[Ventana], vinculos: list[Vinculo]) -> list[Hilo]:
             mensajes[w] += ventanas[w].topicos[k].n
             unicos |= ventanas[w].topicos[k].mensajes
         w_max, k_max = max(miembros, key=lambda m: ventanas[m[0]].topicos[m[1]].n)
-        hilos.append(Hilo(0, miembros, ventanas[w_max].topicos[k_max].nombre, dict(mensajes), len(unicos)))
-    hilos.sort(key=lambda h: (-h.largo, -h.unicos))
-    for n, hilo in enumerate(hilos, start=1):
-        hilo.id = n
-    return hilos
+        corrientes.append(Corriente(0, miembros, ventanas[w_max].topicos[k_max].nombre, dict(mensajes), len(unicos)))
+    corrientes.sort(key=lambda h: (-h.largo, -h.unicos))
+    for n, corriente in enumerate(corrientes, start=1):
+        corriente.id = n
+    return corrientes
+
+
+def mejores_pares_mutuos(vinculos: list[Vinculo]) -> list[Vinculo]:
+    """Los vínculos en los que cada tópico es el más parecido del otro. Cada tópico
+    queda con un vínculo como mucho en cada sentido, así que las corrientes que
+    salen son cadenas: un tópico por ventana, sin aperturas ni uniones."""
+    mejor_salida: dict[tuple[int, int], Vinculo] = {}
+    mejor_entrada: dict[tuple[int, int], Vinculo] = {}
+    for v in vinculos:
+        if v.desde not in mejor_salida or v.score > mejor_salida[v.desde].score:
+            mejor_salida[v.desde] = v
+        if v.hasta not in mejor_entrada or v.score > mejor_entrada[v.hasta].score:
+            mejor_entrada[v.hasta] = v
+    return [v for v in vinculos if mejor_salida[v.desde] is v and mejor_entrada[v.hasta] is v]
+
+
+def _vinculos_del_modo(vinculos: list[Vinculo], modo: str) -> list[Vinculo]:
+    return mejores_pares_mutuos(vinculos) if modo == "mutuas" else vinculos
+
+
+def comparar_modos(analisis: Analisis) -> dict[str, dict[str, Any]]:
+    """Los números de las corrientes persistentes y de los eventos con cada modo,
+    sobre los mismos vínculos: no hace falta volver a analizar para ver cuánto cambia."""
+    ventanas = analisis.ventanas
+    con_tema: set[int] = set()
+    for v in ventanas:
+        for k in v.indices_validos():
+            con_tema |= v.topicos[k].mensajes
+    resultado: dict[str, dict[str, Any]] = {}
+    for modo in MODOS_DE_CORRIENTES:
+        vinculos = _vinculos_del_modo(analisis.vinculos, modo)
+        corrientes = _corrientes(ventanas, vinculos)
+        eventos, tasa_nace, tasa_muere = _conteo_de_eventos(ventanas, _clasificar(ventanas, vinculos))
+        persistentes = [c for c in corrientes if c.largo >= 2]
+        con_corriente: set[int] = set()
+        for c in persistentes:
+            for w, k in c.miembros:
+                con_corriente |= ventanas[w].topicos[k].mensajes
+        dias = [d for d in (analisis.dias(c) for c in persistentes) if d is not None]
+        resultado[modo] = {
+            "vinculos": len(vinculos),
+            "tasa_nace": tasa_nace,
+            "tasa_muere": tasa_muere,
+            "se_divide": eventos["se_divide"],
+            "se_fusiona": eventos["se_fusiona"],
+            "corrientes_persistentes": len(persistentes),
+            "topicos_en_la_mayor": max((len(c.miembros) for c in persistentes), default=0),
+            "max_topicos_por_ventana": max(
+                (max(sum(1 for w, _ in c.miembros if w == v) for v in c.ventanas) for c in persistentes),
+                default=0,
+            ),
+            "proporcion_en_corrientes_persistentes":
+                round(len(con_corriente) / len(con_tema), 3) if con_tema else 0.0,
+            "dias_mediano": median(dias) if dias else None,
+            "dias_maximo": max(dias, default=None),
+        }
+    return resultado
+
+
+def _estaban_en_el_medio(ventanas: list[Ventana], w_a: int, w_b: int, umbral: float) -> np.ndarray:
+    """Qué pares `(tópico de w_a, tópico de w_b)` tienen, los dos, un par en una misma
+    ventana del medio. Se mide por palabras porque es lo único comparable con el salto:
+    entre ventanas seguidas el parecido combinado promedia con los mensajes, y un tema
+    que siguió igual puede quedar bajo el umbral solo por eso."""
+    a, b = ventanas[w_a], ventanas[w_b]
+    estaban = np.zeros((len(a.topicos), len(b.topicos)), dtype=bool)
+    for w_medio in range(w_a + 1, w_b):
+        medio = ventanas[w_medio]
+        if medio.topicos:
+            estaban |= np.outer(por_palabras(a, medio).max(axis=1) >= umbral,
+                                por_palabras(medio, b).max(axis=0) >= umbral)
+    return estaban
 
 
 def analizar(
@@ -287,10 +366,10 @@ def analizar(
     metodo: str = "palabras",
     umbral: float = 0.30,
     salto_max: int = 1,
-    max_por_topico: int = 3,
     pesos: dict[str, float] | None = None,
     stopwords: Collection[str] | None = None,
     ruido_max: float = RUIDO_MAX,
+    modo_corrientes: str = "conectadas",
 ) -> Analisis:
     """Vincula una serie de ventanas en orden cronológico.
 
@@ -301,11 +380,11 @@ def analizar(
         umbral: Puntaje mínimo (0 a 1) para dar dos tópicos por el mismo tema.
         salto_max: Cuántas ventanas se puede saltear un tema y seguir siendo el
             mismo (0 = ninguna: si falta una semana, muere y renace).
-        max_por_topico: Ver `seleccionar`.
         pesos: Pesos de cada medida en el método combinado.
         stopwords: Si se pasan, los tópicos con `ruido_max` o más de su peso en
             ellas se marcan `sin_contenido` (en el lugar) y no se vinculan.
         ruido_max: Ver `stopwords`.
+        modo_corrientes: Ver `MODOS_DE_CORRIENTES`.
 
     Si las palabras clave no sirven (tópicos de puro ruido, o tan parecidos entre
     sí que no se distinguen), no falla: devuelve lo que pudo y lo avisa en
@@ -315,18 +394,21 @@ def analizar(
         raise ValueError("Hacen falta al menos dos ventanas para seguir un tema.")
     if not 0.0 < umbral <= 1.0:
         raise ValueError(f"umbral tiene que estar entre 0 y 1, no {umbral}.")
+    if modo_corrientes not in MODOS_DE_CORRIENTES:
+        raise ValueError(f"modo_corrientes tiene que ser uno de {MODOS_DE_CORRIENTES}, no {modo_corrientes}.")
 
     if stopwords:
         for ventana in ventanas:
             marcar_sin_contenido(ventana, stopwords, ruido_max)
-    analisis = Analisis(ventanas=ventanas, metodo=metodo, umbral=umbral)
+    analisis = Analisis(ventanas=ventanas, metodo=metodo, umbral=umbral, modo_corrientes=modo_corrientes)
     analisis.advertencias = advertencias(ventanas, umbral, metodo in ("palabras", "combinado"))
     con_salida: set[tuple[int, int]] = set()
     con_entrada: set[tuple[int, int]] = set()
 
     def agregar(w_a: int, w_b: int, score: np.ndarray) -> None:
-        for i, j, s in seleccionar(score, umbral, max_por_topico):
-            analisis.vinculos.append(Vinculo((w_a, i), (w_b, j), s))
+        for i, j in np.argwhere(score >= umbral):
+            i, j = int(i), int(j)
+            analisis.vinculos.append(Vinculo((w_a, i), (w_b, j), float(score[i, j])))
             con_salida.add((w_a, i))
             con_entrada.add((w_b, j))
 
@@ -338,7 +420,8 @@ def analizar(
             acuerdo = acuerdo_con_mensajes(ventanas[w], ventanas[w + 1], "palabras")
             analisis.acuerdos.append({"desde": w, "hasta": w + 1, **acuerdo})
 
-    # Los que quedaron sin vincular pueden ser un tema que faltó una ventana.
+    # Los que quedaron sin vincular pueden ser un tema que faltó una ventana, salvo que
+    # los dos tuvieran un par en el medio: ahí el tema no faltó.
     for brecha in range(2, salto_max + 2):
         for w in range(len(ventanas) - brecha):
             sin_sucesor = [k for k in ventanas[w].indices_validos() if (w, k) not in con_salida]
@@ -349,20 +432,23 @@ def analizar(
             score, _ = matriz_score(ventanas[w], ventanas[w + brecha], metodo, pesos)
             permitido = np.zeros_like(score, dtype=bool)
             permitido[np.ix_(sin_sucesor, sin_predecesor)] = True
-            agregar(w, w + brecha, np.where(permitido, score, 0.0))
+            estaban = _estaban_en_el_medio(ventanas, w, w + brecha, umbral)
+            analisis.saltos_descartados += int((permitido & estaban & (score >= umbral)).sum())
+            agregar(w, w + brecha, np.where(permitido & ~estaban, score, 0.0))
 
     analisis.vinculos.sort(key=lambda x: (x.desde, x.hasta))
-    analisis.eventos = _clasificar(ventanas, analisis.vinculos)
-    analisis.hilos = _hilos(ventanas, analisis.vinculos)
+    usados = analisis.vinculos_usados
+    analisis.eventos = _clasificar(ventanas, usados)
+    analisis.corrientes = _corrientes(ventanas, usados)
     return analisis
 
 
 # Lo que se compara entre la serie completa y sus subseries sin superposición. Las
-# cantidades absolutas (hilos, vínculos) no se comparan: una subserie tiene menos
+# cantidades absolutas (corrientes, vínculos) no se comparan: una subserie tiene menos
 # ventanas. Las duraciones van en días, porque en ventanas dependen del paso.
 CLAVES_COMPARABLES = (
-    "ventanas", "topicos", "hilos_de_2_o_mas", "dias_medio", "dias_mediano", "dias_maximo",
-    "tasa_nace", "tasa_muere", "proporcion_en_hilos_persistentes",
+    "ventanas", "topicos", "corrientes_de_2_o_mas", "dias_medio", "dias_mediano", "dias_maximo",
+    "tasa_nace", "tasa_muere", "proporcion_en_corrientes_persistentes",
 )
 
 
@@ -373,7 +459,6 @@ def _comparables(resumen: dict[str, Any]) -> dict[str, Any]:
 def comparar_sin_superposicion(
     analisis: Analisis,
     salto_max: int = 1,
-    max_por_topico: int = 3,
     pesos: dict[str, float] | None = None,
 ) -> dict[str, Any] | None:
     """La misma serie analizada sin superposición, para ver cuánto de la
@@ -405,7 +490,7 @@ def comparar_sin_superposicion(
             continue
         sub = analizar(
             [analisis.ventanas[i] for i in indices], analisis.metodo, analisis.umbral,
-            salto_max // m, max_por_topico, pesos,
+            salto_max // m, pesos, modo_corrientes=analisis.modo_corrientes,
         )
         subseries.append({"ventanas": indices, "resumen": _comparables(sub.resumen())})
     if not subseries:

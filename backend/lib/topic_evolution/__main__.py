@@ -122,13 +122,13 @@ def _serie(args: argparse.Namespace) -> int:
         ventanas: list[Ventana] = leer_serie(session, ids)
     try:
         stopwords = None if args.sin_filtro_ruido else _stopwords(args.stopwords)
-        analisis = analizar(ventanas, args.metodo, args.umbral, args.salto, args.k, stopwords=stopwords,
+        analisis = analizar(ventanas, args.metodo, args.umbral, args.salto, stopwords=stopwords,
                            modo_corrientes=args.corrientes)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(_texto_serie(analisis))
-    comparacion = comparar_sin_superposicion(analisis, args.salto, args.k)
+    comparacion = comparar_sin_superposicion(analisis, args.salto)
     if comparacion:
         print("\n" + _texto_comparacion(comparacion))
     if args.salida:
@@ -161,7 +161,6 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--umbral", type=float, default=0.30)
     s.add_argument("--salto", type=int, default=1,
                    help="ventanas (no semanas) que un tema puede faltar y seguir siendo el mismo")
-    s.add_argument("-k", type=int, default=3, help="máximo de vínculos por tópico")
     s.add_argument("--corrientes", default="conectadas", choices=MODOS_DE_CORRIENTES,
                    help="qué vínculos arman las corrientes: todos o solo los mejores pares mutuos")
     s.add_argument("--stopwords", default=STOPWORDS_POR_DEFECTO,

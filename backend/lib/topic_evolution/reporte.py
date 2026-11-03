@@ -10,9 +10,9 @@ vínculos para el diagrama de flujo.
 leídos), así se prueba sin base. `armar_reporte` es el que lee de la base, en
 solo lectura, y lo llama la API.
 
-Las corrientes del reporte son las persistentes (2 ventanas o más), de mayor a menor
-volumen y hasta `max_corrientes`: miles de temas de una sola semana no se pueden
-mirar y recargarían todo. Sus totales sí están en `resumen`.
+Las corrientes del reporte son todas las persistentes (2 ventanas o más), de mayor a
+menor volumen. Los temas de una sola ventana no son corrientes: están en los eventos,
+y sus totales, en `resumen`.
 
 El volumen de una corriente es `unicos`: sus mensajes distintos. Con ventanas
 superpuestas un mensaje está en dos ventanas, y la suma de `mensajes` (que es por
@@ -101,7 +101,6 @@ def construir_reporte(
     fuentes: dict[int, list[dict]],
     avisos: list[str],
     stopwords: Collection[str] = (),
-    max_corrientes: int = 80,
     comparacion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """El reporte a partir del análisis y de los mensajes por (red, foro, tópico).
@@ -111,7 +110,6 @@ def construir_reporte(
             (`source`, `forum`, `id_dt`, `messages`). Vacío si no se cargaron: el
             reporte sale igual, sin el desglose por red y por foro.
         avisos: Los del análisis y los de la serie, para mostrar arriba.
-        max_corrientes: Cuántas corrientes persistentes incluir.
         comparacion: La de `comparar_sin_superposicion`, o `None` si las ventanas
             no se pisan.
     """
@@ -135,7 +133,7 @@ def construir_reporte(
     corrientes_persistentes = [h for h in analisis.corrientes if h.largo >= 2]
     corrientes_persistentes.sort(key=lambda h: -h.unicos)
     corrientes_json = []
-    for corriente in corrientes_persistentes[:max_corrientes]:
+    for corriente in corrientes_persistentes:
         por_red: dict[str, list[int]] = defaultdict(lambda: [0] * n)
         por_foro: dict[str, list[int]] = defaultdict(lambda: [0] * n)
         topicos: dict[str, list[dict]] = defaultdict(list)
@@ -218,7 +216,7 @@ def construir_reporte(
         "corrientes_persistentes": len(corrientes_persistentes),
         "vinculos": [
             {"desde": list(x.desde), "hasta": list(x.hasta), "score": round(x.score, 4), "salto": x.salto}
-            for x in analisis.vinculos
+            for x in analisis.vinculos_usados
         ],
         "eventos": [evento_json(e) for e in analisis.eventos if e.tipo != "continua"],
         "totales": {"redes": dict(totales_red), "foros": dict(totales_foro)},
@@ -231,9 +229,7 @@ def armar_reporte(
     metodo: str = "palabras",
     umbral: float = 0.30,
     salto_max: int = 1,
-    max_por_topico: int = 3,
     filtrar_ruido: bool = True,
-    max_corrientes: int = 80,
     con_fuentes: bool = True,
     modo_corrientes: str = "conectadas",
 ) -> dict[str, Any]:
@@ -257,10 +253,10 @@ def armar_reporte(
                 "palabras de los nombres."
             )
     analisis = analizar(
-        ventanas, metodo, umbral, salto_max, max_por_topico, stopwords=stopwords or None,
+        ventanas, metodo, umbral, salto_max, stopwords=stopwords or None,
         modo_corrientes=modo_corrientes,
     )
-    comparacion = comparar_sin_superposicion(analisis, salto_max, max_por_topico)
+    comparacion = comparar_sin_superposicion(analisis, salto_max)
     avisos = avisos_de_serie(ventanas) + analisis.advertencias + avisos
     fuentes = {v.id_r: crud.topic_counts_by_source(session, v.id_r) for v in ventanas} if con_fuentes else {}
-    return construir_reporte(analisis, fuentes, avisos, stopwords, max_corrientes, comparacion)
+    return construir_reporte(analisis, fuentes, avisos, stopwords, comparacion)
