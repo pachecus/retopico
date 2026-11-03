@@ -7,6 +7,9 @@ mano. La página sólo le pasa `results_ev` y dibuja lo que devuelve.
 
 from collections import Counter
 
+from .colores import TOPIC_COLOR, color_red
+from .ui import numero
+
 # Niveles del gráfico: qué columnas se muestran a la izquierda del tópico.
 LEVEL_SOURCE = "source"                # Red → Tópico
 LEVEL_FORUM = "forum"                  # Foro → Tópico
@@ -17,10 +20,7 @@ LEVELS = {
     LEVEL_SOURCE_FORUM: "Red → Foro → Tópico",
 }
 
-# Una por red; los foros y los flujos heredan el color de su red.
-PALETTE = ["#8e7cc3", "#e06666", "#f6b26b", "#93c47d", "#6fa8dc",
-           "#c27ba0", "#ffd966", "#76a5af"]
-TOPIC_COLOR = "#64748b"
+# Los foros y los flujos heredan el color de su red (ver components/colores.py).
 
 # Cuántas palabras del tópico van en la etiqueta del nodo. Todas no entran:
 # el nombre completo va en el hover.
@@ -75,7 +75,7 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None,
     topic_colors = topic_colors or {}
     topic_extra_hover = topic_extra_hover or {}
 
-    source_color = {sm: PALETTE[i % len(PALETTE)] for i, sm in enumerate(sorted(sources, key=int))}
+    source_color = {sm: color_red(sources[sm], i) for i, sm in enumerate(sorted(sources, key=int))}
 
     def visible(id_dt: str, id_sm: str) -> bool:
         return ((topics is None or id_dt in topics)
@@ -175,7 +175,7 @@ def build_sankey(results: dict, level: str, top_forums: int | None = None,
         origin = labels[node_index[src]]
         link_hover.append(
             f"{origin} → {labels[node_index[dst]]}<br>"
-            f"{n:,} mensajes ({share:.1f}% de {origin})"
+            f"{numero(n)} mensajes ({share:.1f}% de {origin})"
         )
 
     return {

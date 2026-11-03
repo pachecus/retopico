@@ -38,6 +38,8 @@ class Paso:
     comando: str | None = None
     lenguaje: str = "bash"
     nota: str | None = None
+    # (qué hace, comando): un bloque por comando, para copiarlos de a uno.
+    comandos: list[tuple[str, str]] = field(default_factory=list)
     # (archivo, endpoint que lo exporta)
     descargas: list[tuple[str, str]] = field(default_factory=list)
     # (sufijo, archivo, extensión, endpoint que lo importa, ayuda, por qué está bloqueado o None)
@@ -244,8 +246,8 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
     )
     if bloqueado:
         st.caption(bloqueado)
-    if st.button("📥 Importar", key=f"importar_{sufijo}_{id_r}",
-                 disabled=archivo is None or bloqueado is not None, use_container_width=True):
+    if st.button("Importar", icon=":material/upload:", key=f"importar_{sufijo}_{id_r}",
+                 disabled=archivo is None or bloqueado is not None, width="stretch"):
         with st.spinner("Importando..."):
             resultado, err = subir_archivo(endpoint, "archivo", archivo.name, archivo.getvalue())
         if err:
@@ -256,12 +258,12 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
             if resultado.get("status_r") == "FINISHED":
                 # La tarea sale de esta sección, y quizás de la cola: el aviso va arriba.
                 st.session_state["aviso_cola"] = (
-                    "success", f"✅ Tarea #{id_r}: {resultado['mensaje']}"
+                    "success", f"Tarea #{id_r}: {resultado['mensaje']}"
                 )
                 st.session_state.pop(f"cobertura_{id_r}", None)
             else:
                 st.session_state[f"csv_importado_{id_r}"] = True
-                st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", f"✅ {resultado['mensaje']}")
+                st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("success", resultado["mensaje"])
             st.rerun()
     mostrar_aviso(f"aviso_import_{sufijo}_{id_r}")
 
@@ -274,9 +276,12 @@ def _render_paso(numero: int, paso: Paso, id_r: int) -> None:
     )
     if paso.descargas:
         for col, (nombre, endpoint) in zip(st.columns(len(paso.descargas)), paso.descargas):
-            col.link_button(f"⬇️ {nombre}", f"{API_PUBLICA}{endpoint}", use_container_width=True)
+            col.link_button(nombre, f"{API_PUBLICA}{endpoint}", icon=":material/download:", width="stretch")
     if paso.comando:
         st.code(paso.comando, language=paso.lenguaje)
+    for explicacion, comando in paso.comandos:
+        st.caption(explicacion)
+        st.code(comando, language=paso.lenguaje)
     if paso.importar:
         for col, spec in zip(st.columns(len(paso.importar)), paso.importar):
             with col:
@@ -303,7 +308,7 @@ def render_cluster(run: dict) -> None:
 
     clave = f"cobertura_{id_r}"
     if st.button(
-        "🗂️ Preparar archivos", key=f"preparar_{id_r}", type="primary",
+        "Preparar archivos", icon=":material/folder_zip:", key=f"preparar_{id_r}", type="primary",
         help=(
             "Revisa cuánto de la tarea ya está preprocesado, para saber qué hay que "
             "mandar al cluster, y arma los pasos. En rangos grandes tarda unos segundos."
@@ -407,7 +412,7 @@ def render_rescate_preprocesamiento(run: dict) -> None:
     id_r = run["id_r"]
     clave = f"cobertura_{id_r}"
     if st.button(
-        "🔍 Revisar el preprocesamiento", key=f"rescate_{id_r}",
+        "Revisar el preprocesamiento", icon=":material/search:", key=f"rescate_{id_r}",
         help="Revisa si a la tarea le faltan textos preprocesados. En rangos grandes tarda unos segundos.",
     ):
         with st.spinner("Revisando el preprocesamiento..."):

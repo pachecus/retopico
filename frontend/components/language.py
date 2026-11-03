@@ -56,5 +56,5 @@ def aviso_filtro_incompatible(idiomas_sel, centinela, rango_prob) -> None:
             "«Sin detectar» y un rango de confianza no se pueden cumplir a la "
             "vez: un mensaje sin idioma tampoco tiene probabilidad. Sacá uno de "
             "los dos filtros.",
-            icon="⚠️",
+            icon=":material/warning:",
         )

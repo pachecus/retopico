@@ -85,7 +85,7 @@ class LLMTopicModel(BaseTopicModel):
         lote_descubrimiento: int = 20,
         lote_asignacion: int = 20,
         max_chars_per_message: int = 500,
-        max_new_tokens: int = 2048,
+        max_new_tokens: int | None = 2048,
         temperature: float = 0.0,
         seed: int | None = 42,
         prompt_format: str = "auto",
@@ -108,6 +108,9 @@ class LLMTopicModel(BaseTopicModel):
             lote_descubrimiento, lote_asignacion: Mensajes por pedido. 1 = de
                 a uno; 0 = todos en un solo pedido.
             max_chars_per_message: Recorte de cada mensaje dentro del prompt.
+            max_new_tokens: Límite de la respuesta. ``None`` = el máximo que
+                admita el modelo: Gemini usa el suyo (no se manda nada) y con
+                HuggingFace es lo que queda del contexto después del prompt.
             prompt_format: ``"auto"``, ``"chat"`` o ``"completion"`` (ver
                 `llm_hf.py`). Sólo con HuggingFace.
             proveedor: ``"huggingface"`` (un modelo local) o ``"gemini"`` (la
@@ -132,6 +135,8 @@ class LLMTopicModel(BaseTopicModel):
             ("max_chars_per_message", max_chars_per_message, 1),
             ("max_new_tokens", max_new_tokens, 1),
         ):
+            if value is None and name == "max_new_tokens":
+                continue
             if value < minimum:
                 raise ValueError(f"{name} debe ser >= {minimum}, recibió {value}.")
         if prompt_format not in PROMPT_FORMATS:

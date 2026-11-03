@@ -11,7 +11,6 @@ todas las redes— y qué foros se recorren.
 import os
 import sys
 from datetime import datetime, time
-from html import escape
 
 import streamlit as st
 
@@ -21,10 +20,12 @@ from components.api import fetch, fetch_silencioso
 from components.sidebar import render_sidebar
 from components.ui import (
     ESTADOS_REACTIVABLES,
-    badge_estado,
+    badge_md,
     formatear_corrida,
     guardar_toast,
+    metric_row,
     mostrar_toast_guardado,
+    numero,
     render_log,
 )
 
@@ -36,53 +37,14 @@ ESTADOS_SIN_BORRADO = {
 }
 
 st.set_page_config(
-    page_title="Scraping — uy-social",
-    page_icon="🕸️",
+    page_title="Scraping · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # Sin auto-refresco, a diferencia de Tareas: la lista tiene formularios de edición
 # adentro y un fragment los pisaría. El botón de arriba refresca a mano.
-
-# ── Estilos específicos de esta página ────────────────────────────────────────
-st.markdown(
-    """
-    <style>
-    .stApp { background-color: #0f172a; }
-    h1, h2, h3 { color: #f1f5f9 !important; }
-    p, label, span { color: #cbd5e1; }
-
-    /* Badge de estado */
-    .badge-activo  { background:#065f46;color:#6ee7b7;padding:2px 10px;border-radius:20px;font-size:.8rem;font-weight:600; }
-    .badge-pausado { background:#78350f;color:#fbbf24;padding:2px 10px;border-radius:20px;font-size:.8rem;font-weight:600; }
-
-    /* Tarjeta de job */
-    .job-card {
-        background:#1e293b;
-        border:1px solid #334155;
-        border-radius:12px;
-        padding:1.2rem 1.5rem;
-        margin-bottom:.8rem;
-    }
-    .job-card h4 { color:#60a5fa; margin:0 0 .4rem; }
-    .job-card p  { color:#94a3b8; font-size:.85rem; margin:0; }
-
-    /* Botón primario override */
-    div[data-testid="stButton"] > button {
-        background: linear-gradient(135deg,#3b82f6,#2563eb);
-        color:white;
-        border:none;
-        border-radius:8px;
-        font-weight:600;
-    }
-    div[data-testid="stButton"] > button:hover {
-        background: linear-gradient(135deg,#2563eb,#1d4ed8);
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 render_sidebar()
@@ -106,7 +68,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             f"**Vas para adelante salteando años.** {salteados} sin "
             "recolectar, y nadie los va a llenar después. El hueco no se nota: "
             "lo único visible es que tienen menos mensajes de los que deberían.",
-            icon="⚠️",
+            icon=":material/warning:",
         )
     elif destino < actual:
         st.warning(
@@ -115,7 +77,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             "queda intacto. Lo que cambia es que los snapshots tomados sobre "
             f"{destino} dejan de representar el año completo, porque lo que "
             "entre ahora queda por encima de su corte.",
-            icon="⚠️",
+            icon=":material/warning:",
         )
         st.caption(
             "La ventana es una sola para todas las redes: volver hace que "
@@ -130,7 +92,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             "Cada hilo se vuelve a abrir contra la fuente aunque su señal de "
             "cambio diga que no pasó nada, y entra sólo lo que falte — que "
             "normalmente es nada.",
-            icon="⚠️",
+            icon=":material/warning:",
         )
         st.caption(
             "Sirve cuando no confiás en las marcas: un hilo que cambió sin que "
@@ -139,13 +101,13 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             "son cero mensajes nuevos y una recorrida de cuota gastada."
         )
     else:
-        st.info("Es el avance normal, de a un año.", icon="ℹ️")
+        st.info("Es el avance normal, de a un año.", icon=":material/info:")
 
     if destino < piso:
         st.info(
             f"El piso del corpus baja de **{piso}** a **{destino}**: pasa a ser "
             "el año en que el corpus empieza.",
-            icon="📉",
+            icon=":material/trending_down:",
         )
 
     st.caption(
@@ -155,7 +117,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
 
     entendido = st.checkbox("Entiendo lo que implica", key="anio_entendido")
     col_si, col_no = st.columns(2)
-    if col_si.button("Mover la ventana", type="primary", use_container_width=True,
+    if col_si.button("Mover la ventana", type="primary", width="stretch",
                      disabled=not entendido):
         r, err = fetch("/scraping/config/anio", method="PUT",
                        payload={"anio": destino, "forzar": True})
@@ -166,7 +128,7 @@ def confirmar_anio_manual(actual: int, destino: int, piso: int):
             # mensaje explica qué acaba de pasar, que es cuando hace falta.
             st.session_state["ventana_aviso"] = r["mensaje"]
             st.rerun()
-    if col_no.button("Cancelar", use_container_width=True):
+    if col_no.button("Cancelar", width="stretch"):
         st.rerun()
 
 
@@ -187,18 +149,41 @@ def confirmar_borrado(job):
         st.info(
             f"Tiene **{len(corridas)}** corrida(s) registrada(s). No se borran: "
             "quedan abajo de la lista, en «Corridas de jobs eliminados».",
-            icon="📄",
+            icon=":material/receipt_long:",
         )
 
     col_si, col_no = st.columns(2)
-    if col_si.button("Eliminar", type="primary", use_container_width=True):
+    if col_si.button("Eliminar", type="primary", width="stretch"):
         _, del_err = fetch(f"/scheduler/jobs/{job['id_schedule']}", method="DELETE")
         if del_err:
             st.error(del_err)
         else:
             st.session_state["jobs_refresh"] += 1
             st.rerun()
-    if col_no.button("Cancelar", use_container_width=True):
+    if col_no.button("Cancelar", width="stretch"):
+        st.rerun()
+
+
+@st.dialog("Retirar una red")
+def confirmar_retiro(red):
+    """Confirmación para retirar una red: para la recolección de todos sus foros
+    de una vez, y el botón está en una lista donde es fácil errarle a la fila."""
+    st.markdown(f"Vas a retirar **{red['name_sm']}**.")
+    st.info(
+        "Sus mensajes **no se borran**: siguen siendo corpus y se consultan igual. "
+        "Lo que para es la recolección, y sus foros salen de la cuenta de cobertura.",
+        icon=":material/info:",
+    )
+    col_si, col_no = st.columns(2)
+    if col_si.button("Retirar", type="primary", width="stretch"):
+        r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
+                       payload={"enabled_sm": False})
+        if err:
+            st.error(err)
+        else:
+            st.session_state["red_aviso"] = r["mensaje"]
+            st.rerun()
+    if col_no.button("Cancelar", width="stretch"):
         st.rerun()
 
 
@@ -226,12 +211,11 @@ if "jobs_refresh" not in st.session_state:
 # ══════════════════════════════════════════════════════════════════════════════
 # ENCABEZADO
 # ══════════════════════════════════════════════════════════════════════════════
-st.title("🕸️ Scraping")
-st.markdown(
-    "La recolección de datos: **qué se scrapea, a qué hora y cómo salió** la "
-    "última vez. Una red puede tener varios jobs, y el orquestador los dispara por reloj."
+st.title("Scraping")
+st.caption(
+    "La recolección de datos: qué se scrapea, a qué hora y cómo salió la última "
+    "vez. Una red puede tener varios jobs, y el orquestador los dispara por reloj."
 )
-st.divider()
 
 # ══════════════════════════════════════════════════════════════════════════════
 # CARGA DE DATOS COMUNES
@@ -251,7 +235,7 @@ if hay_error and salud:
     st.error(
         f"**Sistema detenido.** {salud.get('motivo', 'parada')} — "
         f"{', '.join(salud.get('colgados', []))}",
-        icon="🛑",
+        icon=":material/block:",
     )
     st.caption(
         "Una corrida quedó colgada, así que se detuvieron todos los jobs. Un scrape "
@@ -259,20 +243,21 @@ if hay_error and salud:
         "y eso no se detecta después."
     )
 
-    with st.expander("🩺 Análisis de la base al momento de la parada", expanded=True):
+    with st.expander("Análisis de la base al momento de la parada", expanded=True,
+                     icon=":material/monitor_heart:"):
         st.caption(f"Tomado el {str(salud.get('ts', '')).replace('T', ' ')}")
 
         conteos = salud.get("conteos", {})
         cols = st.columns(len(conteos) or 1)
         for col, (nombre, valor) in zip(cols, conteos.items()):
-            col.metric(nombre.replace("_", " ").capitalize(), f"{valor:,}")
+            col.metric(nombre.replace("_", " ").capitalize(), f"{numero(valor)}")
 
         for nombre, res in salud.get("chequeos", {}).items():
             etiqueta = nombre.replace("_", " ")
             if res.get("estado") == "OK":
-                st.success(f"{etiqueta}: {res.get('valor')}", icon="✅")
+                st.success(f"{etiqueta}: {res.get('valor')}", icon=":material/check_circle:")
             else:
-                st.error(f"{etiqueta}: {res.get('valor')}", icon="❌")
+                st.error(f"{etiqueta}: {res.get('valor')}", icon=":material/cancel:")
 
         por_foro = salud.get("ultimo_mensaje_por_foro", {})
         if por_foro:
@@ -281,22 +266,22 @@ if hay_error and salud:
             st.dataframe(
                 [{"Foro": k, "Último mensaje": str(v).replace("T", " ")}
                  for k, v in sorted(por_foro.items(), key=lambda kv: str(kv[1]))],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 height=260,
             )
 
-    if st.button("🔓 Reactivar todos los schedules", use_container_width=True,
+    if st.button("Reactivar todos los schedules", icon=":material/lock_open:", width="stretch",
                  key="btn_reactivar_todos"):
         resultado, react_err = fetch("/scheduler/reactivar", method="POST")
         if react_err:
             st.error(react_err)
         else:
             guardar_toast(f"{resultado['reactivados']} schedule(s) en READY. El orquestador "
-                          "retoma en menos de un minuto.", icon="✅")
+                          "retoma en menos de un minuto.", icon=":material/check_circle:")
             st.rerun()
 
-    st.divider()
+    st.space("small")
 
 # Intentamos traer el catálogo de redes sociales para armar el combobox de id_sm.
 # Si el endpoint todavía no existe, hacemos fallback al number_input original.
@@ -309,19 +294,17 @@ hay_endpoint_sm = sm_endpoint_err is None and social_medias_todas is not None
 # ══════════════════════════════════════════════════════════════════════════════
 # PESTAÑAS: mejora de navegabilidad principal (separa "ver" de "crear")
 # ══════════════════════════════════════════════════════════════════════════════
-tab_jobs, tab_nuevo, tab_corpus = st.tabs(
-    ["📋 Jobs Programados", "➕ Crear Nuevo Job", "🗓️ Corpus y foros"])
+tab_jobs, tab_nuevo, tab_corpus = st.tabs(["Jobs programados", "Crear job", "Corpus y foros"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — LISTA DE JOBS
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_jobs:
-    col_titulo, col_refresh = st.columns([5, 1])
+    col_titulo, col_refresh = st.columns([5, 1], vertical_alignment="center")
     with col_titulo:
-        st.subheader("📋 Jobs programados")
+        st.subheader(":orange[:material/schedule:] Jobs programados")
     with col_refresh:
-        st.markdown("<div style='margin-top:1.8rem'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Actualizar", use_container_width=True, key="btn_refresh_top"):
+        if st.button("Actualizar", icon=":material/refresh:", width="stretch", key="btn_refresh_top"):
             st.session_state["jobs_refresh"] += 1
             st.rerun()
 
@@ -334,7 +317,7 @@ with tab_jobs:
                 ["**Ventanas demasiado juntas para un solo worker**"]
                 + [f"- {sol['mensaje']}" for sol in solapes]
             ),
-            icon="⏱️",
+            icon=":material/timer:",
         )
 
     if err:
@@ -342,8 +325,8 @@ with tab_jobs:
     elif not jobs:
         st.info(
             "No hay jobs registrados todavía. "
-            "Usá la pestaña 'Crear Nuevo Job' para crear el primero.",
-            icon="📭",
+            "Usá la pestaña 'Crear job' para crear el primero.",
+            icon=":material/inbox:",
         )
     else:
         # ── Filtros: combobox de estado + búsqueda por texto ──────────────────
@@ -351,7 +334,7 @@ with tab_jobs:
         with col_f1:
             filtro_estado = st.selectbox(
                 "Filtrar por estado",
-                ["Todos", "● Activos", "⏸ Pausados"],
+                ["Todos", "Activos", "Pausados"],
                 key="filtro_estado",
             )
         with col_f2:
@@ -364,9 +347,9 @@ with tab_jobs:
         jobs_filtrados = []
         for job in jobs:
             es_activo = bool(job.get("enabled_s", False))
-            if filtro_estado == "● Activos" and not es_activo:
+            if filtro_estado == "Activos" and not es_activo:
                 continue
-            if filtro_estado == "⏸ Pausados" and es_activo:
+            if filtro_estado == "Pausados" and es_activo:
                 continue
             if filtro_texto:
                 texto = filtro_texto.lower()
@@ -378,43 +361,38 @@ with tab_jobs:
         st.caption(f"Mostrando {len(jobs_filtrados)} de {len(jobs)} jobs")
 
         if not jobs_filtrados:
-            st.info("Ningún job coincide con el filtro aplicado.", icon="🔎")
+            st.info("Ningún job coincide con el filtro aplicado.", icon=":material/search_off:")
 
         for job in jobs_filtrados:
-            es_activo   = bool(job.get("enabled_s", False))
-            badge_class = "badge-activo" if es_activo else "badge-pausado"
-            badge_text  = "● Activo" if es_activo else "⏸ Pausado"
+            es_activo = bool(job.get("enabled_s", False))
+            habilitado = ":green-badge[activo]" if es_activo else ":orange-badge[pausado]"
 
-            with st.container():
-                c_info, c_actions = st.columns([4, 1])
+            # `tarjeta_`: entra y se levanta como las demás (ver MOVIMIENTO_CSS).
+            with st.container(border=True, key=f"tarjeta_job_{job['id_schedule']}"):
+                c_info, c_actions = st.columns([4, 1], vertical_alignment="center")
 
                 with c_info:
-                    last_run = job.get("last_run_s") or "—"
+                    last_run = str(job.get("last_run_s") or "—").replace("T", " ")
                     win_start = job.get("window_start_time_s") or "—"
-                    # La hora va en el título y no en el cuerpo: con varios jobs
-                    # por red social, es lo único que los distingue de un vistazo.
-                    st.markdown(
-                        f"""
-                        <div class='job-card'>
-                            <h4>{job['red_social']} &nbsp;·&nbsp; {win_start} &nbsp;
-                                <span class='{badge_class}'>{badge_text}</span>
-                            </h4>
-                            <p>
-                                <strong>Servicio:</strong> {job['service_s']} &nbsp;|&nbsp;
-                                <strong>Estado:</strong> {badge_estado(job.get('status_s'))} &nbsp;|&nbsp;
-                                <strong>Último run:</strong> {last_run}
-                            </p>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+                    # La hora va en el título: con varios jobs por red social, es
+                    # lo único que los distingue de un vistazo.
+                    c_title, c_state = st.columns([5, 1], vertical_alignment="center")
+                    c_title.markdown(f"**{job['red_social']}** · {win_start} {habilitado}")
+                    # La key lleva el estado: el que corre late (ver MOVIMIENTO_CSS).
+                    # READY en un job no es "en cola" como en una tarea: está
+                    # armado, esperando su hora.
+                    estado = job.get("status_s")
+                    c_state.container(key=f"estado_job_{job['id_schedule']}_{estado}", width="content").markdown(
+                        ":blue-badge[en espera]" if estado == "READY" else badge_md(estado))
+                    st.markdown(f":gray[servicio] `{job['service_s']}` · :gray[último run] {last_run}")
 
                 with c_actions:
-                    st.markdown("<div style='margin-top:1.4rem'></div>", unsafe_allow_html=True)
-                    accion_label = "▶️ Activar" if not es_activo else "⏸ Pausar"
+                    accion_label, accion_icono = (("Activar", ":material/play_arrow:") if not es_activo
+                                                  else ("Pausar", ":material/pause:"))
                     nuevo_estado = not es_activo
 
-                    if st.button(accion_label, key=f"toggle_{job['id_schedule']}", use_container_width=True):
+                    if st.button(accion_label, icon=accion_icono, key=f"toggle_{job['id_schedule']}",
+                                 width="stretch"):
                         _, toggle_err = fetch(
                             f"/scheduler/jobs/{job['id_schedule']}",
                             method="PATCH",
@@ -425,7 +403,7 @@ with tab_jobs:
                         else:
                             guardar_toast(
                                 f"Job {'activado' if nuevo_estado else 'pausado'} correctamente.",
-                                icon="✅",
+                                icon=":material/check_circle:",
                             )
                             st.rerun()
 
@@ -433,9 +411,9 @@ with tab_jobs:
                     # muerto salvo que alguien toque la base.
                     if job.get("status_s") in ESTADOS_REACTIVABLES:
                         if st.button(
-                            "🔄 Reactivar",
+                            "Reactivar", icon=":material/replay:",
                             key=f"reactivar_{job['id_schedule']}",
-                            use_container_width=True,
+                            width="stretch",
                             help="Vuelve a poner el job en READY para que el orquestador lo levante.",
                         ):
                             _, react_err = fetch(
@@ -446,16 +424,16 @@ with tab_jobs:
                             if react_err:
                                 st.error(react_err)
                             else:
-                                guardar_toast("Job reactivado: vuelve a estar en READY.", icon="✅")
+                                guardar_toast("Job reactivado: vuelve a estar en espera.", icon=":material/check_circle:")
                                 st.rerun()
 
                     # Deshabilitado y no escondido cuando no se puede: que se vea
                     # el motivo, en vez de preguntarse dónde está el botón.
                     motivo = ESTADOS_SIN_BORRADO.get(job.get("status_s"))
                     if st.button(
-                        "🗑 Eliminar",
+                        "Eliminar", icon=":material/delete:",
                         key=f"borrar_{job['id_schedule']}",
-                        use_container_width=True,
+                        width="stretch",
                         disabled=motivo is not None,
                         help=motivo or "Saca el job. Sus corridas quedan guardadas.",
                     ):
@@ -463,7 +441,7 @@ with tab_jobs:
 
                 # ── Edición inline del job (mejora de navegabilidad: no hay
                 # que salir de la lista ni ir a otra página para editar) ──────
-                with st.expander(f"✏️ Editar «{job['red_social']} · {win_start}»"):
+                with st.expander(f"Editar «{job['red_social']} · {win_start}»", icon=":material/edit:"):
                     with st.form(f"form_editar_{job['id_schedule']}"):
                         col_e1, col_e2 = st.columns(2)
 
@@ -485,7 +463,7 @@ with tab_jobs:
                                 help="El job tiene que poder cumplir su franja entera antes de medianoche, así que una ventana muy tardía se rechaza al guardar: la franja se mide en horas del mismo día y no da la vuelta.",
                             )
 
-                        guardar = st.form_submit_button("💾 Guardar cambios", use_container_width=True)
+                        guardar = st.form_submit_button("Guardar cambios", icon=":material/save:", width="stretch")
 
                         if guardar:
                             payload_edit = {
@@ -500,12 +478,12 @@ with tab_jobs:
                             if edit_err:
                                 st.error(edit_err)
                             else:
-                                guardar_toast("Job actualizado correctamente.", icon="✅")
+                                guardar_toast("Job actualizado.", icon=":material/check_circle:")
                                 st.rerun()
 
                 # Desde que `last_error_s` salió del esquema, el motivo de un
                 # fallo vive únicamente acá.
-                with st.expander(f"📄 Logs de «{job['red_social']} · {win_start}»"):
+                with st.expander(f"Logs de «{job['red_social']} · {win_start}»", icon=":material/receipt_long:"):
                     corridas, logs_err = fetch(f"/scheduler/jobs/{job['id_schedule']}/logs")
                     if logs_err:
                         st.error(logs_err)
@@ -533,8 +511,8 @@ with tab_jobs:
     # los monta en sólo lectura. Sin esto quedarían sin camino desde la pantalla.
     huerfanas, huerfanas_err = fetch("/scheduler/logs/huerfanos")
     if not huerfanas_err and huerfanas:
-        st.divider()
-        st.subheader("🗃️ Corridas de jobs eliminados")
+        st.space("small")
+        st.subheader(":gray[:material/inventory_2:] Corridas de jobs eliminados")
         st.caption(
             "El job ya no existe, pero lo que hizo quedó registrado. "
             "Agrupado por el id que tenía."
@@ -542,7 +520,8 @@ with tab_jobs:
         for grupo in huerfanas:
             id_viejo = grupo["id_schedule"]
             with st.expander(
-                f"Job eliminado · id {id_viejo} — {len(grupo['corridas'])} corrida(s)"
+                f"Job eliminado · id {id_viejo} · {len(grupo['corridas'])} corrida(s)",
+                icon=":material/history:",
             ):
                 corrida_h = st.selectbox(
                     "Corrida",
@@ -563,7 +542,7 @@ with tab_jobs:
 # TAB 2 — CREAR NUEVO JOB
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_nuevo:
-    st.subheader("➕ Crear nuevo job")
+    st.subheader(":orange[:material/add:] Crear un job")
 
     with st.form("form_nuevo_job"):
         col_a, col_b = st.columns(2)
@@ -586,7 +565,7 @@ with tab_nuevo:
             else:
                 # Fallback: no existe (todavía) un endpoint /social-media
                 st.caption(
-                    "ℹ️ No se encontró el endpoint `/social-media`; usando ingreso manual. "
+                    ":material/info: No se encontró el endpoint `/social-media`; usando ingreso manual. "
                     "Agregalo en la API para tener este campo como combobox."
                 )
                 id_sm = st.number_input(
@@ -602,7 +581,7 @@ with tab_nuevo:
             )
 
         with col_b:
-            enabled_s = st.checkbox("Activar inmediatamente", value=True)
+            enabled_s = st.toggle("Activar inmediatamente", value=True)
 
         col_c, col_d = st.columns(2)
         with col_c:
@@ -614,10 +593,9 @@ with tab_nuevo:
         with col_d:
             # Nace armado: no se ofrece elegir otro estado, sería crear algo que
             # el orquestador no va a levantar.
-            st.markdown("<div style='margin-top:.4rem'></div>", unsafe_allow_html=True)
-            st.info("El job se crea en **READY**: queda armado esperando su hora.", icon="ℹ️")
+            st.info("El job se crea en espera: queda armado hasta su hora.", icon=":material/info:")
 
-        submitted = st.form_submit_button("💾 Crear job", use_container_width=True)
+        submitted = st.form_submit_button("Crear job", icon=":material/add:", type="primary", width="stretch")
 
         if submitted:
             if not service_s:
@@ -636,11 +614,12 @@ with tab_nuevo:
                     st.error(create_err)
                 else:
                     st.success(
-                        f"✅ Job creado con id `{resultado.get('id_schedule')}`. "
-                        "Andá a la pestaña 'Jobs Programados' para verlo."
+                        f"Job creado con id `{resultado.get('id_schedule')}`. "
+                        "Está en la pestaña 'Jobs programados'.",
+                        icon=":material/check_circle:",
                     )
                     for aviso in resultado.get("advertencias") or []:
-                        st.warning(aviso, icon="⏱️")
+                        st.warning(aviso, icon=":material/timer:")
                     st.session_state["jobs_refresh"] += 1
 
 
@@ -648,7 +627,7 @@ with tab_nuevo:
 # TAB 3 — EL CORPUS: PISO Y CONTENEDORES
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_corpus:
-    st.subheader("🗓️ Ventana del corpus")
+    st.subheader(":blue[:material/calendar_month:] Ventana del corpus")
     st.caption(
         "Qué año se está recolectando, en todas las redes. Cuenta la fecha del "
         "mensaje y no la del video: un comentario de este año sobre un video "
@@ -657,34 +636,42 @@ with tab_corpus:
 
     aviso_ventana = st.session_state.pop("ventana_aviso", None)
     if aviso_ventana:
-        st.success(aviso_ventana, icon="🗓️")
+        st.success(aviso_ventana, icon=":material/calendar_month:")
 
     aviso_red = st.session_state.pop("red_aviso", None)
     if aviso_red:
-        st.success(aviso_red, icon="🛰️")
+        st.success(aviso_red, icon=":material/lan:")
 
     cfg, cfg_err = fetch("/scraping/config")
     if cfg_err:
         st.error(cfg_err)
     else:
         cob = cfg["cobertura"]
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Año", cfg["anio"])
-        c2.metric("Foros cubiertos", f"{cob['cubiertos']} / {cob['total']}")
-        c3.metric("Pendientes", cob["pendientes"])
+        cards = [
+            ("blue", "calendar_month", "Año", cfg["anio"]),
+            ("green", "check_circle", "Foros cubiertos", f"{cob['cubiertos']} / {cob['total']}"),
+            ("orange", "hourglass_empty", "Pendientes", cob["pendientes"]),
+        ]
+        metric_row(cards)
+        # Cuánto falta para poder congelar el año, de un vistazo.
+        if cob["total"]:
+            st.progress(cob["cubiertos"] / cob["total"],
+                        text=f"{cob['cubiertos']} de {cob['total']} foros cubiertos sobre {cfg['anio']}")
 
         if cob["total"] and cob["pendientes"] == 0:
             st.success(
                 f"**{cfg['anio']} está cerrado.** Todos los foros completaron "
                 "una pasada limpia sobre este año, y un año pasado no vuelve a "
                 "cambiar. Es el momento de congelar un snapshot y avanzar al "
-                "siguiente."
+                "siguiente.",
+                icon=":material/check_circle:",
             )
         elif cob["pendientes"]:
             st.info(
                 f"Faltan **{cob['pendientes']}** foros para cerrar "
                 f"{cfg['anio']}. Conviene esperar a que estén en cero antes de "
-                "congelar: un snapshot sacado ahora deja tramos a medio recolectar."
+                "congelar: un snapshot sacado ahora deja tramos a medio recolectar.",
+                icon=":material/hourglass_empty:",
             )
 
         v = cfg["ventana_utc"]
@@ -694,7 +681,7 @@ with tab_corpus:
             f"{cfg['anio_inicio']}. Última vez que se movió: `{cfg['cambiada_en']}`."
         )
 
-        st.divider()
+        st.space("small")
         st.markdown("##### Avanzar al año siguiente")
         st.caption(
             "**Invalida todas las marcas de completitud**, así que la próxima "
@@ -704,12 +691,11 @@ with tab_corpus:
         )
 
         siguiente = int(cfg["anio"]) + 1
-        col_txt, col_btn = st.columns([2, 1])
+        col_txt, col_btn = st.columns([2, 1], vertical_alignment="center")
         with col_txt:
-            st.markdown(f"### {cfg['anio']} → {siguiente}")
+            st.markdown(f"### {cfg['anio']} → :blue[{siguiente}]")
         with col_btn:
-            st.markdown("<div style='margin-top:0.8rem'></div>", unsafe_allow_html=True)
-            aplicar = st.button(f"Avanzar a {siguiente}", use_container_width=True,
+            aplicar = st.button(f"Avanzar a {siguiente}", width="stretch",
                                 type="primary", key="corpus_btn",
                                 disabled=cob["pendientes"] > 0)
 
@@ -731,14 +717,14 @@ with tab_corpus:
 
         # Aparte del botón de arriba y detrás de un expander: el avance de a un
         # año es la operación normal, esto es la salida de emergencia.
-        with st.expander("🔧 Asignar el año a mano"):
+        with st.expander("Asignar el año a mano", icon=":material/build:"):
             st.caption(
                 "Para lo que de a un año no se resuelve: bajar el piso a un año "
                 "anterior, o volver a uno ya cerrado porque se agregó un foro "
                 "que no existía cuando se recolectó. Pide confirmación y te dice "
                 "qué implica antes de hacerlo."
             )
-            col_num, col_ir = st.columns([2, 1])
+            col_num, col_ir = st.columns([2, 1], vertical_alignment="bottom")
             with col_num:
                 destino = st.number_input(
                     "Año del corpus",
@@ -751,15 +737,13 @@ with tab_corpus:
                          "abarcaría ningún mensaje existente.",
                 )
             with col_ir:
-                st.markdown("<div style='margin-top:1.8rem'></div>",
-                            unsafe_allow_html=True)
-                if st.button("Ver qué implica", use_container_width=True,
+                if st.button("Ver qué implica", width="stretch",
                              key="anio_manual_btn"):
                     confirmar_anio_manual(int(cfg["anio"]), int(destino),
                                           int(cfg["anio_inicio"]))
 
-    st.divider()
-    st.subheader("🛰️ Redes")
+    st.space("small")
+    st.subheader(":blue[:material/lan:] Redes")
     st.caption(
         "Retirar una red **no borra nada**: sus mensajes siguen siendo corpus y "
         "se consultan igual. Lo que para es la recolección — el orquestador deja "
@@ -773,21 +757,24 @@ with tab_corpus:
     elif redes:
         for red in redes:
             activa = red.get("enabled_sm", True)
-            c_nombre, c_estado, c_btn = st.columns([3, 2, 1])
-            c_nombre.markdown(f"**{escape(str(red['name_sm']))}**")
-            c_estado.markdown(
-                "<small style='color:#16a34a'>● recolectando</small>" if activa
-                else "<small style='color:#64748b'>■ retirada</small>",
-                unsafe_allow_html=True)
+            c_nombre, c_estado, c_btn = st.columns([3, 2, 1], vertical_alignment="center")
+            c_nombre.markdown(f"**{red['name_sm']}**")
+            c_estado.markdown(":green-badge[recolectando]" if activa else ":gray-badge[retirada]")
+            # Retirar pide confirmación (para la recolección de toda la red);
+            # reactivar no: no cambia nada hasta que se reactiven sus jobs.
             if c_btn.button("Retirar" if activa else "Reactivar",
-                            key=f"red_{red['id_sm']}", use_container_width=True):
-                r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
-                               payload={"enabled_sm": not activa})
-                if err:
-                    st.error(err)
+                            icon=":material/block:" if activa else ":material/replay:",
+                            key=f"red_{red['id_sm']}", width="stretch"):
+                if activa:
+                    confirmar_retiro(red)
                 else:
-                    st.session_state["red_aviso"] = r["mensaje"]
-                    st.rerun()
+                    r, err = fetch(f"/social-media/{red['id_sm']}", method="PATCH",
+                                   payload={"enabled_sm": True})
+                    if err:
+                        st.error(err)
+                    else:
+                        st.session_state["red_aviso"] = r["mensaje"]
+                        st.rerun()
 
         st.caption(
             "Reactivar una red **no rehabilita sus jobs**: quedan como los "
@@ -795,8 +782,8 @@ with tab_corpus:
             "los que tengan la marca vieja aparecen pendientes de nuevo."
         )
 
-    st.divider()
-    st.subheader("📡 Foros")
+    st.space("small")
+    st.subheader(":blue[:material/folder:] Foros")
     st.caption(
         "Lo que el scraper recorre: un canal de YouTube, un subreddit, un foro. "
         "Se identifican por el handle con el que se le pregunta a la fuente y no "
@@ -805,10 +792,10 @@ with tab_corpus:
 
     aviso_foro = st.session_state.pop("foro_aviso", None)
     if aviso_foro:
-        st.success(aviso_foro, icon="📡")
+        st.success(aviso_foro, icon=":material/check_circle:")
 
     if redes:
-        with st.expander("➕  Agregar un foro", expanded=False):
+        with st.expander("Agregar un foro", expanded=False, icon=":material/add:"):
             with st.form("form_foro"):
                 f1, f2 = st.columns([1, 2])
                 with f1:
@@ -847,58 +834,65 @@ with tab_corpus:
             st.warning(
                 f"**{len(sin_id)} foro(s) sin identificador.** El scraper los "
                 "saltea y cierra como si hubiera terminado, así que no se "
-                "recolecta nada de ellos. Cargá el handle en cada uno."
+                "recolecta nada de ellos. Cargá el handle en cada uno.",
+                icon=":material/warning:",
             )
 
-        ICONO = {"cubierto": "✅", "pendiente": "⏳", "sin_identificador": "⚠️",
-                 "red_retirada": "⏹️"}
+        # El estado de cada foro como badge: verde cubierto, ámbar pendiente,
+        # rojo sin identificador, gris red retirada.
+        ESTADO_FORO = {"cubierto": ":green-badge[cubierto]", "pendiente": ":orange-badge[pendiente]",
+                       "sin_identificador": ":red-badge[sin identificador]",
+                       "red_retirada": ":gray-badge[red retirada]"}
+        # Un desplegable por red, con su resumen en el título: 114 filas seguidas no
+        # se leen. Abiertos sólo los que tienen algo para arreglar.
+        por_red = {}
         for f in foros:
-            col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1])
+            por_red.setdefault(f["red"], []).append(f)
+        for red_nombre, foros_red in por_red.items():
+            cuenta = {e: sum(1 for f in foros_red if f["estado"] == e) for e in ESTADO_FORO}
+            resumen = " ".join(f"{ESTADO_FORO[e]} {n}" for e, n in cuenta.items() if n)
+            with st.expander(f"**{red_nombre}** :gray[· {len(foros_red)} foros] {resumen}",
+                             expanded=bool(cuenta["sin_identificador"]), icon=":material/folder:"):
+                for f in foros_red:
+                    col_a, col_b, col_c, col_d = st.columns([3, 3, 3, 1], vertical_alignment="center")
 
-            col_a.markdown(
-                f"{ICONO[f['estado']]} **{escape(str(f['nombre']))}**  \n"
-                f"<small>{escape(str(f['red']))}</small>",
-                unsafe_allow_html=True)
+                    col_a.markdown(f"**{f['nombre']}** {ESTADO_FORO[f['estado']]}")
 
-            with col_b:
-                if f["external_id_f"]:
-                    st.markdown(f"`{f['external_id_f']}`")
-                else:
-                    # Se puede arreglar acá mismo: verlo sin poder corregirlo
-                    # obligaba a entrar a la base.
-                    nuevo_id = st.text_input(
-                        "handle", key=f"id_{f['id_f']}", placeholder="handle",
-                        label_visibility="collapsed")
-                    if nuevo_id.strip():
-                        _, err = fetch(f"/scraping/foros/{f['id_f']}", method="PATCH",
-                                       payload={"external_id_f": nuevo_id.strip()})
-                        if err:
-                            st.error(err)
+                    with col_b:
+                        if f["external_id_f"]:
+                            st.markdown(f"`{f['external_id_f']}`")
                         else:
-                            st.rerun()
+                            # Se puede arreglar acá mismo: verlo sin poder corregirlo
+                            # obligaba a entrar a la base.
+                            nuevo_id = st.text_input(
+                                "handle", key=f"id_{f['id_f']}", placeholder="handle",
+                                label_visibility="collapsed")
+                            if nuevo_id.strip():
+                                _, err = fetch(f"/scraping/foros/{f['id_f']}", method="PATCH",
+                                               payload={"external_id_f": nuevo_id.strip()})
+                                if err:
+                                    st.error(err)
+                                else:
+                                    st.rerun()
 
-            col_c.markdown(
-                f"<small>{f['hilos']:,} publicaciones</small>".replace(",", "."),
-                unsafe_allow_html=True)
+                    col_c.caption(f"{numero(f['hilos'])} publicaciones")
 
-            with col_d:
-                if f["hilos"] == 0:
-                    if st.button("Eliminar", key=f"del_{f['id_f']}",
-                                 use_container_width=True):
-                        _, err = fetch(f"/scraping/foros/{f['id_f']}", method="DELETE")
-                        if err:
-                            st.error(err)
+                    with col_d:
+                        if f["hilos"] == 0:
+                            if st.button("Eliminar", key=f"del_{f['id_f']}",
+                                         width="stretch"):
+                                _, err = fetch(f"/scraping/foros/{f['id_f']}", method="DELETE")
+                                if err:
+                                    st.error(err)
+                                else:
+                                    st.rerun()
                         else:
-                            st.rerun()
-                else:
-                    st.markdown(
-                        "<small style='color:#64748b'>con datos<br>no se elimina</small>",
-                        unsafe_allow_html=True)
+                            st.caption("con datos, no se elimina")
 
         st.caption(
-            "✅ cubierto sobre el año en curso  ·  ⏳ le falta una pasada limpia  ·  "
-            "⚠️ sin identificador, el scraper lo saltea  ·  ⏹️ su red está "
-            "retirada, no se recolecta ni cuenta para la cobertura. "
+            "Cubierto: completó una pasada limpia sobre el año en curso. Pendiente: le "
+            "falta. Sin identificador: el scraper lo saltea. Red retirada: no se "
+            "recolecta ni cuenta para la cobertura. "
             "Un foro con publicaciones bajadas no se puede eliminar: se llevaría "
             "mensajes que son parte del corpus."
         )

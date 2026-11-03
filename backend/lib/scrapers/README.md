@@ -8,7 +8,7 @@ que es quien decide cuándo corre cada uno. Acá vive el cómo.
 
 | Red | Foro, hilo y mensaje | Fuente | Recorrido |
 |---|---|---|---|
-| [`youtube/`](youtube/README.md) | Canal, video, comentario | Data API, con cuota | `recorrer()` |
+| [`youtube/`](youtube/README.md) | Canal, video, comentario | Data API, con cuota | `recorrer()`, con un refresco antes |
 | [`gameover/`](gameover/README.md) | Subforo, tema, post | HTML del foro | `recorrer()` |
 | [`uruguaymilitaria/`](uruguaymilitaria/README.md) | Subforo, tema, post | HTML del foro | `recorrer()` |
 | [`forobolso/`](forobolso/README.md) | Categoría, tema, post | API de NodeBB | `recorrer()` |
@@ -50,6 +50,11 @@ Cada red escribe un `Adaptador` con tres métodos, y nada más:
 | `hilos(foro)` | El catálogo del foro: sus hilos, cada uno con su revisión. |
 | `mensajes(hilo, ventana)` | Los mensajes del hilo y si se lo pudo traer completo. |
 
+Y dos opcionales: `metricas()`, lo que la red quiera sumar al resumen de la
+corrida, y `guardado(hilo)`, argumentos extra para `Corrida.guardar()` del hilo
+recién leído. YouTube usa el segundo para reconciliar sobre todos los años
+recolectados en vez de la ventana.
+
 El nombre es el patrón: un adaptador no scrapea, traduce una fuente a esa
 interfaz. Todo lo demás lo pone `base.py`:
 
@@ -61,7 +66,9 @@ interfaz. Todo lo demás lo pone `base.py`:
   silencio.
 - **La reconciliación.** Cada hilo se relee entero y se agrega sólo lo que falta,
   comparando cantidades: si la fuente trae siete copias de un texto y hay seis
-  guardadas, entra una. No se borra ni se reemplaza nada.
+  guardadas, entra una. No se borra ni se reemplaza nada. La excepción es
+  YouTube, que además borra lo que la fuente ya no trae: `guardar()` lo hace
+  cuando recibe un `rango` (ver el [README de YouTube](youtube/README.md)).
 - **Saltear lo que no cambió.** `Corrida.al_dia()` deja pasar un hilo sin abrirlo
   si su última pasada terminó, fue bajo la ventana vigente y la fuente sigue
   informando la misma revisión.

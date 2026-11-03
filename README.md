@@ -32,7 +32,7 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
     - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
   - [`tests/`](backend/tests/README.md) — los tests con pytest, contra una base de prueba aparte.
-- **[`frontend/`](frontend/README.md)** — el dashboard, en Streamlit.
+- **[`frontend/`](frontend/README.md)** — ReTópico, la interfaz, en Streamlit.
 
 En este mismo archivo: [arquitectura](#arquitectura),
 [recorrido de los datos](#el-recorrido-de-los-datos),
