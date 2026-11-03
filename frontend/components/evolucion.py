@@ -197,6 +197,10 @@ def tabla_de_corriente(reporte: dict[str, Any], corriente: dict[str, Any]) -> pd
     return pd.DataFrame(filas)
 
 
+# Hasta cuántas series la leyenda de un gráfico apilado va arriba del gráfico.
+LEYENDA_ARRIBA = 12
+
+
 def _apilado(columnas: list[str], series: dict[str, list[float]], restante: list[float] | None,
              titulo_y: str, nombre_restante: str) -> go.Figure:
     fig = go.Figure()
@@ -208,21 +212,26 @@ def _apilado(columnas: list[str], series: dict[str, list[float]], restante: list
         fig.add_bar(x=columnas, y=restante, name=nombre_restante, marker_color=_rgba(_color("gray"), 0.45),
                     hovertemplate=f"{nombre_restante}<br>%{{y:,.1f}}<extra></extra>")
     fig.update_layout(barmode="stack", yaxis_title=titulo_y)
-    return _layout(fig, alto=380)
+    _layout(fig, alto=380 if len(series) <= LEYENDA_ARRIBA else 560)
+    # Muchas series no entran arriba sin tapar el gráfico: a la derecha, la leyenda se desplaza.
+    if len(series) > LEYENDA_ARRIBA:
+        fig.update_layout(legend=dict(orientation="v", yanchor="top", y=1, x=1.01))
+    return fig
 
 
 def corriente_por_fuente(reporte: dict[str, Any], corriente: dict[str, Any], nivel: str = "redes",
-                    maximo: int = 8) -> go.Figure | None:
+                    maximo: int | None = None) -> go.Figure | None:
     """Una corriente repartida por red social (`nivel="redes"`) o por foro (`"foros"`):
-    de dónde sale cada tema y si eso cambia con el tiempo. Los `maximo` mayores y
-    el resto junto."""
+    de dónde sale cada tema y si eso cambia con el tiempo. Todas, o las `maximo`
+    mayores y el resto junto."""
     fuentes: dict[str, list[int]] = corriente[nivel]
     if not fuentes:
         return None
     ordenadas = sorted(fuentes, key=lambda k: -sum(fuentes[k]))
     principales = ordenadas[:maximo]
     series = {k: [float(n) for n in fuentes[k]] for k in principales}
-    resto = [float(sum(fuentes[k][w] for k in ordenadas[maximo:])) for w in range(len(corriente["mensajes"]))]
+    otras = ordenadas[len(principales):]
+    resto = [float(sum(fuentes[k][w] for k in otras)) for w in range(len(corriente["mensajes"]))]
     return _apilado(etiquetas_de_ventanas(reporte), series, resto, "Mensajes", "Otros")
 
 
@@ -232,35 +241,47 @@ def fuentes_disponibles(reporte: dict[str, Any], nivel: str = "foros") -> list[s
     return sorted(totales, key=lambda k: -sum(totales[k]))
 
 
-def fuente_por_corriente(reporte: dict[str, Any], clave: str, nivel: str = "foros", maximo: int = 8,
+def corrientes_de_fuente(reporte: dict[str, Any], clave: str, nivel: str = "foros") -> list[dict[str, Any]]:
+    """Las corrientes con mensajes en un foro (o una red), de más a menos mensajes ahí."""
+    corrientes = [h for h in reporte["corrientes"] if h[nivel].get(clave)]
+    return sorted(corrientes, key=lambda h: -sum(h[nivel][clave]))
+
+
+def fuente_por_corriente(reporte: dict[str, Any], clave: str, nivel: str = "foros", maximo: int | None = None,
                     en_porcentaje: bool = True) -> go.Figure | None:
     """Un foro (o una red) repartido por corriente: qué temas dominan ahí y cómo cambian.
-    Lo que no es de las `maximo` corrientes dibujadas (otras corrientes, temas de una sola
-    ventana, «sin tópico», ruido) queda junto como «Resto»."""
+    Dibuja todas las corrientes, o las `maximo` con más mensajes ahí. Lo demás (temas de
+    una sola ventana, «sin tópico», ruido y las corrientes que no se dibujan) queda junto
+    como «Resto»."""
     total = reporte["totales"][nivel].get(clave)
     if not total:
         return None
     n = len(total)
-    corrientes = [h for h in reporte["corrientes"] if h[nivel].get(clave)]
-    corrientes.sort(key=lambda h: -sum(h[nivel][clave]))
+    corrientes = corrientes_de_fuente(reporte, clave, nivel)
     principales = corrientes[:maximo]
     factor = [100 / t if (en_porcentaje and t) else 1.0 for t in total]
     series = {f"#{h['id']} {h['etiqueta']}": [h[nivel][clave][w] * factor[w] for w in range(n)] for h in principales}
-    # Lo dibujado son sólo los principales: el resto es todo lo demás del foro,
-    # incluidos las corrientes que no entraron entre los `maximo`.
+    # El resto es todo lo demás del foro, incluidas las corrientes que no se dibujan.
     usado = [sum(h[nivel][clave][w] for h in principales) for w in range(n)]
     resto = [(total[w] - usado[w]) * factor[w] for w in range(n)]
     return _apilado(
         etiquetas_de_ventanas(reporte), series, resto,
         "% de los mensajes del foro" if en_porcentaje else "Mensajes",
-        "Resto (otras corrientes, temas de una ventana, sin tópico)",
+        "Resto (otras corrientes, temas de una ventana, sin tópico)" if len(principales) < len(corrientes)
+        else "Resto (temas de una ventana, sin tópico)",
     )
 
 
-def flujo(reporte: dict[str, Any], por_ventana: int = 8) -> go.Figure | None:
-    """El diagrama de flujo entre ventanas: una columna por ventana, con los
-    `por_ventana` tópicos más grandes de cada una que tengan algún vínculo dibujable.
-    El ancho de un vínculo es el tamaño del más chico de los dos tópicos.
+def temas_de_ventana(ventana: dict[str, Any]) -> list[dict[str, Any]]:
+    """Los tópicos de una ventana que se pueden vincular, de más a menos mensajes."""
+    temas = [t for t in ventana["topicos"] if not t["es_outlier"] and not t["sin_contenido"]]
+    return sorted(temas, key=lambda t: -t["mensajes"])
+
+
+def flujo(reporte: dict[str, Any], por_ventana: int | None = None) -> go.Figure | None:
+    """El diagrama de flujo entre ventanas: una columna por ventana, con los tópicos que
+    tengan algún vínculo dibujable: todos, o solo entre los `por_ventana` más grandes de
+    cada una. El ancho de un vínculo es el tamaño del más chico de los dos tópicos.
 
     La columna se le indica a Plotly: si no, ubica cada tópico según sus conexiones y
     uno sin vínculos hacia atrás cae en la primera columna, sea de la ventana que sea."""
@@ -268,8 +289,7 @@ def flujo(reporte: dict[str, Any], por_ventana: int = 8) -> go.Figure | None:
     n = len(ventanas)
     candidatos: dict[tuple[int, int], dict[str, Any]] = {}
     for w, ventana in enumerate(ventanas):
-        temas = [t for t in ventana["topicos"] if not t["es_outlier"] and not t["sin_contenido"]]
-        for t in sorted(temas, key=lambda t: -t["mensajes"])[:por_ventana]:
+        for t in temas_de_ventana(ventana)[:por_ventana]:
             candidatos[(w, t["posicion"])] = t
     vinculos = [v for v in reporte["vinculos"]
                 if tuple(v["desde"]) in candidatos and tuple(v["hasta"]) in candidatos]
@@ -356,8 +376,16 @@ FILAS_DE_EVENTO = {"nace": "Nacen", "muere": "Mueren", "se_divide": "Se abren", 
 COLUMNA_RELACIONADOS = {"se_divide": "Pasa a", "se_fusiona": "Viene de"}
 
 
+def tipos_de_evento(reporte: dict[str, Any]) -> dict[str, str]:
+    """Los tipos de evento que pueden pasar en este análisis: con el mejor par mutuo,
+    cada tópico tiene un vínculo como mucho hacia cada lado y nada se abre ni se junta."""
+    if reporte["config"]["modo_corrientes"] == "mutuas":
+        return {t: TIPOS_DE_EVENTO[t] for t in ("nace", "muere")}
+    return TIPOS_DE_EVENTO
+
+
 def eventos_de(reporte: dict[str, Any], tipo: str, ventana: int | None = None,
-               minimo: int = 30) -> list[dict[str, Any]]:
+               minimo: int = 0) -> list[dict[str, Any]]:
     """Los eventos de un tipo, de más a menos mensajes. `minimo` mira el tema del
     evento, no los relacionados con él."""
     return sorted(
@@ -395,17 +423,17 @@ def _evento_posible(tipo: str, ventana: int, cantidad: int) -> bool:
     return ventana < cantidad - 1
 
 
-def mapa_de_eventos(reporte: dict[str, Any], minimo: int = 30,
+def mapa_de_eventos(reporte: dict[str, Any], minimo: int = 0,
                     seleccion: tuple[str, int] | None = None) -> go.Figure:
-    """Cuántos temas (de al menos `minimo` mensajes) tienen cada tipo de evento en
-    cada ventana, con el número escrito. `seleccion` es la celda `(tipo, ventana)`
+    """Cuántos temas (de al menos `minimo` mensajes) tienen cada tipo de evento posible en
+    este análisis (`tipos_de_evento`) en cada ventana, con el número escrito. `seleccion` es la celda `(tipo, ventana)`
     que va marcada.
 
     Las celdas de un mapa de calor no se pueden elegir con un clic en Plotly: encima
     va un punto invisible por celda, que es lo que recibe el hover y el clic.
     """
     columnas = etiquetas_de_ventanas(reporte)
-    tipos = list(FILAS_DE_EVENTO)
+    tipos = list(tipos_de_evento(reporte))
     conteo = {(t, w): 0 for t in tipos for w in range(len(columnas))}
     for e in reporte["eventos"]:
         if e["mensajes"] >= minimo and (e["tipo"], e["ventana"]) in conteo:
@@ -449,10 +477,10 @@ def mapa_de_eventos(reporte: dict[str, Any], minimo: int = 30,
         hovermode="closest", hoverdistance=-1, dragmode=False,
         xaxis=dict(tickvals=list(range(len(columnas))), ticktext=columnas, range=[-0.5, len(columnas) - 0.5],
                    showgrid=False, zeroline=False, fixedrange=True, tickangle=0 if len(columnas) <= 10 else -45),
-        yaxis=dict(tickvals=list(range(len(tipos))), ticktext=list(FILAS_DE_EVENTO.values()),
+        yaxis=dict(tickvals=list(range(len(tipos))), ticktext=[FILAS_DE_EVENTO[t] for t in tipos],
                    range=[len(tipos) - 0.5, -0.5], showgrid=False, zeroline=False, fixedrange=True),
     )
-    return _layout(fig, alto=290)
+    return _layout(fig, alto=90 + 50 * len(tipos))
 
 
 def celda_clickeada(estado) -> tuple[str, int] | None:
@@ -536,7 +564,7 @@ def diagrama_de_evento(reporte: dict[str, Any], evento: dict[str, Any]) -> go.Fi
     return _layout(fig, alto=70 + 72 * filas)
 
 
-def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 30) -> go.Figure:
+def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 0) -> go.Figure:
     """Cuántos temas (de al menos `minimo` mensajes) nacen y mueren en cada ventana.
     La primera ventana no tiene nacimientos y la última no tiene muertes: no hay
     con qué comparar."""
@@ -557,7 +585,7 @@ def nacimientos_y_muertes(reporte: dict[str, Any], minimo: int = 30) -> go.Figur
 
 
 def composicion_de_ventanas(reporte: dict[str, Any]) -> go.Figure:
-    """Qué hay en cada ventana: lo que está en las corrientes mostradas, los otros temas,
+    """Qué hay en cada ventana: lo que está en corrientes persistentes, los otros temas,
     lo que es puro ruido y lo que quedó sin tópico."""
     columnas = etiquetas_de_ventanas(reporte)
     en_corrientes = [sum(h["mensajes"][w] for h in reporte["corrientes"]) for w in range(len(columnas))]
@@ -641,6 +669,11 @@ def tabla_de_comparacion(reporte: dict[str, Any]) -> pd.DataFrame | None:
 
 MODOS_DE_CORRIENTES = {"conectadas": "Todo lo conectado", "mutuas": "Mejor par mutuo"}
 FILAS_DE_MODOS = {
+    "vinculos": ("Vínculos que usa", "{:,}"),
+    "tasa_nace": ("Temas que nacen", "{:.0%}"),
+    "tasa_muere": ("Temas que mueren", "{:.0%}"),
+    "se_divide": ("Temas que se abren", "{:,}"),
+    "se_fusiona": ("Temas en los que se juntan otros", "{:,}"),
     "corrientes_persistentes": ("Corrientes persistentes", "{:,}"),
     "topicos_en_la_mayor": ("Tópicos en la corriente más grande", "{:,}"),
     "max_topicos_por_ventana": ("Máximo de tópicos de una corriente en una ventana", "{:,}"),
@@ -651,7 +684,7 @@ FILAS_DE_MODOS = {
 
 
 def tabla_de_modos(reporte: dict[str, Any]) -> pd.DataFrame:
-    """Los números de las corrientes con cada forma de armarlas, lado a lado. La
+    """Los números de las corrientes y los eventos con cada forma de armarlas, lado a lado. La
     columna del modo con el que se analizó lo dice en el título."""
     elegido = reporte["config"]["modo_corrientes"]
     filas = []
