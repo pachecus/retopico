@@ -54,11 +54,18 @@ def test_bertopic_separa_los_dos_temas(tmp_path):
 def test_bertopic_cargado_asigna_por_similitud(tmp_path):
     entrenado = _correr("BERTopic", PARAMS_BERTOPIC, tmp_path)
     cargado = _correr("BERTopic", PARAMS_BERTOPIC, tmp_path, entrenar=False)
-    # El cargado no tiene HDBSCAN: asigna por coseno y no deja outliers. Donde el
-    # entrenado asignó un tópico, el cargado tiene que coincidir.
+    # El cargado no tiene HDBSCAN: asigna cada mensaje al centroide más cercano
+    # (coseno) y no deja outliers. Si un tema quedó partido en varios tópicos, el
+    # más cercano puede ser otro del mismo tema: no tiene que coincidir tópico a
+    # tópico, pero sí caer siempre en un tópico de su tema.
+    assert (cargado.asignaciones.topic_idx != -1).all()
+    temas = {}
+    for texto, k in zip(TEXTOS, entrenado.asignaciones.topic_idx):
+        if k != -1:
+            temas.setdefault(int(k), set()).add(tema(texto))
+    assert all(temas[int(k)] == {tema(texto)} for texto, k in zip(TEXTOS, cargado.asignaciones.topic_idx))
     asignados = entrenado.asignaciones.topic_idx != -1
-    np.testing.assert_array_equal(cargado.asignaciones.topic_idx[asignados],
-                                  entrenado.asignaciones.topic_idx[asignados])
+    assert (cargado.asignaciones.topic_idx[asignados] == entrenado.asignaciones.topic_idx[asignados]).mean() >= 0.9
 
 
 def test_bertopic_reutiliza_los_embeddings_entre_corridas(tmp_path):

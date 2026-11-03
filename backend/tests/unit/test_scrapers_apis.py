@@ -36,9 +36,11 @@ LOG = JobLog("tests", "scrapers_apis")
 
 # ── YouTube ──────────────────────────────────────────────────────────────────
 
-def http_error(status, mensaje):
-    return HttpError(httplib2.Response({"status": status}),
-                     json.dumps({"error": {"message": mensaje}}).encode())
+def http_error(status, motivo):
+    """Un error de la Data API con el cuerpo que manda Google: el cliente distingue
+    la cuota de los comentarios desactivados por `errors[0].reason`, no por el texto."""
+    return HttpError(httplib2.Response({"status": status}), json.dumps({"error": {
+        "code": status, "message": motivo, "errors": [{"reason": motivo}]}}).encode())
 
 
 @pytest.fixture
@@ -125,14 +127,47 @@ def test_youtube_sin_cuota_en_el_catalogo_corta_la_caminata(youtube):
 HILO_YT = base.Hilo("v1", "Video")
 
 
-def test_youtube_comentarios_desactivados_son_un_final_legitimo(youtube):
-    adaptador = youtube(ApiYouTube(commentThreads=http_error(403, "commentsDisabled")))
+RANGO = (datetime(2019, 1, 1, 3), datetime(2021, 1, 1, 3))
+
+
+@pytest.mark.parametrize("error", [http_error(403, "commentsDisabled"), http_error(404, "videoNotFound")])
+def test_youtube_comentarios_desactivados_o_video_borrado_son_un_final_legitimo(youtube, error):
+    adaptador = youtube(ApiYouTube(commentThreads=error))
     assert adaptador.mensajes(HILO_YT, VENTANA) == ([], True)
+    # Con rango, el guardado reconcilia sin freno: vacío es la respuesta, no una falla.
+    adaptador.rango = RANGO
+    adaptador.mensajes(HILO_YT, VENTANA)
+    assert adaptador.guardado(HILO_YT) == {"rango": RANGO, "forzar": True}
 
 
-def test_youtube_otro_error_deja_el_video_incompleto(youtube):
-    adaptador = youtube(ApiYouTube(commentThreads=http_error(500, "backendError")))
+@pytest.mark.parametrize("error", [
+    http_error(500, "backendError"),
+    http_error(403, "forbidden"),         # el mismo 403 que la cuota, con otro motivo
+    http_error(404, "otraCosa"),          # un 404 sólo es un final si dice videoNotFound
+    HttpError(httplib2.Response({"status": 403}), b"sin cuerpo JSON"),
+])
+def test_youtube_otro_error_deja_el_video_incompleto(youtube, error):
+    adaptador = youtube(ApiYouTube(commentThreads=error))
     assert adaptador.mensajes(HILO_YT, VENTANA) == ([], False)
+    adaptador.rango = RANGO
+    adaptador.mensajes(HILO_YT, VENTANA)
+    assert adaptador.guardado(HILO_YT) == {"rango": RANGO, "forzar": False}
+
+
+def test_youtube_sin_rango_el_guardado_es_el_de_siempre(youtube):
+    adaptador = youtube(ApiYouTube(commentThreads=http_error(403, "commentsDisabled")))
+    adaptador.mensajes(HILO_YT, VENTANA)
+    assert adaptador.guardado(HILO_YT) == {}
+
+
+def test_youtube_con_rango_lee_los_anios_recolectados_y_no_la_ventana(youtube):
+    api = ApiYouTube(commentThreads={"items": [
+        {"id": "h1", "snippet": {"topLevelComment": {"snippet": {
+            "textDisplay": "de 2020", "publishedAt": "2020-06-01T12:00:00Z"}}, "totalReplyCount": 0}}]})
+    adaptador = youtube(api)
+    assert adaptador.mensajes(HILO_YT, VENTANA) == ([], True)        # fuera de la ventana 2019
+    adaptador.rango = RANGO
+    assert adaptador.mensajes(HILO_YT, VENTANA) == ([("de 2020", datetime(2020, 6, 1, 12))], True)
 
 
 def test_youtube_cuota_de_google_rota_a_la_otra_key(youtube):

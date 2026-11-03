@@ -10,7 +10,7 @@ from datetime import date
 import pytest
 
 from components import tasks
-from conftest import boton, leer, textos
+from conftest import abrir_bloque, boton, leer, textos
 
 pytestmark = pytest.mark.api
 
@@ -38,7 +38,7 @@ def cola(abrir, api):
 
 def _encolar(at, nombre="Mi tarea"):
     at.text_input(key="nueva_tarea_desc").set_value(nombre)
-    return boton(at, "▶️ Encolar").click().run()
+    return boton(at, "Encolar").click().run()
 
 
 # ── Encolar ──────────────────────────────────────────────────────────────────
@@ -64,7 +64,7 @@ def test_todos_los_filtros_llegan_a_lo_que_se_manda(cola, api):
     idioma = next(o for o in idiomas.options if o != "sin detectar")
     idiomas.set_value([idioma])
     at.slider(key="nueva_tarea_prob").set_value((0.5, 1.0))
-    at.checkbox(key="nueva_tarea_cluster").check().run()
+    at.toggle(key="nueva_tarea_cluster").set_value(True).run()
 
     # Se descarta una red entera con su casilla.
     casilla = next(c for c in at.checkbox if (c.key or "").startswith("nueva_tarea_red_"))
@@ -114,10 +114,10 @@ def test_sin_fuentes_avisa_y_no_se_encola(cola, api):
 
 def test_el_conteo_describe_los_filtros_elegidos(cola):
     at = cola()
-    assert any("en el corpus completo (sin filtros)" in c.value for c in at.caption)
+    assert ":gray[en el corpus completo (sin filtros)]" in textos(at)
     at.date_input(key="nueva_tarea_fecha_inicio").set_value(date(2019, 3, 1))
     at.slider(key="nueva_tarea_prob").set_value((0.5, 1.0)).run()
-    assert any("dentro de ese rango de fechas y con ese filtro de idioma" in c.value for c in at.caption)
+    assert ":gray[en el corpus completo dentro de ese rango de fechas y con ese filtro de idioma]" in textos(at)
 
 
 def test_si_el_conteo_falla_avisa_pero_deja_seguir(cola, api):
@@ -182,10 +182,10 @@ def _botones_de(at):
 
 
 @pytest.mark.parametrize("run, botones", [
-    (_run("READY"), ["⏸️ Interrumpir", "📋 Duplicar"]),
-    (_run("RUNNING"), ["📋 Duplicar"]),
-    (_run("ERROR"), ["🔁 Reintentar", "🗑️ Borrar", "📋 Duplicar"]),
-    (_run("INTERRUPTED"), ["🔁 Reintentar", "🗑️ Borrar", "📋 Duplicar"]),
+    (_run("READY"), ["Interrumpir", "Duplicar"]),
+    (_run("RUNNING"), ["Duplicar"]),
+    (_run("ERROR"), ["Reintentar", "Borrar", "Duplicar"]),
+    (_run("INTERRUPTED"), ["Reintentar", "Borrar", "Duplicar"]),
 ])
 def test_las_acciones_dependen_del_estado(cola, run, botones):
     assert _botones_de(cola(run)) == botones
@@ -254,7 +254,7 @@ def test_duplicar_precarga_el_formulario(cola):
     assert at.date_input(key="nueva_tarea_fecha_fin").value == date(2019, 3, 31)
     assert at.slider(key="nueva_tarea_prob").value == (0.5, 0.9)
     assert at.multiselect(key="nueva_tarea_idiomas").value == []   # el idioma que ya no existe se descarta
-    assert at.checkbox(key="nueva_tarea_cluster").value is True
+    assert at.toggle(key="nueva_tarea_cluster").value is True
     assert at.text_input(key="nueva_tarea_desc").value == "Mi tarea (copia)"
     assert at.session_state["nueva_tarea_foros_excluidos"]         # con `foros` vacío, quedan todos afuera
 
@@ -282,14 +282,14 @@ def test_la_tarjeta_resume_los_filtros_de_la_tarea(cola):
     params = {"idiomas": ["es", "pt"], "prob_min": 0.5, "prob_max": 0.9, "cluster": True}
     pantalla = textos(cola(_run("READY", params=params)))
     assert "es, pt (confianza 0.50–0.90)" in pantalla
-    assert "<strong>Cluster</strong>" in pantalla
+    assert ":violet-badge[:material/dns: cluster]" in pantalla
 
 
 def test_ocultar_terminadas_es_el_default_y_se_puede_sacar(cola):
     at = cola(_run("FINISHED"))
-    assert "No hay tareas activas ahora mismo. 🎉" in [c.value for c in at.caption]
+    assert "No hay tareas activas ahora mismo." in [c.value for c in at.caption]
     assert "No hay tareas activas para inspeccionar." in [c.value for c in at.caption]
-    at.checkbox(key="cola_ocultar_terminadas").uncheck().run()
+    at.toggle(key="cola_ocultar_terminadas").set_value(False).run()
     assert f"duplicate_{ID}" in [b.key for b in at.button]
 
 
@@ -321,12 +321,12 @@ def test_progreso_con_fraccion_muestra_la_barra(cola, api):
         "fraction": 0.5})
     barra = _progreso(cola(_run("RUNNING")))
     assert barra.value == 50
-    assert barra.text == "**Limpieza** · 1,500 de 3,000 mensajes · ~2 min restantes de esta fase · total 42 s"
+    assert barra.text == "**Limpieza** · 1.500 de 3.000 mensajes · ~2 min restantes de esta fase · total 42 s"
 
 
 def test_progreso_sin_fraccion_muestra_cuanto_lleva(cola, api):
     api.responder("GET", f"/runs/{ID}/progress", {"phase": "Gibbs", "phase_elapsed_secs": 120})
-    assert "⏳ **Gibbs** · en esta fase hace 2 min" in [c.value for c in cola(_run("RUNNING")).caption]
+    assert ":material/hourglass_empty: **Gibbs** · en esta fase hace 2 min" in [c.value for c in cola(_run("RUNNING")).caption]
 
 
 @pytest.mark.parametrize("respuesta", [{}, {"phase": "Fin", "finished": True}])
@@ -362,6 +362,11 @@ def test_si_el_log_falla_se_muestra_el_error(cola, api):
 ESPERANDO = _run("INTERRUPTED", "modelo", {"cluster": True}, id_mi=801)
 
 
+def _en_el_cluster(at):
+    """Abre el grupo de las que esperan el cluster: cerrado, no arma sus tarjetas."""
+    return abrir_bloque(at, "cola_cluster_abierto")
+
+
 def _preparar(at):
     return at.button(key=f"preparar_{ID}").click().run()
 
@@ -371,13 +376,14 @@ def _cobertura(api, total=100, faltan=40):
 
 
 def test_una_tarea_del_cluster_no_se_puede_reintentar(cola):
-    assert _botones_de(cola(ESPERANDO)).count("🔁 Reintentar") == 0
+    botones = _botones_de(_en_el_cluster(cola(ESPERANDO)))
+    assert "Duplicar" in botones and "Reintentar" not in botones
 
 
 def test_preparar_explica_que_corre_el_cluster(cola, api, monkeypatch):
     monkeypatch.setenv("CLUSTER_USUARIO", "ana")
     _cobertura(api)
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     pantalla = textos(at)
     assert "Faltan preprocesar 40 de 100 mensajes, así que el cluster preprocesa y después corre el modelo." in pantalla
     assert any("ana@" in c.value for c in at.code)
@@ -387,7 +393,7 @@ def test_preparar_explica_que_corre_el_cluster(cola, api, monkeypatch):
 def test_sin_usuario_configurado_avisa_y_deja_el_marcador(cola, api, monkeypatch):
     monkeypatch.delenv("CLUSTER_USUARIO", raising=False)
     _cobertura(api)
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     assert any("Falta tu usuario del cluster" in w.value for w in at.warning)
     assert any("<tu_usuario>@" in c.value for c in at.code)
 
@@ -399,17 +405,17 @@ def test_sin_usuario_configurado_avisa_y_deja_el_marcador(cola, api, monkeypatch
 ])
 def test_lo_que_ya_esta_hecho_no_se_vuelve_a_mandar(cola, api, run, total, faltan, aviso):
     _cobertura(api, total, faltan)
-    assert aviso in textos(_preparar(cola(run)))
+    assert aviso in textos(_preparar(_en_el_cluster(cola(run))))
 
 
 def test_si_preparar_falla_se_muestra_el_error(cola, api):
     api.responder("GET", f"/runs/{ID}/cobertura", {"detail": "se rompió"}, 500)
-    assert "Error 500: se rompió" in [e.value for e in _preparar(cola(ESPERANDO)).error]
+    assert "Error 500: se rompió" in [e.value for e in _preparar(_en_el_cluster(cola(ESPERANDO))).error]
 
 
 def test_inferir_con_un_modelo_que_no_esta_en_esta_pc_lo_avisa(cola):
     run = {**ESPERANDO, "run_entrenamiento": 40, "entrenamiento_en_cluster": False}
-    at = cola(run)
+    at = _en_el_cluster(cola(run))
     assert any("no está en esta" in w.value for w in at.warning)
     assert f"preparar_{ID}" not in [b.key for b in at.button]
 
@@ -417,13 +423,13 @@ def test_inferir_con_un_modelo_que_no_esta_en_esta_pc_lo_avisa(cola):
 def test_inferir_con_el_modelo_en_esta_pc_incluye_subirlo(cola, api):
     _cobertura(api)
     run = {**ESPERANDO, "run_entrenamiento": 40, "entrenamiento_en_cluster": False, "modelo_en_pc": "modelo.zip"}
-    assert "el que subiste recién" in textos(_preparar(cola(run)))
+    assert "el que subiste recién" in textos(_preparar(_en_el_cluster(cola(run))))
 
 
 def test_importar_un_resultado_intermedio_deja_la_tarea_abierta(cola, api, archivo_subido):
     _cobertura(api)
     api.responder("POST", f"/runs/{ID}/importar", {"status_r": "INTERRUPTED", "mensaje": "CSV cargado"})
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     at.button(key=f"importar_csv_{ID}").click().run()
     assert ("POST", f"/runs/{ID}/importar", None) in api.escrituras
     at.run()
@@ -435,26 +441,25 @@ def test_importar_un_resultado_intermedio_deja_la_tarea_abierta(cola, api, archi
 def test_importar_el_csv_confirma_que_se_cargo(cola, api, archivo_subido):
     _cobertura(api)
     api.responder("POST", f"/runs/{ID}/importar", {"status_r": "INTERRUPTED", "mensaje": "CSV cargado"})
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     at.button(key=f"importar_csv_{ID}").click().run()
     at.run()     # que el aviso sea de esta pasada y no un resto del rerun
-    assert "✅ CSV cargado" in [s.value for s in at.success]
-    assert [s.value for s in at.success].count("✅ CSV cargado") == 1
+    assert [s.value for s in at.success].count("CSV cargado") == 1
 
 
 def test_importar_lo_ultimo_avisa_arriba_de_la_cola(cola, api, archivo_subido):
     _cobertura(api, faltan=0)
     api.responder("POST", f"/runs/{ID}/importar/modelo", {"status_r": "FINISHED", "mensaje": "Tópicos cargados"})
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     at.button(key=f"importar_modelo_{ID}").click().run()
-    assert at.session_state["aviso_cola"] == ("success", f"✅ Tarea #{ID}: Tópicos cargados")
-    assert f"✅ Tarea #{ID}: Tópicos cargados" in [s.value for s in at.success]
+    assert at.session_state["aviso_cola"] == ("success", f"Tarea #{ID}: Tópicos cargados")
+    assert f"Tarea #{ID}: Tópicos cargados" in [s.value for s in at.success]
 
 
 def test_el_error_al_importar_se_muestra_sin_perder_el_lugar(cola, api, archivo_subido):
     _cobertura(api)
     api.responder("POST", f"/runs/{ID}/importar", {"detail": "CSV inválido"}, 400)
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     at.button(key=f"importar_csv_{ID}").click().run()
     assert "Error 400: CSV inválido" in [e.value for e in at.error]
     assert f"csv_importado_{ID}" not in at.session_state
@@ -462,13 +467,13 @@ def test_el_error_al_importar_se_muestra_sin_perder_el_lugar(cola, api, archivo_
 
 def test_sin_archivo_no_se_puede_importar(cola, api):
     _cobertura(api)
-    assert _preparar(cola(ESPERANDO)).button(key=f"importar_csv_{ID}").disabled
+    assert _preparar(_en_el_cluster(cola(ESPERANDO))).button(key=f"importar_csv_{ID}").disabled
 
 
 def test_el_zip_se_bloquea_hasta_importar_el_csv(cola, api, archivo_subido):
     # El `.zip` cierra la tarea: si fuera primero, quedaría con tópicos y sin textos.
     _cobertura(api)
-    at = _preparar(cola(ESPERANDO))
+    at = _preparar(_en_el_cluster(cola(ESPERANDO)))
     assert at.button(key=f"importar_modelo_{ID}").disabled
     assert "Primero importá el CSV procesado." in [c.value for c in at.caption]
 
@@ -479,7 +484,7 @@ def test_traer_un_modelo_entrenado_en_el_cluster(cola, api, archivo_subido, monk
     api.responder("POST", f"/runs/{ID}/importar/modelo-entrenado", {"status_r": "FINISHED", "mensaje": "Modelo traído"})
     api.responder("GET", f"/runs/{ID}/cobertura", {"total": 100, "faltan": 0, "completo": True})
     at = cola(terminado)
-    at.checkbox(key="cola_ocultar_terminadas").uncheck().run()
+    at.toggle(key="cola_ocultar_terminadas").set_value(False).run()
     assert any(f"run_{ID}_modelo_entrenado.zip" in c.value and "ana@" in c.value for c in at.code)
     at.button(key=f"importar_entrenado_{ID}").click().run()
     assert ("POST", f"/runs/{ID}/importar/modelo-entrenado", None) in api.escrituras
@@ -492,7 +497,7 @@ def test_traer_un_modelo_entrenado_en_el_cluster(cola, api, archivo_subido, monk
 def test_revisar_el_preprocesamiento_de_una_tarea_cerrada(cola, api, faltan, texto):
     _cobertura(api, faltan=faltan)
     at = cola(_run("FINISHED", "modelo", {"cluster": True}))
-    at.checkbox(key="cola_ocultar_terminadas").uncheck().run()
+    at.toggle(key="cola_ocultar_terminadas").set_value(False).run()
     at.button(key=f"rescate_{ID}").click().run()
     assert texto in textos(at)
 
@@ -500,6 +505,6 @@ def test_revisar_el_preprocesamiento_de_una_tarea_cerrada(cola, api, faltan, tex
 def test_si_revisar_falla_se_muestra_el_error(cola, api):
     api.responder("GET", f"/runs/{ID}/cobertura", {"detail": "se rompió"}, 500)
     at = cola(_run("FINISHED", "modelo", {"cluster": True}))
-    at.checkbox(key="cola_ocultar_terminadas").uncheck().run()
+    at.toggle(key="cola_ocultar_terminadas").set_value(False).run()
     at.button(key=f"rescate_{ID}").click().run()
     assert "Error 500: se rompió" in [e.value for e in at.error]

@@ -6,7 +6,12 @@ duplique. Cada test usa un foro nuevo que se borra al terminar, con sus hilos y
 mensajes: si quedaran, el snapshot 2019 dejaría de coincidir con su conteo.
 
 Los demás foros de cada red no se tocan: para la fuente simulada no existen, así
-que quedan sin resolver y se saltean.
+que quedan sin resolver y se saltean. YouTube es la excepción: antes de recorrer
+los catálogos relee los videos vencidos de **toda** la red, por id y sin pasar
+por su foro, y la fuente simulada contestaría por cada video real del 2019. Sus
+tests limitan el refresco al foro del test (`refresco_solo_de`). Por las dudas,
+`corpus_intacto` corta el test que deje el snapshot 2019 distinto de como lo
+encontró.
 """
 
 from datetime import datetime, timedelta
@@ -14,12 +19,12 @@ from datetime import datetime, timedelta
 import pytest
 import requests
 
-from conftest import nombre_unico
+from conftest import ID_SNAPSHOT_2019, nombre_unico
 from fuentes_simuladas import (  # noqa: F401
     ANTES, ApiYouTube, ClienteMvdFalso, ClienteRedditFalso, Respuesta, SesionFalsa, sin_esperas,
 )
 from lib.db_manager import crud
-from lib.db_manager.models import Forum, Message, SocialMedia, Thread
+from lib.db_manager.models import Forum, Message, Snapshot, SocialMedia, Thread
 from lib.joblog import JobLog
 from lib.scrapers import base
 from lib.scrapers.gameover import adaptador as gameover
@@ -72,6 +77,39 @@ def foro(engine):
         for id_f in creados:
             _borrar_foro(sesion, id_f)
         sesion.commit()
+
+
+@pytest.fixture(autouse=True)
+def corpus_intacto(engine):
+    """Que la corrida no haya tocado el snapshot 2019: ni un mensaje de más ni de
+    menos por debajo del corte, ni su conteo. Si lo tocó, la base de prueba ya no
+    sirve y hay que rearmarla (ver README)."""
+    from lib.db_manager.database import SessionLocal
+
+    def estado():
+        with SessionLocal() as sesion:
+            snap = sesion.get(Snapshot, ID_SNAPSHOT_2019)
+            if snap is None:
+                return None
+            debajo = sesion.query(Message).filter(Message.id_m <= snap.max_id_m_ss).count()
+            return debajo, snap.msg_qtty_ss
+    antes = estado()
+    yield
+    assert estado() == antes, "la corrida cambió el snapshot 2019 de la base de prueba"
+
+
+@pytest.fixture
+def refresco_solo_de(monkeypatch):
+    """`refresco_solo_de(id_f)`: el refresco de YouTube relee sólo los videos de ese
+    foro. Sin esto relee todos los de la red, los del corpus 2019 incluidos, y los
+    reconcilia contra la fuente simulada: los borraría."""
+    def limitar(id_f):
+        def hilos(session, id_sm, antes_de):
+            return [(h.id_t, h.external_id_t, h.name_t, h.external_rev_t)
+                    for h in crud._hilos_a_refrescar(session, id_sm, antes_de)
+                    .filter(Thread.id_f == id_f).order_by(Thread.id_t).all()]
+        monkeypatch.setattr(crud, "hilos_a_refrescar", hilos)
+    return limitar
 
 
 def _ejecutar(modulo, id_sm, **kw):
@@ -197,15 +235,43 @@ def _api_youtube(comentarios, conteo):
     )
 
 
-def test_youtube_corrida_entera(foro, monkeypatch):
-    id_sm, id_f = foro("Youtube", "@canal-simulado")
+def _youtube_simulado(monkeypatch, comentarios, conteo):
     monkeypatch.setenv("YT_API_KEY_1", "clave-de-prueba")
     monkeypatch.delenv("YT_API_KEY_2", raising=False)
-    monkeypatch.setattr(yt, "build", lambda *a, **k: _api_youtube(["bárbaro", "tremendo"], 2))
+    monkeypatch.setattr(yt, "build", lambda *a, **k: _api_youtube(comentarios, conteo))
+
+
+def test_youtube_corrida_entera(foro, monkeypatch, refresco_solo_de):
+    id_sm, id_f = foro("Youtube", "@canal-simulado")
+    refresco_solo_de(id_f)
+    _youtube_simulado(monkeypatch, ["bárbaro", "tremendo"], 2)
 
     _ejecutar(youtube, id_sm)
     assert _mensajes(id_f) == [("vid801", "bárbaro"), ("vid801", "tremendo")]
     assert _foro_guardado(id_f)[0] == "Canal simulado"
+
+
+def test_youtube_refresca_un_video_vencido_y_lo_deja_como_la_fuente(foro, monkeypatch, refresco_solo_de):
+    from lib.db_manager.database import SessionLocal
+
+    id_sm, id_f = foro("Youtube", "@canal-simulado")
+    refresco_solo_de(id_f)
+    _youtube_simulado(monkeypatch, ["bárbaro", "tremendo"], 2)
+    _ejecutar(youtube, id_sm)
+
+    # Se leyó hace dos meses y desde entonces borraron un comentario. El conteo es
+    # el mismo, así que la caminata no lo abriría: lo encuentra el refresco.
+    with SessionLocal() as sesion:
+        sesion.query(Thread).filter(Thread.id_f == id_f).update(
+            {Thread.last_update_t: datetime.now() - timedelta(days=youtube.DIAS_REFRESCO + 35)})
+        sesion.commit()
+    _youtube_simulado(monkeypatch, ["bárbaro"], 2)
+    _ejecutar(youtube, id_sm)
+
+    assert _mensajes(id_f) == [("vid801", "bárbaro")]
+    with SessionLocal() as sesion:
+        hilo = sesion.query(Thread).filter(Thread.id_f == id_f).one()
+        assert hilo.last_update_t > datetime.now() - timedelta(days=1)   # queda leído de nuevo
 
 
 def test_youtube_sin_keys_es_un_error_de_configuracion(foro, monkeypatch):

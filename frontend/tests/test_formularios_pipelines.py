@@ -2,7 +2,7 @@
 simula el catálogo: cada caso necesita pasos, conteos o errores puntuales.
 """
 
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 
@@ -56,9 +56,12 @@ def _botones(at, etiqueta):
 # ── Ver ──────────────────────────────────────────────────────────────────────
 
 def test_el_diagrama_muestra_los_pasos_en_orden(pagina):
-    pantalla = textos(pagina())
-    assert "**limpieza** — Limpia" in pantalla
-    assert pantalla.index("<div class='nombre'>uno</div>") < pantalla.index("<div class='nombre'>dos</div>")
+    at = pagina()
+    pantalla = textos(at)
+    assert "**limpieza**" in pantalla and "Limpia" in [c.value for c in at.caption]
+    # Una tarjeta por paso (`ui.flujo`), en el orden del pipeline.
+    assert pantalla.index(":orange-badge[1] **uno**  \n:gray[v1.0]") < pantalla.index(":orange-badge[2] **dos**")
+    assert [e.label for e in at.expander][:2] == ["Paso 1 · uno (v1.0)", "Paso 2 · dos (v2.0)"]
     assert "Este módulo no tiene parámetros registrados." in pantalla
 
 
@@ -96,32 +99,33 @@ RUTA_MUESTREO = "/preprocessing/sandbox/muestreo"
 
 
 def _muestrear(at):
-    return boton(at, "🎲 Muestrear y comparar").click().run()
+    return boton(at, "Muestrear y comparar").click().run()
 
 
 def test_el_conteo_habilita_el_muestreo(pagina):
     at = pagina()
-    assert {m.label: m.value for m in at.metric}["🧪 Mensajes procesados disponibles"] == "1.500"
-    assert not boton(at, "🎲 Muestrear y comparar").disabled
+    assert ":orange-badge[:material/forum: 1.500 mensajes procesados] :gray[disponibles con ese filtro]" in textos(at)
+    assert not boton(at, "Muestrear y comparar").disabled
 
 
 def test_sin_mensajes_procesados_no_se_puede_muestrear(pagina):
     at = pagina(conteo=0)
     assert any("todavía no tiene mensajes procesados" in i.value for i in at.info)
-    assert boton(at, "🎲 Muestrear y comparar").disabled
+    assert boton(at, "Muestrear y comparar").disabled
 
 
 def test_si_el_conteo_falla_avisa_y_no_deja_muestrear(pagina, api):
     _falla(api, "GET", "/preprocessing/sandbox/conteo")
     at = pagina()
     assert any("No se pudo calcular cuántos mensajes" in w.value for w in at.warning)
-    assert boton(at, "🎲 Muestrear y comparar").disabled
+    assert boton(at, "Muestrear y comparar").disabled
 
 
 def test_el_muestreo_manda_los_filtros_y_compara(pagina, api):
     api.responder("GET", RUTA_MUESTREO, MUESTRA)
     at = pagina()
-    at.date_input(key="sandbox_rango_fechas").set_value((date(2019, 1, 1), date(2019, 2, 1)))
+    at.date_input(key="sandbox_desde").set_value(date(2019, 1, 1))
+    at.date_input(key="sandbox_hasta").set_value(date(2019, 2, 1))
     at.selectbox(key="sandbox_red_social").set_value(next(r["name_sm"] for r in leer("/social-media")))
     _muestrear(at)
 
@@ -131,17 +135,25 @@ def test_el_muestreo_manda_los_filtros_y_compara(pagina, api):
     assert params["cantidad"] == 5
 
     pantalla = textos(at)
-    assert "Comparación — pipeline «limpieza»" in pantalla
-    assert "&lt;b&gt;Hola&lt;/b&gt;" in pantalla         # lo que escribió la gente no se interpreta como HTML
-    assert "(sin texto limpio registrado)" in pantalla
-    assert "✓ 2. dos v2.0" in pantalla
+    assert ":orange[:material/compare_arrows:] Comparación · limpieza" in pantalla
+    # Lo que escribió la gente va con `st.text`: no se interpreta como HTML ni Markdown.
+    assert [t.value for t in at.text] == ["<b>Hola</b>", "hola", "x"]
+    assert "Sin texto limpio registrado." in [c.value for c in at.caption]
+    assert ":orange-badge[Después] :gray-badge[1 → 0 palabras]" in pantalla
+    assert ":orange-badge[2] **dos**  \n:gray[v2.0]" in pantalla
+
+
+def test_las_fechas_al_reves_no_dejan_muestrear(pagina, api):
+    at = pagina()
+    at.date_input(key="sandbox_desde").set_value(date(2019, 2, 1))
+    at.date_input(key="sandbox_hasta").set_value(date(2019, 1, 1)).run()
+    assert "La fecha de inicio no puede ser posterior a la fecha de fin." in _errores(at)
+    assert "Muestrear y comparar" not in [b.label for b in at.button]
 
 
 def test_sin_filtros_opcionales_no_se_mandan(pagina, api):
     api.responder("GET", RUTA_MUESTREO, MUESTRA)
-    at = pagina()
-    at.date_input(key="sandbox_rango_fechas").set_value(())
-    _muestrear(at)
+    _muestrear(pagina())
     assert api.parametros[RUTA_MUESTREO] == {"id_pp": ID_PP, "cantidad": 5}
 
 
@@ -149,13 +161,14 @@ def test_la_comparacion_sigue_a_la_vista_al_tocar_otra_cosa(pagina, api):
     api.responder("GET", RUTA_MUESTREO, MUESTRA)
     at = _muestrear(pagina())
     at.run()
-    assert "Comparación — pipeline «limpieza»" in textos(at)
+    assert ":orange[:material/compare_arrows:] Comparación · limpieza" in textos(at)
 
 
 def test_pipeline_sin_pasos_compara_igual(pagina, api):
     api.responder("GET", RUTA_MUESTREO, MUESTRA)
     at = _muestrear(pagina(detalle={**DETALLE, "pasos": []}))
-    assert "Sin pasos configurados." in [c.value for c in at.caption]
+    assert ":orange[:material/arrow_forward:]  \n:gray[0 pasos]" in textos(at)
+    assert [t.value for t in at.text][0] == "<b>Hola</b>"
 
 
 def test_el_muestreo_sin_resultados_lo_dice(pagina, api):
@@ -173,9 +186,10 @@ def test_con_pocos_mensajes_la_cantidad_tiene_un_tope(pagina):
     assert (slider.max, slider.value) == (4, 4)
 
 
-def test_por_defecto_mira_el_ultimo_anio(pagina):
-    hoy = date.today()
-    assert pagina().date_input(key="sandbox_rango_fechas").value == (hoy - timedelta(days=365), hoy)
+def test_por_defecto_no_filtra_por_fecha(pagina):
+    # Con el último año, el comparador arrancaba vacío si lo procesado era más viejo.
+    at = pagina()
+    assert (at.date_input(key="sandbox_desde").value, at.date_input(key="sandbox_hasta").value) == (None, None)
 
 
 # ── Crear un pipeline ────────────────────────────────────────────────────────
@@ -238,7 +252,7 @@ def test_editar_arranca_con_lo_guardado_y_manda_los_dos_pedidos(pagina, api):
     _guardar_pipeline(at)
     assert api.de("PATCH", f"/preprocessing/pipelines/{ID_PP}") == [{"name_pp": "renombrado", "desc_pp": "Limpia"}]
     assert api.de("PUT", f"/preprocessing/pipelines/{ID_PP}/sequence") == [{"secuencia": [2]}]
-    assert "✅ Pipeline actualizado correctamente." in [s.value for s in at.success]
+    assert "Pipeline actualizado." in [s.value for s in at.success]
 
 
 def test_editar_sin_nombre_no_se_manda(pagina, api):
@@ -288,15 +302,16 @@ def test_ver_los_parametros_de_un_modulo_desde_la_tarjeta(pagina):
     at = pagina()
     at.button(key="btn_card_1").click().run()
     pantalla = textos(at)
-    assert "<span class='k'>archivo</span><span class='v'>es.txt</span>" in pantalla
-    assert "list (2 elementos)" in pantalla              # lo anidado se resume en la tabla
+    assert "### uno :orange-badge[v1.0]" in pantalla
+    assert ":gray[archivo]  \n:orange[**es.txt**]" in pantalla
+    assert ":gray[lista]  \n:orange[**list (2)**]" in pantalla    # lo anidado se resume en la ficha
 
 
 def test_ver_los_parametros_desde_la_tabla(pagina):
     at = pagina()
     at.selectbox(key="select_modulo_tabla").set_value("uno (v1.0)")
     at.button(key="btn_params_tabla").click().run()
-    assert "<span class='k'>archivo</span>" in textos(at)
+    assert ":gray[archivo]  \n:orange[**es.txt**]" in textos(at)
 
 
 def test_modulo_sin_parametros_lo_dice(pagina, api):
@@ -316,8 +331,8 @@ def test_si_el_detalle_del_modulo_falla_se_muestra_el_error(pagina, api, clave):
 
 def test_la_tabla_cuenta_los_modulos_en_uso(pagina):
     metricas = {m.label: m.value for m in pagina().metric}
-    assert metricas["🧩 Módulos registrados"] == "3"
-    assert metricas["🔗 Usados en al menos 1 pipeline"] == "1"
+    assert metricas["Módulos registrados"] == "3"
+    assert metricas["Usados en al menos un pipeline"] == "1"
 
 
 def test_sin_modulos_lo_dice_en_cada_pestania(pagina):
@@ -373,7 +388,7 @@ def test_editar_un_modulo(pagina, api):
     _guardar_modulo(at)
     assert api.de("PATCH", "/preprocessing/modules/1") == [
         {"name_p": "renombrado", "version_p": "1.0", "desc_p": "Hace algo", "params_p": None}]
-    assert "✅ Módulo actualizado correctamente." in [s.value for s in at.success]
+    assert "Módulo actualizado." in [s.value for s in at.success]
 
 
 def test_editar_un_modulo_valida_antes_de_mandar(pagina, api):

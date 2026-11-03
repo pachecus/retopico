@@ -74,6 +74,9 @@ def test_el_formulario_de_cada_modelo_real_se_dibuja_y_genera_el_json(abrir, api
     # Es la prueba de que los schemas de verdad entran en el generador de formularios.
     modelos = leer("/models")
     assert modelos
+    # El catálogo de prompts no se versiona: sin uno, el `prompt` del LLM quedaría
+    # sin elegir y afuera del JSON, según lo que haya en la máquina.
+    api.responder("GET", "/prompts", [{"id": "p1", "nombre": "Uno", "estrategia": "directa"}])
     at = abrir(PAGINA)
     for modelo in modelos:
         _elegir_modelo(at, modelo["id_mdl"])
@@ -140,7 +143,7 @@ def test_guardar_una_instancia_limpia_el_formulario(pagina, api):
     at = _generar_instancia(_elegir_modelo(pagina()))
     at.button(key="inst_btn_save").click().run()
     assert len(api.de("POST", "/model-instances")) == 1
-    assert "✅ Instancia creada exitosamente." in [s.value for s in at.success]
+    assert "Instancia creada." in [s.value for s in at.success]
     assert any("entrenable" in i.value for i in at.info)   # el modelo se entrena, y eso se hace en Tareas
     assert at.selectbox(key="inst_modelo_selector").value == 0
     assert not at.session_state["inst_active"]
@@ -259,7 +262,7 @@ def test_editar_muestra_la_diferencia_y_manda_lo_nuevo(pagina, api, orden_de_dib
     assert api.de("PATCH", f"/model-instances/{ID_INSTANCIA}") == [
         {"name_mi": "Renombrada", "params_mi": {**GUARDADOS, "temas": 30, "nota": None}}]
     assert not at.session_state["ie_active"]            # guardado: el formulario se cierra
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Instancia actualizada exitosamente."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Instancia actualizada."]
 
 
 def test_editar_sin_nombre_no_deja_guardar(pagina):
@@ -282,7 +285,7 @@ def test_borrar_una_instancia(pagina, api, orden_de_dibujo):
     at.button(key="ie_btn_del_confirm").click().run()
     assert ("DELETE", f"/model-instances/{ID_INSTANCIA}", None) in api.escrituras
     assert not at.session_state["ie_active"]
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Instancia borrada exitosamente."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Instancia borrada."]
 
 
 @pytest.mark.parametrize("boton_final, metodo, texto", [
@@ -304,15 +307,16 @@ def test_el_listado_muestra_los_parametros_y_marca_los_null(pagina):
     at = pagina(instancias=[_instancia(params_mi={"temas": 25, "alfa": None}),
                             _instancia(id_mi=902, params_mi=None)])
     pantalla = textos(at)
-    assert "**`temas`** (Temas): `25`" in pantalla
-    assert "automático / default" in pantalla
+    # Una ficha por parámetro, con el título del schema; un null es el default del modelo.
+    assert ":gray[Temas]  \n:violet[**25**]" in pantalla
+    assert ":gray[Alfa]  \n:violet[**default**]" in pantalla
     assert "Esta instancia no tiene hiperparámetros configurados." in pantalla
 
 
 @pytest.mark.parametrize("cambios, etiqueta", [
-    ({}, "▶️ Generar Run de entrenamiento"),
-    ({"has_training_run": True}, "▶️ Generar Run de Ejecución"),   # ya entrenada
-    ({"trainable_mdl": False}, "▶️ Generar Run de Ejecución"),     # pre-entrenado
+    ({}, "Generar run de entrenamiento"),
+    ({"has_training_run": True}, "Generar run de ejecución"),   # ya entrenada
+    ({"trainable_mdl": False}, "Generar run de ejecución"),     # pre-entrenado
 ])
 def test_el_boton_de_run_depende_de_si_falta_entrenar(pagina, cambios, etiqueta):
     at = pagina(instancias=[_instancia(**cambios)])
@@ -335,7 +339,12 @@ def test_crear_instancia_desde_el_catalogo_deja_el_modelo_elegido(pagina):
 
 
 def test_el_catalogo_muestra_los_limites_de_cada_parametro(pagina):
-    assert "`[Default: 10 | Min: 2 | Max: 50]`" in textos(pagina())
+    at = pagina()
+    tabla = next(d.value for d in at.dataframe if "Parámetro" in d.value)
+    temas = tabla.set_index("Parámetro").loc["temas *"]
+    assert (temas["Qué es"], temas["Default"], temas["Mín."], temas["Máx."]) == ("Temas", "10", "2", "50")
+    assert tabla.set_index("Parámetro").loc["beta"]["Default"] == "—"
+    assert "Hiperparámetros configurables (7)" in [e.label for e in at.expander]
 
 
 def test_modelo_sin_parametros_en_el_catalogo(pagina):
@@ -346,7 +355,7 @@ def test_modelo_sin_parametros_en_el_catalogo(pagina):
 def test_sin_modelos_ni_instancias_lo_dice_en_cada_pestania(pagina):
     pantalla = textos(pagina(modelos=[], instancias=[]))
     for aviso in ("No hay instancias creadas.", "No hay modelos base registrados para instanciar.",
-                  "No hay instancias registradas para editar.", "No hay modelos base registrados. Ve a",
+                  "No hay instancias registradas para editar.", "No hay modelos base registrados. Andá a",
                   "No hay modelos registrados para editar."):
         assert aviso in pantalla
 
@@ -355,7 +364,7 @@ def test_sin_modelos_ni_instancias_lo_dice_en_cada_pestania(pagina):
 
 def _agregar_parametro(at, clave, titulo, tipo="Int", desc=""):
     """Agrega un parámetro y devuelve su id, que es el sufijo de sus campos."""
-    boton_sin_clave(at, "➕ Agregar Parámetro").click().run()
+    boton_sin_clave(at, "Agregar parámetro").click().run()
     pid = at.session_state["mb_params"][-1]["id"]
     at.text_input(key=f"mb_p_key_{pid}").set_value(clave)
     at.text_input(key=f"mb_p_title_{pid}").set_value(titulo)
@@ -366,13 +375,13 @@ def _agregar_parametro(at, clave, titulo, tipo="Int", desc=""):
 
 def _generar_modelo(at, nombre="Nuevo"):
     at.text_input(key="mb_name").set_value(nombre)
-    return boton_sin_clave(at, "💾 Generar JSON").click().run()
+    return boton_sin_clave(at, "Generar JSON").click().run()
 
 
 def test_modelo_sin_nombre_no_habilita_guardar(pagina):
     at = _generar_modelo(pagina(), "  ")
     assert "El nombre del modelo es obligatorio." in [e.value for e in at.error]
-    assert boton_sin_clave(at, "🚀 Guardar Modelo").disabled
+    assert boton_sin_clave(at, "Guardar modelo").disabled
 
 
 @pytest.mark.parametrize("clave, titulo, error", [
@@ -384,7 +393,7 @@ def test_parametro_incompleto_no_habilita_guardar(pagina, clave, titulo, error):
     _agregar_parametro(at, clave, titulo)
     _generar_modelo(at)
     assert error in [e.value for e in at.error]
-    assert boton_sin_clave(at, "🚀 Guardar Modelo").disabled
+    assert boton_sin_clave(at, "Guardar modelo").disabled
 
 
 def test_el_schema_del_modelo_sale_de_lo_cargado_en_el_formulario(pagina, api):
@@ -417,7 +426,7 @@ def test_el_schema_del_modelo_sale_de_lo_cargado_en_el_formulario(pagina, api):
     at.text_area(key="mb_desc").set_value("La descripción")
     at.checkbox(key="mb_trainable").uncheck()
     _generar_modelo(at)
-    boton_sin_clave(at, "🚀 Guardar Modelo").click().run()
+    boton_sin_clave(at, "Guardar modelo").click().run()
 
     assert api.de("POST", "/models") == [{
         "name_mdl": "Nuevo", "desc_mdl": "La descripción", "trainable_mdl": False,
@@ -452,15 +461,15 @@ def test_eliminar_un_parametro_lo_saca_del_schema(pagina):
 
 def test_cambiar_el_modelo_despues_de_generar_obliga_a_generar_de_nuevo(pagina):
     at = _generar_modelo(pagina())
-    assert not boton_sin_clave(at, "🚀 Guardar Modelo").disabled
+    assert not boton_sin_clave(at, "Guardar modelo").disabled
     at.text_input(key="mb_name").set_value("Otro").run()
-    assert boton_sin_clave(at, "🚀 Guardar Modelo").disabled
+    assert boton_sin_clave(at, "Guardar modelo").disabled
 
 
 def test_el_error_al_guardar_el_modelo_se_muestra(pagina, api):
     api.responder("POST", "/models", {"detail": "Nombre repetido"}, 409)
     at = _generar_modelo(pagina())
-    boton_sin_clave(at, "🚀 Guardar Modelo").click().run()
+    boton_sin_clave(at, "Guardar modelo").click().run()
     assert "Error al guardar: Error 409: Nombre repetido" in [e.value for e in at.error]
     assert at.text_input(key="mb_name").value == "Nuevo"
 
@@ -565,11 +574,11 @@ def test_guardar_el_modelo_editado_manda_el_patch_y_cierra(pagina, api, orden_de
     at.text_input(key="me_name").set_value("Renombrado")
     _generar_edicion(at)
     assert '+  "name_mdl": "Renombrado"' in at.code[0].value
-    boton(at, "💾 Guardar Cambios").click().run()
+    boton(at, "Guardar cambios").click().run()
     enviado = api.de("PATCH", f"/models/{ID_MODELO}")
     assert len(enviado) == 1 and enviado[0]["name_mdl"] == "Renombrado"
     assert not at.session_state["me_active"]
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Modelo actualizado con éxito."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Modelo actualizado."]
 
 
 def test_borrar_un_modelo(pagina, api, orden_de_dibujo):
@@ -577,7 +586,7 @@ def test_borrar_un_modelo(pagina, api, orden_de_dibujo):
     boton_sin_clave(at, "Sí, Eliminar Definitivamente").click().run()
     assert ("DELETE", f"/models/{ID_MODELO}", None) in api.escrituras
     assert not at.session_state["me_active"]
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: ✅ Modelo eliminado correctamente."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Modelo eliminado."]
 
 
 def test_el_rechazo_de_la_api_se_muestra_al_editar_un_modelo(pagina, api):
@@ -587,5 +596,5 @@ def test_el_rechazo_de_la_api_se_muestra_al_editar_un_modelo(pagina, api):
     boton_sin_clave(at, "Sí, Eliminar Definitivamente").click().run()
     assert "No se pudo eliminar: Error 409: Lo usa una instancia" in [e.value for e in at.error]
     _generar_edicion(at)
-    boton(at, "💾 Guardar Cambios").click().run()
+    boton(at, "Guardar cambios").click().run()
     assert "Error al actualizar: Error 422: Schema inválido" in [e.value for e in at.error]

@@ -4,6 +4,8 @@ El modelo y las tareas se simulan; los catálogos del corpus (snapshots, pipelin
 idiomas, foros) son los de la API de prueba.
 """
 
+import io
+import tarfile
 from datetime import date
 
 import pytest
@@ -11,6 +13,8 @@ import streamlit as st
 
 from components import grilla
 from conftest import leer, textos
+
+IMPORTAR_ZIPS = "Zips sueltos"  # la opción de pages/Grilla.py, que no se puede importar
 
 pytestmark = pytest.mark.api
 
@@ -71,7 +75,7 @@ def test_sin_nombre_no_se_puede_crear(pagina):
 
 def test_la_tabla_muestra_cada_combinacion(pagina):
     at = _armada(pagina())
-    assert at.button(key="gr_crear").label == "🚀 Crear 2 instancia(s) y mandarlas al cluster"
+    assert at.button(key="gr_crear").label == "Crear 2 instancia(s) y mandarlas al cluster"
     tabla = at.dataframe[0].value
     assert tabla["Instancia y tarea"].tolist() == ["prueba · temas=10", "prueba · temas=20"]
     assert "2 valores" in [c.value for c in at.caption]
@@ -112,8 +116,8 @@ def test_crear_manda_una_instancia_y_una_tarea_por_combinacion(pagina, api):
 
 def test_crear_para_correr_en_la_pc(pagina, api):
     at = _armada(pagina())
-    at.checkbox(key="gr_for_cluster").uncheck().run()
-    assert at.button(key="gr_crear").label == "🚀 Crear 2 instancia(s) y encolarlas en la PC"
+    at.toggle(key="gr_for_cluster").set_value(False).run()
+    assert at.button(key="gr_crear").label == "Crear 2 instancia(s) y encolarlas en la PC"
     _crear(at)
     assert {t["for_cluster"] for t in api.de("POST", "/runs")} == {False}
     assert any("encoladas" in s.value for s in at.success)
@@ -236,19 +240,48 @@ def _tarea(id_r=501, estado="INTERRUPTED", nombre="existente", cluster=True, **e
             "instancia": f"inst {id_r}", "modelo": "Simulado", "topic_qtty_r": None, **extra}
 
 
+class _Archivo:
+    """Lo que devuelve `st.file_uploader` por cada archivo."""
+
+    def __init__(self, name, contenido=b"contenido"):
+        self.name = name
+        self._contenido = contenido
+
+    def getvalue(self):
+        return self._contenido
+
+
 @pytest.fixture
 def archivos_subidos(monkeypatch):
-    """`archivos_subidos("run_501_modelo.zip", ...)`: lo que devuelve el selector múltiple."""
-    class Archivo:
-        def __init__(self, name):
-            self.name = name
-
-        def getvalue(self):
-            return b"contenido"
-
+    """`archivos_subidos("run_501_modelo.zip", ...)`: lo que devuelve el selector múltiple
+    de los zips sueltos."""
     def elegir(*nombres):
-        monkeypatch.setattr(st, "file_uploader", lambda *a, **k: [Archivo(n) for n in nombres])
+        monkeypatch.setattr(st, "file_uploader", lambda *a, **k: [_Archivo(n) for n in nombres])
     return elegir
+
+
+@pytest.fixture
+def tar_subido(monkeypatch):
+    """`tar_subido({"run_501_modelo.zip": b"...", ...})`: el TAR de resultados, armado en
+    memoria. Con `crudo`, esos bytes tal cual (un archivo que no es un TAR)."""
+    def elegir(miembros=None, crudo=None):
+        if crudo is None:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w") as tf:
+                for nombre, contenido in miembros.items():
+                    info = tarfile.TarInfo(nombre)
+                    info.size = len(contenido)
+                    tf.addfile(info, io.BytesIO(contenido))
+            crudo = buffer.getvalue()
+        monkeypatch.setattr(st, "file_uploader", lambda *a, **k: _Archivo("grilla_existente.tar", crudo))
+    return elegir
+
+
+def _importar(at, modo=None):
+    """Elige qué se sube (el TAR viene elegido) y aprieta Importar."""
+    if modo:
+        at.radio(key="gr_modo_importar").set_value(modo).run()
+    return at.button(key="gr_importar").click().run()
 
 
 def test_sin_grillas_lo_dice(pagina):
@@ -274,7 +307,7 @@ def test_la_grilla_resume_sus_tareas(pagina, api):
 
 @pytest.mark.parametrize("tareas, tipo, texto", [
     ([_tarea(cluster=False, estado="READY")], "info", "**1** tarea(s) en ejecución"),
-    ([_tarea(cluster=False, estado="FINISHED")], "success", "✅ Todas las tareas locales de esta grilla finalizaron."),
+    ([_tarea(cluster=False, estado="FINISHED")], "success", "Todas las tareas locales de esta grilla finalizaron."),
     ([_tarea(501, "FINISHED", cluster=False), _tarea(502, "ERROR", cluster=False)], "warning", "Terminaron 1 de 2"),
     ([_tarea(estado="FINISHED")], "success", "Ninguna tarea de esta grilla espera un resultado del cluster."),
 ])
@@ -327,8 +360,6 @@ def test_preparar_junta_las_configuraciones_en_un_tar(pagina, api, monkeypatch):
     assert not at.exception
     lote = at.session_state["gr_lote_existente"]
     assert lote["estado"] == "ok" and lote["ids"] == [501, 502]
-    import io
-    import tarfile
     with tarfile.open(fileobj=io.BytesIO(lote["tar"])) as tar:
         assert tar.getnames() == ["run_501_config.yaml", "run_502_config.yaml"]
         assert tar.extractfile("run_502_config.yaml").read() == b"a: 2"
@@ -346,7 +377,7 @@ def test_sin_usuario_avisa(pagina, monkeypatch):
 def test_con_el_corpus_sin_preprocesar_no_arma_el_lote(pagina, api):
     _cobertura(api, total=1000, faltan=250)
     at = _preparar(pagina(_tarea()))
-    assert any("Faltan preprocesar 250 de 1,000" in w.value for w in at.warning)
+    assert any("Faltan preprocesar 250 de 1.000" in w.value for w in at.warning)
     assert "gr_importar" not in [b.key for b in at.button]
 
 
@@ -380,11 +411,10 @@ def test_importar_manda_cada_archivo_a_su_tarea_y_avisa_el_resto(pagina, api, ar
     api.responder("POST", "/runs/501/importar/modelo", {"mensaje": "Listo"})
     api.responder("POST", "/runs/502/importar/modelo", {"detail": "ZIP roto"}, 400)
     archivos_subidos("run_501_modelo.zip", "run_502_modelo.zip", "run_501_modelo (1).zip", "run_999_modelo.zip")
-    at = pagina(_tarea(501), _tarea(502))
-    at.button(key="gr_importar").click().run()
+    at = _importar(pagina(_tarea(501), _tarea(502)), IMPORTAR_ZIPS)
 
     assert [r for m, r, _ in api.escrituras if m == "POST"] == ["/runs/501/importar/modelo", "/runs/502/importar/modelo"]
-    assert "✅ Tarea #501: Listo" in [s.value for s in at.success]
+    assert "Tarea #501: Listo" in [s.value for s in at.success]
     errores = [e.value for e in at.error]
     assert "Tarea #502: Error 400: ZIP roto" in errores
     assert "`run_501_modelo (1).zip`: el nombre no es `run_<id>_modelo.zip`." in errores
@@ -397,8 +427,30 @@ def test_los_resultados_del_import_se_ven_aunque_ya_no_quede_nada_pendiente(pagi
     api.despues_de("POST", "/runs/501/importar/modelo",
                    lambda: api.responder("GET", "/runs", [_tarea(501, "FINISHED")]))
     archivos_subidos("run_501_modelo.zip")
-    at = pagina(_tarea(501))
-    at.button(key="gr_importar").click().run()
+    at = _importar(pagina(_tarea(501)), IMPORTAR_ZIPS)
     pantalla = textos(at)
-    assert "✅ Tarea #501: Listo" in pantalla
+    assert "Tarea #501: Listo" in pantalla
     assert "Ninguna tarea de esta grilla espera un resultado del cluster." in pantalla
+
+
+def test_importar_el_tar_manda_cada_zip_a_su_tarea(pagina, api, tar_subido):
+    api.responder("POST", "/runs/501/importar/modelo", {"mensaje": "Listo"})
+    api.responder("POST", "/runs/502/importar/modelo", {"mensaje": "Listo"})
+    # Con carpeta adelante, como sale si el TAR se armó desde otra ruta.
+    tar_subido({"run_501_modelo.zip": b"uno", "resultados/run_502_modelo.zip": b"dos",
+                "notas.txt": b"x", "otra/run_501_modelo.zip": b"repetido"})
+    at = _importar(pagina(_tarea(501), _tarea(502)))
+
+    assert [r for m, r, _ in api.escrituras if m == "POST"] == ["/runs/501/importar/modelo", "/runs/502/importar/modelo"]
+    assert ["Tarea #501: Listo", "Tarea #502: Listo"] == [s.value for s in at.success if s.value.startswith("Tarea")]
+    errores = [e.value for e in at.error]
+    assert "`notas.txt`: el nombre no es `run_<id>_modelo.zip`, se saltea." in errores
+    assert any("`run_501_modelo.zip` está repetido en el TAR" in e for e in errores)
+    assert at.session_state["gr_tanda"] == 1
+
+
+def test_un_archivo_que_no_es_tar_no_importa_nada(pagina, api, tar_subido):
+    tar_subido(crudo=b"esto no es un tar")
+    at = _importar(pagina(_tarea(501)))
+    assert [m for m, _, _ in api.escrituras] == []
+    assert any("No se pudo leer el archivo como TAR" in e.value for e in at.error)

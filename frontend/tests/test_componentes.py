@@ -5,10 +5,13 @@ resultados reales: las evaluaciones de un run de la base de prueba, que dejan lo
 tests del backend (`run_terminado` y la tarea del cluster).
 """
 
+import io
+import tarfile
+
 import pytest
 import requests
 
-from components import api, cluster, grilla, language, sankey, sources, topic_quality, ui
+from components import api, cluster, colores, grilla, language, sankey, sources, topic_quality, ui
 from conftest import leer
 
 
@@ -259,7 +262,7 @@ def test_fuentes_de_un_run():
     fuentes = sources.fuentes_de_params({"foros": [1, 99]}, REDES)
     assert fuentes == [{"name_sm": "Reddit", "forums": ["r/uruguay"], "total": 2},
                        {"name_sm": "Youtube", "forums": [], "total": 1}]
-    texto = sources.texto_fuentes(fuentes, html=True)
+    texto = sources.texto_fuentes(fuentes)
     assert "Reddit" in texto and "1 de 2" in texto and sources.SIMBOLO[sources.NINGUNO] in texto
 
 
@@ -273,7 +276,89 @@ def test_params_de_probabilidad_y_formato_de_corrida():
     assert language.params_de_probabilidad((0.7, 1.0)) == {"prob_min": 0.7, "prob_max": 1.0}
     assert ui.formatear_corrida("schedule_1_20260824_030000") == "24/08/2026 03:00:00"
     assert ui.formatear_corrida("otra_cosa") == "otra_cosa"
-    assert "—" in ui.badge_estado(None) and "READY" in ui.badge_estado("READY")
+    assert ui.badge_md(None) == ":gray-badge[sin calcular]"
+    assert ui.badge_md("READY") == ":blue-badge[en cola]"
+    assert ui.badge_md("OTRO") == ":gray-badge[otro]"
+
+
+def test_cantidades_con_punto_de_miles():
+    assert ui.numero(14832748) == "14.832.748"
+    assert ui.numero(0.563) == "0.563"                   # una métrica sigue con su punto decimal
+    assert ui.celda_miles(1500.0) == "1.500"
+    assert ui.celda_miles(None) == "" and ui.celda_miles(float("nan")) == ""
+
+
+def test_valores_de_parametros_para_leer():
+    assert ui.value_text(True) == "sí" and ui.value_text(False) == "no"
+    assert ui.value_text(["es", "pt"]) == "es, pt"
+    assert ui.value_text(10) == "10"
+
+
+def test_cada_red_tiene_su_color_y_las_demas_uno_de_reserva():
+    assert colores.color_red("Reddit") == colores.color_red("  reddit ") == "#D9824A"
+    reserva = [colores.color_red("desconocida", i) for i in range(5)]
+    assert reserva[0] != reserva[1] and reserva[4] == reserva[0]   # la reserva da la vuelta
+    assert colores.TOPIC_COLOR not in reserva
+
+
+def test_flujo_y_fichas_de_parametros():
+    from streamlit.testing.v1 import AppTest
+
+    def pagina():
+        from components.ui import flujo, param_chips
+        flujo([{"numero": 1, "nombre": "uno", "detalle": "v1"}, {"numero": 2, "nombre": "dos"}], "prueba")
+        param_chips({"k": 10, "lista": ["a", "b"], "fuera": 1}, skip=frozenset({"fuera"}), color="blue",
+                    schema={"properties": {"k": {"title": "Temas", "description": "Cuántos"}}})
+        param_chips({})
+
+    at = AppTest.from_function(pagina).run()
+    assert not at.exception
+    textos = [m.value for m in at.markdown]
+    # Un paso por tarjeta y una flecha entre cada par, no después del último.
+    assert ":orange-badge[1] **uno**  \n:gray[v1]" in textos and ":orange-badge[2] **dos**" in textos
+    assert textos.count(":orange[:material/arrow_forward:]") == 1
+    # La ficha usa el título del schema y lo saltado no aparece.
+    assert ":gray[Temas]  \n:blue[**10**]" in textos and ":gray[lista]  \n:blue[**a, b**]" in textos
+    assert not any("fuera" in t for t in textos)
+    assert "Sin parámetros." in [c.value for c in at.caption]
+
+
+# ── El TAR de resultados de una grilla ───────────────────────────────────────
+
+def _tar(*miembros):
+    """Un TAR en memoria: cada miembro es `(nombre, bytes)`, o un `TarInfo` ya armado."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tf:
+        for miembro in miembros:
+            if isinstance(miembro, tarfile.TarInfo):
+                tf.addfile(miembro)
+            else:
+                info = tarfile.TarInfo(miembro[0])
+                info.size = len(miembro[1])
+                tf.addfile(info, io.BytesIO(miembro[1]))
+    return buffer.getvalue()
+
+
+def test_los_zips_del_tar_se_leen_sin_extraer():
+    carpeta = tarfile.TarInfo("resultados")
+    carpeta.type = tarfile.DIRTYPE
+    enlace = tarfile.TarInfo("run_9_modelo.zip")
+    enlace.type, enlace.linkname = tarfile.SYMTYPE, "/etc/passwd"
+    zips, avisos = grilla.zips_de_tar(_tar(
+        carpeta, ("resultados/run_1_modelo.zip", b"uno"), ("run_2_modelo.zip", b"dos"),
+        ("otra/run_1_modelo.zip", b"repetido"), ("leeme.txt", b"x"), enlace))
+    assert zips == [("run_1_modelo.zip", b"uno"), ("run_2_modelo.zip", b"dos")]   # vale el primero
+    assert avisos == [
+        "`otra/run_1_modelo.zip`: `run_1_modelo.zip` está repetido en el TAR, vale el primero.",
+        "`leeme.txt`: el nombre no es `run_<id>_modelo.zip`, se saltea.",
+        "`run_9_modelo.zip`: no es un archivo común, se saltea.",   # un enlace no se sigue
+    ]
+
+
+def test_un_tar_vacio_o_roto_lo_dice():
+    assert grilla.zips_de_tar(_tar()) == ([], ["El TAR está vacío."])
+    zips, avisos = grilla.zips_de_tar(b"no es un tar")
+    assert zips == [] and "No se pudo leer el archivo como TAR" in avisos[0]
 
 
 # ── Llamadas a la API ────────────────────────────────────────────────────────

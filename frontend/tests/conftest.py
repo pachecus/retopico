@@ -124,9 +124,11 @@ def api_caida(monkeypatch):
 
 # ── Páginas ──────────────────────────────────────────────────────────────────
 
-PAGINAS = ["app.py", "pages/Mensajes.py", "pages/Pipelines.py", "pages/Modelos.py",
-           "pages/Prompts.py", "pages/Tareas.py", "pages/Topicos.py", "pages/Grilla.py",
-           "pages/Scraping.py", "pages/Snapshots.py"]
+APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
+
+PAGINAS = ["app.py", "pages/Dashboard.py", "pages/Mensajes.py", "pages/Pipelines.py",
+           "pages/Modelos.py", "pages/Prompts.py", "pages/Tareas.py", "pages/Topicos.py",
+           "pages/Grilla.py", "pages/Scraping.py", "pages/Snapshots.py"]
 
 
 @pytest.fixture
@@ -141,7 +143,8 @@ def abrir():
 
     def abrir_pagina(pagina, timeout=120):
         st.cache_data.clear()  # lo cacheado de otro test escondería lo que se prueba
-        at = AppTest.from_file("app.py", default_timeout=timeout)
+        # Con ruta absoluta: una relativa, AppTest la resuelve contra este archivo.
+        at = AppTest.from_file(APP, default_timeout=timeout)
         if pagina != "app.py":
             at.switch_page(pagina)
         at.run()
@@ -162,18 +165,38 @@ def textos(at):
     return "\n".join(partes)
 
 
+def _primero(widgets, etiqueta, que, condicion=lambda w: True):
+    """El primer widget con esa etiqueta. Si no está, el error dice cuáles hay: un
+    `StopIteration` solo no deja ver que la etiqueta cambió."""
+    for w in widgets:
+        if w.label == etiqueta and condicion(w):
+            return w
+    raise AssertionError(f"No hay {que} «{etiqueta}». Hay: {sorted({w.label for w in widgets})}")
+
+
 def boton(at, etiqueta):
-    """El primer botón con esa etiqueta. Para los que tienen clave, `at.button(key=...)`."""
-    return next(b for b in at.button if b.label == etiqueta)
+    """El primer botón con esa etiqueta. Para los que tienen clave, `at.button(key=...)`.
+    La etiqueta va sin el ícono, que es aparte (`icon=`)."""
+    return _primero(at.button, etiqueta, "botón")
 
 
 def boton_sin_clave(at, etiqueta):
     """Para las etiquetas repetidas en la página, donde una sola no tiene clave."""
-    return next(b for b in at.button if b.label == etiqueta and not b.key)
+    return _primero(at.button, etiqueta, "botón sin clave", lambda b: not b.key)
 
 
 def campo(at, etiqueta):
-    return next(t for t in [*at.text_input, *at.text_area] if t.label == etiqueta)
+    return _primero([*at.text_input, *at.text_area], etiqueta, "campo")
+
+
+def abrir_bloque(at, key, valor=True):
+    """Abre una pestaña (`valor` es su etiqueta) o un expander (`True`) con
+    `on_change="rerun"`. Cerrados, la página no arma lo de adentro (`.open`), y
+    AppTest no tiene cómo hacer click en ellos: se elige por su key."""
+    at.session_state[key] = valor
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
 
 
 @pytest.fixture

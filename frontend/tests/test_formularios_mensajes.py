@@ -33,7 +33,7 @@ def _widget(at, tipo, etiqueta):
 
 
 def _muestrear(at):
-    return boton(at, "🎲 Muestrear").click().run()
+    return boton(at, "Muestrear").click().run()
 
 
 def _con_todos_los_filtros(at):
@@ -69,14 +69,17 @@ def test_la_muestra_se_muestra_y_sobrevive_a_otro_toque(pagina, api):
     api.responder("GET", MUESTREO, MUESTRA)
     at = _muestrear(pagina())
     metricas = {m.label: m.value for m in at.metric}
-    assert metricas["💬 Mensajes en la muestra"] == "2"
-    assert metricas["🗂️ Threads representados"] == "2"
-    assert metricas["🗣️ Idiomas en la muestra"] == "1"   # los sin detectar no son un idioma más
-    pantalla = textos(at)
-    assert "&lt;b&gt;Hola&lt;/b&gt;" in pantalla
-    assert "🗣️ es (0.95)" in pantalla and "🗣️ sin detectar" in pantalla
+    assert metricas["Mensajes en la muestra"] == "2"
+    assert metricas["Foros representados"] == "1"
+    assert metricas["Threads representados"] == "2"
+    assert metricas["Idiomas en la muestra"] == "1"   # los sin detectar no son un idioma más
+    # El texto va tal cual, con `st.text`: ni Markdown ni HTML lo interpretan.
+    assert [t.value for t in at.text] == ["<b>Hola</b>", "chau"]
+    leyendas = [c.value for c in at.caption]
+    assert "#9 · Reddit › r/uy › Hilo · 2019-01-01 · es · 0.95" in leyendas
+    assert "#10 · Reddit › r/uy › Otro · 2019-01-02 · sin detectar" in leyendas
     at.run()
-    assert "💬 Mensajes en la muestra" in [m.label for m in at.metric]
+    assert "Mensajes en la muestra" in [m.label for m in at.metric]
 
 
 def test_el_muestreo_sin_resultados_lo_dice(pagina, api):
@@ -107,14 +110,14 @@ def test_con_un_solo_mensaje_no_hay_slider_y_se_muestra_ese(pagina, api):
 def test_sin_mensajes_no_se_puede_muestrear(pagina):
     at = pagina(0)
     assert any("No hay mensajes que cumplan ese filtro" in i.value for i in at.info)
-    assert boton(at, "🎲 Muestrear").disabled
+    assert boton(at, "Muestrear").disabled
 
 
 def test_si_el_conteo_falla_avisa_y_deja_muestrear(pagina, api):
     api.responder("GET", CONTEO, {"detail": "se rompió"}, 500)
     at = pagina()
     assert any("No se pudo calcular cuántos mensajes" in w.value for w in at.warning)
-    assert not boton(at, "🎲 Muestrear").disabled
+    assert not boton(at, "Muestrear").disabled
 
 
 def test_sin_rango_completo_no_filtra_por_fecha(pagina, api):
@@ -126,7 +129,7 @@ def test_sin_rango_completo_no_filtra_por_fecha(pagina, api):
 # ── La descarga completa ─────────────────────────────────────────────────────
 
 def _preparar_descarga(at):
-    return boton(at, "📦 Preparar descarga completa (CSV)").click().run()
+    return boton(at, "Preparar descarga completa (CSV)").click().run()
 
 
 def test_la_descarga_completa_respeta_todos_los_filtros(pagina, api):
@@ -164,7 +167,7 @@ def test_crear_tarea_lleva_los_filtros_a_encolar(pagina):
     idioma = next(o for o in idiomas.options if o != "sin detectar")
     idiomas.set_value([idioma])
     at.slider(key="prob_muestreo").set_value((0.5, 1.0)).run()
-    boton(at, "➕ Crear tarea con estos filtros").click().run()
+    boton(at, "Crear tarea con estos filtros").click().run()
 
     assert not at.exception
     assert any("Tareas" in t.value for t in at.title)
@@ -179,7 +182,7 @@ def test_con_una_red_elegida_no_se_puede_crear_la_tarea(pagina):
     # Un run no filtra por red: la tarea no vería el universo que se está mirando.
     at = pagina()
     _widget(at, "selectbox", "Red social").set_value(leer("/social-media")[0]["name_sm"]).run()
-    assert boton(at, "➕ Crear tarea con estos filtros").disabled
+    assert boton(at, "Crear tarea con estos filtros").disabled
     assert any("elegí 'Todas' en red social" in c.value for c in at.caption)
 
 
@@ -191,8 +194,8 @@ def test_sin_snapshots_ni_redes_lo_dice_y_sigue(pagina, api):
     at = pagina()
     assert not at.exception
     leyendas = [c.value for c in at.caption]
-    assert "ℹ️ No hay snapshots registrados." in leyendas
-    assert "ℹ️ No se pudo cargar el catálogo de redes sociales." in leyendas
+    assert ":material/info: No hay snapshots registrados." in leyendas
+    assert ":material/info: No se pudo cargar el catálogo de redes sociales." in leyendas
 
 
 def test_si_el_resumen_falla_avisa(pagina, api):

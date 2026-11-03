@@ -78,8 +78,10 @@ docker compose -f docker-compose.test.yml run --rm tests_frontend
 
 | Archivo | Qué prueba |
 |---|---|
-| `test_componentes.py` | La lógica de `components/`: la grilla (leer valores, combinarlos, nombrarlos), la calidad de tópicos y el Sankey con resultados reales de la API, los comandos del cluster, las fuentes, y cómo `fetch` muestra los errores. |
+| `test_componentes.py` | La lógica de `components/`: la grilla (leer valores, combinarlos, nombrarlos, sacar los zips del TAR de resultados), la calidad de tópicos y el Sankey con resultados reales de la API, los comandos del cluster, las fuentes, los colores de cada red, el punto de miles, el diagrama de flujo y las fichas de parámetros, y cómo `fetch` muestra los errores. |
 | `test_paginas.py` | Cada página con `AppTest` de Streamlit, sin navegador: que dibuje sin errores con los datos del 2019, que muestre lo que corresponde y que avise si la API se cae. |
+| `test_portada.py` | La portada (`app.py`): los cuatro números del corpus y la constelación de tópicos de la última corrida (tamaño, color por red, leyenda y tope de burbujas). |
+| `test_dashboard.py` | El Dashboard: qué corre ahora, cada aviso de "Requiere atención" con su link, el último run de modelo, la comparación entre runs y la cobertura de cada pipeline. |
 | `test_formularios_*.py` | Los formularios de cada página: lo que mandan a la API, sus validaciones, cómo muestran un rechazo y qué botones ofrecen según el estado. |
 
 Las páginas se abren desde `app.py` con `switch_page`, como en el navegador:
@@ -92,7 +94,7 @@ rechaza. Si la página relee después de escribir, hay que simular también lo q
 cambia con `api.despues_de`: si no, se queda escribiendo y reejecutándose para
 siempre.
 
-Tres cosas de `AppTest` que conviene saber:
+Lo que conviene saber de `AppTest` (Streamlit 1.66):
 
 - **`st.rerun` deja elementos viejos en el árbol:** lo que se dibujó antes del
   rerun sigue ahí hasta la corrida siguiente. Para comprobar que algo desapareció,
@@ -103,8 +105,20 @@ Tres cosas de `AppTest` que conviene saber:
   reejecuta únicamente el diálogo y `AppTest` corre la página entera. Hay que tocar
   en la misma corrida el botón que lo abre y el de adentro (`_en_dialogo` en
   `test_formularios_scraping.py`).
+- **Lo cerrado no se arma:** una pestaña o un expander con `on_change="rerun"`
+  dibuja su contenido sólo si está abierto (`.open`), y `AppTest` no tiene cómo
+  hacer click en ellos. `abrir_bloque(at, key, valor)` los abre por su key: la
+  etiqueta para una pestaña, `True` para un expander.
+- **No deja tocar un widget deshabilitado:** si una casilla habilita un botón, el
+  botón recién está habilitado en la corrida siguiente a tildarla.
+- **Las etiquetas van sin el ícono:** `icon=` es aparte, así que un botón con
+  `icon=":material/save:"` se busca como `"Guardar cambios"`. Si la etiqueta se
+  repite (el botón que abre un diálogo y el de adentro), el de adentro es el que
+  no tiene key.
 - **No sabe subir archivos:** la fixture `archivo_subido` hace que `st.file_uploader`
   vuelva con uno elegido.
+- **Las rutas relativas son contra el test:** `AppTest.from_file` resuelve contra
+  el archivo que lo llama, por eso `conftest.py` usa la ruta absoluta de `app.py`.
 
 Coverage del frontend, con su propia configuración (`frontend/.coveragerc`); el
 reporte queda en `frontend/tests/cobertura/`:

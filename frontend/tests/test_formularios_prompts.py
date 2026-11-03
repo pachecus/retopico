@@ -44,18 +44,25 @@ def test_el_catalogo_resume_cada_prompt(pagina):
                 {**PROMPT, "id": "p2", "nombre": "Dos", "basado_en": "p1"},
                 {**PROMPT, "id": "p3", "nombre": "Tres", "basado_en": "borrado"})
     pantalla = textos(at)
-    assert "ejemplos por fase: 1 / 0" in pantalla
-    assert "Creado: 2026-01-01 10:00" in pantalla
-    assert "lo usan las instancias: inst_a, inst_b" in pantalla
-    assert "ninguna instancia lo usa" in pantalla
-    assert "basado en Uno" in pantalla                  # por su nombre
-    assert "basado en borrado" in pantalla              # si ya no está, el id que quedó
+    assert "**Uno** :violet-badge[directa] :gray[`p1`]" in pantalla
+    assert ":gray-badge[:material/school: ejemplos por fase: 1 / 0]" in pantalla
+    assert "creado el 2026-01-01 10:00" in pantalla
+    assert ":blue-badge[:material/deployed_code: lo usan inst_a, inst_b]" in pantalla
+    assert ":gray-badge[ninguna instancia lo usa]" in pantalla
+    assert "basado en **Uno**" in pantalla              # por su nombre
+    assert "basado en **borrado**" in pantalla          # si ya no está, el id que quedó
+
+
+def test_un_prompt_en_uso_no_se_puede_borrar(pagina):
+    at = pagina({**PROMPT, "instancias": ["inst_a"]})
+    assert ":blue-badge[:material/deployed_code: lo usa inst_a]" in textos(at)
+    assert at.get("popover")[0].proto.popover.disabled
 
 
 def test_un_archivo_roto_avisa_y_no_tapa_los_demas(pagina):
     at = pagina({"id": "roto", "error": "YAML inválido"}, PROMPT)
     assert any("`roto.yaml` del catálogo no se puede usar: YAML inválido" in w.value for w in at.warning)
-    assert "**Uno** &nbsp; `p1`" in textos(at)
+    assert "**Uno** :violet-badge[directa] :gray[`p1`]" in textos(at)
     # El roto no se ofrece como punto de partida.
     assert at.selectbox(key="pr_base").options == ["De cero (formulario vacío)", "A partir de: Uno"]
 
@@ -73,20 +80,27 @@ def test_si_el_catalogo_no_carga_se_muestra_y_no_sigue(pagina, api, ruta):
 
 
 def test_las_explicaciones_de_las_estrategias(pagina):
-    pantalla = textos(pagina())
-    assert "**En simple:** Pregunta de una" in pantalla
+    at = pagina()
+    pantalla = textos(at)
+    # Una pestaña por estrategia, con lo que trae `explicaciones` de la API.
+    assert [t.label for t in at.tabs][:2] == ["directa", "por_lotes"]
+    assert "Pregunta de una" in [i.value for i in at.info]
+    assert "En una pasada." in pantalla
     assert "1. Lee\n2. Responde" in pantalla
-    assert "Esta estrategia no tiene explicación cargada en lib/prompts_llm." in pantalla
+    assert "uno." in pantalla and "siempre" in pantalla
+    assert "Esta estrategia no tiene explicación cargada en lib/prompts_llm." in [c.value for c in at.caption]
 
 
 def test_ver_las_fases_de_un_prompt(pagina):
     at = pagina(PROMPT)
     at.toggle(key="pr_ver_p1").set_value(True).run()
     pantalla = textos(at)
-    assert "**1. Descubrir**" in pantalla and "**2. asignar**" in pantalla
-    assert "Hola &lt;b&gt;<br>{mensajes}" in pantalla    # escapado, y en un solo bloque
-    assert "Ejemplo 1: entrada y respuesta" in pantalla
-    assert "Sin ejemplos (zero-shot)." in pantalla
+    assert ":violet-badge[1. Descubrir]" in pantalla and ":violet-badge[2. asignar]" in pantalla
+    # Las consignas como código: sin interpretar Markdown ni HTML, con sus saltos de línea.
+    assert "Hola <b>\n{mensajes}" in [c.value for c in at.code]
+    leyendas = [c.value for c in at.caption]
+    assert "Ejemplo 1 · entrada" in leyendas and "Ejemplo 1 · respuesta" in leyendas
+    assert "Sin ejemplos (zero-shot)." in leyendas
 
 
 def test_si_el_detalle_del_prompt_falla_se_muestra_el_error(pagina, api):
@@ -100,7 +114,7 @@ def test_borrar_un_prompt_avisa_al_volver(pagina, api):
     at = pagina(PROMPT)
     at.button(key="pr_borrar_p1").click().run()
     assert ("DELETE", "/prompts/p1", None) in api.escrituras
-    assert "✅ Prompt 'Uno' borrado." in _exitos(at)
+    assert "Prompt 'Uno' borrado." in _exitos(at)
 
 
 def test_el_rechazo_al_borrar_un_prompt_se_muestra(pagina, api):
@@ -119,11 +133,19 @@ def _estado(at, clave):
 def test_el_formulario_sale_de_la_estrategia(pagina):
     at = pagina()
     pantalla = textos(at)
-    assert "Variables obligatorias: `{mensajes}`" in pantalla
+    assert "**Variables obligatorias** :orange-badge[:material/close: {mensajes}]" in pantalla
     assert 'Tiene que pedir esta respuesta (JSON): `{"temas": []}`' in pantalla
     assert "Pregunta de una" in [i.value for i in at.info]
     assert at.text_area(key="pr_descubrir_consigna").value == ""
     assert at.text_area(key="pr_asignar_consigna").value == ""
+
+
+def test_las_variables_se_marcan_cuando_la_consigna_las_tiene(pagina):
+    at = pagina()
+    at.selectbox(key="pr_estrategia").set_value("por_lotes").run()
+    at.text_area(key="pr_lote_consigna").set_value("Leé {mensajes}").run()
+    assert ("**Variables obligatorias** :green-badge[:material/check: {mensajes}] "
+            ":orange-badge[:material/close: {temas}]") in textos(at)
 
 
 def test_usar_como_base_llena_el_formulario_menos_el_nombre(pagina):
@@ -161,7 +183,8 @@ def test_cambiar_la_estrategia_vacia_las_fases_y_suelta_la_base(pagina):
     assert at.selectbox(key="pr_base").value == ""
     assert at.text_area(key="pr_lote_consigna").value == ""
     assert "pr_descubrir_consigna" not in [t.key for t in at.text_area]
-    assert "Variables obligatorias: `{mensajes}, {temas}`" in textos(at)
+    assert ("**Variables obligatorias** :orange-badge[:material/close: {mensajes}] "
+            ":orange-badge[:material/close: {temas}]") in textos(at)
 
 
 def test_agregar_y_quitar_ejemplos_corre_los_de_abajo(pagina):
@@ -189,7 +212,7 @@ def test_guardar_manda_todas_las_fases(pagina, api):
     at.button(key="pr_descubrir_agregar").click().run()     # queda vacío: se descarta
     at.button(key="pr_asignar_agregar").click().run()
     at.text_area(key="pr_asignar_ej0_entrada").set_value("a medias")  # va igual, para que la API avise
-    boton(at, "💾 Guardar prompt").click().run()
+    boton(at, "Guardar prompt").click().run()
 
     assert api.de("POST", "/prompts") == [{
         "nombre": "Mi prompt", "estrategia": "directa", "descripcion": "Desc", "basado_en": "p1",
@@ -198,7 +221,7 @@ def test_guardar_manda_todas_las_fases(pagina, api):
             "asignar": {"consigna": "Asigná", "ejemplos": [{"entrada": "a medias", "respuesta": ""}]},
         },
     }]
-    assert "✅ Prompt 'Mi prompt' creado (id `mi_prompt`)." in _exitos(at)
+    assert "Prompt 'Mi prompt' creado (id `mi_prompt`)." in _exitos(at)
     # Quedó limpio para el siguiente.
     assert at.session_state["pr_nombre"] == "" and at.session_state["pr_base"] == ""
 
@@ -207,7 +230,7 @@ def test_el_rechazo_al_guardar_se_muestra_y_no_borra_lo_escrito(pagina, api):
     api.responder("POST", "/prompts", {"detail": "Falta {mensajes}"}, 422)
     at = pagina()
     at.text_input(key="pr_nombre").set_value("Mi prompt")
-    boton(at, "💾 Guardar prompt").click().run()
+    boton(at, "Guardar prompt").click().run()
     assert "No se guardó: Error 422: Falta {mensajes}" in [e.value for e in at.error]
     assert at.text_input(key="pr_nombre").value == "Mi prompt"
 
@@ -215,21 +238,21 @@ def test_el_rechazo_al_guardar_se_muestra_y_no_borra_lo_escrito(pagina, api):
 # ── Importar ─────────────────────────────────────────────────────────────────
 
 def test_sin_archivo_no_se_puede_importar(pagina):
-    assert boton(pagina(), "📥 Importar").disabled
+    assert boton(pagina(), "Importar").disabled
 
 
 def test_importar_un_yaml(pagina, api, archivo_subido):
     api.responder("POST", "/prompts/importar", {"mensaje": "Prompt importado"}, 201)
     at = pagina()
-    boton(at, "📥 Importar").click().run()
+    boton(at, "Importar").click().run()
     assert ("POST", "/prompts/importar", None) in api.escrituras
-    assert "✅ Prompt importado." in _exitos(at)
+    assert "Prompt importado." in _exitos(at)
     assert _estado(at, "pr_importados") == 1
 
 
 def test_el_rechazo_al_importar_se_muestra(pagina, api, archivo_subido):
     api.responder("POST", "/prompts/importar", {"detail": "Nombre repetido"}, 409)
     at = pagina()
-    boton(at, "📥 Importar").click().run()
+    boton(at, "Importar").click().run()
     assert "No se importó: Error 409: Nombre repetido" in [e.value for e in at.error]
     assert "pr_importados" not in at.session_state

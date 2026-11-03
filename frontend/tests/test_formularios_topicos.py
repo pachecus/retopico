@@ -47,9 +47,9 @@ def _elegir_importado(at):
 # ── Las evaluaciones ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("evaluacion, etiqueta, force", [
-    (None, "▶️ Calcular", False),
-    (_evaluacion(1, "ERROR", {"error": "falló"}), "🔁 Reintentar", False),
-    (_evaluacion(1, "FINISHED", {"global": {"value": 0.5}}), "♻️ Recalcular", True),
+    (None, "Calcular", False),
+    (_evaluacion(1, "ERROR", {"error": "falló"}), "Reintentar", False),
+    (_evaluacion(1, "FINISHED", {"global": {"value": 0.5}}), "Recalcular", True),
 ])
 def test_el_boton_de_cada_metodo_depende_de_su_estado(pagina, api, evaluacion, etiqueta, force):
     at = pagina([evaluacion] if evaluacion else [])
@@ -78,9 +78,9 @@ def test_cada_resultado_se_resume_en_una_linea(pagina):
         _evaluacion(4, "ERROR", {"error": "falló"}),
     ]))
     assert "**0.25**" in pantalla
-    assert "1,500 mensajes" in pantalla
+    assert "1.500 mensajes" in pantalla
     assert "{'otra': 'cosa'}" in pantalla
-    assert "❌ falló" in pantalla
+    assert ":red[error: falló]" in pantalla
 
 
 def test_al_terminar_lo_pendiente_se_refresca_toda_la_pagina(pagina, api):
@@ -105,18 +105,25 @@ def test_si_los_metodos_no_cargan_se_muestra_el_error(pagina, api):
 
 def test_la_guia_avisa_de_los_metodos_que_no_tiene(pagina):
     pantalla = textos(pagina())
-    assert "**Sin entrada en la guía todavía**" in pantalla
+    assert ":gray-badge[:material/help: Sin entrada en la guía todavía]" in pantalla
     assert "- `metodo_1`: Mide algo" in pantalla
 
 
 # ── Cómo se hizo ─────────────────────────────────────────────────────────────
 
 def test_la_ficha_cuenta_como_se_hizo_el_run(pagina):
-    pantalla = textos(pagina())
-    assert "**LDA** · instancia «lda_10»" in pantalla
-    assert "**Run #600** · entrenamiento · 2026-01-01 10:00" in pantalla
-    assert "**Snapshot «2019»** · 1,500 mensajes · cortado el 2026-01-01 09:00" in pantalla
-    assert "**Pipeline «limpieza»**" in pantalla
+    at = pagina()
+    pantalla = textos(at)
+    # La receta: una tarjeta por etapa, del corpus al resultado.
+    assert "#### :blue[Snapshot «2019»]" in pantalla
+    assert "#### :violet[LDA]" in pantalla
+    assert "lda_10  \nentrenamiento" in pantalla
+    # El detalle, debajo.
+    assert "Snapshot «2019» · 1.500 mensajes · cortado el 2026-01-01 09:00." in pantalla
+    assert ":orange-badge[:material/cleaning_services: Preprocesamiento] **limpieza**" in pantalla
+    assert ":violet-badge[:material/model_training: Modelo] **LDA**" in pantalla
+    assert "Clásico. Instancia «lda_10»." in pantalla
+    assert ":orange-badge[1] uno :gray[v1.0]" in [e.label for e in at.expander]
     assert "Este run es el que entrenó la instancia." in pantalla
 
 
@@ -124,10 +131,22 @@ def test_una_inferencia_muestra_el_run_que_la_entreno(pagina, api):
     entreno = {"run": {"id_r": 40, "is_training_r": True}, "snapshot": None, "pipeline": PIPELINE}
     api.responder("GET", f"/runs/{ID}/exportar/ficha", {**FICHA, "run": {**FICHA["run"], "is_training_r": False},
                                                         "training_run": entreno})
+    at = pagina()
+    pantalla = textos(at)
+    assert "lda_10  \ninferencia" in pantalla
+    assert "Run que entrenó la instancia: #40" in [e.label for e in at.expander]
+    assert "Sin snapshot: corrió contra todo lo que había en la base." in pantalla
+    assert "Este run es el que entrenó la instancia." not in pantalla
+
+
+def test_sin_ficha_queda_lo_que_trae_el_listado(pagina, api):
+    api.responder("GET", f"/runs/{ID}/exportar/ficha", {"detail": "Sin evaluaciones"}, 404)
+    api.responder("GET", "/runs", [{**RUN, "date_r": "2026-01-01T10:00:00", "instancia": "lda_10",
+                                    "pipeline": "limpieza", "snapshot": "2019"}])
     pantalla = textos(pagina())
-    assert "🏋️ Run que entrenó la instancia" in pantalla
-    assert "**Run #40** · entrenamiento" in pantalla
-    assert "**Sin snapshot**" in pantalla
+    assert "**Run #600** · entrenamiento · 2026-01-01 10:00" in pantalla
+    assert "**Modelo:** LDA · instancia «lda_10»" in pantalla
+    assert "**Snapshot:** 2019" in pantalla
 
 
 def test_sin_ficha_explica_de_donde_sale_el_detalle(pagina, api):

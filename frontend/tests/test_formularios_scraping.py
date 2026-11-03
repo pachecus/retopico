@@ -52,13 +52,21 @@ def _sin_clave(at, tipo, etiqueta):
 
 
 def _en_dialogo(at, disparador, etiqueta, *tildar):
-    """Toca un botón de un `st.dialog`. El navegador reejecuta sólo el diálogo, y
-    AppTest siempre corre la página entera: para que el diálogo se vuelva a abrir,
-    el botón que lo abre tiene que dispararse en la misma pasada."""
-    for casilla in tildar:
-        at.checkbox(key=casilla).check()
-    disparador.click()
-    boton(at, etiqueta).click()
+    """Toca un botón de un `st.dialog`, abierto por el botón con key `disparador`.
+
+    El navegador reejecuta sólo el diálogo, y AppTest siempre corre la página
+    entera: para que el diálogo se vuelva a abrir, el botón que lo abre tiene que
+    dispararse en la misma pasada. Las casillas van en una pasada antes: el botón
+    que habilitan recién está habilitado en la corrida siguiente, y AppTest no
+    deja tocar uno deshabilitado. El del diálogo es el que no tiene key: la
+    etiqueta puede repetir la del disparador ("Eliminar", "Retirar")."""
+    if tildar:
+        for casilla in tildar:
+            at.checkbox(key=casilla).check()
+        at.button(key=disparador).click()
+        at.run()
+    at.button(key=disparador).click()
+    _sin_clave(at, "button", etiqueta).click()
     return at.run()
 
 
@@ -72,9 +80,9 @@ def test_los_filtros_de_la_lista(pagina):
     at = pagina(jobs=[_job(), _job(id_schedule=701, enabled_s=False, red_social="Youtube", service_s="yt")])
     assert "Mostrando 2 de 2 jobs" in [c.value for c in at.caption]
 
-    at.selectbox(key="filtro_estado").set_value("● Activos").run()
+    at.selectbox(key="filtro_estado").set_value("Activos").run()
     assert _visibles(at) == [f"toggle_{ID}"]
-    at.selectbox(key="filtro_estado").set_value("⏸ Pausados").run()
+    at.selectbox(key="filtro_estado").set_value("Pausados").run()
     assert _visibles(at) == ["toggle_701"]
     at.selectbox(key="filtro_estado").set_value("Todos")
     at.text_input(key="filtro_texto").set_value("YOUTUBE").run()
@@ -83,7 +91,7 @@ def test_los_filtros_de_la_lista(pagina):
     assert any("Ningún job coincide" in i.value for i in at.info)
 
 
-@pytest.mark.parametrize("activo, etiqueta, nuevo", [(True, "⏸ Pausar", False), (False, "▶️ Activar", True)])
+@pytest.mark.parametrize("activo, etiqueta, nuevo", [(True, "Pausar", False), (False, "Activar", True)])
 def test_pausar_y_activar(pagina, api, orden_de_dibujo, activo, etiqueta, nuevo):
     at = pagina(jobs=[_job(enabled_s=activo)])
     assert at.button(key=f"toggle_{ID}").label == etiqueta
@@ -111,7 +119,7 @@ def test_reactivar_un_job_caido(pagina, api, orden_de_dibujo):
     at.button(key=f"reactivar_{ID}").click().run()
     assert api.de("PATCH", f"/scheduler/jobs/{ID}") == [{"status_s": "READY"}]
     assert not at.exception
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job reactivado: vuelve a estar en READY."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job reactivado: vuelve a estar en espera."]
 
 
 def test_no_se_elimina_un_job_que_esta_corriendo(pagina):
@@ -125,7 +133,7 @@ def test_eliminar_avisa_que_las_corridas_quedan(pagina, api):
     assert any("**2** corrida(s)" in i.value for i in at.info)
     assert api.escrituras == []                         # abrir el diálogo no borra
 
-    _en_dialogo(at, at.button(key=f"borrar_{ID}"), "Eliminar")
+    _en_dialogo(at, f"borrar_{ID}", "Eliminar")
     assert ("DELETE", f"/scheduler/jobs/{ID}", None) in api.escrituras
 
 
@@ -133,14 +141,14 @@ def test_el_rechazo_al_eliminar_se_muestra(pagina, api):
     api.responder("DELETE", f"/scheduler/jobs/{ID}", {"detail": "Está corriendo"}, 409)
     at = pagina(jobs=[_job()])
     at.button(key=f"borrar_{ID}").click().run()
-    _en_dialogo(at, at.button(key=f"borrar_{ID}"), "Eliminar")
+    _en_dialogo(at, f"borrar_{ID}", "Eliminar")
     assert "Error 409: Está corriendo" in [e.value for e in at.error]
 
 
 def test_cancelar_el_borrado_no_manda_nada(pagina, api):
     at = pagina(jobs=[_job()])
     at.button(key=f"borrar_{ID}").click().run()
-    _en_dialogo(at, at.button(key=f"borrar_{ID}"), "Cancelar")
+    _en_dialogo(at, f"borrar_{ID}", "Cancelar")
     assert api.escrituras == []
 
 
@@ -151,9 +159,9 @@ def test_editar_un_job(pagina, api, orden_de_dibujo):
     assert at.time_input(key=f"edit_window_{ID}").value == time(10, 0)
     at.text_input(key=f"edit_service_{ID}").set_value("otro")
     at.time_input(key=f"edit_window_{ID}").set_value(time(14, 30))
-    boton(at, "💾 Guardar cambios").click().run()
+    boton(at, "Guardar cambios").click().run()
     assert api.de("PATCH", f"/scheduler/jobs/{ID}") == [{"service_s": "otro", "window_start_time_s": "14:30:00"}]
-    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job actualizado correctamente."]
+    assert orden_de_dibujo[-2:] == ["rerun", "toast: Job actualizado."]
 
 
 @pytest.mark.parametrize("hora, esperada", [("10:15", time(10, 15)), (None, None), ("cualquiera", None)])
@@ -164,7 +172,7 @@ def test_la_hora_guardada_se_interpreta(pagina, hora, esperada):
 def test_el_rechazo_al_editar_se_muestra(pagina, api):
     api.responder("PATCH", f"/scheduler/jobs/{ID}", {"detail": "Ventana muy tardía"}, 422)
     at = pagina(jobs=[_job()])
-    boton(at, "💾 Guardar cambios").click().run()
+    boton(at, "Guardar cambios").click().run()
     assert "Error 422: Ventana muy tardía" in [e.value for e in at.error]
 
 
@@ -195,7 +203,7 @@ def test_las_corridas_de_jobs_eliminados_siguen_a_la_vista(pagina, api):
     api.responder("GET", "/scheduler/logs/huerfanos", [{"id_schedule": 55, "corridas": ["viejo.jsonl"]}])
     api.responder("GET", "/scheduler/jobs/55/logs/viejo.jsonl", {"lineas": [{"event": "de antes"}]})
     at = pagina()
-    assert "🗃️ Corridas de jobs eliminados" in [s.value for s in at.subheader]
+    assert ":gray[:material/inventory_2:] Corridas de jobs eliminados" in [s.value for s in at.subheader]
     assert "de antes" in textos(at)
 
 
@@ -232,7 +240,7 @@ def test_el_banner_de_parada_muestra_el_analisis(pagina):
     assert "**Sistema detenido.** Corrida colgada — Reddit, Youtube" in errores
     assert "duplicados: 7" in errores
     assert "integridad bien: 0" in [s.value for s in at.success]
-    assert {m.label: m.value for m in at.metric}["Mensajes nuevos"] == "1,500"
+    assert {m.label: m.value for m in at.metric}["Mensajes nuevos"] == "1.500"
     assert at.dataframe[0].value["Foro"].tolist() == ["Un foro"]
 
 
@@ -265,7 +273,7 @@ def test_el_error_al_reactivar_todos_se_muestra(pagina, api):
 
 def _crear(at, servicio="scraper_nuevo"):
     _sin_clave(at, "text_input", "Nombre del servicio").set_value(servicio)
-    return boton(at, "💾 Crear job").click().run()
+    return boton(at, "Crear job").click().run()
 
 
 def test_crear_un_job_solo_ofrece_las_redes_activas(pagina, api):
@@ -274,7 +282,7 @@ def test_crear_un_job_solo_ofrece_las_redes_activas(pagina, api):
     selector = _sin_clave(at, "selectbox", "Red social")
     assert selector.options == ["Reddit"]               # Youtube está retirada
     _sin_clave(at, "time_input", "Hora de inicio de ventana (Default: 00:00:00)").set_value(time(8, 0))
-    _sin_clave(at, "checkbox", "Activar inmediatamente").uncheck()
+    _sin_clave(at, "toggle", "Activar inmediatamente").set_value(False)
     _crear(at)
     assert api.de("POST", "/scheduler/jobs") == [
         {"id_sm": 3, "service_s": "scraper_nuevo", "enabled_s": False, "window_start_time_s": "08:00:00"}]
@@ -377,7 +385,7 @@ def test_mover_la_ventana_a_mano_exige_tildar_y_fuerza(pagina, api):
     api.responder("PUT", "/scraping/config/anio", {"mensaje": "Volvimos a 2020"})
     at = _abrir_cambio_de_anio(pagina, 2020)
     assert boton(at, "Mover la ventana").disabled
-    _en_dialogo(at, at.button(key="anio_manual_btn"), "Mover la ventana", "anio_entendido")
+    _en_dialogo(at, "anio_manual_btn", "Mover la ventana", "anio_entendido")
     assert api.de("PUT", "/scraping/config/anio") == [{"anio": 2020, "forzar": True}]
     assert "Volvimos a 2020" in [s.value for s in at.success]
 
@@ -385,13 +393,13 @@ def test_mover_la_ventana_a_mano_exige_tildar_y_fuerza(pagina, api):
 def test_el_rechazo_al_mover_a_mano_se_muestra(pagina, api):
     api.responder("PUT", "/scraping/config/anio", {"detail": "No se puede"}, 409)
     at = _abrir_cambio_de_anio(pagina, 2020)
-    _en_dialogo(at, at.button(key="anio_manual_btn"), "Mover la ventana", "anio_entendido")
+    _en_dialogo(at, "anio_manual_btn", "Mover la ventana", "anio_entendido")
     assert "Error 409: No se puede" in [e.value for e in at.error]
 
 
 def test_cancelar_el_cambio_de_anio_no_manda_nada(pagina, api):
     at = _abrir_cambio_de_anio(pagina, 2020)
-    _en_dialogo(at, at.button(key="anio_manual_btn"), "Cancelar")
+    _en_dialogo(at, "anio_manual_btn", "Cancelar")
     assert api.escrituras == []
 
 
@@ -401,20 +409,40 @@ def test_el_anio_a_mano_no_puede_ser_futuro(pagina):
 
 # ── Redes ────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("id_sm, etiqueta, nuevo", [(3, "Retirar", False), (4, "Reactivar", True)])
-def test_retirar_y_reactivar_una_red(pagina, api, id_sm, etiqueta, nuevo):
-    api.responder("PATCH", f"/social-media/{id_sm}", {"mensaje": "Listo"})
+def test_retirar_una_red_pide_confirmacion(pagina, api, orden_de_dibujo):
+    api.responder("PATCH", "/social-media/3", {"mensaje": "Listo"})
     at = pagina()
-    assert at.button(key=f"red_{id_sm}").label == etiqueta
-    at.button(key=f"red_{id_sm}").click().run()
-    assert api.de("PATCH", f"/social-media/{id_sm}") == [{"enabled_sm": nuevo}]
-    assert "Listo" in [s.value for s in at.success]
+    assert at.button(key="red_3").label == "Retirar"
+    at.button(key="red_3").click().run()
+    assert any("Sus mensajes **no se borran**" in i.value for i in at.info)
+    assert api.escrituras == []                         # abrir el diálogo no retira
+
+    _en_dialogo(at, "red_3", "Retirar")
+    assert api.de("PATCH", "/social-media/3") == [{"enabled_sm": False}]
+    assert orden_de_dibujo[-2:] == ["rerun", "success: Listo"]   # antes del rerun no se vería
+
+
+def test_cancelar_el_retiro_no_manda_nada(pagina, api):
+    at = pagina()
+    at.button(key="red_3").click().run()
+    _en_dialogo(at, "red_3", "Cancelar")
+    assert api.escrituras == []
+
+
+def test_reactivar_una_red_no_pide_confirmacion(pagina, api, orden_de_dibujo):
+    api.responder("PATCH", "/social-media/4", {"mensaje": "Listo"})
+    at = pagina()
+    assert at.button(key="red_4").label == "Reactivar"
+    at.button(key="red_4").click().run()
+    assert api.de("PATCH", "/social-media/4") == [{"enabled_sm": True}]
+    assert orden_de_dibujo[-2:] == ["rerun", "success: Listo"]
 
 
 def test_el_rechazo_al_retirar_una_red_se_muestra(pagina, api):
     api.responder("PATCH", "/social-media/3", {"detail": "No se puede"}, 409)
     at = pagina()
     at.button(key="red_3").click().run()
+    _en_dialogo(at, "red_3", "Retirar")
     assert "Error 409: No se puede" in [e.value for e in at.error]
 
 

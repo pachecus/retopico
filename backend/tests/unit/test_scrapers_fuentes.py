@@ -2,7 +2,9 @@
 
 from datetime import datetime
 
+import httplib2
 import pytest
+from googleapiclient.errors import HttpError
 
 from lib.scrapers import lang_detect, registro
 from lib.scrapers.youtube import cliente as youtube
@@ -25,6 +27,8 @@ class _Pedido:
         self._resultado = resultado
 
     def execute(self):
+        if isinstance(self._resultado, Exception):
+            raise self._resultado
         return self._resultado
 
 
@@ -56,8 +60,10 @@ class _Comentarios:
         self._api = api
 
     def list(self, **kw):
+        """Las respuestas de un hilo; si es una excepción, el pedido falla."""
         self._api.pedidos.append(kw)
-        return _Pedido({"items": self._api._respuestas.get(kw["parentId"], [])})
+        respuestas = self._api._respuestas.get(kw["parentId"], [])
+        return _Pedido(respuestas if isinstance(respuestas, Exception) else {"items": respuestas})
 
 
 @pytest.fixture
@@ -88,11 +94,11 @@ def test_youtube_trae_comentarios_y_respuestas_en_la_ventana(cliente_youtube):
         respuestas={"h1": [_respuesta("r1", "una respuesta", "2019-06-02T00:00:00Z"),
                            _respuesta("r2", "respuesta vieja", "2018-01-01T00:00:00Z")]},
     )
-    mensajes, completo = cliente.comentarios("video1", VENTANA)
+    lectura = cliente.comentarios("video1", VENTANA)
 
-    assert completo
-    assert [texto for texto, _ in mensajes] == ["Buenísimo el video", "una respuesta", "otro"]
-    assert mensajes[0][1] == datetime(2019, 6, 1, 12, 0)  # UTC sin huso
+    assert lectura.final == youtube.COMPLETO and lectura.completo
+    assert [texto for texto, _ in lectura.mensajes] == ["Buenísimo el video", "una respuesta", "otro"]
+    assert lectura.mensajes[0][1] == datetime(2019, 6, 1, 12, 0)  # UTC sin huso
     # Pide texto plano y no HTML: textDisplay viene sin etiquetas.
     assert all(p["textFormat"] == "plainText" for p in api.pedidos)
 
@@ -100,8 +106,23 @@ def test_youtube_trae_comentarios_y_respuestas_en_la_ventana(cliente_youtube):
 def test_youtube_cortar_devuelve_lo_que_lleva(cliente_youtube):
     cliente, _ = cliente_youtube(hilos=[[_comentario("h1", "uno", "2019-06-01T12:00:00Z")],
                                         [_comentario("h2", "dos", "2019-06-01T12:00:00Z")]])
-    mensajes, completo = cliente.comentarios("video1", VENTANA, cortar=lambda: True)
-    assert [t for t, _ in mensajes] == ["uno"] and not completo
+    lectura = cliente.comentarios("video1", VENTANA, cortar=lambda: True)
+    assert [t for t, _ in lectura.mensajes] == ["uno"]
+    assert lectura.final == youtube.INCOMPLETO and not lectura.completo
+
+
+def test_youtube_si_fallan_las_respuestas_de_un_hilo_el_video_queda_incompleto(cliente_youtube):
+    """Que una respuesta no haya venido no quiere decir que no exista: se guarda lo
+    que vino, pero el video no se da por leído."""
+    cliente, _ = cliente_youtube(
+        hilos=[[_comentario("h1", "uno", "2019-06-01T12:00:00Z", respuestas=8),
+                _comentario("h2", "dos", "2019-06-02T12:00:00Z", respuestas=1,
+                            embebidas=[_respuesta("r1", "embebida", "2019-06-02T13:00:00Z")])]],
+        respuestas={"h1": HttpError(httplib2.Response({"status": 500}), b"{}")},
+    )
+    lectura = cliente.comentarios("video1", VENTANA)
+    assert [t for t, _ in lectura.mensajes] == ["uno", "dos", "embebida"]
+    assert lectura.final == youtube.INCOMPLETO
 
 
 def test_youtube_rota_de_key_y_corta_sin_cuota(cliente_youtube):
