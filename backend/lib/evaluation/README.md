@@ -68,7 +68,8 @@ tema, así que no entra en el valor global de ningún método de calidad:
 criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
 queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
 de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
-2 es la de las minúsculas y el grupo sin tópico fuera del global.
+2 es la de las minúsculas y el grupo sin tópico fuera del global; la 3, la de
+las frases separadas en palabras sueltas y el lift normalizado.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
 Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
@@ -91,7 +92,7 @@ código. Se pueden apilar decoradores sobre la misma función.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "method": "topic_diversity",
   "params": {"top_n": 10},
   "date": "2026-09-25T14:30:00-03:00",
@@ -116,9 +117,10 @@ partir de su fila de `dynamic_topics`:
 | `weights` | Los pesos de `keywords_dt`, en paralelo a `words`. Vacío si no hay. |
 | `is_outlier` | `is_outlier_dt`: el grupo de mensajes sin tópico (el -1 de BERTopic). |
 
-`topic.top_words(n)` devuelve las top-N palabras en minúsculas y sin repetir, y
-`topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras. Los métodos
-usan estas dos y no `words` directo, para comparar siempre en minúsculas.
+`topic.top_words(n)` devuelve las top-N palabras sueltas, en minúsculas y sin
+repetir, y `topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras.
+Los métodos usan estas dos y no `words` directo, para comparar siempre en
+minúsculas y en palabras sueltas.
 
 **Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
 en BTM y en el ETM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las
