@@ -142,20 +142,29 @@ tópicos** (no el LLM): una inferencia posterior clasifica con esa misma lista.
 |---|---|---|
 | `transform()` | Matriz de probabilidades $P(z \mid d)$ | Matriz **one-hot** |
 | Cantidad de tópicos | Exactamente `num_topics` | **Como máximo** `num_topics`, **más "Otros"** en la última columna |
-| Palabras de `get_topics()` | Las más probables, con su peso | Con `palabras_clave: ctfidf`, **c-TF-IDF sobre los mensajes asignados** a cada tópico (abajo). Si no, en TopicGPT y si el prompt lo pide, **salen de los mensajes**, con en cuántos lotes del descubrimiento apareció cada una como peso (ver el README de `lib/prompts_llm`). Si no, las **escribe el LLM**, todas con peso 1.0, y alguna puede no estar en el corpus (importa para las métricas de coherencia) |
+| Palabras de `get_topics()` | Las más probables, con su peso | Con `palabras_clave: log_odds`, **las más distintivas de los mensajes asignados** a cada tópico (abajo). Si no, en TopicGPT y si el prompt lo pide, **salen de los mensajes**, con en cuántos lotes del descubrimiento apareció cada una como peso (ver el README de `lib/prompts_llm`). Si no, las **escribe el LLM**, todas con peso 1.0, y alguna puede no estar en el corpus (importa para las métricas de coherencia) |
 | Determinismo | Con `seed`, sí | Con `temperature=0`, casi |
 
-### Palabras clave con c-TF-IDF (`palabras_clave: ctfidf`)
+### Palabras clave por log-odds (`palabras_clave: log_odds`)
 
 El LLM nombra, describe y asigna, pero no da las palabras clave: al terminar
-cada `transform`, `_ctfidf.py` junta los mensajes asignados a cada tópico y elige
-las más distintivas con c-TF-IDF, la misma fórmula que BERTopic. "Otros" cuenta
-como un grupo más, así lo que se dice en todos lados pesa menos, pero no recibe
-palabras. Se guardan 30 por tópico, con su peso c-TF-IDF.
+cada `transform`, `_log_odds.py` junta los mensajes asignados a cada tópico y
+elige las más distintivas con el log-odds con prior informativo de Monroe,
+Colaresi y Quinn (2008, *Fightin' Words*). Cada tópico se compara contra todos
+los demás, "Otros" incluido, que no recibe palabras. El peso es un z-score, y se
+guardan 30 por tópico, solo con z positivo.
 
-- **Hacen falta stopwords** (`stopwords_archivo`, ej.
-  `spanish.txt,spanish_redes.txt,spanish_muletillas.txt`): el texto de un
-  pipeline de LLM las conserva, y sin filtro ganan "que, de, la".
+- **Sin stopwords**: el vocabulario es el del pipeline, sin sacar ni agregar
+  nada. Las palabras de función quedan cerca de 0 porque aparecen en la misma
+  proporción en todos los tópicos, y una palabra rara no gana por azar porque el
+  z-score divide por su desvío.
+- **Por qué no c-TF-IDF** (lo de BERTopic): con la asignación real de un run de
+  14 tópicos, sin stopwords ganaban "que, de, la" en todos, aun con BM25, conteo
+  por mensaje o raíz del TF. Con pocos grupos, el IDF casi no castiga lo que
+  está en todos. El log-odds daba, en el mismo run, "gobierno, presidente, fa,
+  lacalle, ministro" o "ómnibus, cutcsa, frecuencias, bondi".
+- Un tópico de charla personal puede tener "me, mi, te": no es ruido, es lo que
+  lo distingue.
 - Solo cuentan palabras de dos letras o más, sin dígitos: los números y las
   etiquetas del preprocesamiento (`etq_num`, `etq_fecha`) no entran.
 - Una inferencia vuelve a calcularlas con sus propios mensajes. En el `.pkl`
@@ -224,9 +233,7 @@ Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
 | `max_new_tokens` | 2048 | Límite de la respuesta. `None` = el máximo del modelo: Gemini usa el suyo (no se manda el campo) y HuggingFace lo calcula por pedido como contexto menos prompt. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
-| `palabras_clave` | `llm` | `llm` (las del prompt) o `ctfidf` (c-TF-IDF sobre los mensajes asignados; ver arriba). |
-| `stopwords_archivo` | ninguna | Listas de stopwords, separadas por comas, que no pueden ser palabra clave. Solo con `ctfidf`. |
-| `min_df` | 1 | En cuántos tópicos tiene que aparecer una palabra para ser palabra clave. Solo con `ctfidf`. |
+| `palabras_clave` | `llm` | `llm` (las del prompt) o `log_odds` (las más distintivas de los mensajes asignados; ver arriba). |
 | `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 
 ### Costo

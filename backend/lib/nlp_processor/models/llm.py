@@ -17,8 +17,8 @@ Diferencias con BTM:
 - La asignación es dura: la matriz de `transform` es one-hot.
 - Siempre hay un tópico más, "Otros", en la última columna.
 - Las palabras clave las escribe el LLM, sin pesos (todas valen 1.0), y alguna
-  puede no aparecer en los mensajes. Con ``palabras_clave="ctfidf"`` salen en
-  cambio de los mensajes asignados a cada tópico, con su peso c-TF-IDF.
+  puede no aparecer en los mensajes. Con ``palabras_clave="log_odds"`` salen en
+  cambio de los mensajes asignados a cada tópico, con su z-score como peso.
 - No es determinista del todo, ni con `temperature=0`. Lo entrenado (la lista
   de tópicos) queda fijo en el `.pkl`.
 
@@ -38,8 +38,7 @@ from numpy.typing import NDArray
 
 from lib import prompts_llm
 
-from ._ctfidf import ctfidf_keywords
-from ._stopwords import leer_stopwords
+from ._log_odds import log_odds_keywords
 from .base import BaseTopicModel, sin_log
 from .llm_estrategias import obtener as obtener_estrategia
 from .llm_estrategias.comun import OTHER_TOPIC_NAME, merge_objects
@@ -61,11 +60,11 @@ _MIN_ECHO_CHARS = 40
 PROVEEDORES = ("huggingface", "gemini")
 
 # De dónde salen las palabras clave: las que da el prompt (el LLM o, en TopicGPT,
-# las copiadas de los mensajes), o c-TF-IDF sobre los mensajes asignados.
-PALABRAS_CLAVE = ("llm", "ctfidf")
+# las copiadas de los mensajes), o las más distintivas de los mensajes asignados.
+PALABRAS_CLAVE = ("llm", "log_odds")
 
-# Cuántas palabras se guardan por tópico con c-TF-IDF. `get_topics` corta después.
-_CTFIDF_TOP_N = 30
+# Cuántas palabras se guardan por tópico con log-odds. `get_topics` corta después.
+_LOG_ODDS_TOP_N = 30
 
 
 class LLMTopicModel(BaseTopicModel):
@@ -102,8 +101,6 @@ class LLMTopicModel(BaseTopicModel):
         proveedor: str = "huggingface",
         pausa_segundos: float | None = None,
         palabras_clave: str = "llm",
-        stopwords_archivo: str | None = None,
-        min_df: int = 1,
         log: JobLog | None = None,
         carga: ConfigCarga | None = None,
     ) -> None:
@@ -130,15 +127,10 @@ class LLMTopicModel(BaseTopicModel):
                 API de Google; ver `llm_gemini.py`).
             pausa_segundos: Pausa entre pedidos a Gemini, para no pasar la cuota
                 por minuto. ``None`` usa la del nivel gratuito. Sólo con Gemini.
-            palabras_clave: ``"llm"`` (las del prompt) o ``"ctfidf"`` (al terminar
-                cada `transform`, c-TF-IDF sobre los mensajes asignados a cada
-                tópico; "Otros" cuenta para el IDF pero no recibe palabras).
-            stopwords_archivo: Listas de stopwords (nombres de archivo en
-                `DIRECTORIO_STOPWORDS`, separados por comas) que no pueden ser
-                palabra clave. ``None`` o ``""`` no saca ninguna. Sólo con
-                ``"ctfidf"``.
-            min_df: En cuántos tópicos (no mensajes) tiene que aparecer una
-                palabra para ser palabra clave. Sólo con ``"ctfidf"``.
+            palabras_clave: ``"llm"`` (las del prompt) o ``"log_odds"`` (al
+                terminar cada `transform`, las más distintivas de los mensajes
+                asignados a cada tópico contra el resto; ver `_log_odds.py`.
+                "Otros" cuenta como resto, pero no recibe palabras).
             carga: Dónde y cómo cargar el LLM. Es de la máquina, no del
                 modelo: no se guarda en el ``.pkl``. Sólo con HuggingFace.
 
@@ -146,10 +138,6 @@ class LLMTopicModel(BaseTopicModel):
             ValueError: Parámetro inválido, incluido un prompt que no cumple el
                 formato o cuya estrategia no está implementada.
             LookupError: El id de prompt no está en el catálogo.
-            FileNotFoundError: Una lista de `stopwords_archivo` no existe.
-
-        ``""`` en `stopwords_archivo` vale lo mismo que ``None`` porque el
-        formulario de instancias del frontend no deja un campo en nulo.
         """
         if not model:
             raise ValueError("model es obligatorio (id del modelo en HuggingFace Hub o de Gemini).")
@@ -160,7 +148,6 @@ class LLMTopicModel(BaseTopicModel):
             ("lote_asignacion", lote_asignacion, 0),
             ("max_chars_per_message", max_chars_per_message, 1),
             ("max_new_tokens", max_new_tokens, 1),
-            ("min_df", min_df, 1),
         ):
             if value is None and name == "max_new_tokens":
                 continue
@@ -174,7 +161,6 @@ class LLMTopicModel(BaseTopicModel):
             raise ValueError(f"pausa_segundos debe ser >= 0, recibió {pausa_segundos}.")
         if palabras_clave not in PALABRAS_CLAVE:
             raise ValueError(f"palabras_clave debe ser uno de {PALABRAS_CLAVE}, recibió {palabras_clave!r}.")
-        stopwords_archivo = stopwords_archivo or None
 
         self.model = model
         self.num_topics = num_topics
@@ -189,16 +175,6 @@ class LLMTopicModel(BaseTopicModel):
         self.proveedor = proveedor
         self.pausa_segundos = pausa_segundos
         self.palabras_clave = palabras_clave
-        self.stopwords_archivo = stopwords_archivo
-        self.min_df = min_df
-        self._stopwords = (
-            sorted({
-                word
-                for archivo in stopwords_archivo.split(",") if archivo.strip()
-                for word in leer_stopwords(archivo.strip())
-            })
-            if stopwords_archivo and palabras_clave == "ctfidf" else None
-        )
         if isinstance(prompt, dict):
             prompts_llm.validar(prompt)
             self.prompt = prompt
@@ -247,8 +223,6 @@ class LLMTopicModel(BaseTopicModel):
                 ignorados.append("dispositivo, precision y trust_remote_code")
         else:
             ignorados = ["pausa_segundos"] if self.pausa_segundos is not None else []
-        if self.palabras_clave != "ctfidf" and (self.stopwords_archivo or self.min_df != 1):
-            ignorados.append("stopwords_archivo y min_df (son de palabras_clave=ctfidf)")
         if ignorados:
             self._log.warning(
                 "llm_parametros_ignorados", proveedor=self.proveedor, parametros=ignorados,
@@ -274,8 +248,6 @@ class LLMTopicModel(BaseTopicModel):
             "proveedor": self.proveedor,
             "pausa_segundos": self.pausa_segundos,
             "palabras_clave": self.palabras_clave,
-            "stopwords_archivo": self.stopwords_archivo,
-            "min_df": self.min_df,
         }
 
     # ------------------------------------------------------------------
@@ -482,8 +454,8 @@ class LLMTopicModel(BaseTopicModel):
     ) -> NDArray[np.floating]:
         """Clasifica cada texto con la estrategia del prompt, que recibe `kwargs`.
 
-        Con ``palabras_clave="ctfidf"``, además, recalcula las palabras clave de
-        cada tópico con estos textos y su asignación.
+        Con ``palabras_clave="log_odds"``, además, recalcula las palabras clave
+        de cada tópico con estos textos y su asignación.
 
         Returns:
             Matriz one-hot ``(n_docs, len(topics_) + 1)``; la última columna
@@ -496,20 +468,21 @@ class LLMTopicModel(BaseTopicModel):
             raise ValueError("La secuencia de textos está vacía.")
         self._validate_ids(ids, texts_list)
         matrix = self.estrategia.transform(self, texts_list, **kwargs)
-        if self.palabras_clave == "ctfidf":
-            self._set_ctfidf_keywords(texts_list, matrix)
+        if self.palabras_clave == "log_odds":
+            self._set_log_odds_keywords(texts_list, matrix)
         return matrix
 
-    def _set_ctfidf_keywords(self, texts: list[str], matrix: NDArray[np.floating]) -> None:
-        """Pone en cada tópico las palabras c-TF-IDF de los textos que se le
-        asignaron. "Otros" es un grupo más: lo genérico pesa menos en todos. Un
-        tópico sin mensajes conserva las palabras que tenía."""
+    def _set_log_odds_keywords(self, texts: list[str], matrix: NDArray[np.floating]) -> None:
+        """Pone en cada tópico las palabras más distintivas de los textos que se
+        le asignaron. "Otros" es un grupo más: cuenta como el resto contra el que
+        se compara cada tópico. Un tópico sin mensajes conserva las palabras que
+        tenía."""
         columns = np.asarray(matrix).argmax(axis=1)
         groups: list[list[str]] = [[] for _ in range(len(self.topics_) + 1)]
         for text, column in zip(texts, columns):
             if text and text.strip():
                 groups[column].append(text)
-        keywords = ctfidf_keywords(groups, _CTFIDF_TOP_N, self._stopwords, self.min_df)
+        keywords = log_odds_keywords(groups, _LOG_ODDS_TOP_N)
         sin_palabras = []
         for topic, words in zip(self.topics_, keywords):
             if words:
@@ -518,7 +491,7 @@ class LLMTopicModel(BaseTopicModel):
             else:
                 sin_palabras.append(topic["name"])
         self._log.info(
-            "llm_ctfidf_keywords",
+            "llm_log_odds_keywords",
             topics=len(self.topics_),
             docs_por_topico=[len(g) for g in groups],
             sin_palabras=sin_palabras,
@@ -526,8 +499,8 @@ class LLMTopicModel(BaseTopicModel):
 
     def get_topics(self, top_n: int = 10) -> list[dict[str, Any]]:
         """Los tópicos finales más "Otros", en el orden de las columnas de
-        `transform`. El peso de cada palabra (`keyword_weights`) es su c-TF-IDF
-        con ``palabras_clave="ctfidf"``; si no, en cuántos lotes del
+        `transform`. El peso de cada palabra (`keyword_weights`) es su z-score
+        con ``palabras_clave="log_odds"``; si no, en cuántos lotes del
         descubrimiento apareció, si salió de los mensajes, o 1.0 si la escribió
         el LLM."""
         self._ensure_fitted()
