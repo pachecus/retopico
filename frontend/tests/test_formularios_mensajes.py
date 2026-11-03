@@ -1,12 +1,15 @@
-"""La página Mensajes: el muestreo, la descarga completa y crear una tarea con los
-filtros elegidos. El conteo y la muestra se simulan; los catálogos son los reales.
+"""La página Mensajes: el muestreo, la descarga completa, crear una tarea con los
+filtros elegidos, y las pestañas de estadísticas e idioma. El conteo y la muestra
+se simulan; los catálogos, y las estadísticas cuando no hace falta otro caso, son
+los reales.
 """
 
+import json
 from datetime import date
 
 import pytest
 
-from conftest import boton, leer, textos
+from conftest import abrir_bloque, boton, leer, textos
 
 pytestmark = pytest.mark.api
 
@@ -201,3 +204,182 @@ def test_sin_snapshots_ni_redes_lo_dice_y_sigue(pagina, api):
 def test_si_el_resumen_falla_avisa(pagina, api):
     api.responder("GET", "/resumen", {"detail": "se rompió"}, 500)
     assert any("No se pudo cargar el resumen del corpus" in w.value for w in pagina().warning)
+
+
+# ── Estadísticas ─────────────────────────────────────────────────────────────
+# Las pestañas Estadísticas e Idioma arman lo pesado sólo abiertas (`.open`).
+
+POR_ANIO = "/mensajes/estadisticas/por-anio"
+POR_RED = "/mensajes/estadisticas/por-red-social"
+POR_FORO = "/mensajes/estadisticas/por-foro"
+POR_IDIOMA = "/mensajes/estadisticas/por-idioma"
+DISTRIBUCION = "/mensajes/estadisticas/distribucion-probabilidad"
+
+
+def _estadisticas(at):
+    return abrir_bloque(at, "mensajes_tab", "Estadísticas")
+
+
+def _idioma(at):
+    return abrir_bloque(at, "mensajes_tab", "Idioma")
+
+
+def _graficos(at):
+    return [json.loads(g.proto.spec) for g in at.get("plotly_chart")]
+
+
+def _donas(at):
+    """Lo que dibuja cada dona: `(etiquetas, valores, textos, centro)`."""
+    return [(f["data"][0]["labels"], f["data"][0]["values"], f["data"][0]["text"],
+             f["layout"]["annotations"][0]["text"])
+            for f in _graficos(at) if f["data"][0].get("type") == "pie"]
+
+
+def _html(at):
+    return "\n".join(str(m.value) for m in at.markdown)
+
+
+def test_cerrada_la_pestania_no_cuenta_nada(pagina, api):
+    # Lo simulado registra sus parámetros: si se pidiera, aparecería acá.
+    api.responder("GET", POR_ANIO, [])
+    api.responder("GET", POR_IDIOMA, [])
+    pagina()
+    assert POR_ANIO not in api.parametros and POR_IDIOMA not in api.parametros
+
+
+def test_las_estadisticas_del_corpus_por_anio_y_por_red(pagina):
+    por_anio = sorted(leer(POR_ANIO), key=lambda f: f["anio"])
+    por_red = sorted(leer(POR_RED), key=lambda f: -f["cantidad"])
+    at = _estadisticas(pagina())
+
+    (anios, cantidades, textos_anio, centro), (redes, *_) = _donas(at)
+    assert anios == [str(f["anio"]) for f in por_anio] and cantidades == [f["cantidad"] for f in por_anio]
+    assert redes == [f["red_social"] for f in por_red]
+    total = sum(cantidades)
+    assert centro == f"<b>{total / 1e6:.1f} M</b><br>mensajes".replace(".", ",")
+    # Una porción de menos del 4 % no lleva etiqueta: no entra. Su número está en la lista.
+    chicos = [t for t, c in zip(textos_anio, cantidades) if c / total < 0.04]
+    assert chicos and all(t == "" for t in chicos)
+    html = _html(at)
+    for f in por_anio:
+        assert f'<span class="rt-cant">{f["cantidad"]:,}</span>'.replace(",", ".") in html
+    assert "Ver mensajes por año como barras (más legible con muchos años)" in [e.label for e in at.expander]
+
+
+@pytest.mark.parametrize("parte, total, texto", [
+    (240, 1_000_000, "0,02 %"),       # más decimales cuanto más chico: no es "0,0 %"
+    (5, 1_000_000, "0,001 %"),
+    (25, 100, "25,0 %"),
+])
+def test_los_porcentajes_chicos_no_se_redondean_a_cero(pagina, api, parte, total, texto):
+    api.responder("GET", POR_RED, [{"red_social": "Grande", "cantidad": total - parte},
+                                   {"red_social": "Chica", "cantidad": parte}])
+    html = _html(_estadisticas(pagina()))
+    assert f'<span class="rt-pct">{texto}</span>' in html
+    assert 'title="Chica"' in html
+
+
+def test_con_una_red_elegida_reparte_por_foro(pagina, api):
+    red = leer("/social-media")[0]
+    api.responder("GET", POR_FORO, [{"foro": "r/uy", "cantidad": 30}, {"foro": "r/mvd", "cantidad": 10}])
+    at = _estadisticas(pagina())
+    at.selectbox(key="filtro_red_stats").set_value(red["name_sm"]).run()
+    assert f"**Mensajes por foro — {red['name_sm']}**" in textos(at)
+    assert api.parametros[POR_FORO] == {"id_sm": red["id_sm"]}
+    assert _donas(at)[1][0] == ["r/uy", "r/mvd"]       # del más grande al más chico
+
+
+def test_las_fechas_llegan_a_cada_estadistica(pagina, api):
+    for ruta in (POR_ANIO, POR_RED):
+        api.responder("GET", ruta, [])
+    at = _estadisticas(pagina())
+    at.date_input(key="rango_fechas_stats").set_value((date(2019, 3, 1), date(2019, 3, 31))).run()
+    fechas = {"fecha_inicio": "2019-03-01", "fecha_fin": "2019-03-31"}
+    assert api.parametros[POR_ANIO] == fechas and api.parametros[POR_RED] == fechas
+    avisos = [i.value for i in at.info]
+    assert "No hay datos para graficar." in avisos and "No hay datos para graficar con este filtro." in avisos
+
+
+def test_las_fechas_al_reves_avisan_y_no_filtran(pagina, api):
+    api.responder("GET", POR_ANIO, [{"anio": 2019, "cantidad": 1}])
+    at = _estadisticas(pagina())
+    at.date_input(key="rango_fechas_stats").set_value((date(2019, 5, 1), date(2019, 1, 1))).run()
+    assert "La fecha de inicio no puede ser posterior a la fecha de fin." in [e.value for e in at.error]
+    assert api.parametros[POR_ANIO] is None            # sin fechas: todo el histórico
+
+
+def test_un_error_de_la_api_se_muestra_y_no_queda_en_cache(pagina, api):
+    api.responder("GET", POR_ANIO, {"detail": "se rompió"}, 500)
+    at = _estadisticas(pagina())
+    assert "Error 500: se rompió" in [e.value for e in at.error]
+    # La caché guarda sólo lo que salió bien: cuando la API vuelve, se ve sin esperar.
+    api.responder("GET", POR_ANIO, [{"anio": 2019, "cantidad": 7}])
+    at.run()
+    assert "Error 500: se rompió" not in [e.value for e in at.error]
+    assert _donas(at)[0][1] == [7]
+
+
+# ── Idioma ───────────────────────────────────────────────────────────────────
+
+def test_el_idioma_del_corpus(pagina):
+    por_idioma = leer(POR_IDIOMA)
+    at = _idioma(pagina())
+    metricas = {m.label: m.value for m in at.metric}
+    total = sum(f["cantidad"] for f in por_idioma)
+    assert metricas["Mensajes con idioma"] == f"{total:,}".replace(",", ".")
+    assert metricas["Idiomas distintos"] == str(len(por_idioma))
+    assert metricas["Más frecuente"] == por_idioma[0]["idioma"]
+    assert ":gray-badge[sin filtros de Estadísticas: todo el corpus]" in textos(at)
+    tabla = next(d.value for d in at.dataframe if "probabilidad_promedio" in d.value)
+    assert round(tabla["porcentaje"].sum()) == 100
+
+
+def test_el_idioma_hereda_la_red_y_las_fechas_de_estadisticas(pagina, api):
+    red = leer("/social-media")[0]
+    for ruta in (POR_ANIO, POR_RED, POR_FORO, POR_IDIOMA):
+        api.responder("GET", ruta, [])
+    api.responder("GET", DISTRIBUCION, {"total": 0, "tramos": []})
+    at = _estadisticas(pagina())
+    at.selectbox(key="filtro_red_stats").set_value(red["name_sm"])
+    at.date_input(key="rango_fechas_stats").set_value((date(2019, 3, 1), date(2019, 3, 31))).run()
+    at = _idioma(at)
+
+    pantalla = textos(at)
+    assert f":blue-badge[:material/lan: red social: {red['name_sm']}]" in pantalla
+    assert ":blue-badge[:material/calendar_month: fechas: 01/03/2019 a 31/03/2019]" in pantalla
+    esperado = {"id_sm": red["id_sm"], "fecha_inicio": "2019-03-01", "fecha_fin": "2019-03-31"}
+    assert api.parametros[POR_IDIOMA] == esperado and api.parametros[DISTRIBUCION] == esperado
+    assert any(i.value.startswith("No hay mensajes con idioma detectado para este filtro. Si") for i in at.info)
+
+
+def test_filtrar_por_confianza_lo_avisa_y_lo_manda(pagina, api):
+    api.responder("GET", POR_IDIOMA, [{"idioma": "es", "cantidad": 3, "probabilidad_promedio": None}])
+    api.responder("GET", DISTRIBUCION, {"total": 0, "tramos": []})
+    at = _idioma(pagina())
+    at.multiselect(key="idiomas_stats").set_value(["es"])
+    at.slider(key="prob_stats").set_value((0.5, 1.0)).run()
+    assert any("Filtrando por confianza entre 0.50 y 1.00" in i.value for i in at.info)
+    assert api.parametros[POR_IDIOMA] == {"idiomas": ["es"], "prob_min": 0.5, "prob_max": 1.0}
+    # Sin probabilidad guardada, la confianza queda vacía y no en 0.
+    tabla = next(d.value for d in at.dataframe if "probabilidad_promedio" in d.value)
+    assert tabla["probabilidad_promedio"].isna().all()
+
+
+def test_la_distribucion_deja_afuera_del_grafico_lo_que_no_tiene_confianza(pagina, api):
+    api.responder("GET", DISTRIBUCION, {"total": 10, "tramos": [
+        {"tramo": 9, "etiqueta": "0.90 – 1.00 (incl.)", "cantidad": 6, "porcentaje": 60.0, "acumulado_desde": 6},
+        {"tramo": 0, "etiqueta": "0.00 – 0.10", "cantidad": 3, "porcentaje": 30.0, "acumulado_desde": 9},
+        {"tramo": -1, "etiqueta": "sin confianza guardada", "cantidad": 1, "porcentaje": 10.0,
+         "acumulado_desde": None},
+    ]})
+    at = _idioma(pagina())
+    tabla = next(d.value for d in at.dataframe if "acumulado_desde" in d.value)
+    assert tabla["etiqueta"].tolist()[-1] == "sin confianza guardada"     # en la tabla sí
+    assert _graficos(at)[-1]["data"][0]["x"] == ["0.00 – 0.10", "0.90 – 1.00 (incl.)"]   # en el eje, no
+    assert any(c.value.startswith("Total con idioma detectado: 10.") for c in at.caption)
+
+
+@pytest.mark.parametrize("ruta", [POR_IDIOMA, DISTRIBUCION])
+def test_si_una_estadistica_de_idioma_falla_se_muestra(pagina, api, ruta):
+    api.responder("GET", ruta, {"detail": "se rompió"}, 500)
+    assert "Error 500: se rompió" in [e.value for e in _idioma(pagina()).error]
