@@ -643,6 +643,8 @@ with tab_nueva:
     if encolar:
         if not desc_r.strip():
             st.error("El nombre de la tarea es obligatorio.")
+        elif id_pp is None:
+            st.error("Hace falta un pipeline de preprocesamiento para encolar la tarea.")
         elif f_inicio and f_fin and f_inicio > f_fin:
             st.error("'Desde' no puede ser posterior a 'Hasta'.")
         elif no_sources:

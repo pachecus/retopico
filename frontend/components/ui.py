@@ -1,6 +1,7 @@
 """Componente compartido: badges de estado, tarjetas con número, fichas de
-parámetros, el diagrama de flujo, el render de logs, y los colores y las
-animaciones de toda la app (`MOVIMIENTO_CSS`, que emite el sidebar).
+parámetros, el diagrama de flujo, el render de logs, los toasts que sobreviven
+a un rerun, y los colores y las animaciones de toda la app (`MOVIMIENTO_CSS`,
+que emite el sidebar).
 
 Se usan igual en varias páginas, así que se definen una sola vez.
 """
@@ -255,6 +256,21 @@ def flujo(pasos: list[dict], lugar: str, color: str = "orange") -> None:
             if i < len(pasos) - 1:
                 st.container(key=f"flecha{i}_{lugar}", width="content").markdown(
                     f":{color}[:material/arrow_forward:]")
+
+
+def guardar_toast(texto: str, icon: str | None = None) -> None:
+    """Deja un toast para la próxima corrida. Es para llamarla antes de `st.rerun`:
+    un `st.toast` directo no se llega a ver, porque el rerun lo descarta."""
+    st.session_state["_toast_guardado"] = (texto, icon)
+
+
+def mostrar_toast_guardado() -> None:
+    """Muestra el toast que dejó `guardar_toast`. Va al principio de cada página que
+    la use, antes de los botones que pueden volver a reiniciar la corrida."""
+    guardado = st.session_state.pop("_toast_guardado", None)
+    if guardado:
+        texto, icon = guardado
+        st.toast(texto, icon=icon)
 
 
 def badge_md(estado: str | None) -> str:

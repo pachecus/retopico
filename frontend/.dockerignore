@@ -2,3 +2,8 @@
 **/*.pyc
 **/.venv/
 .env
+
+# Los tests no van a la imagen del frontend. Sólo su requirements.txt, que lo
+# copia la imagen de los tests (tests/Dockerfile), que usa este mismo contexto.
+tests/
+!tests/requirements.txt

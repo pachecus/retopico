@@ -18,6 +18,9 @@ run_log.txt
 force_run_*.log
 
 backend/lib/preprocessing/hardware/*
+# Reporte de coverage de los tests: se regenera en cada corrida.
+backend/tests/cobertura/
+frontend/tests/cobertura/
 # Vectores de palabras pre-entrenados del ETM (pesan GB; cada entorno baja los suyos)
 backend/lib/nlp_processor/vectores/*
 # Modelos entrenados (.pkl) generados por el orquestador

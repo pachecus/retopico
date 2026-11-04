@@ -57,11 +57,28 @@ def upgrade() -> None:
     op.create_unique_constraint("ux_thread_externo", "thread", ["id_f", "external_id_t"])
 
 
+def _sacar_unique_bajo_una_fk(tabla: str, unique: str, columna: str, referida: str) -> None:
+    """Saca un UNIQUE que sostiene la FK de `columna`.
+
+    Al crear el UNIQUE, MariaDB descartó en silencio el índice implícito de la FK
+    —el nuevo empieza por la misma columna y le sirve—, y ahora no deja borrarlo
+    suelto. Se saca la FK, se borra el UNIQUE y se vuelve a crear la FK igual que
+    estaba: MariaDB le arma de nuevo su índice implícito. El nombre y las opciones
+    de la FK se leen de la base porque el esquema inicial las creó sin nombre.
+    """
+    fk = next(f for f in sa.inspect(op.get_bind()).get_foreign_keys(tabla)
+              if f["constrained_columns"] == [columna])
+    op.drop_constraint(fk["name"], tabla, type_="foreignkey")
+    op.drop_constraint(unique, tabla, type_="unique")
+    op.create_foreign_key(fk["name"], tabla, referida, [columna], fk["referred_columns"],
+                          **(fk.get("options") or {}))
+
+
 def downgrade() -> None:
     """Saca las constraints antes que las columnas: MariaDB no deja dropear una
     columna que participa de un índice."""
-    op.drop_constraint("ux_thread_externo", "thread", type_="unique")
-    op.drop_constraint("ux_forum_externo", "forum", type_="unique")
+    _sacar_unique_bajo_una_fk("thread", "ux_thread_externo", "id_f", "forum")
+    _sacar_unique_bajo_una_fk("forum", "ux_forum_externo", "id_sm", "social_media")
 
     op.drop_column("thread", "date_t")
     op.drop_column("thread", "external_id_t")
