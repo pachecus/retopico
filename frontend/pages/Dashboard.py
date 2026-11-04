@@ -241,6 +241,7 @@ else:
             "diversidad": diversity.get("value"),
             "npmi": results.get("coherence_npmi", {}).get("value"),
             "c_v": results.get("coherence_cv", {}).get("value"),
+            "lift_norm": results.get("assignment_coverage", {}).get("lift_normalized"),
             "lift": results.get("assignment_coverage", {}).get("value"),
             "mensajes": flow.get("messages"),
         })
@@ -274,7 +275,7 @@ else:
         # Primero las métricas, que es lo que se compara; los nombres (largos y
         # casi iguales entre runs de una grilla) al final.
         column_order=["id_r", "modelo", "tipo", "tópicos", "diversidad", "npmi", "c_v",
-                      "lift", "mensajes", "fecha", "tarea", "instancia"],
+                      "lift_norm", "lift", "mensajes", "fecha", "tarea", "instancia"],
         column_config={
             "id_r": st.column_config.NumberColumn("#", width="small"),
             "diversidad": st.column_config.ProgressColumn(
@@ -286,9 +287,15 @@ else:
             "c_v": st.column_config.ProgressColumn(
                 "C_V", format="%.3f", min_value=0.0, max_value=1.0, color="blue",
                 help="coherence_cv: de 0 a 1."),
+            "lift_norm": st.column_config.NumberColumn(
+                "lift norm.", format="%.3f",
+                help="assignment_coverage: lift normalizado, de 0 (azar) a 1 (techo). Es el que "
+                     "se compara entre runs. Vacío en un resultado anterior a la versión 3: "
+                     "recalculalo en Tópicos."),
             "lift": st.column_config.NumberColumn(
                 "lift", format="%.2f",
-                help="assignment_coverage: cobertura de los mensajes por su tópico contra el azar (1)."),
+                help="assignment_coverage: el lift crudo, cobertura de los mensajes por su tópico "
+                     "contra el azar (1). Crece con los tópicos chicos: de referencia."),
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")

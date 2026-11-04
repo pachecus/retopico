@@ -27,8 +27,10 @@ CATCHALL_EXCLUSIVE = 3
 # Plantilla o bot: casi todos sus mensajes usan sus palabras top. En redes eso
 # no pasa con un tema de conversación, sí con mensajes armados.
 TEMPLATE_ZERO_COVERAGE = 0.10
-# Pocas palabras evaluadas: hoy pasa cuando `name_dt` corta en 100 caracteres
-# (los tokens de emojis son largos). Con dos palabras la NPMI mide un solo par.
+# Pocas palabras evaluadas: pasa con los LLM, que escriben pocas palabras
+# clave, con las que no están en los mensajes y cuando `name_dt` corta en 100
+# caracteres (los tokens de emojis son largos). Con dos palabras la NPMI mide
+# un solo par.
 MIN_WORDS = 5
 # Marginal: con muy pocos mensajes cualquier métrica es ruido.
 MARGINAL_SHARE = 0.5
@@ -40,8 +42,10 @@ SIMILARITY_OVERLAP = 0.5
 
 # Clave → (etiqueta, explicación). El orden es el de la tabla.
 ALERTS = {
+    # Se calcula con el lift crudo (< 1), que es lo mismo que el normalizado < 0,
+    # y además alcanza al tópico que tiene todos los mensajes y no tiene normalizado.
     "random": ("Peor que el azar",
-               f"lift < {LIFT_RANDOM:g}: sus mensajes usan sus palabras menos que un mensaje cualquiera."),
+               "lift normalizado < 0: sus mensajes usan sus palabras menos que un mensaje cualquiera."),
     "catchall": ("Cajón de sastre",
                  f"≥ {CATCHALL_ELSEWHERE:.0%} de sus mensajes encajan mejor en otro tópico y tiene "
                  f"≤ {CATCHALL_EXCLUSIVE} palabras propias."),
@@ -54,7 +58,9 @@ ALERTS = {
                  f"< {TEMPLATE_ZERO_COVERAGE:.0%} de sus mensajes no usa ninguna de sus palabras: "
                  "suelen ser mensajes armados, no un tema."),
     "few_words": ("Pocas palabras",
-                  f"< {MIN_WORDS} palabras evaluadas: sus métricas miden poco (nombre cortado en 100 caracteres)."),
+                  f"< {MIN_WORDS} palabras evaluadas: sus métricas miden poco. Pasa con las pocas "
+                  "palabras clave que escribe un LLM, con las que no aparecen en los mensajes y "
+                  "con los nombres cortados en 100 caracteres."),
     "marginal": ("Marginal",
                  f"< {MARGINAL_SHARE:g} % de los mensajes del run: sus métricas son ruidosas."),
 }
@@ -65,6 +71,7 @@ METRICS = {
     "npmi": ("Coherencia NPMI", "high"),
     "npmi_weighted": ("Coherencia NPMI ponderada", "high"),
     "cv": ("Coherencia C_V", "high"),
+    "lift_normalized": ("Lift normalizado", "high"),
     "lift": ("Lift de cobertura", "high"),
     "better_elsewhere": ("Mejor en otro tópico", "low"),
     "exclusive_words": ("Palabras propias", "high"),
@@ -80,6 +87,9 @@ METHOD_HINTS = {
     "assignment_coverage": "lift · 1 = azar · más es mejor",
     "topic_similarity": "de 0 a 1 · promedio de todos los pares · menos es mejor",
     "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
+    # No es un método: el campo `lift_normalized` de `assignment_coverage`.
+    "lift_normalized": "de 0 (azar) a 1 (techo) · más es mejor · mide concentración: "
+                       "leelo junto con el uso",
 }
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene
@@ -228,6 +238,10 @@ def topic_rows(results: dict[str, dict], topics: list[dict] | None = None) -> li
             "npmi_weighted": w.get("value"),
             "cv": c.get("value"),
             "lift": a.get("lift"),
+            # El techo del lift (crece cuanto más chico es el tópico) y qué
+            # parte del camino entre el azar y ese techo recorre.
+            "lift_max": a.get("lift_max"),
+            "lift_normalized": a.get("lift_normalized"),
             "coverage": a.get("coverage"),
             "zero_coverage": a.get("zero_coverage"),
             "better_elsewhere": a.get("better_elsewhere"),
@@ -347,7 +361,7 @@ def _fmt(value, digits: int = 2) -> str:
 
 def topic_hover(row: dict) -> str:
     """Las métricas de un tópico en una línea, para el hover del Sankey."""
-    parts = [f"NPMI {_fmt(row['npmi'], 3)}", f"lift {_fmt(row['lift'])}",
+    parts = [f"NPMI {_fmt(row['npmi'], 3)}", f"lift normalizado {_fmt(row['lift_normalized'], 3)}",
              f"mejor en otro {_fmt(row['better_elsewhere'])}"]
     text = " · ".join(parts)
     if row["alerts"]:
