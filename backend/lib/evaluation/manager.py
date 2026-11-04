@@ -37,7 +37,8 @@ from .methods import get
 #    "frente", "amplio"), y el top-N cuenta palabras sueltas. Cambia los
 #    resultados de los runs de LLM, que escriben frases; en los demás modelos
 #    sólo puede cambiar si un tópico trae una palabra repetida. Además,
-#    `assignment_coverage` suma `lift_max` y `lift_normalized`.
+#    `assignment_coverage` suma `lift_max` y `lift_normalized`, y un tópico
+#    con `keywords_dt` vacío queda sin palabras en vez de sacarlas del nombre.
 RESULTS_VERSION = 3
 
 

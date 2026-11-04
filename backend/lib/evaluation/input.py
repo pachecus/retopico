@@ -122,12 +122,17 @@ def build_topic(name_dt: str | None, keywords_dt: list | None,
     columna la tienen en NULL: sus palabras siguen saliendo de `name_dt` y
     quedan sin pesos.
 
+    Una lista vacía no es NULL: es un tópico al que el modelo no le dio
+    palabras (un LLM que sólo lo nombró, "Gastronomía"), y queda sin palabras.
+    Sacarlas del nombre lo mediría por su etiqueta: "Fultura y Espectáculos"
+    entraba a la coherencia como "y" y "espectáculos".
+
     Los pesos van todos o ninguno: si a alguna palabra le falta el suyo, el
     tópico queda sin pesos en vez de con una lista que no se corresponde con
     `words`.
     """
     is_outlier = bool(is_outlier_dt)
-    if not keywords_dt:
+    if keywords_dt is None:
         return Topic(name=name_dt, words=parse_topic_name(name_dt), is_outlier=is_outlier)
 
     pairs = [pair for pair in keywords_dt if pair and str(pair[0]).strip()]

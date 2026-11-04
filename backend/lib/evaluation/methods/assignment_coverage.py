@@ -79,7 +79,9 @@ def _normalized(lift: float | None, lift_max: float | None) -> float | None:
     """
     if lift is None or lift_max is None or lift_max <= 1:
         return None
-    return round((lift - 1) / (lift_max - 1), 4)
+    # `+ 0.0` convierte el -0.0 que deja el redondeo de un valor apenas
+    # negativo (lift 0 con un techo enorme) en 0.0, que no se ve como "-0.000".
+    return round((lift - 1) / (lift_max - 1), 4) + 0.0
 
 
 @method("assignment_coverage", requires={"topics", "assignments", "texts"},

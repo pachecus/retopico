@@ -135,7 +135,11 @@ cortada) y quedan sin pesos.
 
 Las palabras no se sacan de `name_dt` cuando hay `keywords_dt` porque `name_dt`
 puede ser un nombre legible y no la lista de palabras: el tópico -1 de BERTopic
-se llama "Sin tópico".
+se llama "Sin tópico". Por lo mismo, un `keywords_dt` vacío (`[]`, no NULL)
+deja al tópico sin palabras: es uno al que el modelo no le dio ninguna, como
+los que un LLM sólo nombra ("Gastronomía"). Las coherencias lo saltean, la
+similitud lo cuenta sin pesos y la cobertura cuenta sus mensajes como
+`messages_without_topic`.
 
 ## Compartir un run
 
