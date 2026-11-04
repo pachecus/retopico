@@ -1,3 +1,0 @@
-# Sólo para los tests del frontend. Mismas versiones que backend/tests.
-pytest==8.3.5
-coverage==7.17.0

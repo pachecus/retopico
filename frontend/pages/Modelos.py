@@ -48,7 +48,7 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
 from components.api import fetch
-from components.ui import guardar_toast, mostrar_toast_guardado, param_chips, value_text
+from components.ui import param_chips, value_text
 
 st.set_page_config(
     page_title="Modelos · ReTópico",
@@ -58,7 +58,6 @@ st.set_page_config(
 )
 
 render_sidebar()
-mostrar_toast_guardado()
 
 
 def _selector_de_prompt(label: str, ayuda: str, st_key: str, inicial: str | None) -> str | None:
@@ -529,11 +528,9 @@ with tab_instancias:
                         label = f"{p_title} {req_tag}"
                         
                         st_key = f"ie_p_{p_key}"
-                        # Obtener valor inicial: priorizar valor guardado en BD, sino default del schema.
-                        # Un null guardado en un parámetro nulleable es un valor (automático), no un faltante.
+                        # Obtener valor inicial: priorizar valor guardado en BD, sino default del schema
                         initial_val = saved_params.get(p_key)
-                        null_guardado = is_nullable and p_key in saved_params
-                        if initial_val is None and "default" in p_val and not null_guardado:
+                        if initial_val is None and "default" in p_val:
                             initial_val = p_val["default"]
 
                         if p_val.get("x-catalogo") == "prompts":
@@ -637,7 +634,7 @@ with tab_instancias:
                             if error:
                                 st.error(f"Error al borrar: {error}")
                             else:
-                                guardar_toast("Instancia borrada.", icon=":material/check_circle:")
+                                st.toast("Instancia borrada.", icon=":material/check_circle:")
                                 st.session_state["ie_clear_form"] = True
                                 st.rerun()
                 
@@ -679,7 +676,7 @@ with tab_instancias:
                         if error:
                             st.error(f"Error al actualizar la instancia: {error}")
                         else:
-                            guardar_toast("Instancia actualizada.", icon=":material/check_circle:")
+                            st.toast("Instancia actualizada.", icon=":material/check_circle:")
                             st.session_state["ie_clear_form"] = True
                             st.rerun()
 
@@ -1244,7 +1241,7 @@ with tab_modelos:
                             if error:
                                 st.error(f"No se pudo eliminar: {error}")
                             else:
-                                guardar_toast("Modelo eliminado.", icon=":material/check_circle:")
+                                st.toast("Modelo eliminado.", icon=":material/check_circle:")
                                 st.session_state["me_clear_form"] = True
                                 st.rerun()
                 
@@ -1343,6 +1340,6 @@ with tab_modelos:
                         if error:
                             st.error(f"Error al actualizar: {error}")
                         else:
-                            guardar_toast("Modelo actualizado.", icon=":material/check_circle:")
+                            st.toast("Modelo actualizado.", icon=":material/check_circle:")
                             st.session_state["me_clear_form"] = True
                             st.rerun()

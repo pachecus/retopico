@@ -136,9 +136,7 @@ def downgrade() -> None:
     op.drop_table('thread_dt')
     op.drop_table('messages')
     op.drop_table('thread')
-    # Sin drop_index antes: ix_dynamic_topics_run sostiene la FK de id_r (MariaDB
-    # descartó el índice implícito de la FK al crearlo) y no se deja borrar suelto.
-    # drop_table se lo lleva con la tabla.
+    op.drop_index('ix_dynamic_topics_run', table_name='dynamic_topics')
     op.drop_table('dynamic_topics')
     op.drop_table('schedule')
     op.drop_table('run')

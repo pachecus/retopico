@@ -1,8 +1,0 @@
-# Sólo para los tests. Versiones fijas, mismo criterio que el resto.
-pytest==8.3.5
-# httpx: lo necesita el TestClient de FastAPI.
-httpx==0.28.1
-# coverage: el reporte de qué código ejercitan los tests (ver tests/README.md).
-# No bajar de acá: en la 7.10.0, `patch = subprocess` medía sólo el primer
-# subproceso de la corrida, porque al salir borraba el .pth que usan los demás.
-coverage==7.17.0

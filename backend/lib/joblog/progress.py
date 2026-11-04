@@ -161,10 +161,8 @@ def summarize_progress(lines: list[dict], now: datetime | None = None) -> dict:
         return result
 
     # Fase de cada línea, arrastrando la anterior en los eventos que no la
-    # cambian. Dónde empezó la fase actual depende de qué la abrió: un avance
-    # (`progreso`, `etm_epoca`...) se loguea con ese trabajo ya hecho, así que
-    # arrancó cuando terminó la línea previa; un evento de paso (`corpus_cargado`,
-    # `btm_gibbs_start`...) se loguea justo antes de empezarla, y es su inicio.
+    # cambian. La fase actual empezó cuando terminó la línea previa a su
+    # primera aparición: ahí arrancó ese trabajo, no en el primer avance.
     phase = None
     phase_start = first_ts
     previous_ts = first_ts
@@ -176,7 +174,7 @@ def summarize_progress(lines: list[dict], now: datetime | None = None) -> dict:
         new_phase = _PHASE_AFTER.get(event, phase)
         if new_phase != phase:
             phase = new_phase
-            phase_start = previous_ts if event in _MEASURABLE else ts
+            phase_start = previous_ts
         previous_ts = ts
 
     result["phase"] = phase

@@ -2139,11 +2139,9 @@ def _query_mensajes_procesados(
             .filter(Forum.id_sm == id_sm)
         )
     if fecha_inicio is not None:
-        inicio_dia = datetime.combine(fecha_inicio, time.min)
-        query = query.filter(Message.date_m >= inicio_dia)
+        query = query.filter(Message.date_m >= fecha_inicio)
     if fecha_fin is not None:
-        fin_dia = datetime.combine(fecha_fin, time.max)
-        query = query.filter(Message.date_m <= fin_dia)
+        query = query.filter(Message.date_m <= fecha_fin)
     return query
 
 

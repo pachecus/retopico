@@ -42,9 +42,6 @@ def downgrade() -> None:
     op.drop_index('ix_message_versions_date_mv', table_name='message_versions')
 
     op.add_column('dynamic_topics', sa.Column('id_u', mysql.TINYINT(display_width=4), autoincrement=False, nullable=False))
-    # El id_u de cada tópico es el de su run: sin esto queda en 0 y la FK compuesta
-    # (id_r, id_u) de abajo no encuentra el run.
-    op.execute("UPDATE dynamic_topics dt JOIN run r ON r.id_r = dt.id_r SET dt.id_u = r.id_u")
     op.alter_column('run', 'id_u',
                existing_type=mysql.TINYINT(display_width=4),
                nullable=False)
