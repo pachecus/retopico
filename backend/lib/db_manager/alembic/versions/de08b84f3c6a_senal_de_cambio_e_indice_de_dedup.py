@@ -40,5 +40,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # ix_messages_thread_fecha sostiene la FK messages.id_t: al crearlo, MariaDB
+    # descartó en silencio el índice implícito de la FK (el nuevo empieza por id_t
+    # y le sirve) y ahora no deja borrarlo suelto. Se saca la FK, se borra el
+    # índice y se vuelve a crear la FK igual que estaba, que recupera su índice
+    # implícito. El nombre se lee de la base: el esquema inicial la creó sin él.
+    fk = next(f for f in sa.inspect(op.get_bind()).get_foreign_keys("messages")
+              if f["constrained_columns"] == ["id_t"])
+    op.drop_constraint(fk["name"], "messages", type_="foreignkey")
     op.drop_index("ix_messages_thread_fecha", table_name="messages")
+    op.create_foreign_key(fk["name"], "messages", "thread", ["id_t"], fk["referred_columns"],
+                          **(fk.get("options") or {}))
     op.drop_column("thread", "external_rev_t")

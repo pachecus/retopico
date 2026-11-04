@@ -1,0 +1,20 @@
+# Coverage de los tests del frontend. Las rutas son las del contenedor
+# `tests_frontend` (ver docker-compose.test.yml).
+[run]
+# `pages/` no es un paquete: sin listarla aparte, sus archivos no aparecerían.
+source =
+    /frontend
+    /frontend/pages
+omit =
+    /frontend/tests/*
+data_file = /tmp/coverage/.coverage
+
+[report]
+skip_empty = True
+
+[html]
+directory = /frontend/tests/cobertura/html
+title = Coverage del frontend
+
+[json]
+output = /frontend/tests/cobertura/coverage.json
