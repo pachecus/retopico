@@ -38,7 +38,9 @@ Además cuenta los mensajes que estarían mejor cubiertos por otro tópico, que
 son los candidatos a estar mal asignados (o a que el modelo los asignara por
 algo que no se ve en las palabras top).
 
-Textos y palabras se comparan en minúsculas (ver `tokenize`).
+Textos y palabras se comparan en minúsculas (ver `tokenize`), y en palabras
+sueltas: una frase como "frente amplio" cuenta como "frente" y "amplio" (ver
+`Topic.top_words`).
 
 El grupo de mensajes sin tópico (el -1 de BERTopic) no es un tema. Queda con
 sus números en `per_topic`, para poder mirarlo, pero no entra en el global ni

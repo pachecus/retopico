@@ -113,7 +113,7 @@ partir de su fila de `dynamic_topics`:
 | Campo | De dónde sale |
 |---|---|
 | `name` | `name_dt`, tal cual. |
-| `words` | Las palabras de `keywords_dt`, de mayor a menor peso. |
+| `words` | Las palabras de `keywords_dt`, de mayor a menor peso, tal como las dio el modelo: pueden ser frases ("frente amplio"). |
 | `weights` | Los pesos de `keywords_dt`, en paralelo a `words`. Vacío si no hay. |
 | `is_outlier` | `is_outlier_dt`: el grupo de mensajes sin tópico (el -1 de BERTopic). |
 

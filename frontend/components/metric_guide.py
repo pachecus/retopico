@@ -21,8 +21,10 @@ Se leen de a pares, porque cada una se puede inflar sola:
 - **Coherencia con diversidad o similitud.** Un modelo puede sacar buena
   coherencia repitiendo las mismas palabras en todos los tópicos.
 - **Coherencia con lift normalizado.** La coherencia mira las palabras del
-  tópico; el lift, si los mensajes asignados las usan. Un tópico puede tener palabras con sentido
-  y juntar mensajes que no las usan.
+  tópico; el lift normalizado, si esas palabras se concentran en los mensajes
+  asignados y no en los de otros tópicos. Un tópico puede tener palabras con
+  sentido y juntar mensajes que no las usan: por eso el lift se lee además con
+  la cobertura cero.
 """
 
 # Campo de cada entrada → título con el que se muestra, en este orden.

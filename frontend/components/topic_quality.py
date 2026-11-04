@@ -84,7 +84,8 @@ METHOD_HINTS = {
     "topic_diversity": "de 1/K a 1 · más es mejor",
     "coherence_npmi": "de -1 a 1 · 0 = azar · más es mejor",
     "coherence_cv": "de 0 a 1 · más es mejor",
-    "assignment_coverage": "lift · 1 = azar · más es mejor",
+    # El lift crudo: sólo se muestra si el resultado no trae el normalizado.
+    "assignment_coverage": "lift crudo · 1 = azar · más es mejor",
     "topic_similarity": "de 0 a 1 · promedio de todos los pares · menos es mejor",
     "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
     # No es un método: el campo `lift_normalized` de `assignment_coverage`.
