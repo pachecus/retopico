@@ -139,7 +139,9 @@ se llama "Sin tópico". Por lo mismo, un `keywords_dt` vacío (`[]`, no NULL)
 deja al tópico sin palabras: es uno al que el modelo no le dio ninguna, como
 los que un LLM sólo nombra ("Gastronomía"). Las coherencias lo saltean, la
 similitud lo cuenta sin pesos y la cobertura cuenta sus mensajes como
-`messages_without_topic`.
+`messages_without_topic`. La excepción es el grupo sin tópico, que ETM, LDA y
+GSDMM guardan sin palabras: la cobertura lo reconoce por `is_outlier` y sus
+mensajes van a `messages_outlier` y cuentan en la base, como los de BERTopic.
 
 ## Compartir un run
 

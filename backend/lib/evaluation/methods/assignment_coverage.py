@@ -46,7 +46,8 @@ El grupo de mensajes sin tópico (el -1 de BERTopic) no es un tema. Queda con
 sus números en `per_topic`, para poder mirarlo, pero no entra en el global ni
 compite como "otro tópico": un mensaje no está mal asignado porque lo cubran
 mejor las palabras de los que el modelo no pudo agrupar. Sus mensajes sí
-cuentan en la línea base, que es sobre todos los mensajes del run.
+cuentan en la línea base, que es sobre todos los mensajes del run, aunque el
+grupo no tenga palabras (ETM, LDA y GSDMM lo guardan así).
 
 Es una medida sobre las mismas palabras del modelo, no un juicio externo:
 dice si la asignación es consistente con los tópicos, no si los tópicos
@@ -88,11 +89,14 @@ def _normalized(lift: float | None, lift_max: float | None) -> float | None:
         params={"top_n": 10})
 def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
     top_n = params["top_n"]
+    # El grupo sin tópico se reconoce por su marca, no por sus palabras: ETM,
+    # LDA y GSDMM lo guardan sin ninguna. Entra igual, con un top vacío, para
+    # que sus mensajes cuenten en la base y en el techo como los de BERTopic.
+    outliers = {id_dt for id_dt, topic in data.topics.items() if topic.is_outlier}
     tops = {
         id_dt: set(topic.top_words(top_n))
-        for id_dt, topic in data.topics.items() if topic.words
+        for id_dt, topic in data.topics.items() if topic.words or id_dt in outliers
     }
-    outliers = {id_dt for id_dt in tops if data.topics[id_dt].is_outlier}
     # Los tópicos de verdad: los que entran en el global y contra los que se
     # compara cada mensaje.
     real_ids = [id_dt for id_dt in tops if id_dt not in outliers]
