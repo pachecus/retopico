@@ -100,6 +100,14 @@ Los embeddings son la parte larga y **se retoman**: si el job se corta (un nodo
 reutilizan. Lo que no se retoma es el entrenamiento (UMAP, HDBSCAN, Gibbs): conviene
 correrlo en la partición `normal`, que no desaloja.
 
+Con `--embeddings-compartidos`, la carpeta de `--embeddings` es común a varias
+corridas: cada cálculo va a un subdirectorio con el nombre del modelo de embeddings y
+una huella de los textos, y otra corrida que embebe lo mismo (otra combinación de la
+misma grilla) lo reutiliza en vez de calcularlo. Es lo que usa
+`../cluster/modelo.sbatch`, con `~/proyect/embeddings`. Dos corridas que comparten un
+cálculo no se lanzan a la vez: escribirían el mismo directorio (ver el README de
+`cluster`, "Una grilla entera").
+
 ## Setup en el cluster (una vez)
 
 Dentro de un **trabajo interactivo** (el setup tarda más que los 30 minutos de
@@ -203,7 +211,7 @@ bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standa
 ## Variables de entorno (`.env`)
 
 Los modelos que lo necesitan (hoy el LLM con `proveedor: gemini`, con
-`GEMINI_API_KEY`) leen la clave del entorno. En Docker la inyecta compose, pero
+`GEMINI_API_KEY` y, si hay más keys, `GEMINI_API_KEYS`) leen la clave del entorno. En Docker la inyecta compose, pero
 en el cluster nadie lee el `.env`
 por sí solo, así que `run.sh` carga el de la raíz del repo antes de lanzar Python
 (`cargar_env`, en `../cluster/entorno.sh`; Singularity hereda el entorno):

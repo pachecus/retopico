@@ -116,7 +116,8 @@ ejecutor del cluster, para que un modelo dé lo mismo por los dos caminos.
 |---|---|
 | `unidad` | Qué es un documento: `"mensaje"` (default en BTM y BERTopic) o `"hilo"` (default en LDA: concatena los mensajes limpios de cada `id_t` ordenados por `id_m`). |
 | `derivar_hilos` | Si además de `message_dt` se calcula `thread_dt` promediando los scores de los mensajes del hilo. Por defecto `true` (y en `unidad == "hilo"` se fuerza a `true` para que `thread_dt` reciba la asignación del hilo). |
-| `embeddings` | Modelo de HuggingFace para los modelos que necesitan embeddings (BERTopic). Se calculan sobre los textos del run y se guardan en `MODELOS_DIR/embeddings/run_{id_r}/`. |
+| `embeddings` | Modelo de HuggingFace para los modelos que necesitan embeddings (BERTopic). Se calculan sobre los textos del run y se guardan en `MODELOS_DIR/embeddings/<modelo>_<huella>/`, uno por modelo de embeddings y textos: los runs que embeben lo mismo, como las tareas de una grilla, los calculan una sola vez. |
+| `embeddings_largos` | Qué hacer con un mensaje más largo de lo que lee el modelo de embeddings: `cortar` (por defecto) o `promediar` los vectores de sus tramos. Ver "Embeddings" en el README de `lib/nlp_processor`. |
 | cualquier otra | Hiperparámetro del algoritmo: va tal cual al constructor de la clase. |
 
 Qué se guarda:
@@ -148,6 +149,22 @@ Por cada una, `_evaluation_cycle` carga con `crud` sólo lo que el método pide,
 llama a `lib/evaluation` y guarda el resultado en `results_ev`. Si falla, cierra
 en `ERROR` y el motivo queda en el log y en `results_ev.error`. Ver
 `lib/evaluation/README.md`.
+
+Cuando sube `RESULTS_VERSION`, `recalcular_evaluaciones.py` (en esta carpeta)
+vuelve a encolar, a través de la API y todas de una vez, las evaluaciones de
+versiones anteriores de todos los runs. Es idempotente y sólo usa la librería
+estándar:
+
+```bash
+python backend/orchestrators/processing/recalcular_evaluaciones.py --dry-run
+python backend/orchestrators/processing/recalcular_evaluaciones.py
+```
+
+Mientras dura el recálculo, los runs encolados se ven sin métricas (recalcular
+borra el resultado anterior) y no arranca ningún run de modelo. El orquestador
+hace una evaluación por ciclo y espera `INTERVALO_SEGUNDOS` entre ciclos, así
+que esa espera suele pesar más que el cálculo. Se recomienda bajarla a 1 para
+ la ejecución y luego retornarla al valor normal
 
 ## Estados
 

@@ -114,6 +114,13 @@ No hizo falta inventar un checksum: `msg_qtty_ss` ya guardaba el conteo al
 congelar. Contar las filas por debajo del corte y comparar es exacto. Eso es
 `verificar`.
 
+El conteo no queda fijo: cuando el scraper de YouTube borra mensajes por debajo
+de un corte, `crud.borrar_mensajes` baja `msg_qtty_ss` en la misma transacción,
+así el snapshot sigue cerrando en la base que scrapea. Del otro lado el snapshot
+llega con el conteo nuevo mientras la copia todavía tiene esos mensajes:
+`verificar` da `ok` porque compara presentes contra esperados con `>=`, y el
+incremental tampoco se traba.
+
 ## Las guardas
 
 - **Un incremental exige tener el tramo anterior.** El manifiesto dice desde qué
@@ -132,8 +139,9 @@ congelar. Contar las filas por debajo del corte y comparar es exacto. Eso es
 ## Lo que no hace, a propósito
 
 - **Las bajas no se propagan.** Si se borra un foro del lado emisor, en las copias
-  queda. Propagar bajas es lo que haría peligroso un import: un archivo mal armado
-  borraría corpus ajeno. Si hace falta, se hace a mano y con una decisión atrás.
+  queda; lo mismo con los mensajes que borra el scraper de YouTube. Propagar
+  bajas es lo que haría peligroso un import: un archivo mal armado borraría
+  corpus ajeno. Si hace falta, se hace a mano y con una decisión atrás.
 - **Los foros e hilos van completos, no cortados por el snapshot.** Un hilo creado
   después del corte viaja igual y se ve vacío hasta el próximo export. No afecta
   resultados: los `run` trabajan sobre `max_id_m_ss`, que no lo incluye. Sus

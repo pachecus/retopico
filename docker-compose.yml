@@ -102,17 +102,6 @@ services:
       # exigirlas cortaría el `up` de todo el sistema. El scraper de YouTube
       # falla solo, y sólo él, si le faltan.
       YT_API_KEY_1: ${YT_API_KEY_1:-}
-      # Opcionales. Cada una tiene que ser de un proyecto de Google Cloud
-      # distinto: la cuota diaria es por proyecto, así que dos keys del mismo
-      # proyecto comparten cupo y no suman nada.
-      YT_API_KEY_2: ${YT_API_KEY_2:-}
-      YT_API_KEY_3: ${YT_API_KEY_3:-}
-      YT_API_KEY_4: ${YT_API_KEY_4:-}
-      YT_API_KEY_5: ${YT_API_KEY_5:-}
-      YT_API_KEY_6: ${YT_API_KEY_6:-}
-      YT_API_KEY_7: ${YT_API_KEY_7:-}
-      YT_API_KEY_8: ${YT_API_KEY_8:-}
-      YT_API_KEY_9: ${YT_API_KEY_9:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a
       # medianoche hora uruguaya.
       TZ: America/Montevideo
@@ -142,10 +131,11 @@ services:
       DB_PORT: "3306"
       DB_NAME: social_media_db
       # Sin `:?`: sólo las usa el modelo de tópicos LLM (HF_TOKEN con modelos gated
-      # como Gemma o Llama; GEMINI_API_KEY con el proveedor gemini), que falla solo
-      # (con un mensaje claro) si le falta la suya.
+      # como Gemma o Llama; GEMINI_API_KEY y GEMINI_API_KEYS con el proveedor
+      # gemini), que falla solo (con un mensaje claro) si le falta la suya.
       HF_TOKEN: ${HF_TOKEN:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
       TZ: America/Montevideo
       # 1 prohíbe bajar modelos de HuggingFace: sólo se usan los que ya están
       # en el caché, y pedir uno que no está falla con un mensaje claro en vez

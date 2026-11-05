@@ -31,7 +31,7 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - [`cluster/`](backend/orchestrators/cluster/README.md) — cómo lanzar una tarea en ClusterUY.
     - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
     - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
-- **[`frontend/`](frontend/README.md)** — el dashboard, en Streamlit.
+- **[`frontend/`](frontend/README.md)** — ReTópico, la interfaz, en Streamlit.
 
 En este mismo archivo: [arquitectura](#arquitectura),
 [recorrido de los datos](#el-recorrido-de-los-datos),
@@ -492,11 +492,11 @@ tipo(scope opcional): descripción
 
 ### Tipos permitidos
 
-`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`
+`docs`, `ci`, `feat`, `fix`, `refactor`, `ui`, `test`, `chore`
 
 ### Scopes permitidos (opcionales)
 
-`mariadb`, `db_manager`, `orchestrador`, `api`, `frontend`, `config`
+`frontend`, `api`, `db_manager`, `mariadb`, `orchestrator`, `cluster`, `nlp`, `scrapers`, `preprocessing`, `evaluation`, `config`
 
 ### Largo
 
@@ -510,6 +510,7 @@ feat(api): agregar endpoint de búsqueda por keyword
 fix(db_manager): corregir migración duplicada
 docs: actualizar README de instalación
 refactor(frontend): simplificar componente de login
+feat(nlp): agregar estrategia de agrupación al modelo LLM
 ```
 
 ❌ Inválidos:

@@ -28,8 +28,10 @@ necesita para validar, y no puede importar un orquestador.
 import os
 import random
 import re
+from bisect import bisect_right
 from collections import Counter
 from datetime import date, datetime, time, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import case, cast, func, insert, or_, select, text, update
 from sqlalchemy.dialects.mysql import DOUBLE as MYSQL_DOUBLE
@@ -411,6 +413,71 @@ def hilos_del_foro(session: Session, id_f: int) -> dict[str, tuple]:
         .all()
     )
     return {f.external_id_t: (f.id_t, f.last_update_t, f.external_rev_t) for f in filas}
+
+
+def _hilos_a_refrescar(session: Session, id_sm: int, antes_de: datetime):
+    """Hilos de la red con mensajes guardados cuya última lectura completa es
+    anterior a `antes_de`, o que no tienen ninguna."""
+    con_mensajes = (
+        select(Message.id_m).where(Message.id_t == Thread.id_t).exists()
+    )
+    return (
+        session.query(Thread)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm,
+                Thread.external_id_t.isnot(None),
+                or_(Thread.last_update_t.is_(None),
+                    Thread.last_update_t < antes_de),
+                con_mensajes)
+    )
+
+
+def hilos_a_refrescar(session: Session, id_sm: int,
+                      antes_de: datetime) -> list[tuple]:
+    """`[(id_t, external_id_t, name_t, external_rev_t)]` para releer, del que
+    hace más que no se lee al más reciente; los que no tienen marca, primero.
+
+    Un hilo sin mensajes no entra: no hay nada guardado que refrescar, y si
+    tiene algo nuevo lo trae la recolección.
+    """
+    return [
+        (h.id_t, h.external_id_t, h.name_t, h.external_rev_t)
+        for h in (_hilos_a_refrescar(session, id_sm, antes_de)
+                  .order_by(Thread.last_update_t.isnot(None),
+                            Thread.last_update_t, Thread.id_t)
+                  .all())
+    ]
+
+
+def contar_hilos_a_refrescar(session: Session, id_sm: int,
+                             antes_de: datetime) -> int:
+    """Lo mismo que `hilos_a_refrescar`, contado."""
+    return _hilos_a_refrescar(session, id_sm, antes_de).count()
+
+
+def rango_recolectado(session: Session, id_sm: int) -> tuple[datetime, datetime]:
+    """`[inicio, fin)` en UTC de los años que la red ya tiene recolectados.
+
+    Va del inicio de `anio_inicio_corpus` al fin del año más alto entre la
+    ventana actual y el mensaje más nuevo guardado de la red. No depende de
+    dónde esté parada la ventana: si se la vuelve a un año anterior, lo ya
+    recolectado de los años siguientes sigue adentro.
+    """
+    piso = int(_valor_config(session, "anio_inicio_corpus"))
+    _, fin_ventana = ventana_del_corpus(session)
+    mas_nuevo = (
+        session.query(func.max(Message.date_m))
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .filter(Forum.id_sm == id_sm)
+        .scalar()
+    )
+    fin = fin_ventana
+    if mas_nuevo is not None:
+        # `date_m` es UTC: el año uruguayo del mensaje es el de UTC menos 3 h.
+        anio = (mas_nuevo - _OFFSET_UY).year
+        fin = max(fin, datetime(anio + 1, 1, 1) + _OFFSET_UY)
+    return datetime(piso, 1, 1) + _OFFSET_UY, fin
 
 # --- Creación ---
 
@@ -1530,6 +1597,26 @@ def _idioma_de(texto: str, detector) -> dict:
     return {"language_m": idioma, "language_probability_m": probabilidad}
 
 
+def _entrantes(mensajes: list[tuple[str, datetime]],
+               ventana: tuple[datetime, datetime]) -> tuple[Counter, dict]:
+    """`(conteo por (texto, fecha), marcas)` de lo que trae la fuente.
+
+    Lo que queda fuera de la ventana o vacío después de limpiar no cuenta. Las
+    marcas son `(sacó imágenes, se recortó)` por clave, para los contadores.
+    """
+    inicio, fin = ventana
+    entrantes: Counter = Counter()
+    marcas: dict = {}
+    for texto, fecha in mensajes:
+        if not (inicio <= fecha < fin):
+            continue
+        limpio, con_imagen, recortado = limpiar_mensaje(texto)
+        if limpio.strip():
+            entrantes[(limpio, fecha)] += 1
+            marcas[(limpio, fecha)] = (con_imagen, recortado)
+    return entrantes, marcas
+
+
 def insertar_mensajes(session: Session, id_t: int,
                       mensajes: list[tuple[str, datetime]],
                       existentes: Counter,
@@ -1566,16 +1653,7 @@ def insertar_mensajes(session: Session, id_t: int,
     `contadores`, si viene, acumula `imagenes_sacadas` y `mensajes_recortados` de
     lo que se inserta de verdad (no de lo que sólo se relee).
     """
-    inicio, fin = ventana
-    entrantes: Counter = Counter()
-    marcas: dict = {}
-    for texto, fecha in mensajes:
-        if not (inicio <= fecha < fin):
-            continue
-        limpio, con_imagen, recortado = limpiar_mensaje(texto)
-        if limpio.strip():
-            entrantes[(limpio, fecha)] += 1
-            marcas[(limpio, fecha)] = (con_imagen, recortado)
+    entrantes, marcas = _entrantes(mensajes, ventana)
     faltantes = entrantes - existentes  # la resta de Counter descarta los <= 0
 
     if contadores is not None:
@@ -1593,6 +1671,114 @@ def insertar_mensajes(session: Session, id_t: int,
     if a_insertar:
         session.execute(insert(Message), a_insertar)
     return len(a_insertar)
+
+
+# Un hilo que perdería más de esta fracción de lo que tiene guardado, y más de
+# `FRENO_MINIMO` mensajes, no se toca: queda para revisarlo a mano. Una lectura
+# que vuelve casi vacía es más probable que sea una falla que un borrado real, y
+# borrar no tiene vuelta atrás.
+FRENO_FRACCION = 0.5
+FRENO_MINIMO = 20
+
+
+class Reconciliacion(NamedTuple):
+    """Qué hizo `reconciliar_mensajes`.
+
+    Si `frenado`, no se escribió nada y `borrados` es lo que se habría borrado.
+    """
+    insertados: int
+    borrados: int
+    frenado: bool
+    guardados: int  # los que había en el rango antes de reconciliar
+
+
+def _frena(a_borrar: int, guardados: int) -> bool:
+    return a_borrar > FRENO_MINIMO and a_borrar > guardados * FRENO_FRACCION
+
+
+def reconciliar_mensajes(session: Session, id_t: int,
+                         mensajes: list[tuple[str, datetime]],
+                         rango: tuple[datetime, datetime],
+                         idioma_de=None,
+                         contadores: dict | None = None,
+                         forzar: bool = False) -> Reconciliacion:
+    """Deja el hilo, dentro de `rango`, igual a lo que trae la fuente.
+
+    Empareja como `insertar_mensajes`, por `(texto, fecha)` y por cantidad: lo
+    que coincide conserva su `id_m`, lo que falta se inserta y lo que sobra se
+    borra con `borrar_mensajes`. Entre copias iguales se borran las de `id_m`
+    más alto, así los snapshots más viejos conservan las suyas.
+
+    Es sólo para una lectura **completa**: si la lectura se cortó, que un
+    mensaje no haya venido no quiere decir que ya no exista.
+
+    Si el borrado activa el freno (`_frena`), no se escribe nada, ni siquiera
+    lo nuevo, y se devuelve `frenado=True`. `forzar` lo saltea: es para cuando
+    la fuente dijo explícitamente que no hay nada, o alguien lo confirmó a mano.
+
+    No hace commit.
+    """
+    inicio, fin = rango
+    filas = (
+        session.query(Message.id_m, Message.message_m, Message.date_m)
+        .filter(Message.id_t == id_t,
+                Message.date_m >= inicio, Message.date_m < fin)
+        .order_by(Message.id_m)
+        .all()
+    )
+    ids_por_clave: dict = {}
+    for f in filas:
+        ids_por_clave.setdefault((f.message_m, f.date_m), []).append(f.id_m)
+    guardados = Counter({clave: len(ids) for clave, ids in ids_por_clave.items()})
+
+    entrantes, _ = _entrantes(mensajes, rango)
+    a_borrar = [id_m
+                for clave, veces in (guardados - entrantes).items()
+                for id_m in ids_por_clave[clave][-veces:]]
+
+    if not forzar and _frena(len(a_borrar), len(filas)):
+        return Reconciliacion(0, len(a_borrar), True, len(filas))
+
+    insertados = insertar_mensajes(session, id_t, mensajes, guardados, rango,
+                                   idioma_de=idioma_de, contadores=contadores)
+    borrar_mensajes(session, a_borrar)
+    return Reconciliacion(insertados, len(a_borrar), False, len(filas))
+
+
+def borrar_mensajes(session: Session, ids: list[int], lote: int = 1_000) -> int:
+    """Borra mensajes con lo que cuelga de ellos: sus versiones limpias
+    (`message_versions`) y sus asignaciones a tópicos (`message_dt`).
+
+    Baja también `msg_qtty_ss` de cada snapshot cuyo corte los incluía. El corte
+    sigue siendo el mismo, y el conteo vuelve a coincidir con lo que hay debajo,
+    que es contra lo que comparan `verificar_snapshot` y el import incremental.
+
+    De a lotes, para que el `IN` no crezca sin techo. No hace commit.
+    """
+    ids = sorted(set(ids))
+    if not ids:
+        return 0
+
+    for i in range(0, len(ids), lote):
+        tramo = ids[i:i + lote]
+        for modelo in (MessageVersion, MessageTopic, Message):
+            (session.query(modelo)
+             .filter(modelo.id_m.in_(tramo))
+             .delete(synchronize_session=False))
+
+    snapshots = (
+        session.query(Snapshot.id_ss, Snapshot.max_id_m_ss)
+        .filter(Snapshot.msg_qtty_ss.isnot(None),
+                Snapshot.max_id_m_ss >= ids[0])
+        .all()
+    )
+    for id_ss, corte in snapshots:
+        debajo = bisect_right(ids, corte)
+        (session.query(Snapshot)
+         .filter(Snapshot.id_ss == id_ss)
+         .update({Snapshot.msg_qtty_ss: Snapshot.msg_qtty_ss - debajo},
+                 synchronize_session=False))
+    return len(ids)
 
 
 # ── Sólo para backend/orchestrators/scraping/backfill_idioma.py ─────────────
@@ -2499,9 +2685,10 @@ def listar_snapshots(session: Session):
 def crear_snapshot(session: Session, name_ss: str, desc_ss: str | None = None):
     """Fija un corte del corpus: los mensajes hasta el `id_m` más alto de ahora.
 
-    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` es
-    un cache que no se recalcula: si se borran mensajes por debajo del corte,
-    miente. El COUNT tarda unos segundos. No hace commit.
+    El corte es por orden de inserción, no por fecha del mensaje. `msg_qtty_ss` no
+    se recalcula: lo baja `borrar_mensajes` cuando borra por debajo del corte, y
+    un borrado por otro camino lo deja mintiendo. El COUNT tarda unos segundos.
+    No hace commit.
     """
     max_id_m = session.query(func.max(Message.id_m)).scalar()
     if max_id_m is None:

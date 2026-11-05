@@ -75,6 +75,11 @@ class Adaptador(Protocol):
         cuota consumida, páginas pedidas, lo que sea. Si no está, no se agrega
         nada."""
 
+    def guardado(self, hilo: Hilo) -> dict:
+        """Opcional. Argumentos extra para `Corrida.guardar()` del hilo que
+        `mensajes()` acaba de leer, como `rango` o `forzar`. Si no está, se
+        guarda como siempre."""
+
     def mensajes(self, hilo: Hilo, ventana: tuple[datetime, datetime]
                  ) -> tuple[list[Mensaje], bool]:
         """`(mensajes, completo)`. La ventana es una ayuda para no acumular lo
@@ -149,14 +154,22 @@ class Corrida:
     # ── Escritura ────────────────────────────────────────────────────────────
 
     def guardar(self, id_t: int, mensajes: list[Mensaje], completo: bool,
-                revision: str | None, **contexto) -> int:
+                revision: str | None, *,
+                rango: tuple[datetime, datetime] | None = None,
+                forzar: bool = False, **contexto) -> int:
         """Guarda el lote y cierra el hilo, **en una sola transacción**.
 
-        No borra ni descarta nada. Como el scraper relee el hilo entero cada vez,
-        lo único que hace es preguntar cuántas copias de cada mensaje ya tiene y
-        agregar las que falten: si la fuente trae siete y hay seis, entra una.
-        Seis personas escribiendo lo mismo en el mismo segundo son seis mensajes
-        y los seis quedan.
+        Sin `rango`, no borra ni descarta nada. Como el scraper relee el hilo
+        entero cada vez, lo único que hace es preguntar cuántas copias de cada
+        mensaje ya tiene y agregar las que falten: si la fuente trae siete y hay
+        seis, entra una. Seis personas escribiendo lo mismo en el mismo segundo
+        son seis mensajes y los seis quedan.
+
+        Con `rango`, trabaja sobre ese rango en vez de la ventana, y una lectura
+        completa además **borra** lo guardado que la fuente ya no trae
+        (`crud.reconciliar_mensajes`). Si eso activa el freno, el hilo no se
+        toca: queda sin marca y se registra como frenado. `forzar` saltea el
+        freno. Una lectura incompleta con `rango` sólo agrega, como siempre.
 
         Cada mensaje nuevo se clasifica por idioma al insertarse. Va acá y no en
         cada adaptador porque este método es el único camino a la base: las seis
@@ -170,11 +183,27 @@ class Corrida:
         Si la marca avanzara sin los mensajes, la corrida siguiente arrancaría
         desde una marca que miente y esos mensajes no se recuperarían nunca.
         """
-        existentes = crud.mensajes_existentes(self.session, id_t, self.ventana)
         recortados_antes = self.stats["mensajes_recortados"]
-        insertados = crud.insertar_mensajes(
-            self.session, id_t, mensajes, existentes, self.ventana,
-            idioma_de=lang_detect.detectar, contadores=self.stats)
+        borrados = 0
+        if rango is not None and completo:
+            r = crud.reconciliar_mensajes(
+                self.session, id_t, mensajes, rango,
+                idioma_de=lang_detect.detectar, contadores=self.stats,
+                forzar=forzar)
+            if r.frenado:
+                crud.marcar_hilo_incompleto(self.session, id_t)
+                self.session.commit()
+                self._sumar("hilos_frenados")
+                self.log.warning("hilo_frenado", id_t=id_t, guardados=r.guardados,
+                                 a_borrar=r.borrados, **contexto)
+                return 0
+            insertados, borrados = r.insertados, r.borrados
+        else:
+            limites = rango or self.ventana
+            existentes = crud.mensajes_existentes(self.session, id_t, limites)
+            insertados = crud.insertar_mensajes(
+                self.session, id_t, mensajes, existentes, limites,
+                idioma_de=lang_detect.detectar, contadores=self.stats)
         if self.stats["mensajes_recortados"] > recortados_antes:
             self.log.warning("mensaje_recortado", id_t=id_t,
                              cantidad=self.stats["mensajes_recortados"] - recortados_antes)
@@ -188,12 +217,20 @@ class Corrida:
 
         self.session.commit()
         self.stats["mensajes"] += insertados
+        if borrados:
+            self._sumar("mensajes_borrados", borrados)
 
-        if insertados or not completo:
+        if insertados or borrados or not completo:
             evento = self.log.info if completo else self.log.warning
+            extra = {"borrados": borrados} if borrados else {}
             evento("hilo" if completo else "hilo_parcial",
-                   insertados=insertados, **contexto)
+                   insertados=insertados, **extra, **contexto)
         return insertados
+
+    def _sumar(self, clave: str, cantidad: int = 1) -> None:
+        """Para contadores que sólo usan algunas redes: no aparecen en el
+        resumen de las que nunca los tocan."""
+        self.stats[clave] = self.stats.get(clave, 0) + cantidad
 
     def cerrar_foro(self, id_f: int, limpio: bool, **contexto) -> None:
         """Avanza la marca del foro sólo si la pasada fue entera y ningún
@@ -301,8 +338,9 @@ def _recorrer_foro(corrida: Corrida, adaptador: Adaptador, foro: Foro) -> None:
 
         mensajes, completo = adaptador.mensajes(hilo, corrida.ventana)
         limpio = limpio and completo
+        extra = adaptador.guardado(hilo) if hasattr(adaptador, "guardado") else {}
         corrida.guardar(id_t, mensajes, completo, hilo.revision,
-                        foro=foro.nombre, hilo=hilo.nombre[:60])
+                        foro=foro.nombre, hilo=hilo.nombre[:60], **extra)
 
         # Recién ahora: lo que la fuente alcanzó a bajar ya está commiteado.
         if corrida.corte is not None:
