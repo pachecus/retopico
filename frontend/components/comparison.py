@@ -54,13 +54,17 @@ BETTER = {
     "coherence_npmi_weighted": "high",
 }
 
+# El campo del resultado global con el que se compara cada método. Es `value`,
+# salvo en la cobertura: su `value` es el lift crudo, que crece cuanto más chicos
+# son los tópicos y no se compara entre runs.
+GLOBAL_FIELD = {"assignment_coverage": "lift_normalized"}
+
 # El valor global que daría el azar, donde lo hay: la línea de referencia de
-# los gráficos. Mismos valores que `NPMI_RANDOM` y `LIFT_RANDOM` de
-# `topic_quality`.
+# los gráficos.
 RANDOM = {
     "coherence_npmi": 0.0,
     "coherence_npmi_weighted": 0.0,
-    "assignment_coverage": 1.0,
+    "assignment_coverage": 0.0,
 }
 
 # Dónde otra página deja lo que Comparar runs tiene que abrir ya elegido. No
@@ -211,9 +215,9 @@ def imported_run(row: dict) -> dict:
     results = _finished(ficha.get("evaluations"))
     return {
         "key": (IMPORTED, row["id_ir"]),
-        "label": (f"📥 {row['author_ir']} · #{row['origin_id_r_ir']} · "
+        "label": (f"importado · {row['author_ir']} · #{row['origin_id_r_ir']} · "
                   f"{model['name_mdl'] or '—'} · {mi['name_mi'] or row.get('desc_ir') or '—'}"),
-        "short": f"📥 {row['author_ir']} #{row['origin_id_r_ir']}",
+        "short": f"imp. {row['author_ir']} #{row['origin_id_r_ir']}",
         "imported": True,
         "evaluable": False,
         "has_ficha": True,
@@ -267,8 +271,28 @@ def varying_by_model(runs: list[dict]) -> dict[str, list[str]]:
 
 # ── Métricas ──────────────────────────────────────────────────────────────────
 def global_value(run: dict, name_em: str) -> float | None:
-    """El `global.value` de un método en un run, o None si no lo tiene."""
-    return ((run["results"].get(name_em) or {}).get("global") or {}).get("value")
+    """El valor global de un método en un run (ver `GLOBAL_FIELD`), o None si no
+    lo tiene. Un resultado anterior a la versión 3 no trae `lift_normalized`: queda
+    vacío y no cae al lift crudo, que está en otra escala."""
+    summary = (run["results"].get(name_em) or {}).get("global") or {}
+    return summary.get(GLOBAL_FIELD.get(name_em, "value"))
+
+
+def assignment_use(run: dict) -> dict | None:
+    """`{"use", "outliers"}` de un run, como fracciones de todos sus mensajes con
+    texto, o None sin `assignment_coverage`. Su `zero_coverage` no cuenta a los
+    outliers: mandar mensajes difíciles ahí lo mejora, y al compararlo sobre el
+    total no."""
+    result = run["results"].get("assignment_coverage") or {}
+    summary = result.get("global") or {}
+    messages, zero = summary.get("messages"), summary.get("zero_coverage")
+    if messages is None or zero is None:
+        return None
+    outliers = (result.get("detail") or {}).get("messages_outlier") or 0
+    total = messages + outliers
+    if not total:
+        return None
+    return {"use": (1 - zero) * messages / total, "outliers": outliers / total}
 
 
 def topic_count(run: dict) -> int | None:
@@ -358,12 +382,12 @@ PER_TOPIC = {
     "coherence_npmi": "npmi",
     "coherence_npmi_weighted": "npmi_weighted",
     "coherence_cv": "cv",
-    "assignment_coverage": "lift",
+    "assignment_coverage": "lift_normalized",
     "topic_similarity": "similarity",
     "topic_diversity": "exclusive_words",
 }
 # El azar por tópico, para la línea de referencia: el mismo que el global.
-RANDOM_PER_TOPIC = {"npmi": 0.0, "npmi_weighted": 0.0, "lift": 1.0}
+RANDOM_PER_TOPIC = {"npmi": 0.0, "npmi_weighted": 0.0, "lift_normalized": 0.0}
 
 
 def run_topics(run: dict) -> list[dict]:
@@ -441,18 +465,27 @@ PAIR_THRESHOLD = SIMILARITY_OVERLAP
 
 
 def topic_weights(topic: dict, top_n: int = 10) -> dict[str, float]:
-    """`{palabra: peso}` de las top-N de un tópico de la ficha, en minúsculas y
-    sin repetir, como `Topic.top_weights` en `lib/evaluation`. Sin pesos (los
-    guardados antes de `keywords_dt`), todas pesan 1."""
+    """`{palabra: peso}` de las top-N de un tópico de la ficha, en minúsculas,
+    sueltas y sin repetir, como `Topic.top_weights` en `lib/evaluation`: cada
+    parte de una frase lleva el peso de la frase.
+
+    Las palabras salen del nombre sólo en los guardados antes de `keywords_dt`
+    (NULL), y pesan 1. Un `keywords_dt` vacío es un tópico sin palabras. Si
+    ninguna palabra tiene peso, todas pesan 1."""
     keywords = topic.get("keywords_dt")
-    if keywords:
-        top: dict[str, float] = {}
-        for word, weight in [pair[:2] for pair in keywords[:top_n] if pair]:
-            top.setdefault(str(word).lower(), float(weight or 0))
-        if any(w > 0 for w in top.values()):
-            return top
-    words = [w for w in (topic.get("name_dt") or "").split(", ") if w][:top_n]
-    return dict.fromkeys((w.lower() for w in words), 1.0)
+    if keywords is None:
+        pairs = [[word] for word in (topic.get("name_dt") or "").split(", ") if word]
+    else:
+        pairs = [pair for pair in keywords if pair]
+    top: dict[str, float] = {}
+    for pair in pairs:
+        weight = float(pair[1] or 0) if len(pair) > 1 else 0.0
+        for part in str(pair[0]).lower().split():
+            top.setdefault(part, weight)
+    top = dict(list(top.items())[:top_n])
+    if any(w > 0 for w in top.values()):
+        return top
+    return dict.fromkeys(top, 1.0)
 
 
 def _cosine(a: dict, b: dict) -> float:

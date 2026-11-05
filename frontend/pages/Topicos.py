@@ -505,7 +505,7 @@ def evaluations_panel():
     if map_variants:
         st.caption("Las ubicaciones para el mapa de tópicos ("
                    + ", ".join(f"`{m['name_em']}`" for m in map_variants)
-                   + ") se calculan desde la pestaña Mapa de 📈 Comparar runs.")
+                   + ") se calculan desde la pestaña Mapa de Comparar runs.")
 
     by_method = {ev["id_em"]: ev for ev in evaluations}
     just_finished = st.session_state.get(f"_just_finished_{current}", {})
@@ -1277,11 +1277,11 @@ with tab_guide:
 with tab_compare:
     st.markdown(
         "Para ponerlo al lado de otros runs —sueltos, propios o importados, o una grilla "
-        "entera— está la página **📈 Comparar runs**: las métricas que elijas en una tabla y "
+        "entera— está la página **Comparar runs**: las métricas que elijas en una tabla y "
         "en gráficos, qué pasa tópico por tópico y cómo se hizo cada uno. Avisa si los runs "
         "no son comparables entre sí (otro snapshot, otros filtros, otro pipeline)."
     )
-    if st.button("📈 Comparar este run con otros", key=f"comparar_{run_key}"):
+    if st.button("Comparar este run con otros", icon=":material/compare_arrows:", key=f"comparar_{run_key}"):
         st.session_state[PRESELECT] = preselection(runs=[(IMPORTED if imported else OWN, run_id)])
         st.switch_page("pages/Comparar.py")
 

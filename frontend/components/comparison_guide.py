@@ -25,22 +25,23 @@ en el eje x.
   `num_topics`» suelto: hay una mejor combinación.
 
 **Cuidado:** si además cambia un tercer hiperparámetro que no está en el gráfico, cada
-punto de la línea es un promedio que lo mezcla. Mirá en «🧾 Cómo se hizo» qué más
+punto de la línea es un promedio que lo mezcla. Mirá en «Cómo se hizo» qué más
 cambia entre los runs.
 """,
     "pairs": """
 Cada punto es un run, ubicado según sus valores en las dos métricas. Los ejes dicen
 de qué lado es mejor cada una. Hay hasta tres líneas:
 
-- **Blanca (punteada): el frente de Pareto.** Une los runs que ningún otro supera en las dos
+- **Del color del texto (punteada): el frente de Pareto.** Une los runs que ningún otro supera en las dos
   métricas a la vez, que son los que llevan etiqueta. No elige un ganador: dice entre
   cuáles conviene elegir, según qué métrica pese más. El tramo entre dos puntos no
   significa nada; sólo los une en orden. Si un run supera a todos, no hay línea.
 - **Celeste (punteada), vertical: el azar del eje x.** El valor que daría el azar en esa métrica.
   Un run pegado a ella casi no le gana al azar.
-- **Amarilla (punteada), horizontal: el azar del eje y.** Lo mismo para la otra métrica.
+- **Naranja (punteada), horizontal: el azar del eje y.** Lo mismo para la otra métrica.
 
-Las líneas de azar sólo aparecen en las métricas que tienen uno: NPMI (0) y lift (1).
+Las líneas de azar sólo aparecen en las métricas que tienen uno: NPMI (0) y lift
+normalizado (0).
 Diversidad y similitud no.
 
 Para qué sirve: un run puede inflar una métrica a costa de la otra (buena coherencia
@@ -58,9 +59,6 @@ tópicos más extremos que no son atípicos.
   esconde. Pasá el mouse para ver sus palabras.
 - **Mediana contra promedio:** si la raya está lejos de lo que dice la tabla, unos
   pocos tópicos extremos están moviendo el promedio.
-
-El lift va en escala logarítmica: la distancia entre 1 y 2 es la misma que entre 10
-y 20.
 """,
     "alerts": """
 Cada celda es la parte de los tópicos del run que tiene esa alerta, con cuántos son
@@ -73,7 +71,7 @@ entre paréntesis. Más claro, más tópicos.
 - **«Sin evaluar»** es que al run le falta la evaluación que esa alerta necesita: no
   quiere decir cero.
 
-Qué mide cada alerta está en la Guía de métricas de 🖧 Tópicos.
+Qué mide cada alerta está en la Guía de métricas de Tópicos.
 """,
     "sizes": """
 Cada línea es un run, con su color. El eje x es el puesto del tópico por tamaño, no su
@@ -103,7 +101,7 @@ Cada celda es el puesto del run en esa métrica: el 1.º es el mejor, sea la mé
   y un 2.º y un 3.º, muy lejos: mirá el valor de la celda antes de concluir.
 - **El puesto medio pesa igual todas las métricas marcadas.** Si marcás las tres
   coherencias, la coherencia cuenta triple. Para un resumen parejo, dejá una por
-  aspecto (una coherencia, la diversidad, el lift).
+  aspecto (una coherencia, la diversidad, el lift normalizado).
 """,
     "parallel": """
 Cada línea es un run, con su color, y cada eje una métrica (o un hiperparámetro,
@@ -178,7 +176,7 @@ modelos distintos.
 **Cuidado:**
 
 - **El porcentaje de los ejes** dice cuánto de la distancia real entra en el dibujo.
-  Con poco, dos puntos pueden verse cerca sin estarlo: confirmalo en «🔗 Parejas» con
+  Con poco, dos puntos pueden verse cerca sin estarlo: confirmalo en «Parejas» con
   la misma ubicación.
 - **Las posiciones dependen de qué runs se eligieron:** si cambia la selección, cambia
   el mapa. Se comparan puntos dentro de un mismo mapa, no entre mapas.

@@ -299,6 +299,8 @@ else:
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")
+    st.page_link("pages/Comparar.py", label="Comparar en detalle", icon=":material/arrow_forward:",
+                 help="Elegir qué runs y qué métricas, con gráficos y avisos de comparabilidad.")
 
 st.markdown("**Cobertura de preprocesamiento**")
 coverage = load_coverage()[0] or []

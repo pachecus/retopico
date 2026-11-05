@@ -23,6 +23,7 @@ from plotly.subplots import make_subplots
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import comparison as cmp
 from components.api import fetch
+from components.colores import chart_colors, color_tema, tema
 from components.comparison_guide import EXPANDER as GUIDE_EXPANDER
 from components.comparison_guide import GUIDES as READING_GUIDES
 from components.grilla import agrupar, slug
@@ -30,11 +31,10 @@ from components.metric_guide import GROUPS, GUIDE
 from components.sidebar import render_sidebar
 from components.sources import cargar_redes, fuentes_de_params
 from components.topic_quality import ALERTS, METHOD_HINTS, METRICS
-from components.ui import CSS_COMUN
 
 st.set_page_config(
-    page_title="Comparar runs — uy-social",
-    page_icon="📈",
+    page_title="Comparar runs · ReTópico",
+    page_icon="static/retopico_icono.svg",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -51,43 +51,39 @@ BEST_CELL_STYLE = "background-color: #93c47d; color: #0f172a; font-weight: 600"
 # Las filas de «Cómo se hizo» donde los runs no coinciden.
 DIFF_ROW_STYLE = "background-color: #fde68a; color: #0f172a"
 
-PLOTLY_TEMPLATE = "plotly_dark"
-# Paleta categórica para el fondo oscuro, validada contra daltonismo (ΔE ≥ 8
-# entre vecinos) y no la de `sankey.PALETTE`, que no pasa: su verde y su
-# naranja se confunden. Con todos los pares a la vista (un scatter) ni esta
-# alcanza más allá de tres colores, así que en los scatters el modelo lleva
-# además su símbolo.
-SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"]
+# Los gráficos siguen al tema (components/colores.py). Con todos los pares a la
+# vista (un scatter), más de tres colores no alcanzan para distinguir los
+# modelos, así que en los scatters el modelo lleva además su símbolo.
+PLOTLY_TEMPLATE = "plotly_white" if tema() == "light" else "plotly_dark"
+SERIES = chart_colors()
 SYMBOLS = ["circle", "square", "diamond", "triangle-up", "x", "star", "hexagon"]
 # Cada modelo tiene siempre el mismo color, elija quien elija qué runs: el
 # color sigue al modelo, no a su posición en la selección.
 MODEL_ORDER = ["BTM", "BERTopic", "ETM", "LDA", "GSDMM", "BDP", "LLM"]
-INK, MUTED, GRID, PLOT_BG = "#f0efec", "#898781", "#2c2c2a", "#111111"
+_PALETTE = color_tema()
+INK, MUTED = _PALETTE["text"], _PALETTE["gray"]
+# El fondo de la página (`backgroundColor` en config.toml): los puntos llevan un
+# borde de este color para separarse cuando se pisan.
+GRID, PLOT_BG = ("#E2DCD2", "#F7F4EE") if tema() == "light" else ("#33302C", "#1C1B1A")
+# El texto de los mapas de calor: su escala es la misma en los dos temas.
+HEAT_INK = "#F0EFEC"
 # Las tres líneas de referencia de Pares, cada una con su color para que la
-# guía las nombre por él: el frente de Pareto y el azar de cada eje. Son
-# claras y van punteadas, así que no se confunden con los puntos de `SERIES`.
-PARETO_LINE, RANDOM_X_LINE, RANDOM_Y_LINE = INK, "#5ee8f0", "#f5e663"
+# guía las nombre por él: el frente de Pareto y el azar de cada eje. Van
+# punteadas, así que no se confunden con los puntos de `SERIES`.
+PARETO_LINE, RANDOM_X_LINE, RANDOM_Y_LINE = INK, _PALETTE["blue"], _PALETTE["orange"]
 # Los pares que la guía de métricas pide leer juntos.
 PAIRS = {
     "Coherencia contra diversidad": ("coherence_npmi", "topic_diversity"),
-    "Coherencia contra lift": ("coherence_npmi", "assignment_coverage"),
+    "Coherencia contra lift normalizado": ("coherence_npmi", "assignment_coverage"),
     "Coherencia contra similitud": ("coherence_npmi", "topic_similarity"),
 }
 OTHER_PAIR = "Otro par…"
+USE_COLUMN, OUTLIERS_COLUMN = "Uso sobre el total", "Outliers"
 NO_COLOR = "— una sola línea —"
 
-st.markdown(CSS_COMUN, unsafe_allow_html=True)
-# `CSS_COMUN` aclara `p`, `label` y `span` pero no los ítems de lista ni los
-# números de `st.metric`, que quedarían oscuros sobre el fondo: el detalle de los
-# avisos, la guía de Pares y el resumen de Parejas. Igual que en Prompts y en el
-# Dashboard.
-st.markdown(
-    '<style>div[data-testid="stMarkdownContainer"] li { color:#cbd5e1; }'
-    '[data-testid="stMetricValue"] { color:#f1f5f9 !important; }</style>',
-    unsafe_allow_html=True)
 render_sidebar()
 
-st.title("📈 Comparar runs")
+st.title("Comparar runs")
 st.markdown(
     "Elegí una o más **grillas** o **runs sueltos** —propios o importados— y las **métricas** que "
     "querés ver. Si los runs no son comparables entre sí, la página te dice por qué."
@@ -115,12 +111,19 @@ def _own_label(run: dict) -> str:
 
 
 def _imported_label(row: dict) -> str:
-    return (f"📥 {row['author_ir']} · #{row['origin_id_r_ir']} · {row.get('model_ir') or '—'} · "
+    return (f"importado · {row['author_ir']} · #{row['origin_id_r_ir']} · {row.get('model_ir') or '—'} · "
             f"{row.get('desc_ir') or 'sin descripción'}")
 
 
 def _metric_title(name_em: str) -> str:
+    if name_em in cmp.GLOBAL_FIELD:
+        return METRICS[cmp.GLOBAL_FIELD[name_em]][0]
     return GUIDE.get(name_em, {}).get("title", name_em)
+
+
+def _metric_hint(name_em: str) -> str:
+    """Cómo leer el valor que muestra la página, que no siempre es `global.value`."""
+    return METHOD_HINTS.get(cmp.GLOBAL_FIELD.get(name_em, name_em), "sin escala cargada")
 
 
 # ── Datos ─────────────────────────────────────────────────────────────────────
@@ -145,9 +148,9 @@ options.update({(cmp.IMPORTED, row["id_ir"]): _imported_label(row) for row in im
 if not options:
     st.info(
         "Todavía no hay runs de modelo terminados para comparar. Encolá uno desde "
-        "**⚙️ Tareas** o una grilla desde **🔢 Grid search**, o importá la ficha de un run "
-        "de otra persona en **🖧 Tópicos**.",
-        icon="📭",
+        "**Tareas** o una grilla desde **Grid search**, o importá la ficha de un run "
+        "de otra persona en **Tópicos**.",
+        icon=":material/inbox:",
     )
     st.stop()
 
@@ -180,7 +183,7 @@ loose = col_runs.multiselect(
     format_func=options.get,
     key="cmp_runs",
     placeholder="Elegí uno o más runs",
-    help="Se suman a los de las grillas. 📥 = importado de otra base.",
+    help="Se suman a los de las grillas, propios o importados de otra base.",
 )
 
 selected, left_out = [], 0
@@ -194,7 +197,7 @@ if left_out:
 selected += [key for key in loose if key not in selected]
 
 if not selected:
-    st.info("Elegí al menos una grilla o un run para empezar.", icon="👆")
+    st.info("Elegí al menos una grilla o un run para empezar.", icon=":material/touch_app:")
     st.stop()
 
 # Los datos de cada run, en la forma común de `comparison`.
@@ -215,7 +218,7 @@ with st.spinner(f"Cargando {len(selected)} run(s)…"):
         else:
             row, err = load_imported(id_)
             if err:
-                load_errors.append(f"📥 {imported_by_id[id_]['author_ir']} #{imported_by_id[id_]['origin_id_r_ir']}: {err}")
+                load_errors.append(f"importado · {imported_by_id[id_]['author_ir']} #{imported_by_id[id_]['origin_id_r_ir']}: {err}")
                 continue
             compared.append(cmp.imported_run(row))
 
@@ -269,7 +272,7 @@ for group, names in metric_groups.items():
         nobody = "" if name in present else " Ninguno de los runs elegidos la tiene."
         if columns[i % len(columns)].checkbox(
             _metric_title(name), key=key, on_change=touched.add, args=(name,),
-            help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}.{nobody}",
+            help=f"`{name}` · {_metric_hint(name)}.{nobody}",
         ):
             chosen.append(name)
 
@@ -282,10 +285,10 @@ if serious:
     st.warning(
         "**Estos runs no son del todo comparables:**\n"
         + "\n".join(f"- **{w['aspect']}.** {w['message']}" for w in serious),
-        icon="⚠️",
+        icon=":material/warning:",
     )
 for w in notes:
-    st.caption(f"ℹ️ **{w['aspect']}.** {w['message']}")
+    st.caption(f"**{w['aspect']}.** {w['message']}")
 if warnings:
     with st.expander("Ver detalle de los avisos"):
         for w in warnings:
@@ -341,8 +344,8 @@ def status_panel(tracked_runs: list[dict], methods: list[str]) -> None:
     counts = cmp.status_counts(tracked_runs, methods, statuses)
     ready, running = counts.get("READY", 0), counts.get("RUNNING", 0)
     if ready or running:
-        st.info(f"⏳ **{ready}** en cola · **{running}** corriendo. La tabla se actualiza "
-                "sola cuando terminen.", icon="⚙️")
+        st.info(f"**{ready}** en cola · **{running}** corriendo. La tabla se actualiza "
+                "sola cuando terminen.", icon=":material/hourglass_empty:")
     else:
         load_ficha.clear()
         st.rerun()
@@ -368,23 +371,23 @@ if missing or outdated:
     col_missing, col_outdated, _ = st.columns([1, 1, 2])
     if missing:
         with col_missing:
-            confirm("▶️ Evaluar lo que falta", missing, force=False, key="cmp_enqueue_missing",
+            confirm("Evaluar lo que falta", missing, force=False, key="cmp_enqueue_missing",
                     note="Se encolan las que no se calcularon o quedaron con error. El "
                          "orquestador de procesamiento las toma de a una.")
     if outdated:
         with col_outdated:
-            confirm("🔁 Recalcular las de versión vieja", outdated, force=True,
+            confirm("Recalcular las de versión vieja", outdated, force=True,
                     key="cmp_enqueue_outdated",
                     note="Se recalculan con el criterio actual del método y el resultado "
                          "nuevo pisa al viejo.")
 if missing_imported := cmp.missing_imported(compared, chosen):
-    st.caption(f"📥 A los runs importados les faltan {missing_imported} evaluación(es). "
+    st.caption(f"A los runs importados les faltan {missing_imported} evaluación(es). "
                "Solo las puede calcular su autor, en su base.")
 if counts.get("READY") or counts.get("RUNNING"):
     status_panel([run for run in compared if not run["imported"]], tracked)
 if errored := counts.get("ERROR"):
-    st.caption(f"❌ {errored} evaluación(es) terminaron con error. El motivo está en la "
-               "pestaña Calidad de 🖧 Tópicos; «Evaluar lo que falta» las reintenta.")
+    st.caption(f"{errored} evaluación(es) terminaron con error. El motivo está en la "
+               "pestaña Calidad de Tópicos; «Evaluar lo que falta» las reintenta.")
 
 # ── 4. Tabla ──────────────────────────────────────────────────────────────────
 st.subheader("Resultados")
@@ -406,6 +409,9 @@ for run in compared:
         ) or "—"
     for name in chosen:
         row[_metric_title(name)] = cmp.global_value(run, name)
+    if "assignment_coverage" in chosen:
+        use = cmp.assignment_use(run) or {}
+        row[USE_COLUMN], row[OUTLIERS_COLUMN] = use.get("use"), use.get("outliers")
     rows.append(row)
 table = pd.DataFrame(rows)
 # Cada modelo con un solo run: no hay nada que distinga a uno de sus pares.
@@ -430,34 +436,44 @@ def _highlight(column: pd.Series) -> list[str]:
 # números para que la tabla se pueda ordenar por ellas.
 # Una columna sin ningún valor (un run sin evaluar) queda en `object` con `None`,
 # y `"{:.4f}".format(None)` revienta: como float, el vacío es NaN.
-numeric = [*metric_columns, "Tópicos"]
+# El uso y los outliers van en porcentaje y sin marcar al mejor: se leen junto al
+# lift normalizado, no compiten con él.
+percent_columns = [c for c in (USE_COLUMN, OUTLIERS_COLUMN) if c in table]
+numeric = [*metric_columns, *percent_columns, "Tópicos"]
 table[numeric] = table[numeric].astype(float)
 styled = (
     table.style
     .apply(_highlight, subset=metric_columns)
-    .format({**{c: "{:.4f}" for c in metric_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
+    .format({**{c: "{:.4f}" for c in metric_columns},
+             **{c: "{:.0%}" for c in percent_columns}, "Tópicos": "{:.0f}"}, na_rep="—")
 )
 # Nombres cortos: con nueve pestañas, los largos no entran en una fila.
 (tab_table, tab_bars, tab_hyper, tab_pairs, tab_topics, tab_ranks,
  tab_matching, tab_map, tab_setup) = st.tabs(
-    ["📋 Tabla", "📊 Métricas", "📈 Hiperparámetros", "⚖️ Pares", "🩺 Tópicos",
-     "🏅 Posiciones", "🔗 Parejas", "🗺️ Mapa", "🧾 Cómo se hizo"])
+    ["Tabla", "Métricas", "Hiperparámetros", "Pares", "Tópicos",
+     "Posiciones", "Parejas", "Mapa", "Cómo se hizo"])
 
 with tab_table:
     st.dataframe(
         styled,
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         column_config={
             "Run": st.column_config.TextColumn(width="large"),
             **{_metric_title(name): st.column_config.Column(
-                help=f"`{name}` · {METHOD_HINTS.get(name, 'sin escala cargada')}") for name in chosen},
+                help=f"`{name}` · {_metric_hint(name)}") for name in chosen},
+            USE_COLUMN: st.column_config.Column(
+                help="Mensajes que usan alguna palabra de su tópico, sobre todos los mensajes "
+                     "con texto del run, outliers incluidos."),
+            OUTLIERS_COLUMN: st.column_config.Column(
+                help="Mensajes que el modelo no ubicó en ningún tópico, sobre el mismo total. "
+                     "No entran en el lift normalizado global."),
         },
     )
     st.caption(
-        "🟩 El mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
-        "incluidos). **None** es una métrica sin evaluar y **—**, un hiperparámetro que el run "
-        "no tiene."
+        "En verde, el mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
+        "incluidos). **None** es una métrica sin evaluar, o un lift normalizado de un resultado "
+        "anterior a la versión 3, y **—**, un hiperparámetro que el run no tiene."
     )
     if single_model and fixed:
         with st.expander(f"Hiperparámetros iguales en todos ({len(fixed)})"):
@@ -497,13 +513,19 @@ with tab_table:
             "pipeline": corpus["pipeline"]["name"],
         }
         csv_row.update({name: cmp.global_value(run, name) for name in chosen})
+        if "assignment_coverage" in chosen:
+            coverage = (run["results"].get("assignment_coverage") or {}).get("global") or {}
+            csv_row["lift_crudo"] = coverage.get("value")
+            use = cmp.assignment_use(run) or {}
+            csv_row["uso_total"], csv_row["outliers"] = use.get("use"), use.get("outliers")
         csv_row.update({
             key: cmp.value_text(run["hyperparams"][key]) if key in run["hyperparams"] else ""
             for key in all_keys
         })
         csv_rows.append(csv_row)
     st.download_button(
-        "⬇️ Descargar CSV",
+        "Descargar CSV",
+        icon=":material/download:",
         data=pd.DataFrame(csv_rows).to_csv(index=False).encode("utf-8"),
         file_name=f"comparacion_{slug(chosen_grids[0]) if len(chosen_grids) == 1 else 'runs'}.csv",
         mime="text/csv",
@@ -535,9 +557,10 @@ def _direction(name: str) -> str:
 
 
 def _style(fig: go.Figure, height: int) -> go.Figure:
-    """Lo que comparten los tres: tema oscuro, grilla tenue, leyenda arriba."""
-    # El fondo del dibujo va explícito: es contra el que se validó `SERIES`, y
-    # así no depende de que la plantilla gane sobre el tema de Streamlit.
+    """Lo que comparten los gráficos: los colores del tema, grilla tenue, leyenda
+    arriba."""
+    # El fondo del dibujo va explícito: así no depende de que la plantilla gane
+    # sobre el tema de Streamlit.
     fig.update_layout(
         template=PLOTLY_TEMPLATE, height=height, paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor=PLOT_BG, font=dict(color=INK),
@@ -577,7 +600,7 @@ def bars_section() -> None:
     plotted = [name for name in chosen
                if any(cmp.global_value(run, name) is not None for run in compared)]
     if not plotted:
-        st.info("Ninguna de las métricas marcadas tiene valores en estos runs.", icon="📭")
+        st.info("Ninguna de las métricas marcadas tiene valores en estos runs.", icon=":material/inbox:")
         return
     fig, rows_n, cols = _grid_of(plotted)
     for i, name in enumerate(plotted):
@@ -603,7 +626,7 @@ def bars_section() -> None:
         fig.add_trace(go.Bar(x=[None], y=[None], name=model,
                              marker_color=SERIES[_model_index(model)]), row=1, col=1)
     fig.update_layout(bargap=0.25)
-    st.plotly_chart(_style(fig, 300 * rows_n + 80), use_container_width=True, theme=None)
+    st.plotly_chart(_style(fig, 300 * rows_n + 80), width="stretch", theme=None)
     st.caption("La barra con borde es la mejor de cada métrica y la línea punteada, el valor "
                "que daría el azar. Cada panel tiene su propio eje: las alturas no se comparan "
                "entre paneles.")
@@ -615,7 +638,7 @@ def hyperparam_section() -> None:
     if not options:
         st.info("Ningún hiperparámetro cambia entre los runs elegidos de un mismo modelo. "
                 "Elegí una grilla, o runs del mismo modelo con distintos hiperparámetros.",
-                icon="📭")
+                icon=":material/inbox:")
         return
     col_model, col_x, col_color = st.columns(3)
     if len(options) > 1:
@@ -642,7 +665,7 @@ def hyperparam_section() -> None:
     plotted = [name for name in chosen
                if sum(1 for run in runs_model if cmp.global_value(run, name) is not None) >= 2]
     if not plotted:
-        st.info("Hacen falta al menos dos runs con valor en alguna métrica marcada.", icon="📭")
+        st.info("Hacen falta al menos dos runs con valor en alguna métrica marcada.", icon=":material/inbox:")
         return
     points, numeric = cmp.hyperparam_points(runs_model, x_key, color_key, plotted)
     df = pd.DataFrame(points)
@@ -676,7 +699,7 @@ def hyperparam_section() -> None:
             ), row=row, col=col)
         _random_line(fig, name, row=row, col=col)
     fig.update_xaxes(title_text=x_key, type=None if numeric else "category")
-    st.plotly_chart(_style(fig, 340 * rows_n + 80), use_container_width=True, theme=None)
+    st.plotly_chart(_style(fig, 340 * rows_n + 80), width="stretch", theme=None)
     left_out = len(runs_model) - len(points)
     st.caption("Cada punto es un run; la línea une el promedio de los runs con el mismo valor."
                + (f" {left_out} run(s) de {model} no tienen `{x_key}` y no aparecen."
@@ -690,7 +713,7 @@ def pairs_section() -> None:
     choice = st.radio("Par", [*available, OTHER_PAIR], horizontal=True, key="cmp_pair")
     if choice == OTHER_PAIR:
         if len(chosen) < 2:
-            st.info("Marcá al menos dos métricas para cruzarlas.", icon="👆")
+            st.info("Marcá al menos dos métricas para cruzarlas.", icon=":material/touch_app:")
             return
         col_x, col_y = st.columns(2)
         x_name = col_x.selectbox("Eje x", chosen, format_func=_metric_title, key="cmp_pair_x")
@@ -702,7 +725,7 @@ def pairs_section() -> None:
             and cmp.global_value(run, y_name) is not None]
     if len(both) < 2:
         st.info(f"Hacen falta al menos dos runs con **{_metric_title(x_name)}** y "
-                f"**{_metric_title(y_name)}**.", icon="📭")
+                f"**{_metric_title(y_name)}**.", icon=":material/inbox:")
         return
     front = cmp.pareto_front(both, x_name, y_name)
     by_key = {run["key"]: run for run in both}
@@ -740,7 +763,7 @@ def pairs_section() -> None:
     _random_line(fig, y_name, axis="y", color=RANDOM_Y_LINE, width=2)
     fig.update_xaxes(title_text=f"{_metric_title(x_name)} · {_direction(x_name)}")
     fig.update_yaxes(title_text=f"{_metric_title(y_name)} · {_direction(y_name)}")
-    st.plotly_chart(_style(fig, 540), use_container_width=True, theme=None)
+    st.plotly_chart(_style(fig, 540), width="stretch", theme=None)
     if front:
         st.caption("Con etiqueta, los runs del frente de Pareto: ningún otro es mejor en las dos "
                    f"métricas a la vez ({', '.join(by_key[k]['short'] for k in front)})."
@@ -772,7 +795,7 @@ def distribution_section() -> None:
     keys = [k for k in keys if any(r[k] is not None for rows in rows_by_run.values() for r in rows)]
     if not keys:
         st.info("Ninguna de las métricas marcadas tiene valores por tópico en estos runs. "
-                "`source_flow` no tiene: es descriptiva.", icon="📭")
+                "`source_flow` no tiene: es descriptiva.", icon=":material/inbox:")
         return
     cols = min(len(keys), 3)
     rows_n = -(-len(keys) // cols)
@@ -781,12 +804,8 @@ def distribution_section() -> None:
                         horizontal_spacing=0.07)
     for i, key in enumerate(keys):
         row_i, col_i = i // cols + 1, i % cols + 1
-        # El lift va en escala logarítmica, como en Tópicos: los tópicos de
-        # emojis llegan a 40 y aplastarían al resto. Un cero no entra en el log.
-        log = key == "lift"
         for run in compared:
-            topics = [r for r in rows_by_run[run["key"]]
-                      if r[key] is not None and (not log or r[key] > 0)]
+            topics = [r for r in rows_by_run[run["key"]] if r[key] is not None]
             if not topics:
                 continue
             color = SERIES[_model_index(run["model"])]
@@ -799,24 +818,15 @@ def distribution_section() -> None:
                 hovertemplate=f"{run['label']}<br>%{{text}}<br><b>%{{y:.4f}}</b><extra></extra>",
                 showlegend=False,
             ), row=row_i, col=col_i)
-        if log:
-            # Marcas en 1-2-5: las de plotly en log repiten 2..9 en cada década.
-            values = [r[key] for rows in rows_by_run.values() for r in rows if r[key] and r[key] > 0]
-            ticks = [m * 10 ** e for e in range(-2, 5) for m in (1, 2, 5)]
-            if values:
-                ticks = [t for t in ticks if min(values) / 2 <= t <= max(values) * 2]
-            fig.update_yaxes(type="log", tickvals=ticks, ticktext=[f"{t:g}" for t in ticks],
-                             row=row_i, col=col_i)
         if key in cmp.RANDOM_PER_TOPIC:
             fig.add_hline(cmp.RANDOM_PER_TOPIC[key], line_dash="dot", line_width=1,
                           line_color=MUTED, row=row_i, col=col_i)
     for model in sorted({run["model"] for run in compared}, key=_model_index):
         fig.add_trace(go.Box(y=[None], name=model, marker_color=SERIES[_model_index(model)],
                              showlegend=True), row=1, col=1)
-    st.plotly_chart(_style(fig, 320 * rows_n + 80), use_container_width=True, theme=None)
+    st.plotly_chart(_style(fig, 320 * rows_n + 80), width="stretch", theme=None)
     st.caption("Cada punto es un tópico; la caja va del primer al tercer cuartil y la raya del "
-               "medio es la mediana. La línea punteada es el azar. El lift va en escala "
-               "logarítmica. El grupo sin tópico no entra.")
+               "medio es la mediana. La línea punteada es el azar. El grupo sin tópico no entra.")
     _how_to_read("distribution")
 
 
@@ -825,7 +835,7 @@ def alerts_section() -> None:
     counts = {run["key"]: cmp.alert_counts(run) for run in compared}
     with_topics = [run for run in compared if counts[run["key"]]["topics"]]
     if not with_topics:
-        st.info("Ninguno de los runs elegidos tiene evaluaciones por tópico.", icon="📭")
+        st.info("Ninguno de los runs elegidos tiene evaluaciones por tópico.", icon=":material/inbox:")
         return
     columns = [*ALERTS, "any"]
     labels = [ALERTS[a][0] for a in ALERTS] + ["Con alguna"]
@@ -837,7 +847,7 @@ def alerts_section() -> None:
                      for a in columns])
     fig = go.Figure(go.Heatmap(
         z=z, x=labels, y=[run["short"] for run in with_topics],
-        text=text, texttemplate="%{text}", textfont=dict(color=INK, size=12),
+        text=text, texttemplate="%{text}", textfont=dict(color=HEAT_INK, size=12),
         customdata=[[run["label"]] * len(columns) for run in with_topics],
         hovertemplate="%{customdata}<br>%{x}: %{text}<extra></extra>",
         # Una sola tinta, de oscura (pocos) a clara (muchos): es una cantidad.
@@ -848,10 +858,10 @@ def alerts_section() -> None:
     fig = _style(fig, 60 * len(with_topics) + 160)
     fig.update_xaxes(side="top", showgrid=False)
     fig.update_yaxes(showgrid=False)
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
     st.caption("Un tópico puede tener varias alertas: las filas no suman 100 %. «Sin evaluar» es "
                "que al run le falta la evaluación que esa alerta necesita. Qué mide cada alerta "
-               "está en la Guía de métricas de 🖧 Tópicos.")
+               "está en la Guía de métricas de Tópicos.")
     _how_to_read("alerts")
 
 
@@ -861,7 +871,7 @@ def sizes_section() -> None:
     with_sizes = [run for run in compared if sizes[run["key"]][0]]
     if not with_sizes:
         st.info("Hace falta `source_flow` o `assignment_coverage` para saber cuántos mensajes "
-                "tiene cada tópico.", icon="📭")
+                "tiene cada tópico.", icon=":material/inbox:")
         return
     fig = go.Figure()
     dashes = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
@@ -888,7 +898,7 @@ def sizes_section() -> None:
         ))
     fig.update_xaxes(title_text="Puesto del tópico, del más grande al más chico")
     fig.update_yaxes(title_text="% de los mensajes del run", ticksuffix=" %")
-    st.plotly_chart(_style(fig, 460), use_container_width=True, theme=None)
+    st.plotly_chart(_style(fig, 460), width="stretch", theme=None)
     _how_to_read("sizes")
 
 
@@ -908,7 +918,7 @@ def setup_section() -> None:
     if only_diff:
         rows = [row for row in rows if row["differs"]]
     if not rows:
-        st.info("Los runs elegidos se hicieron igual en todo lo que muestra esta tabla.", icon="🟰")
+        st.info("Los runs elegidos se hicieron igual en todo lo que muestra esta tabla.", icon=":material/check:")
         return
     # Las columnas van por la etiqueta corta; dos importados de la misma persona
     # con el mismo id de origen se distinguen por el orden.
@@ -925,11 +935,11 @@ def setup_section() -> None:
     differs = [row["differs"] for row in rows]
     styled = df.style.apply(
         lambda r: [DIFF_ROW_STYLE if differs[r.name] else ""] * len(r), axis=1)
-    st.dataframe(styled, hide_index=True, use_container_width=True,
+    st.dataframe(styled, hide_index=True, width="stretch",
                  height=min(38 * len(rows) + 40, 800),
                  column_config={"Grupo": st.column_config.TextColumn(width="medium"),
                                 "Aspecto": st.column_config.TextColumn(width="medium")})
-    st.caption("🟨 Las filas donde los runs no coinciden. Un hiperparámetro se compara entre los "
+    st.caption("En amarillo, las filas donde los runs no coinciden. Un hiperparámetro se compara entre los "
                "runs que lo tienen: «—» es que el run es de otro modelo, o de una instancia de "
                "antes de que existiera. En una evaluación, «—» es que no se calculó y un estado "
                "(READY, ERROR), que todavía no terminó bien.")
@@ -942,10 +952,11 @@ with tab_setup:
 
 
 # ── Posiciones ────────────────────────────────────────────────────────────────
-# Una sola tinta: más clara, más (más puesto, más similitud, mejor valor).
-SCALE_UP = [[0, "#1d2b3e"], [1, "#86b6ef"]]
+# Una sola tinta: más clara, más (más puesto, más similitud, mejor valor). La
+# punta clara no llega a ser pálida: `HEAT_INK` se tiene que leer en todas las celdas.
+SCALE_UP = [[0, "#1d2b3e"], [1, "#3F78B8"]]
 # La misma al revés, para los puestos: el 1.º es el más claro.
-RANK_SCALE = [[0, "#86b6ef"], [1, "#1d2b3e"]]
+RANK_SCALE = [[0, "#3F78B8"], [1, "#1d2b3e"]]
 
 
 def ranks_section() -> None:
@@ -955,7 +966,7 @@ def ranks_section() -> None:
     ranked = [run for run in compared if table[run["key"]]]
     if len(ranked) < 2 or not methods:
         st.info("Hacen falta al menos dos runs con valor en alguna métrica marcada que tenga "
-                "un lado bueno.", icon="📭")
+                "un lado bueno.", icon=":material/inbox:")
         return
     mean = {run["key"]: sum(table[run["key"]].values()) / len(table[run["key"]]) for run in ranked}
     ranked.sort(key=lambda run: mean[run["key"]])
@@ -973,7 +984,7 @@ def ranks_section() -> None:
         text.append(row_text)
     fig = go.Figure(go.Heatmap(
         z=z, x=columns, y=[run["short"] for run in ranked], text=text, texttemplate="%{text}",
-        textfont=dict(color=INK, size=12), colorscale=RANK_SCALE, zmin=1, zmax=len(ranked),
+        textfont=dict(color=HEAT_INK, size=12), colorscale=RANK_SCALE, zmin=1, zmax=len(ranked),
         customdata=[[run["label"]] * len(columns) for run in ranked],
         hovertemplate="%{customdata}<br>%{x}: %{text}<extra></extra>",
         colorbar=dict(title="Puesto", tickvals=[1, len(ranked)], ticktext=["1.º", f"{len(ranked)}.º"]),
@@ -983,7 +994,7 @@ def ranks_section() -> None:
     fig = _style(fig, 56 * len(ranked) + 160)
     fig.update_xaxes(side="top", showgrid=False)
     fig.update_yaxes(showgrid=False)
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
     st.caption("El 1.º es el mejor de cada métrica, sea de «más es mejor» o de «menos es mejor». "
                "Los empates comparten puesto. Las filas van por puesto medio. Las métricas sin "
                "un lado bueno no entran.")
@@ -999,7 +1010,7 @@ AXIS_TITLES = {
     "coherence_npmi_weighted": "NPMI pond.",
     "topic_diversity": "Diversidad",
     "topic_similarity": "Similitud",
-    "assignment_coverage": "Lift",
+    "assignment_coverage": "Lift norm.",
 }
 
 
@@ -1025,7 +1036,7 @@ def parallel_section() -> None:
                 if all(cmp.global_value(run, name) is not None for name in metrics)]
     if len(metrics) < 2 or len(complete) < 2:
         st.info("Hacen falta al menos dos métricas marcadas y dos runs que tengan las dos.",
-                icon="📭")
+                icon=":material/inbox:")
         return
     # El color sale del lugar del run entre todos los que entran, no entre los
     # que se ven: así no cambia al esconder otro.
@@ -1037,7 +1048,7 @@ def parallel_section() -> None:
         help="Sacá los que no quieras ver; el color de cada run no cambia.")
     shown = [by_key[k] for k in by_key if k in shown_keys]
     if not shown:
-        st.info("Elegí al menos un run para el gráfico.", icon="👆")
+        st.info("Elegí al menos un run para el gráfico.", icon=":material/touch_app:")
         return
 
     dims = [dict(label="Run", values=list(range(len(shown))),
@@ -1077,7 +1088,7 @@ def parallel_section() -> None:
         f'<span style="display:inline-block;width:12px;height:12px;border-radius:2px;'
         f'background:{colors[run["key"]]};vertical-align:middle;margin-right:5px"></span>'
         f'{escape(run["label"])}</span>' for run in shown), unsafe_allow_html=True)
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
     left_out = len(compared) - len(complete)
     st.caption("Cada línea es un run, con su color. En todos los ejes lo mejor queda arriba; los "
                "marcados con ↓ son de «menos es mejor» y van dados vuelta. Arrastrá sobre un eje "
@@ -1097,7 +1108,7 @@ def matching_section() -> None:
     """Cómo se corresponden los tópicos de dos runs."""
     candidates = [run for run in compared if run["topics"]]
     if len(candidates) < 2:
-        st.info("Hacen falta al menos dos runs con tópicos en su ficha.", icon="📭")
+        st.info("Hacen falta al menos dos runs con tópicos en su ficha.", icon=":material/inbox:")
         return
     by_key = {run["key"]: run for run in candidates}
     keys = list(by_key)
@@ -1116,7 +1127,7 @@ def matching_section() -> None:
              "gráfico».")
     result = cmp.topic_matching(run_a, run_b, None if basis == WORDS_BASIS else basis)
     if not result["a"] or not result["b"]:
-        st.info("Alguno de los dos runs no tiene tópicos para comparar.", icon="📭")
+        st.info("Alguno de los dos runs no tiene tópicos para comparar.", icon=":material/inbox:")
         return
 
     threshold = cmp.PAIR_THRESHOLD
@@ -1144,7 +1155,7 @@ def matching_section() -> None:
     fig = _style(fig, min(18 * len(rows_a) + 220, 1100))
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(showgrid=False)
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
     truncated = len(result["a"]) > MATRIX_LIMIT or len(result["b"]) > MATRIX_LIMIT
     st.caption("Filas: los tópicos de A, del más grande al más chico. Columnas: los de B, ordenados "
                "para que cada pareja quede cerca de la diagonal. Más claro, más parecidos."
@@ -1161,7 +1172,7 @@ def matching_section() -> None:
         "Pareja": ("mutua" if (p["topic"]["id_dt"], p["match"]["id_dt"]) in mutual
                    else "sí" if p["value"] >= threshold else "sin pareja"),
         "Palabras en común": ", ".join(p["shared"]),
-    } for p in result["pairs_a"]]), hide_index=True, use_container_width=True,
+    } for p in result["pairs_a"]]), hide_index=True, width="stretch",
         # Tres decimales: con dos, un 0.4997 se ve 0.50 al lado de «sin pareja».
         column_config={"Similitud": st.column_config.NumberColumn(format="%.3f"),
                        "% de A": st.column_config.NumberColumn(format="%.1f %%")})
@@ -1185,7 +1196,7 @@ def map_section() -> None:
     """Los tópicos de todos los runs elegidos en un mismo espacio."""
     if not map_variants:
         st.info("No hay ninguna ubicación de tópicos en el catálogo de evaluaciones. Ver «Alta "
-                "en el catálogo» en el README de `lib/evaluation`.", icon="📭")
+                "en el catálogo» en el README de `lib/evaluation`.", icon=":material/inbox:")
         return
     variant = st.selectbox("Modelo de embeddings", map_variants, format_func=_metric_title,
                            key="cmp_map_variant",
@@ -1195,18 +1206,18 @@ def map_section() -> None:
     to_compute = cmp.missing_evaluations(compared, [variant])
     imported_missing = cmp.missing_imported(compared, [variant])
     if to_compute:
-        confirm("▶️ Calcular el mapa", to_compute, force=False, key="cmp_enqueue_map",
+        confirm("Calcular el mapa", to_compute, force=False, key="cmp_enqueue_map",
                 note=f"Se ubican los tópicos de estos runs con {_metric_title(variant)}. La "
                      "primera vez que se usa un modelo, el orquestador lo descarga.")
     if imported_missing:
-        st.caption(f"📥 {imported_missing} run(s) importado(s) no tienen esta ubicación: solo la "
+        st.caption(f"{imported_missing} run(s) importado(s) no tienen esta ubicación: solo la "
                    "puede calcular su autor, en su base.")
 
     with_map = [run for run in compared if variant in run["results"]]
     points = cmp.embedding_points(with_map, variant)
     if len(points) < 4:
         st.info("Hacen falta al menos cuatro tópicos ubicados para armar el mapa. Calculalo con "
-                "el botón de arriba.", icon="🗺️")
+                "el botón de arriba.", icon=":material/map:")
         return
     view = st.radio("Vista", ["3D", "2D"], horizontal=True, key="cmp_map_view")
     dims = 3 if view == "3D" else 2
@@ -1255,7 +1266,7 @@ def map_section() -> None:
     else:
         fig.update_xaxes(title_text=titles[0])
         fig.update_yaxes(title_text=titles[1])
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
     st.caption(
         f"Cada punto es un tópico: el color es su run, el símbolo su modelo y el tamaño su "
         f"porción de mensajes. "

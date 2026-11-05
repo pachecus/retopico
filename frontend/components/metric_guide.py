@@ -190,7 +190,7 @@ GUIDE = {
 
 _EMBEDDING = {
     "measures": "No mide calidad: ubica cada tópico en un espacio de embeddings que comparten "
-                "todos los runs y todos los modelos, para el mapa de tópicos de 📈 Comparar runs.",
+                "todos los runs y todos los modelos, para el mapa de tópicos de Comparar runs.",
     "how": "Cada tópico es el promedio de los embeddings de sus top 10 palabras, ponderado por "
            "el peso de cada una y normalizado. La página de comparación proyecta juntos los "
            "tópicos de los runs elegidos a 2D o 3D (PCA).",
