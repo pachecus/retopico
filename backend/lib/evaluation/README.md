@@ -69,7 +69,10 @@ criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
 queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
 de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
 2 es la de las minúsculas y el grupo sin tópico fuera del global; la 3, la de
-las frases separadas en palabras sueltas y el lift normalizado.
+las frases separadas en palabras sueltas y el lift normalizado; la 4, la de los
+outliers sin palabras, los tópicos sin palabras o con base 0 dentro del global
+de la cobertura y `messages_outlier` en el global. Para recalcular todos los
+runs de una vez está `orchestrators/processing/recalcular_evaluaciones.py`.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
 Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
@@ -92,7 +95,7 @@ código. Se pueden apilar decoradores sobre la misma función.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "method": "topic_diversity",
   "params": {"top_n": 10},
   "date": "2026-09-25T14:30:00-03:00",
