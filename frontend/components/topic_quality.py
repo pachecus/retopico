@@ -90,7 +90,7 @@ METHOD_HINTS = {
     "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
     # No es un método: el campo `lift_normalized` de `assignment_coverage`.
     "lift_normalized": "de 0 (azar) a 1 (techo) · más es mejor · mide concentración: "
-                       "leelo junto con el uso",
+                       "leelo junto con el uso · no cuenta a los outliers",
 }
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene

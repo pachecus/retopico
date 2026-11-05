@@ -393,10 +393,16 @@ def _histogram(rows: list[dict], key: str) -> list[int] | None:
 
 def _lift_card(col, rows: list[dict], results: dict[str, dict]):
     """La tarjeta de la asignación: el lift normalizado de un mensaje típico,
-    con el uso y el lift crudo debajo. El crudo infla a los tópicos chicos (su
-    techo es enorme), así que va de referencia y no de número principal."""
+    con el uso, los outliers y el lift crudo debajo. El crudo infla a los
+    tópicos chicos (su techo es enorme), así que va de referencia y no de
+    número principal.
+
+    El normalizado y el uso no cuentan a los outliers, así que un modelo los
+    puede mejorar mandándoles mensajes: por eso se muestra cuántos hay y el
+    uso también sobre el total."""
     col.markdown(_group_badge("assignment_coverage"))
-    coverage = (results.get("assignment_coverage") or {}).get("global") or {}
+    result = results.get("assignment_coverage") or {}
+    coverage = result.get("global") or {}
     normalized = coverage.get("lift_normalized")
     if normalized is None:
         col.metric(METRICS["lift"][0], "—", help="Método sin calcular.")
@@ -409,8 +415,18 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
                chart_data=_histogram(rows, "lift_normalized"), chart_type="bar",
                help=METHOD_HINTS["lift_normalized"]
                     + ". El gráfico es la distribución entre los tópicos.")
-    if coverage.get("zero_coverage") is not None:
-        col.caption(f"usan sus palabras: {1 - coverage['zero_coverage']:.0%} de los mensajes")
+    # Mensajes con texto: de tópicos reales (los del global) y outliers.
+    with_topic = coverage.get("messages") or 0
+    outliers = (result.get("detail") or {}).get("messages_outlier") or 0
+    if coverage.get("zero_coverage") is not None and with_topic:
+        using = with_topic * (1 - coverage["zero_coverage"])
+        text = f"usan sus palabras: {using / with_topic:.0%} de los mensajes sin outliers"
+        if outliers:
+            text += f" ({using / (with_topic + outliers):.0%} con outliers)"
+        col.caption(text)
+    if outliers:
+        col.caption(f"outliers: {outliers / (with_topic + outliers):.1%} de los mensajes, "
+                    "fuera del lift y del uso")
     raw = metric_summary(rows, "lift")
     if raw is not None:
         weighted = "—" if raw["weighted"] is None else f"{raw['weighted']:.3f}"
