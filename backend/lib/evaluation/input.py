@@ -57,7 +57,9 @@ class Topic:
 
     - `name`: su `name_dt`. Puede ser la lista de palabras o un nombre legible
       ("Sin tópico", la etiqueta de un LLM): no es de donde salen las palabras.
-    - `words`: sus palabras, de mayor a menor peso.
+    - `words`: sus palabras, de mayor a menor peso, tal como las dio el
+      modelo: pueden ser frases ("frente amplio"). Los métodos las leen con
+      `top_words` y `top_weights`, que las separan.
     - `weights`: el peso de cada palabra, en paralelo a `words`. Es el que dio
       el modelo (P(w|z) en BTM, c-TF-IDF en BERTopic): no siempre es una
       probabilidad ni suma 1, y sólo están los de las palabras guardadas, no
@@ -72,25 +74,35 @@ class Topic:
     is_outlier: bool = False
 
     def top_words(self, top_n: int) -> list[str]:
-        """Las top-N palabras en minúsculas y sin repetir, en el mismo orden.
+        """Las top-N palabras sueltas, en minúsculas y sin repetir, en el
+        mismo orden.
 
-        En minúsculas para compararlas con los textos de `tokenize`. Pueden
-        quedar menos de N: `lemmatize` deja algunos nombres propios con
-        mayúscula y un tópico de BTM puede traer "Uruguay" y "uruguay", que
-        acá son la misma palabra.
+        En minúsculas para compararlas con los textos de `tokenize`. Las
+        frases se separan por espacios ("frente amplio" → "frente",
+        "amplio"), igual que los textos: el LLM escribe palabras clave de
+        varias palabras y los demás modelos sólo dan palabras sueltas, así que
+        sin separarlas no coincidirían nunca con un token y el LLM se mediría
+        en otra unidad. N cuenta las palabras ya separadas.
+
+        Una palabra puede repetirse ("Uruguay" y "uruguay" en BTM, porque
+        `lemmatize` deja algunos nombres propios con mayúscula, o "partido" en
+        dos frases): queda una sola vez y entra la siguiente.
         """
-        return list(dict.fromkeys(word.lower() for word in self.words[:top_n]))
+        parts = (part for word in self.words for part in word.lower().split())
+        return list(dict.fromkeys(parts))[:top_n]
 
     def top_weights(self, top_n: int) -> dict[str, float]:
         """`{palabra: peso}` de las top-N, con las palabras como en
         `top_words`. Vacío si el tópico no tiene pesos.
 
-        Si una palabra viene repetida queda su primer peso, que es el mayor.
+        Cada parte de una frase lleva el peso de la frase. Si una palabra
+        viene repetida queda su primer peso, que es el mayor.
         """
         top: dict[str, float] = {}
-        for word, weight in zip(self.words[:top_n], self.weights[:top_n]):
-            top.setdefault(word.lower(), weight)
-        return top
+        for word, weight in zip(self.words, self.weights):
+            for part in word.lower().split():
+                top.setdefault(part, weight)
+        return dict(list(top.items())[:top_n])
 
 
 def _weight(pair) -> float | None:
@@ -110,12 +122,17 @@ def build_topic(name_dt: str | None, keywords_dt: list | None,
     columna la tienen en NULL: sus palabras siguen saliendo de `name_dt` y
     quedan sin pesos.
 
+    Una lista vacía no es NULL: es un tópico al que el modelo no le dio
+    palabras (un LLM que sólo lo nombró, "Gastronomía"), y queda sin palabras.
+    Sacarlas del nombre lo mediría por su etiqueta: "Fultura y Espectáculos"
+    entraba a la coherencia como "y" y "espectáculos".
+
     Los pesos van todos o ninguno: si a alguna palabra le falta el suyo, el
     tópico queda sin pesos en vez de con una lista que no se corresponde con
     `words`.
     """
     is_outlier = bool(is_outlier_dt)
-    if not keywords_dt:
+    if keywords_dt is None:
         return Topic(name=name_dt, words=parse_topic_name(name_dt), is_outlier=is_outlier)
 
     pairs = [pair for pair in keywords_dt if pair and str(pair[0]).strip()]

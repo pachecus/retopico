@@ -150,6 +150,22 @@ llama a `lib/evaluation` y guarda el resultado en `results_ev`. Si falla, cierra
 en `ERROR` y el motivo queda en el log y en `results_ev.error`. Ver
 `lib/evaluation/README.md`.
 
+Cuando sube `RESULTS_VERSION`, `recalcular_evaluaciones.py` (en esta carpeta)
+vuelve a encolar, a través de la API y todas de una vez, las evaluaciones de
+versiones anteriores de todos los runs. Es idempotente y sólo usa la librería
+estándar:
+
+```bash
+python backend/orchestrators/processing/recalcular_evaluaciones.py --dry-run
+python backend/orchestrators/processing/recalcular_evaluaciones.py
+```
+
+Mientras dura el recálculo, los runs encolados se ven sin métricas (recalcular
+borra el resultado anterior) y no arranca ningún run de modelo. El orquestador
+hace una evaluación por ciclo y espera `INTERVALO_SEGUNDOS` entre ciclos, así
+que esa espera suele pesar más que el cálculo. Se recomienda bajarla a 1 para
+ la ejecución y luego retornarla al valor normal
+
 ## Estados
 
 Los mismos que en `schedule`, con la misma semántica de lock y de recuperación al

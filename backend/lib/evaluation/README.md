@@ -24,7 +24,7 @@ methods/*.py                  funciones puras (data, params) -> dict
 | `topic_diversity` | `topics` | Proporción de palabras únicas entre las top 10 de todos los tópicos (Dieng et al., 2020). Baja = los tópicos se pisan. |
 | `coherence_npmi` | `topics`, `texts` | NPMI promedio entre las top 10 palabras de cada tópico, sobre los textos del run (gensim). De -1 a 1; 0 es azar. Alta = las palabras del tópico aparecen juntas. |
 | `coherence_cv` | `topics`, `texts` | Lo mismo con la C_V de Röder et al. (2015), de 0 a 1. Más lenta; sirve para contrastar con la NPMI. |
-| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. |
+| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. El lift de un tópico chico puede ser enorme (su techo, `lift_max`, es mensajes del run / mensajes del tópico), así que guarda también `lift_normalized`: de 0 (azar) a 1 (techo), comparable entre tópicos de distinto tamaño. Negativo es peor que el azar, y no tiene piso en -1: llega a `-m/(n-m)` (m, mensajes del tópico), así que uno con el 90 % de los mensajes puede llegar a -9. Si ningún mensaje usa las palabras de un tópico (o no tiene ninguna), su lift es 1 y su normalizado 0, el azar, y cuenta en el global. Los outliers no entran en los valores globales; cuántos mensajes quedaron ahí está en `global.messages_outlier`. |
 | `topic_similarity` | `topics` | Coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 (no comparten palabras) a 1 (mismas palabras, mismos pesos). `value` es el promedio de todos los pares; por tópico, la similitud con el que más se le parece. Baja = los tópicos no se pisan. **Usa los pesos.** |
 | `coherence_npmi_weighted` | `topics`, `texts` | La NPMI de `coherence_npmi`, pero cada par de palabras pesa según el peso de las dos en el tópico. Guarda también el promedio sin pesos (`unweighted`) sobre los mismos tópicos. **Usa los pesos.** |
 
@@ -38,6 +38,16 @@ embeddings conserva las mayúsculas y BERTopic guarda sus palabras clave en
 minúsculas: comparando tal cual, "uruguay" se contaba en 6 mensajes de un run de
 BERTopic cuando aparece en 72 (medido en octubre de 2026), y la coherencia y la cobertura de BERTopic daban más
 bajas de lo que son.
+
+**Palabras sueltas.** Las palabras clave de varias palabras se separan por
+espacios antes de medir ("frente amplio" → "frente", "amplio"), igual que los
+textos, y el top 10 cuenta las palabras ya separadas (`Topic.top_words`). Los
+LLM escriben frases y los demás modelos sólo dan palabras sueltas: sin
+separarlas, una frase no coincidía nunca con un token (en un run de LLM de
+noviembre de 2026, el tópico de política perdía "frente amplio" y "partido
+nacional"), y unirlas en un solo token mediría al LLM en otra unidad que al
+resto. Cada parte lleva el peso de su frase. `keywords_dt` no cambia: la página
+sigue mostrando las frases.
 
 **El grupo de mensajes sin tópico** (`is_outlier`, el -1 de BERTopic) no es un
 tema, así que no entra en el valor global de ningún método de calidad:
@@ -58,7 +68,11 @@ tema, así que no entra en el valor global de ningún método de calidad:
 criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
 queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
 de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
-2 es la de las minúsculas y el grupo sin tópico fuera del global.
+2 es la de las minúsculas y el grupo sin tópico fuera del global; la 3, la de
+las frases separadas en palabras sueltas y el lift normalizado; la 4, la de los
+outliers sin palabras, los tópicos sin palabras o con base 0 dentro del global
+de la cobertura y `messages_outlier` en el global. Para recalcular todos los
+runs de una vez está `orchestrators/processing/recalcular_evaluaciones.py`.
 
 Dependencias propias en `requirements.txt` (hoy, gensim), que instala el
 Dockerfile de [`orchestrators/processing`](../../orchestrators/processing/README.md).
@@ -81,7 +95,7 @@ código. Se pueden apilar decoradores sobre la misma función.
 
 ```json
 {
-  "version": 2,
+  "version": 4,
   "method": "topic_diversity",
   "params": {"top_n": 10},
   "date": "2026-09-25T14:30:00-03:00",
@@ -102,13 +116,14 @@ partir de su fila de `dynamic_topics`:
 | Campo | De dónde sale |
 |---|---|
 | `name` | `name_dt`, tal cual. |
-| `words` | Las palabras de `keywords_dt`, de mayor a menor peso. |
+| `words` | Las palabras de `keywords_dt`, de mayor a menor peso, tal como las dio el modelo: pueden ser frases ("frente amplio"). |
 | `weights` | Los pesos de `keywords_dt`, en paralelo a `words`. Vacío si no hay. |
 | `is_outlier` | `is_outlier_dt`: el grupo de mensajes sin tópico (el -1 de BERTopic). |
 
-`topic.top_words(n)` devuelve las top-N palabras en minúsculas y sin repetir, y
-`topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras. Los métodos
-usan estas dos y no `words` directo, para comparar siempre en minúsculas.
+`topic.top_words(n)` devuelve las top-N palabras sueltas, en minúsculas y sin
+repetir, y `topic.top_weights(n)`, `{palabra: peso}` con esas mismas palabras.
+Los métodos usan estas dos y no `words` directo, para comparar siempre en
+minúsculas y en palabras sueltas.
 
 **Los pesos no son siempre probabilidades.** Es lo que da cada modelo: P(w|z)
 en BTM y en el ETM, c-TF-IDF en BERTopic. No suman 1 y sólo están los de las
@@ -123,7 +138,15 @@ cortada) y quedan sin pesos.
 
 Las palabras no se sacan de `name_dt` cuando hay `keywords_dt` porque `name_dt`
 puede ser un nombre legible y no la lista de palabras: el tópico -1 de BERTopic
-se llama "Sin tópico".
+se llama "Sin tópico". Por lo mismo, un `keywords_dt` vacío (`[]`, no NULL)
+deja al tópico sin palabras: es uno al que el modelo no le dio ninguna, como
+los que un LLM sólo nombra ("Gastronomía"). Las coherencias lo saltean y la
+similitud lo cuenta sin pesos. La cobertura sí lo cuenta, como un tema con
+cobertura 0: sus mensajes entran en la base, el techo y el global, con lift 1
+y normalizado 0, igual que los de un tópico cuyas palabras no aparecen en
+ningún mensaje. El grupo sin tópico, que ETM, LDA y GSDMM guardan sin palabras, se
+reconoce por `is_outlier`: sus mensajes van a `global.messages_outlier` y cuentan en
+la base, como los de BERTopic.
 
 ## Compartir un run
 

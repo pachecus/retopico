@@ -18,7 +18,9 @@ ya castiga las que están en todos lados), así que sirve para comparar runs del
 mismo modelo más que modelos entre sí.
 
 Sólo ve las top-N palabras guardadas: dos tópicos que se parecen en el resto
-de la distribución dan 0.
+de la distribución dan 0. Las compara en minúsculas y sueltas: una frase como
+"frente amplio" entra como "frente" y "amplio", cada una con el peso de la
+frase (ver `Topic.top_weights`).
 
 Quedan afuera el tópico de mensajes sin tópico (el -1 de BERTopic), que no es
 un tema, y los que no tienen pesos (los guardados antes de `keywords_dt`).
