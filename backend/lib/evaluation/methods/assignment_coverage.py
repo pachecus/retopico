@@ -205,12 +205,15 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
             "zero_coverage": _ratio(sum(zero_by_topic[k] for k in real_ids), n_real),
             "better_elsewhere": _ratio(sum(elsewhere_by_topic[k] for k in real_ids), n_real),
             "messages": n_real,
+            # En el global y no en `detail`: lo que no entra en los valores de
+            # arriba es parte del resultado del run, y la comparación entre
+            # runs (`GET /evaluations`) sólo ve el global.
+            "messages_outlier": n - n_real,
         },
         "per_topic": per_topic,
         "detail": {
             "messages_without_text": without_text,
             "messages_without_topic": without_topic,
             "outliers": sorted(outliers),
-            "messages_outlier": n - n_real,
         },
     }

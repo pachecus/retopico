@@ -401,8 +401,7 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
     puede mejorar mandándoles mensajes: por eso se muestra cuántos hay y el
     uso también sobre el total."""
     col.markdown(_group_badge("assignment_coverage"))
-    result = results.get("assignment_coverage") or {}
-    coverage = result.get("global") or {}
+    coverage = (results.get("assignment_coverage") or {}).get("global") or {}
     normalized = coverage.get("lift_normalized")
     if normalized is None:
         col.metric(METRICS["lift"][0], "—", help="Método sin calcular.")
@@ -417,7 +416,7 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
                     + ". El gráfico es la distribución entre los tópicos.")
     # Mensajes con texto: de tópicos reales (los del global) y outliers.
     with_topic = coverage.get("messages") or 0
-    outliers = (result.get("detail") or {}).get("messages_outlier") or 0
+    outliers = coverage.get("messages_outlier") or 0
     if coverage.get("zero_coverage") is not None and with_topic:
         using = with_topic * (1 - coverage["zero_coverage"])
         text = f"usan sus palabras: {using / with_topic:.0%} de los mensajes sin outliers"
