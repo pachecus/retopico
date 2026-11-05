@@ -282,13 +282,17 @@ def assignment_use(run: dict) -> dict | None:
     """`{"use", "outliers"}` de un run, como fracciones de todos sus mensajes con
     texto, o None sin `assignment_coverage`. Su `zero_coverage` no cuenta a los
     outliers: mandar mensajes difíciles ahí lo mejora, y al compararlo sobre el
-    total no."""
+    total no. Es el «con outliers» de la tarjeta de Tópicos.
+
+    `messages_outlier` está en el global desde la versión 4 y en `detail` en la 3."""
     result = run["results"].get("assignment_coverage") or {}
     summary = result.get("global") or {}
     messages, zero = summary.get("messages"), summary.get("zero_coverage")
     if messages is None or zero is None:
         return None
-    outliers = (result.get("detail") or {}).get("messages_outlier") or 0
+    outliers = summary.get("messages_outlier")
+    if outliers is None:
+        outliers = (result.get("detail") or {}).get("messages_outlier") or 0
     total = messages + outliers
     if not total:
         return None

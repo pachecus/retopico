@@ -78,7 +78,7 @@ PAIRS = {
     "Coherencia contra similitud": ("coherence_npmi", "topic_similarity"),
 }
 OTHER_PAIR = "Otro par…"
-USE_COLUMN, OUTLIERS_COLUMN = "Uso sobre el total", "Outliers"
+USE_COLUMN, OUTLIERS_COLUMN = "Uso con outliers", "Outliers"
 NO_COLOR = "— una sola línea —"
 
 render_sidebar()
@@ -464,7 +464,8 @@ with tab_table:
                 help=f"`{name}` · {_metric_hint(name)}") for name in chosen},
             USE_COLUMN: st.column_config.Column(
                 help="Mensajes que usan alguna palabra de su tópico, sobre todos los mensajes "
-                     "con texto del run, outliers incluidos."),
+                     "con texto del run, outliers incluidos: el «con outliers» de la tarjeta de "
+                     "Tópicos."),
             OUTLIERS_COLUMN: st.column_config.Column(
                 help="Mensajes que el modelo no ubicó en ningún tópico, sobre el mismo total. "
                      "No entran en el lift normalizado global."),
@@ -517,7 +518,7 @@ with tab_table:
             coverage = (run["results"].get("assignment_coverage") or {}).get("global") or {}
             csv_row["lift_crudo"] = coverage.get("value")
             use = cmp.assignment_use(run) or {}
-            csv_row["uso_total"], csv_row["outliers"] = use.get("use"), use.get("outliers")
+            csv_row["uso_con_outliers"], csv_row["outliers"] = use.get("use"), use.get("outliers")
         csv_row.update({
             key: cmp.value_text(run["hyperparams"][key]) if key in run["hyperparams"] else ""
             for key in all_keys

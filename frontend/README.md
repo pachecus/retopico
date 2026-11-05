@@ -262,8 +262,8 @@ ellos. **—** es un hiperparámetro que el run no tiene.
 La asignación se compara con el **lift normalizado** (`global.lift_normalized`,
 ver `comparison.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
 chicos son los tópicos. Un resultado anterior a la versión 3 no lo trae: queda
-en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso sobre el
-total** y **Outliers**, con todos los mensajes con texto del run como total. Se
+en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso con
+outliers** y **Outliers**, con todos los mensajes con texto del run como total. Se
 calculan con lo que ya guarda el resultado (`comparison.assignment_use`) y no
 compiten por el mejor valor: sirven para ver si un run mejora sus números
 mandando mensajes a outliers.
