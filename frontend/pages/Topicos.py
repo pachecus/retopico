@@ -927,7 +927,9 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
                      "«Cobertura cero»."),
             "Lift": st.column_config.Column(
                 help="Cuánto usan sus mensajes sus palabras top, contra un mensaje al azar. "
-                     "1 = azar. Crece cuanto más chico es el tópico: no se compara entre tópicos."),
+                     "1 = azar. Crece cuanto más chico es el tópico: no se compara entre tópicos. "
+                     "Un tópico cuyas palabras no usa ningún mensaje (o sin palabras) da 1: "
+                     "su «Cobertura cero» es 100 %."),
             "Techo del lift": st.column_config.Column(
                 help="El lift más alto que puede tener: mensajes del run / mensajes del tópico. "
                      "Es el de un tópico cuyas palabras sólo aparecen en sus mensajes."),
