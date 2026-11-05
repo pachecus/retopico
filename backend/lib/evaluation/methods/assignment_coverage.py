@@ -29,10 +29,24 @@ recorre el tópico:
     lift_normalized = (lift - 1) / (lift_max - 1)
 
 1 es que sus palabras sólo aparecen en sus mensajes, 0 lo mismo que el azar, y
-negativo peor. Mide concentración, no uso: un tópico puede dar alto aunque
-pocos de sus mensajes usen sus palabras, si casi nadie más las usa. Se lee
-junto con `zero_coverage`. El global es el de cada tópico pesado por sus
+negativo peor. El piso no es -1: con lift 0 (otros mensajes usan sus palabras
+y los suyos no) vale -m / (n - m), con m los mensajes del tópico. Uno con el
+90 % de los mensajes puede llegar a -9, y uno chico apenas baja de 0. En la
+práctica es raro: un tópico grande rara vez deja de usar sus palabras.
+
+Mide concentración, no uso: un tópico puede dar alto aunque pocos de sus
+mensajes usen sus palabras, si casi nadie más las usa. Se lee junto con
+`zero_coverage`. El global es el de cada tópico pesado por sus
 mensajes: el de un mensaje típico.
+
+Un tópico cuyas palabras no aparecen en ningún mensaje tiene base 0: su lift
+es 0/0, que se toma como 1 (el azar), porque sus propios mensajes tampoco las
+usan; así su normalizado da 0. Ese 1 no dice que sus mensajes usen sus
+palabras: nadie las usa, y lo muestra su `zero_coverage` del 100 %. Lo mismo
+un tópico real sin palabras (un LLM que sólo lo nombró): entra con cobertura 0
+en vez de quedar afuera, así que sus mensajes cuentan en la base, en el techo
+y en el global, y un tema que el modelo no supo describir baja el resultado en
+lugar de no verse.
 
 Además cuenta los mensajes que estarían mejor cubiertos por otro tópico, que
 son los candidatos a estar mal asignados (o a que el modelo los asignara por
@@ -46,7 +60,8 @@ El grupo de mensajes sin tópico (el -1 de BERTopic) no es un tema. Queda con
 sus números en `per_topic`, para poder mirarlo, pero no entra en el global ni
 compite como "otro tópico": un mensaje no está mal asignado porque lo cubran
 mejor las palabras de los que el modelo no pudo agrupar. Sus mensajes sí
-cuentan en la línea base, que es sobre todos los mensajes del run.
+cuentan en la línea base, que es sobre todos los mensajes del run, aunque el
+grupo no tenga palabras (ETM, LDA y GSDMM lo guardan así).
 
 Es una medida sobre las mismas palabras del modelo, no un juicio externo:
 dice si la asignación es consistente con los tópicos, no si los tópicos
@@ -88,15 +103,18 @@ def _normalized(lift: float | None, lift_max: float | None) -> float | None:
         params={"top_n": 10})
 def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
     top_n = params["top_n"]
-    tops = {
-        id_dt: set(topic.top_words(top_n))
-        for id_dt, topic in data.topics.items() if topic.words
-    }
-    outliers = {id_dt for id_dt in tops if data.topics[id_dt].is_outlier}
+    # El grupo sin tópico se reconoce por su marca, no por sus palabras: ETM,
+    # LDA y GSDMM lo guardan sin ninguna.
+    outliers = {id_dt for id_dt, topic in data.topics.items() if topic.is_outlier}
+    # Todos los tópicos entran, tengan palabras o no, para que sus mensajes
+    # cuenten en la base y en el techo. Uno real sin palabras (un LLM que sólo
+    # lo nombró) es un tema que el modelo no describió: cuenta con cobertura 0,
+    # como uno cuyas palabras no aparecen en ningún mensaje.
+    tops = {id_dt: set(topic.top_words(top_n)) for id_dt, topic in data.topics.items()}
     # Los tópicos de verdad: los que entran en el global y contra los que se
     # compara cada mensaje.
     real_ids = [id_dt for id_dt in tops if id_dt not in outliers]
-    if not real_ids:
+    if not any(tops[k] for k in real_ids):
         raise ValueError(f"El run {data.id_r} no tiene palabras de tópicos para evaluar")
 
     # Sólo los mensajes que tienen asignación, texto y un tópico conocido. El
@@ -143,7 +161,15 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
     for k in topic_ids:
         values = own.get(k, [])
         # Sin redondear, para que el normalizado no arrastre el redondeo.
-        lift = _mean(values) / base[k] if values and base[k] > 0 else None
+        if not values:
+            lift = None
+        elif base[k] > 0:
+            lift = _mean(values) / base[k]
+        else:
+            # Nadie usa sus palabras, ni sus propios mensajes (o no tiene):
+            # 0/0, que es el azar. Así su normalizado da 0 y cuenta en el
+            # global en vez de quedar afuera y mejorarlo.
+            lift = 1.0
         # El techo: el lift de un tópico cuyas palabras sólo aparecen en sus
         # mensajes. Es n / mensajes del tópico porque la base es sobre todos.
         lift_max = n / len(values) if values else None
@@ -184,12 +210,15 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
             "zero_coverage": _ratio(sum(zero_by_topic[k] for k in real_ids), n_real),
             "better_elsewhere": _ratio(sum(elsewhere_by_topic[k] for k in real_ids), n_real),
             "messages": n_real,
+            # En el global y no en `detail`: lo que no entra en los valores de
+            # arriba es parte del resultado del run, y la comparación entre
+            # runs (`GET /evaluations`) sólo ve el global.
+            "messages_outlier": n - n_real,
         },
         "per_topic": per_topic,
         "detail": {
             "messages_without_text": without_text,
             "messages_without_topic": without_topic,
             "outliers": sorted(outliers),
-            "messages_outlier": n - n_real,
         },
     }

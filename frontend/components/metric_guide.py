@@ -154,21 +154,27 @@ GUIDE = {
                "mensajes del run / mensajes del tópico (el lift de un tópico cuyas palabras sólo "
                "aparecen en sus mensajes), y el **lift normalizado** es (lift − 1) / (techo − 1). "
                "El global es el normalizado de cada tópico pesado por sus mensajes.",
-        "scale": "Lift normalizado: de 0 (azar) a 1 (techo); negativo es peor que el azar. Más es "
-                 "mejor. El lift crudo va de 0 en adelante, con 1 = azar.",
+        "scale": "Lift normalizado: 1 es el techo y 0 el azar. Negativo es peor que el azar, y "
+                 "no tiene piso en -1: un tópico grande puede bajar mucho más (con el 90 % de los "
+                 "mensajes, hasta -9), uno chico apenas baja de 0. Más es mejor. El lift crudo va "
+                 "de 0 en adelante, con 1 = azar.",
         "read": "Se mira el normalizado: el crudo crece cuanto más chico es el tópico (uno con el "
                 "0,1 % de los mensajes puede llegar a 1000) y no se compara entre tópicos ni entre "
                 "runs con tamaños distintos. El normalizado mide **concentración**: un tópico puede "
                 "dar alto aunque pocos de sus mensajes usen sus palabras, si casi nadie más las "
                 "usa. Por eso va junto con la **cobertura cero** (mensajes que no usan ninguna de "
                 "sus palabras top). Trae además **mejor en otro** (mensajes que las palabras de "
-                "otro tópico cubrirían mejor, candidatos a estar mal asignados).",
+                "otro tópico cubrirían mejor, candidatos a estar mal asignados). Los **outliers** "
+                "no entran en el global ni en el uso, así que un modelo los puede mejorar "
+                "mandándoles los mensajes difíciles: hay que mirar cuántos quedaron ahí y el uso "
+                "con outliers, que muestra la tarjeta del resumen.",
         "limits": "Es una medida sobre las mismas palabras del modelo, no un juicio externo: dice "
                   "si la asignación es consistente con los tópicos, no si los tópicos tienen "
                   "sentido. Para eso está la coherencia. Los tópicos con muy pocos mensajes dan "
-                  "un normalizado ruidoso (alerta «Marginal»). El grupo de mensajes sin tópico (el "
-                  "-1 de BERTopic) se mide pero no entra en el valor global ni cuenta como «otro "
-                  "tópico».",
+                  "un normalizado ruidoso (alerta «Marginal»). Los outliers (el -1 de BERTopic, "
+                  "ETM, LDA y GSDMM, o «Otros» en un LLM) se miden pero no entran en el valor "
+                  "global ni cuentan como «otro tópico»; sí entran en la base y en el techo de "
+                  "los demás.",
         "reference": "Medida propia del proyecto.",
     },
     "source_flow": {

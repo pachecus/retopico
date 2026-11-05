@@ -230,6 +230,10 @@ else:
         results = results_by_run.get(run["id_r"], {})
         diversity = results.get("topic_diversity", {})
         flow = results.get("source_flow", {})
+        coverage = results.get("assignment_coverage", {})
+        # Sobre los mensajes con texto: los de tópicos reales más los outliers.
+        outliers = coverage.get("messages_outlier")
+        measured = (coverage.get("messages") or 0) + (outliers or 0)
         rows.append({
             "id_r": run["id_r"],
             "tarea": _run_title(run),
@@ -241,8 +245,9 @@ else:
             "diversidad": diversity.get("value"),
             "npmi": results.get("coherence_npmi", {}).get("value"),
             "c_v": results.get("coherence_cv", {}).get("value"),
-            "lift_norm": results.get("assignment_coverage", {}).get("lift_normalized"),
-            "lift": results.get("assignment_coverage", {}).get("value"),
+            "lift_norm": coverage.get("lift_normalized"),
+            "outliers": outliers / measured if outliers is not None and measured else None,
+            "lift": coverage.get("value"),
             "mensajes": flow.get("messages"),
         })
     df = pd.DataFrame(rows).sort_values("id_r", ascending=False)
@@ -275,7 +280,7 @@ else:
         # Primero las métricas, que es lo que se compara; los nombres (largos y
         # casi iguales entre runs de una grilla) al final.
         column_order=["id_r", "modelo", "tipo", "tópicos", "diversidad", "npmi", "c_v",
-                      "lift_norm", "lift", "mensajes", "fecha", "tarea", "instancia"],
+                      "lift_norm", "outliers", "lift", "mensajes", "fecha", "tarea", "instancia"],
         column_config={
             "id_r": st.column_config.NumberColumn("#", width="small"),
             "diversidad": st.column_config.ProgressColumn(
@@ -289,9 +294,16 @@ else:
                 help="coherence_cv: de 0 a 1."),
             "lift_norm": st.column_config.NumberColumn(
                 "lift norm.", format="%.3f",
-                help="assignment_coverage: lift normalizado, de 0 (azar) a 1 (techo). Es el que "
+                help="assignment_coverage: lift normalizado, hasta 1 (techo), con 0 = azar; "
+                     "negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
                      "se compara entre runs. Vacío en un resultado anterior a la versión 3: "
                      "recalculalo en Tópicos."),
+            "outliers": st.column_config.NumberColumn(
+                "outliers", format="percent",
+                help="assignment_coverage: proporción de los mensajes con texto que quedaron en "
+                     "los outliers. No entran en el lift ni en las demás métricas globales, así "
+                     "que un modelo puede mejorarlas mandándoles mensajes. Vacío en un resultado "
+                     "anterior a la versión 4."),
             "lift": st.column_config.NumberColumn(
                 "lift", format="%.2f",
                 help="assignment_coverage: el lift crudo, cobertura de los mensajes por su tópico "

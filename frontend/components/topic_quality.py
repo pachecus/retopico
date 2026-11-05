@@ -89,8 +89,9 @@ METHOD_HINTS = {
     "topic_similarity": "de 0 a 1 · promedio de todos los pares · menos es mejor",
     "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
     # No es un método: el campo `lift_normalized` de `assignment_coverage`.
-    "lift_normalized": "de 0 (azar) a 1 (techo) · más es mejor · mide concentración: "
-                       "leelo junto con el uso",
+    "lift_normalized": "hasta 1 (techo) · 0 = azar · negativo es peor, y en un tópico grande "
+                       "puede bajar de -1 · más es mejor · mide concentración: leelo junto con "
+                       "el uso · no cuenta a los outliers",
 }
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene

@@ -395,8 +395,13 @@ def _histogram(rows: list[dict], key: str) -> list[int] | None:
 
 def _lift_card(col, rows: list[dict], results: dict[str, dict]):
     """La tarjeta de la asignación: el lift normalizado de un mensaje típico,
-    con el uso y el lift crudo debajo. El crudo infla a los tópicos chicos (su
-    techo es enorme), así que va de referencia y no de número principal."""
+    con el uso, los outliers y el lift crudo debajo. El crudo infla a los
+    tópicos chicos (su techo es enorme), así que va de referencia y no de
+    número principal.
+
+    El normalizado y el uso no cuentan a los outliers, así que un modelo los
+    puede mejorar mandándoles mensajes: por eso se muestra cuántos hay y el
+    uso también sobre el total."""
     col.markdown(_group_badge("assignment_coverage"))
     coverage = (results.get("assignment_coverage") or {}).get("global") or {}
     normalized = coverage.get("lift_normalized")
@@ -411,8 +416,18 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
                chart_data=_histogram(rows, "lift_normalized"), chart_type="bar",
                help=METHOD_HINTS["lift_normalized"]
                     + ". El gráfico es la distribución entre los tópicos.")
-    if coverage.get("zero_coverage") is not None:
-        col.caption(f"usan sus palabras: {1 - coverage['zero_coverage']:.0%} de los mensajes")
+    # Mensajes con texto: de tópicos reales (los del global) y outliers.
+    with_topic = coverage.get("messages") or 0
+    outliers = coverage.get("messages_outlier") or 0
+    if coverage.get("zero_coverage") is not None and with_topic:
+        using = with_topic * (1 - coverage["zero_coverage"])
+        text = f"usan sus palabras: {using / with_topic:.0%} de los mensajes sin outliers"
+        if outliers:
+            text += f" ({using / (with_topic + outliers):.0%} con outliers)"
+        col.caption(text)
+    if outliers:
+        col.caption(f"outliers: {outliers / (with_topic + outliers):.1%} de los mensajes, "
+                    "fuera del lift y del uso")
     raw = metric_summary(rows, "lift")
     if raw is not None:
         weighted = "—" if raw["weighted"] is None else f"{raw['weighted']:.3f}"
@@ -641,8 +656,9 @@ def scatter_section(rows: list[dict]):
         "tienen sentido pero el tópico junta mensajes que no las usan (cajón de "
         "sastre). **NPMI baja y lift alto**: pocas palabras que se repiten mucho "
         "(fórmulas, spam). Abajo a la izquierda, candidatos a descartar o fusionar. "
-        "El lift normalizado va de 0 (azar) a 1 (sus palabras sólo aparecen en sus "
-        "mensajes), así que tópicos chicos y grandes se comparan en la misma escala. "
+        "El lift normalizado llega hasta 1 (sus palabras sólo aparecen en sus mensajes), "
+        "con 0 en el azar, así que tópicos chicos y grandes se comparan en la misma escala; "
+        "por debajo de 0 está peor que el azar, y un tópico grande puede bajar de -1. "
         "El tamaño es la cantidad de mensajes."
     )
 
@@ -933,12 +949,15 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
                 help="Otra medida de coherencia (Röder et al., 2015), de 0 a 1."),
             "Lift normalizado": st.column_config.Column(
                 help="Qué parte del camino entre el azar (0) y el techo de su lift (1) recorre: "
-                     "1 es que sus palabras sólo aparecen en sus mensajes. Se compara entre "
+                     "1 es que sus palabras sólo aparecen en sus mensajes. Negativo es peor que "
+                     "el azar, y en un tópico grande puede bajar de -1. Se compara entre "
                      "tópicos de distinto tamaño. Mide concentración, no uso: se lee con "
                      "«Cobertura cero»."),
             "Lift": st.column_config.Column(
                 help="Cuánto usan sus mensajes sus palabras top, contra un mensaje al azar. "
-                     "1 = azar. Crece cuanto más chico es el tópico: no se compara entre tópicos."),
+                     "1 = azar. Crece cuanto más chico es el tópico: no se compara entre tópicos. "
+                     "Un tópico cuyas palabras no usa ningún mensaje (o sin palabras) da 1: "
+                     "su «Cobertura cero» es 100 %."),
             "Techo del lift": st.column_config.Column(
                 help="El lift más alto que puede tener: mensajes del run / mensajes del tópico. "
                      "Es el de un tópico cuyas palabras sólo aparecen en sus mensajes."),
