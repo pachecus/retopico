@@ -294,7 +294,8 @@ else:
                 help="coherence_cv: de 0 a 1."),
             "lift_norm": st.column_config.NumberColumn(
                 "lift norm.", format="%.3f",
-                help="assignment_coverage: lift normalizado, de 0 (azar) a 1 (techo). Es el que "
+                help="assignment_coverage: lift normalizado, hasta 1 (techo), con 0 = azar; "
+                     "negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
                      "se compara entre runs. Vacío en un resultado anterior a la versión 3: "
                      "recalculalo en Tópicos."),
             "outliers": st.column_config.NumberColumn(

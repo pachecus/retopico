@@ -150,8 +150,10 @@ GUIDE = {
                "mensajes del run / mensajes del tópico (el lift de un tópico cuyas palabras sólo "
                "aparecen en sus mensajes), y el **lift normalizado** es (lift − 1) / (techo − 1). "
                "El global es el normalizado de cada tópico pesado por sus mensajes.",
-        "scale": "Lift normalizado: de 0 (azar) a 1 (techo); negativo es peor que el azar. Más es "
-                 "mejor. El lift crudo va de 0 en adelante, con 1 = azar.",
+        "scale": "Lift normalizado: 1 es el techo y 0 el azar. Negativo es peor que el azar, y "
+                 "no tiene piso en -1: un tópico grande puede bajar mucho más (con el 90 % de los "
+                 "mensajes, hasta -9), uno chico apenas baja de 0. Más es mejor. El lift crudo va "
+                 "de 0 en adelante, con 1 = azar.",
         "read": "Se mira el normalizado: el crudo crece cuanto más chico es el tópico (uno con el "
                 "0,1 % de los mensajes puede llegar a 1000) y no se compara entre tópicos ni entre "
                 "runs con tamaños distintos. El normalizado mide **concentración**: un tópico puede "

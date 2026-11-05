@@ -29,9 +29,14 @@ recorre el tópico:
     lift_normalized = (lift - 1) / (lift_max - 1)
 
 1 es que sus palabras sólo aparecen en sus mensajes, 0 lo mismo que el azar, y
-negativo peor. Mide concentración, no uso: un tópico puede dar alto aunque
-pocos de sus mensajes usen sus palabras, si casi nadie más las usa. Se lee
-junto con `zero_coverage`. El global es el de cada tópico pesado por sus
+negativo peor. El piso no es -1: con lift 0 (otros mensajes usan sus palabras
+y los suyos no) vale -m / (n - m), con m los mensajes del tópico. Uno con el
+90 % de los mensajes puede llegar a -9, y uno chico apenas baja de 0. En la
+práctica es raro: un tópico grande rara vez deja de usar sus palabras.
+
+Mide concentración, no uso: un tópico puede dar alto aunque pocos de sus
+mensajes usen sus palabras, si casi nadie más las usa. Se lee junto con
+`zero_coverage`. El global es el de cada tópico pesado por sus
 mensajes: el de un mensaje típico.
 
 Un tópico cuyas palabras no aparecen en ningún mensaje tiene base 0: su lift

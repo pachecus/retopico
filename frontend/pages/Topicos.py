@@ -645,8 +645,9 @@ def scatter_section(rows: list[dict]):
         "tienen sentido pero el tópico junta mensajes que no las usan (cajón de "
         "sastre). **NPMI baja y lift alto**: pocas palabras que se repiten mucho "
         "(fórmulas, spam). Abajo a la izquierda, candidatos a descartar o fusionar. "
-        "El lift normalizado va de 0 (azar) a 1 (sus palabras sólo aparecen en sus "
-        "mensajes), así que tópicos chicos y grandes se comparan en la misma escala. "
+        "El lift normalizado llega hasta 1 (sus palabras sólo aparecen en sus mensajes), "
+        "con 0 en el azar, así que tópicos chicos y grandes se comparan en la misma escala; "
+        "por debajo de 0 está peor que el azar, y un tópico grande puede bajar de -1. "
         "El tamaño es la cantidad de mensajes."
     )
 
@@ -937,7 +938,8 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
                 help="Otra medida de coherencia (Röder et al., 2015), de 0 a 1."),
             "Lift normalizado": st.column_config.Column(
                 help="Qué parte del camino entre el azar (0) y el techo de su lift (1) recorre: "
-                     "1 es que sus palabras sólo aparecen en sus mensajes. Se compara entre "
+                     "1 es que sus palabras sólo aparecen en sus mensajes. Negativo es peor que "
+                     "el azar, y en un tópico grande puede bajar de -1. Se compara entre "
                      "tópicos de distinto tamaño. Mide concentración, no uso: se lee con "
                      "«Cobertura cero»."),
             "Lift": st.column_config.Column(
