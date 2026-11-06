@@ -47,6 +47,10 @@ GROUPS = {
         "assignment_coverage",
     ],
     "Descriptivas": ["source_flow"],
+    # No son métricas: ubican los tópicos para el mapa de Comparar runs.
+    "Ubicación de los tópicos: ¿dónde cae cada tema respecto de los de otros runs?": [
+        "topic_embedding_minilm", "topic_embedding_mpnet",
+    ],
 }
 
 # `name_em` → entrada, con un título y los campos de `FIELDS`.
@@ -189,3 +193,28 @@ GUIDE = {
         "reference": "Entropía de Shannon, normalizada por la cantidad de redes del run.",
     },
 }
+
+_EMBEDDING = {
+    "measures": "No mide calidad: ubica cada tópico en un espacio de embeddings que comparten "
+                "todos los runs y todos los modelos, para el mapa de tópicos de Comparar runs.",
+    "how": "Cada tópico es el promedio de los embeddings de sus top 10 palabras, ponderado por "
+           "el peso de cada una y normalizado. La página de comparación proyecta juntos los "
+           "tópicos de los runs elegidos a 2D o 3D (PCA).",
+    "scale": "Un vector por tópico ({dim} dimensiones). No hay un valor global que comparar.",
+    "read": "Dos tópicos cerca hablan de lo mismo, aunque sean de modelos distintos. Las "
+            "posiciones dependen de qué runs se proyectan juntos: si cambia la selección, "
+            "cambia el mapa.",
+    "limits": "Las palabras se embeben sueltas, sin contexto: «banco» es el mismo vector en un "
+              "tópico de finanzas y en uno de plazas. Saltea el tópico de mensajes sin tópico.",
+    "reference": "{reference}",
+}
+
+for _key, _title, _dim, _ref in (
+    ("topic_embedding_minilm", "Ubicación de los tópicos (MiniLM)", 384,
+     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, el mismo de BERTopic."),
+    ("topic_embedding_mpnet", "Ubicación de los tópicos (mpnet)", 768,
+     "sentence-transformers/paraphrase-multilingual-mpnet-base-v2: más lento, en general "
+     "separa mejor."),
+):
+    GUIDE[_key] = {"title": _title,
+                   **{field: text.format(dim=_dim, reference=_ref) for field, text in _EMBEDDING.items()}}

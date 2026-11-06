@@ -15,7 +15,8 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
   entrenó su instancia, y con qué parámetros corrió cada evaluación.
 - Guía de métricas: qué mide cada método y cómo leerlo (ver
   `components/metric_guide.py`).
-- Comparar runs: pendiente.
+- Comparar runs: un botón que abre la página de comparación con este run ya
+  elegido (ver `pages/Comparar.py`).
 
 Nada se calcula acá: todo se lee de `results_ev` y de la ficha del run.
 
@@ -40,6 +41,7 @@ import streamlit as st
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_binario, subir_archivo
+from components.comparison import IMPORTED, OWN, PRESELECT, is_embedding, preselection
 from components.colores import color_red
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
@@ -510,6 +512,15 @@ def evaluations_panel():
             icon=":material/inbox:",
         )
         return
+
+    # Las ubicaciones del mapa de tópicos no son métricas: se calculan y se miran
+    # en Comparar runs. Acá su detalle volcaría cientos de KB de vectores.
+    map_variants = [m for m in methods if is_embedding(m["name_em"])]
+    methods = [m for m in methods if not is_embedding(m["name_em"])]
+    if map_variants:
+        st.caption("Las ubicaciones para el mapa de tópicos ("
+                   + ", ".join(f"`{m['name_em']}`" for m in map_variants)
+                   + ") se calculan desde la pestaña Mapa de Comparar runs.")
 
     by_method = {ev["id_em"]: ev for ev in evaluations}
     just_finished = st.session_state.get(f"_just_finished_{current}", {})
@@ -1283,12 +1294,15 @@ with tab_guide:
     guide_section()
 
 with tab_compare:
-    st.info(
-        "**Próximamente.** Comparar este run contra otro: la diferencia en cada métrica "
-        "y cómo cambian sus tópicos.  \nLas métricas sólo se comparan entre runs sobre el "
-        "mismo corpus (mismo snapshot y mismos filtros).",
-        icon=":material/construction:",
+    st.markdown(
+        "Para ponerlo al lado de otros runs —sueltos, propios o importados, o una grilla "
+        "entera— está la página **Comparar runs**: las métricas que elijas en una tabla y "
+        "en gráficos, qué pasa tópico por tópico y cómo se hizo cada uno. Avisa si los runs "
+        "no son comparables entre sí (otro snapshot, otros filtros, otro pipeline)."
     )
+    if st.button("Comparar este run con otros", icon=":material/compare_arrows:", key=f"comparar_{run_key}"):
+        st.session_state[PRESELECT] = preselection(runs=[(IMPORTED if imported else OWN, run_id)])
+        st.switch_page("pages/Comparar.py")
 
 st.space("medium")
 st.caption(
