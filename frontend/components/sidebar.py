@@ -132,6 +132,7 @@ NAV = [
     ]),
     ("Evaluación", [
         ("pages/Topicos.py", "Tópicos", "hub", "Tópicos de un run y sus evaluaciones."),
+        ("pages/Evolucion.py", "Evolución", "timeline", "Cómo cambian los temas de una ventana a otra."),
     ]),
     ("Modelo", [
         ("pages/Modelos.py", "Modelos", "model_training", "Algoritmos e instancias."),
