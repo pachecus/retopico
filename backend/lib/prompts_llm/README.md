@@ -14,9 +14,20 @@ backend/lib/prompts_llm/
 └── catalogo/        # un <id>.yaml por prompt — NO se versiona en git
 ```
 
-El catálogo arranca vacío en un clon nuevo: los prompts se comparten por fuera del
-repo (Drive). Para sumar uno, se copia su `.yaml` a `catalogo/`. La API y el
-orquestador montan `./backend/lib`, así que lo ven sin reiniciar nada.
+Los prompts se comparten por fuera del repo (Drive). Para sumar uno, se copia su
+`.yaml` a `catalogo/` o se importa desde la página Prompts, que también los baja
+(`GET /prompts/{id}/yaml`). La API y el orquestador montan `./backend/lib`, así
+que lo ven sin reiniciar nada.
+
+| Prompt | Para qué | Corridas de exp1 |
+|---|---|---|
+| `topicgpt-zero-shot-exp1-sin-palabras-clave` | **El recomendado**, con `palabras_clave: log_odds` en la instancia (ver el README de `nlp_processor/models`, sección 5). TopicGPT zero-shot que no le pide palabras clave al LLM. | 420 a 423 (y 424 a 427, copias con c-TF-IDF) |
+| `topicgpt-zero-shot-exp1-palabras-textuales` | Mismas consignas, pero pide palabras clave copiadas de los mensajes en el descubrimiento. | 416 a 419 |
+| `topicgpt-en-espanol` | Los prompts iniciales, few-shot; el LLM escribe 5 a 10 palabras clave al consolidar. Es el que el front preselecciona, por ser el más viejo del catálogo. | 413 a 415 |
+
+En exp1 (Gemma 4 E4B y E2B, en exp1.1 y exp1.2) ganó el primero:
+mejor C_V en las cuatro configuraciones (0,43 a 0,50, contra 0,28 a 0,35 de los
+otros dos), NPMI muy superior y la misma velocidad de asignación.
 
 El cluster no tiene el catálogo: al exportar una corrida, la API manda el prompt
 completo dentro de los parámetros de la instancia, en lugar del id.

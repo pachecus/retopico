@@ -172,6 +172,37 @@ guardan 30 por tópico, solo con z positivo.
 - Conviene un prompt que no pida palabras clave: no se usan y alargan cada
   respuesta del descubrimiento.
 
+#### Por qué es el método recomendado (exp1)
+
+Se compararon cuatro formas de sacar las palabras clave con Gemma 4 (E4B y E2B)
+en exp1.1 y exp1.2, con los prompts versionados del catálogo (ver el README de
+`lib/prompts_llm`):
+
+| Método | Runs | C_V | NPMI | Diversidad | Similitud entre tópicos |
+|---|---|---:|---:|---:|---:|
+| Prompt inicial (`topicgpt-en-espanol`): las escribe el LLM | 413-415 | 0,28-0,33 | -0,22 a -0,28 | 0,96-1,00 * | 0,000-0,006 * |
+| Copiadas de los mensajes en el descubrimiento | 416-419 | 0,33-0,35 | -0,12 a -0,22 | 0,88-0,95 | 0,016-0,033 |
+| **`log_odds`** | 420-423 | **0,43-0,50** | -0,06 a -0,12 | 0,94-0,96 | 0,006-0,013 |
+| c-TF-IDF con stopwords, sobre la misma asignación | 424-427 | 0,38-0,45 | -0,06 a -0,10 | 0,70-0,77 | 0,075-0,144 |
+
+\* Con 5 palabras por tópico y no 10, y abstractas ("crítica, social,
+descontento"): el 85 a 89 % de los mensajes no tiene ninguna de las de su
+tópico, así que la diversidad, la similitud y el lift no se comparan con los
+demás.
+
+- `log_odds` tiene el mejor C_V en las cuatro configuraciones y un NPMI muy
+  superior a las dos variantes con LLM. c-TF-IDF gana algo de NPMI, pero repite
+  "gente", "uruguay" o "años" en casi todos los tópicos.
+- Las palabras copiadas de los mensajes describen mensajes puntuales ("bus es un
+  desastre"): entre el 61 y el 80 % de los mensajes quedan mejor cubiertos por
+  las palabras de otro tópico (`better_elsewhere`).
+- Costo: en CPU (8 núcleos Intel, sin otra corrida en el nodo) la asignación,
+  que es más del 90 % del tiempo, tarda unos 82 a 86 s por lote de 20 mensajes
+  con E4B y 44 s con E2B, con cualquiera de los tres prompts. El descubrimiento
+  sin palabras clave es el más rápido, y el log-odds tarda 1 a 2 s.
+- Las palabras de `log_odds` salen de la asignación, así que tienen ventaja en
+  `assignment_coverage`, pero no en NPMI ni en C_V, que también lo dan ganador.
+
 Conviene darle la salida de un pipeline de LLM: **"3.1. LLM"** (texto sin
 transformar) o **"3.2. LLM"** (con el ruido etiquetado). Con la de bolsa de
 palabras entiende mucho peor los mensajes.
@@ -233,7 +264,7 @@ Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
 | `max_new_tokens` | 2048 | Límite de la respuesta. `None` = el máximo del modelo: Gemini usa el suyo (no se manda el campo) y HuggingFace lo calcula por pedido como contexto menos prompt. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
-| `palabras_clave` | `llm` | `llm` (las del prompt) o `log_odds` (las más distintivas de los mensajes asignados; ver arriba). |
+| `palabras_clave` | `llm` | `llm` (las del prompt) o `log_odds` (las más distintivas de los mensajes asignados; ver arriba). `log_odds` es el recomendado y el default del schema de la base; el código queda en `llm` para no cambiar las instancias que ya existen. |
 | `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 
 ### Costo
