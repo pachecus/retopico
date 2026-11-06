@@ -21,7 +21,10 @@ from numpy.typing import NDArray
 
 from lib import prompts_llm
 
-from .comun import assign, clean_topics, keys_from_matrix, resolve_reference, reuse_fit, topics_from
+from .comun import (
+    assign, clean_topics, keys_from_matrix, resolve_reference, reuse_fit, set_keywords,
+    textual_keywords, topics_from,
+)
 from .topicgpt import TopicGPT
 
 if TYPE_CHECKING:
@@ -83,13 +86,14 @@ class TopicGPTConRefinamiento(TopicGPT):
         others = [textos[i] for i in with_content if keys[i] is None]
         sample = random.Random(modelo.seed).sample(others, min(MAX_OTROS, len(others)))
 
+        others_text = modelo._format_messages(sample) or "(ninguno)"
         prompt = prompts_llm.renderizar(
             instruction,
             temas="\n".join(
                 f"- {t['name']} ({counts.get(t['name'].casefold(), 0)} mensajes): {t['description']}"
                 for t in modelo.topics_
             ),
-            otros_ejemplos=modelo._format_messages(sample) or "(ninguno)",
+            otros_ejemplos=others_text,
             k=modelo.num_topics,
         )
         old_keys = {t["name"].casefold() for t in modelo.topics_}
@@ -115,5 +119,44 @@ class TopicGPTConRefinamiento(TopicGPT):
                     old_key = resolve_reference(old, old_keys)
                     if old_key is not None:
                         old_to_new.setdefault(old_key, new_key)
+            TopicGPTConRefinamiento._inherit_keywords(modelo.topics_, topics, old_to_new, others_text)
             return topics, old_to_new
         return None
+
+    @staticmethod
+    def _inherit_keywords(
+        old_topics: list[dict[str, Any]],
+        topics: list[dict[str, Any]],
+        old_to_new: dict[str | None, str],
+        others_text: str,
+    ) -> None:
+        """Si los tópicos anteriores tienen palabras sacadas de los mensajes (con
+        `keyword_weights`), los refinados no se quedan con las que escribe el LLM:
+        uno que mantiene o fusiona tópicos anteriores suma las palabras de ellos,
+        y uno nuevo se queda con las suyas que aparecen en los mensajes de "Otros"
+        que vio. Si no las tienen (un prompt que no las pide), no se toca nada.
+
+        Un tópico anterior sin pesos (la consolidación no supo de qué candidatos
+        salía) no aporta palabras: si sólo viene de tópicos así, se queda con las
+        que escribe el LLM, como le pasaba a ese tópico antes de refinar.
+        """
+        if not any("keyword_weights" in t for t in old_topics):
+            return
+        sources: dict[str, Counter] = {}
+        inherited: set[str] = set()
+        for old in old_topics:
+            new_key = old_to_new.get(old["name"].casefold())
+            if new_key is None:
+                continue
+            inherited.add(new_key)
+            if "keyword_weights" in old:
+                sources.setdefault(new_key, Counter()).update(
+                    dict(zip(old["keywords"], old["keyword_weights"]))
+                )
+        for topic in topics:
+            key = topic["name"].casefold()
+            if key in sources:
+                set_keywords(topic, sources[key])
+            elif key not in inherited:
+                words, _ = textual_keywords(topic["keywords"], others_text)
+                set_keywords(topic, Counter(words))
