@@ -18,10 +18,12 @@ variantes:
   palabras que más lo definen. Guarda también el promedio sin pesos sobre los
   mismos tópicos, para ver cuánto cambia.
 
-Textos y palabras se comparan en minúsculas (ver `tokenize`). El grupo de
-mensajes sin tópico (el -1 de BERTopic) no es un tema: en `coherence_npmi` y
-`coherence_cv` se mide igual, para poder mirarlo, pero no entra en el valor
-global; `coherence_npmi_weighted` lo saltea.
+Textos y palabras se comparan en minúsculas (ver `tokenize`), y en palabras
+sueltas: una frase como "frente amplio" entra como "frente" y "amplio" (ver
+`Topic.top_words`). El grupo de mensajes sin tópico (el -1 de BERTopic) no es
+un tema: en `coherence_npmi` y `coherence_cv` se mide igual, para poder
+mirarlo, pero no entra en el valor global; `coherence_npmi_weighted` lo
+saltea.
 
 Mide la calidad de los tópicos, no de la asignación de mensajes: para eso está
 `assignment_coverage`. Se lee junto con `topic_diversity`, porque un modelo

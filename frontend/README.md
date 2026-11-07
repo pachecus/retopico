@@ -22,7 +22,9 @@ qué se corre, y los datos.
 | | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, el scraping), qué requiere atención, y cómo van los modelos. |
 | Tareas | Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | Tareas | Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
-| Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), un mapa con todos los tópicos como burbujas unidas por palabras o hilos en común y los mensajes crudos de cada uno, cuánto pesó cada tópico en el tiempo, cuántos mensajes tuvo cada uno y quién lideró (por día, semana o mes), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. |
+| Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), un mapa con todos los tópicos como burbujas unidas por palabras o hilos en común y los mensajes crudos de cada uno, cuánto pesó cada tópico en el tiempo, cuántos mensajes tuvo cada uno y quién lideró (por día, semana o mes), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. Su pestaña «Comparar runs» abre esa página con el run elegido. |
+| Evaluación | Comparar runs | Poner lado a lado una o más grillas enteras y runs sueltos, propios o importados, con las métricas que se elijan. Avisa si los runs no son comparables entre sí. Ver [Comparar runs](#comparar-runs). |
+| Evaluación | Evolución | Cómo cambian los temas de una ventana de tiempo a la siguiente. **Nueva serie**: un mismo modelo sobre ventanas de N días que se superponen M días (por defecto 6 y 3), con vista previa de los mensajes de cada ventana; crea una instancia y una tarea por ventana, locales o para el cluster, y se puede probar primero con la primera. **Series**: el avance de cada una y el resto de sus ventanas. **Analizar**: empareja los tópicos de las ventanas (por palabras, y por mensajes donde se superponen) y los muestra por corriente (tópicos seguidos a lo largo de las ventanas, armadas con todo lo conectado o solo con los mejores pares mutuos, con una tabla que compara las dos formas), como tendencias (ridgeline y ranking de las corrientes por ventana), por foro y red, como flujo, como eventos (nacimientos y muertes, un mapa de calor por tipo y ventana, y el detalle de cada división o fusión) y por ventana, junto con la misma serie sin superposición para ver cuánto de la continuidad pone la superposición. El cálculo lo hace la API (`/evolucion/*`, ver `backend/lib/topic_evolution`). |
 | Modelo | Modelos | Dar de alta los algoritmos y crear, editar y borrar sus instancias, cada una con sus hiperparámetros. |
 | Modelo | Pipelines | Crear, ver y editar pipelines y módulos de preprocesamiento, con el diagrama de cada pipeline y un sandbox para comparar un mensaje antes y después. |
 | Modelo | Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
@@ -107,8 +109,10 @@ Dos detalles de la 1.66 que no son errores:
 | `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
 | `components/topic_map.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
-| `components/tendencias.py` | Ridgeline, mapa de calor y ranking (bump chart, con temas resaltables desde un selector o con un clic) de temas en el tiempo: los tópicos de un run por día, semana o mes en Tópicos. |
+| `components/tendencias.py` | Ridgeline, mapa de calor y ranking (bump chart, con temas resaltables desde un selector o con un clic) de temas en el tiempo: los tópicos de un run por día, semana o mes en Tópicos y las corrientes por ventana en Evolución. |
 | `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
+| `components/comparison.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
+| `components/comparison_guide.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
 
 ## Las fuentes de una tarea
 
@@ -191,10 +195,119 @@ carpeta de descargas, porque el navegador no deja elegir otra.
 
 La vista de una grilla muestra el estado de cada tarea y cuántos tópicos sacó.
 Ese número sale de la evaluación `topic_diversity`, como en el Dashboard:
-`run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, cada tarea
-terminada está en Tópicos. Borrar la grilla borra solo las tareas sin resultado
+`run.topic_qtty_r` no lo escribe nadie. Para comparar en detalle, «Comparar
+esta grilla» abre [Comparar runs](#comparar-runs) con sus tareas terminadas, y
+cada una sigue estando en Tópicos. Borrar la grilla borra solo las tareas sin resultado
 (INTERRUPTED o ERROR) y sus instancias. Las terminadas se quedan, porque la API
 no deja borrar una tarea con tópicos.
+
+## Comparar runs
+
+Los runs se eligen de dos maneras, y se suman sin repetir: grillas, una o
+más, que traen todas sus tareas terminadas, y runs sueltos, propios o
+importados. Las grillas son sólo las propias: las de un importado no se
+agrupan.
+
+De cada run se usa su ficha (`GET /runs/{id_r}/exportar/ficha`, o la guardada
+de un importado). Un run propio sin ninguna evaluación terminada no tiene
+ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
+nombre. Lo que hace cada cálculo está en `components/comparison.py`.
+
+**Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
+`source_flow` no está: es descriptiva, no tiene un número para comparar. Tampoco
+las ubicaciones del mapa (`topic_embedding_*`), que tienen su pestaña. Una
+casilla que no se tocó sigue a la selección: queda marcada si algún run
+elegido tiene esa evaluación, en cualquier estado, y si ninguno tiene
+ninguna, quedan todas. Una vez tocada, manda lo que se eligió.
+
+**Evaluar lo que falta.** Sobre los runs elegidos y las métricas marcadas, dos
+botones, cada uno con un popover que lista qué se va a encolar:
+
+- **Evaluar lo que falta** encola las que no se calcularon o quedaron en
+  ERROR o INTERRUPTED.
+- **Recalcular las de versión vieja** aparece con un aviso de versión y
+  recalcula con `force` las de los runs propios: el resultado nuevo pisa al
+  viejo.
+
+Los importados no entran: sus mensajes no están en esta base. Mientras haya
+alguna en cola o corriendo, un panel lo cuenta y, cuando terminan, recarga la
+página con los resultados nuevos. Las que terminan en ERROR quedan contadas;
+el motivo está en la pestaña Calidad de Tópicos.
+
+**Los avisos** dicen qué hace que los runs no sean del todo comparables, sin
+impedir la comparación:
+
+| Aviso | Cuándo |
+| --- | --- |
+| Snapshot | Corren sobre cortes distintos del corpus, o uno sobre la base entera. |
+| Mensajes del snapshot | El snapshot se llama igual pero tiene otra cantidad de mensajes: pasa con un importado. |
+| Filtros del corpus | Otras fechas, idiomas o confianza. Son las claves de `params_r` que lee `crud.mensajes_para_run`; `grilla` y `cluster` no cuentan. |
+| Fuentes | Otras redes o foros. Se comparan por nombre: los `id_f` de un importado son los de otra base. |
+| Pipeline / Pasos del pipeline | Otro preprocesamiento, o uno con el mismo nombre y otros pasos. |
+| Versión / Parámetros de un método | El resultado se calculó con otro criterio o con otros parámetros. Los propios se recalculan; los importados, su autor. |
+| Métricas con pesos entre modelos | `topic_similarity` y `coherence_npmi_weighted` usan los pesos de las palabras, que cada modelo calcula a su manera. |
+| Entrenamiento o inferencia | Sólo informa. |
+
+**La tabla** tiene una fila por run. Con un solo modelo, cada hiperparámetro
+que cambia entre los runs es una columna y los que valen igual en todos van
+aparte. Con varios modelos las claves no se comparten, así que una sola
+columna muestra, en cada fila, los que cambian entre los runs de su mismo
+modelo. La configuración de ejecución que no cambia el resultado (`hilos`,
+`dispositivo`, `precision`, `derivar_hilos`, `trust_remote_code`) no aparece;
+`unidad` y `embeddings` sí. Un hiperparámetro que la instancia no escribió se
+compara con su default del schema del modelo.
+
+El mejor valor de cada métrica va en verde, según si es mejor más alto o más
+bajo. Una celda **None** es una métrica sin evaluar: Streamlit no deja
+mostrar otra cosa sin pasar los números a texto, y la tabla se ordena por
+ellos. **—** es un hiperparámetro que el run no tiene.
+
+La asignación se compara con el **lift normalizado** (`global.lift_normalized`,
+ver `comparison.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
+chicos son los tópicos. Un resultado anterior a la versión 3 no lo trae: queda
+en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso con
+outliers** y **Outliers**, con todos los mensajes con texto del run como total. Se
+calculan con lo que ya guarda el resultado (`comparison.assignment_use`) y no
+compiten por el mejor valor: sirven para ver si un run mejora sus números
+mandando mensajes a outliers.
+
+El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
+el corpus de cada run y, con la asignación marcada, el lift crudo.
+
+**Los gráficos** van en pestañas al lado de la tabla, con las métricas
+marcadas. Los nombres son cortos para que las nueve entren en una fila. Debajo de
+cada gráfico que no se lee solo (todos menos las barras por métrica y «Cómo se
+hizo») hay un expander «Cómo leer este gráfico»: qué buscar y qué no concluir.
+
+Debajo de la tabla, en la misma pestaña, van las **coordenadas paralelas**: un eje
+por métrica, con lo mejor arriba (los de «menos es mejor», marcados con ↓, dados
+vuelta), y una línea por run, cada uno con su color. Con un solo modelo, antes van
+los hiperparámetros numéricos que cambian. Un multiselect elige qué runs se ven; el
+color de cada run y la escala de los ejes no cambian al sacar otros. Se filtra
+arrastrando sobre un eje. Un run sin todas las métricas marcadas no entra: la línea
+se cortaría.
+
+| Pestaña | Qué muestra |
+| --- | --- |
+| Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift normalizado 0). |
+| Hiperparámetros | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
+| Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
+| Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`topic_quality.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
+| Cómo se hizo | Una columna por run y una fila por aspecto: el run, el corpus, cada hiperparámetro y cada evaluación. Resalta las filas que difieren; un hiperparámetro se compara sólo entre los runs que lo tienen, para que mezclar modelos no resalte todo. «Solo lo que cambia» esconde el resto. |
+| Posiciones | En qué puesto queda cada run en cada métrica (`comparison.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
+| Parejas | Cómo se corresponden los tópicos de dos runs (`comparison.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras, con las frases separadas como en `lib/evaluation`, o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
+| Mapa | Los tópicos de todos los runs elegidos en un mismo espacio, en 3D o 2D, con el modelo de embeddings que se elija (`topic_embedding_*`, ver «Ubicación de los tópicos» en el README de `lib/evaluation`). La proyección es PCA de los vectores de todos juntos, así que si cambia la selección cambia el mapa; dice cuánta varianza explican los ejes. El botón «Calcular el mapa» encola la variante para los runs que no la tienen. |
+
+Cada modelo tiene siempre el mismo color (`MODEL_ORDER`), elija quien elija qué
+runs, salvo donde lo que importa es separar los runs: en las coordenadas
+paralelas, en el tamaño de los tópicos y en el Mapa el color es el del run (en
+el Mapa, el símbolo es el del modelo). La paleta no es la de `sankey.PALETTE`: esa no pasa el chequeo de
+daltonismo (su verde y su naranja se confunden), y la de acá sí, entre colores
+vecinos. En un scatter todos los colores quedan juntos y ninguna paleta de siete
+alcanza, así que ahí el modelo lleva además su símbolo, y un importado, el
+símbolo vacío. Los gráficos usan su plantilla oscura (`theme=None`) y no el tema
+de Streamlit, que les pondría un fondo claro contra el que la paleta no se
+validó.
 
 ## Lo que se refresca solo
 
@@ -207,6 +320,7 @@ que reejecuta **sólo ese pedazo** de la página en vez de recargarla entera.
 | Cola de tareas | 5 s |
 | Log en vivo | 3 s |
 | Evaluaciones de un run, en Tópicos | 5 s |
+| Evaluaciones en cola, en Comparar runs (sólo mientras haya alguna) | 5 s |
 | Dashboard | 10 s |
 
 Un detalle que cuesta una tarde si se pasa por alto: **todo lo que el fragment

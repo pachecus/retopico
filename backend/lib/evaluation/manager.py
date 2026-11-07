@@ -4,10 +4,10 @@ Gestor de evaluaciones: busca el método, lo corre y le da forma al resultado.
 Es lo único que el orquestador llama de esta librería. No toca la base: recibe
 un `EvaluationInput` ya armado y devuelve el dict que va a `results_ev`.
 
-Forma de `results_ev` (versión 2):
+Forma de `results_ev` (versión 4):
 
     {
-      "version": 2,
+      "version": 4,
       "method": "topic_diversity",
       "params": {"top_n": 10},
       "date": "2026-09-25T14:30:00-03:00",
@@ -33,7 +33,19 @@ from .methods import get
 #    afuera de los valores globales. Un resultado en versión 1 de un run con
 #    mayúsculas en sus textos (BERTopic) o con grupo sin tópico no es
 #    comparable con uno en versión 2: hay que recalcularlo.
-RESULTS_VERSION = 2
+# 3: las palabras clave de varias palabras se separan ("frente amplio" →
+#    "frente", "amplio"), y el top-N cuenta palabras sueltas. Cambia los
+#    resultados de los runs de LLM, que escriben frases; en los demás modelos
+#    sólo puede cambiar si un tópico trae una palabra repetida. Además,
+#    `assignment_coverage` suma `lift_max` y `lift_normalized`, y un tópico
+#    con `keywords_dt` vacío queda sin palabras en vez de sacarlas del nombre.
+# 4: sólo `assignment_coverage`. Los outliers se reconocen por su marca aunque
+#    no tengan palabras (el -1 de ETM, LDA y GSDMM), así que sus mensajes
+#    vuelven a la base y al techo. Un tópico real sin palabras, o cuyas
+#    palabras no usa ningún mensaje, cuenta con lift 1 y normalizado 0 en vez
+#    de quedar afuera del global. `messages_outlier` pasa de `detail` a
+#    `global`. Los demás métodos dan lo mismo que en la 3.
+RESULTS_VERSION = 4
 
 
 class InvalidResult(ValueError):

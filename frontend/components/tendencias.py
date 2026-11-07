@@ -337,7 +337,7 @@ def selector_de_resaltados(nombres: list[str], clave_grafico: str, clave_selecto
     st.session_state[clave_selector] = actuales
     resaltados = st.multiselect(
         "Resaltar", nombres, key=clave_selector, placeholder=f"Elegí {cosa} o hacé clic en un punto del gráfico",
-        help=f"Los {cosa} resaltados quedan encima, más gruesos y con su color; el resto, en gris. Un clic en un "
+        help="Lo resaltado queda encima, más grueso y con su color; el resto, en gris. Un clic en un "
              "punto del gráfico resalta su línea, y otro clic en esa línea la saca. La × de cada una también la "
              "saca, y la × de la derecha las saca todas.",
     )

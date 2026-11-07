@@ -136,6 +136,29 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   devuelve los tópicos del run con sus palabras y una fila por (tópico, día) con al
   menos un mensaje, para la pestaña «En el tiempo» de Tópicos. Juntar por semana o por
   mes lo hace el frontend: un run de varios años son unos miles de filas por tópico.
+- **`/evolucion/*` tiene su propio archivo.** Vive en `evolucion.py` y
+  `main.py` solo lo incluye. Una *serie* es un mismo modelo entrenado sobre ventanas de
+  `largo` días que avanzan de a `largo - superposicion`:
+  - `POST /evolucion/series/vista-previa` devuelve las ventanas y los mensajes de cada
+    una, sin escribir nada.
+  - `POST /evolucion/series` crea una instancia y una tarea de entrenamiento por ventana
+    (una instancia se entrena una sola vez), locales o para el cluster. Cada tarea lleva
+    `params_r.serie` con el nombre, el número de ventana y la configuración: es lo que
+    identifica a la serie, y el orquestador no lo mira, así que no hay tabla ni
+    migración. Es idempotente: con `solo_primera` se prueba la primera ventana y después
+    la misma llamada sin esa opción crea el resto. Un nombre ya usado con otra
+    configuración da 409.
+  - `GET /evolucion/series` lista las series con el estado de sus tareas.
+  - `POST /evolucion/analizar` calcula en el momento, con `lib/topic_evolution` y en solo
+    lectura, cómo se vinculan los tópicos de los runs, y si las ventanas se superponen,
+    también la comparación con la misma serie sin superposición. `modo_corrientes` elige
+    qué vínculos arman las corrientes (`conectadas`, todos, o `mutuas`, los mejores pares
+    mutuos), y `comparacion_modos` trae los números de las dos formas.
+
+  `lib/topic_evolution` necesita numpy (fuera de esto, solo lo usa `GET
+  /runs/{id}/topicos/relaciones`). Se importa recién al llamar a un endpoint: si la
+  imagen no lo tiene, la API arranca igual y el endpoint de evolución contesta 503
+  diciendo qué falta (`/topicos/relaciones`, en cambio, da 500).
 - **Los prompts del modelo LLM son archivos, no filas, y no se editan.** `/prompts`
   lee y escribe los YAML de `lib/prompts_llm/catalogo` (fuera de git, ver su
   README). No hay `PUT`: "modificar" uno es `POST` con `basado_en`, y un nombre
