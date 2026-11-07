@@ -1095,13 +1095,15 @@ def time_section(run_id: int, imported: bool, run_key: str):
         help="Por defecto, todos. Con menos, quedan los de más mensajes en todo el run, en los dos gráficos.",
     ))
     own_scale = c4.toggle("Cada fila con su escala", value=False, key=f"tiempo_escala_{run_key}",
-                          help="Apagado: todas las filas en la misma escala, para comparar cuánto pesó cada "
-                               "tópico. Prendido: cada fila llega a su propio máximo, para ver cuándo se "
-                               "enciende cada uno aunque sea chico.")
+                          help="Vale para la montaña y para el mapa de calor. Apagado: todas las filas en la "
+                               "misma escala, para comparar cuánto pesó cada tópico. Prendido: cada fila llega "
+                               "a su propio máximo, para ver cuándo se enciende cada uno aunque sea chico; en el "
+                               "mapa de calor, el número de cada celda sigue siendo el real.")
 
     grouped = tendencias.agrupar(by_day, period)
     if grouped.shape[1] < 2:
-        st.info(f"El run entra en un solo {tendencias.PERIODOS[period].lower()}: no hay tendencia que "
+        one = "una sola" if period == "W" else "un solo"
+        st.info(f"El run entra en {one} {tendencias.PERIODOS[period].lower()}: no hay tendencia que "
                 "mostrar. Probá con un período más corto.", icon=":material/calendar_today:")
         return
     period_total = grouped.sum(axis=0)          # con el grupo sin tópico: todos los mensajes del período
@@ -1128,12 +1130,18 @@ def time_section(run_id: int, imported: bool, run_key: str):
     unit = tendencias.PERIODOS[period].lower()
     st.markdown(f"**Mensajes de cada tópico por {unit}**")
     heat = named.loc[[names[i] for i in order[:count]]]
-    st.plotly_chart(tendencias.mapa_de_calor(heat, labels, pct, totales=list(period_total)),
-                    width="stretch", key=f"tiempo_calor_{run_key}_{period}_{measure}_{count}")
+    st.plotly_chart(tendencias.mapa_de_calor(heat, labels, pct, totales=list(period_total),
+                                             escala_por_fila=own_scale),
+                    width="stretch", key=f"tiempo_calor_{run_key}_{period}_{measure}_{count}_{own_scale}")
+    # «Semana» es femenino: «de la semana», «esa semana».
+    of_unit, that_unit = (f"de la {unit}", f"esa {unit}") if unit == "semana" else (f"del {unit}", f"ese {unit}")
     st.caption(
-        f"Cada celda es {'qué parte de los mensajes' if pct else 'cuántos mensajes tuvo'} el tópico en ese "
-        f"{unit}{' cayó en el tópico' if pct else ''}; vacía, ninguno. Debajo de cada fecha, el total de mensajes "
-        f"del {unit} (con el grupo sin tópico)."
+        (f"Cada celda es qué parte de los mensajes {of_unit} cayó en el tópico" if pct else
+         f"Cada celda es cuántos mensajes tuvo el tópico en {that_unit}")
+        + f"; vacía, ninguno. Debajo de cada fecha, el total de mensajes {of_unit} (con el grupo sin tópico). "
+        + ("El color compara cada tópico consigo mismo: la celda más fuerte de cada fila es su máximo, y dos "
+           "filas no se comparan por el color. El número es el real." if own_scale else
+           "Todas las filas comparten la escala de color: un tópico chico se ve apagado.")
         + (" Con tantas columnas los números no entran: pasá el mouse o abrí la tabla." if len(labels) > 24 else "")
     )
     with st.expander("Ver como tabla", icon=":material/table:"):

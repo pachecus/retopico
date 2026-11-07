@@ -19,6 +19,7 @@ puede probar sola.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -55,6 +56,15 @@ def _mezcla(hex_: str, alfa: float) -> str:
     a = [int(hex_[i:i + 2], 16) for i in (1, 3, 5)]
     f = [int(_fondo()[i:i + 2], 16) for i in (1, 3, 5)]
     return "#" + "".join(f"{round(x * alfa + y * (1 - alfa)):02X}" for x, y in zip(a, f))
+
+
+def _texto_sobre(fraccion: float) -> str:
+    """Negro o blanco, el que se lea mejor sobre el tono de la escala secuencial
+    en esa fracción (0 a 1). Como `evolucion._texto_sobre`."""
+    pasos = colores._CHART_SEQUENTIAL[_tema()]
+    fondo = pasos[round(min(max(fraccion, 0.0), 1.0) * (len(pasos) - 1))]
+    r, g, b = (int(fondo[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return "#111111" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else "#FFFFFF"
 
 
 def _miles(n: float) -> str:
@@ -149,31 +159,60 @@ def ridgeline(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool = Fa
 
 
 def mapa_de_calor(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool = False,
-                  totales: list[float] | None = None) -> go.Figure:
+                  totales: list[float] | None = None, escala_por_fila: bool = False) -> go.Figure:
     """Una fila por tema y una columna por período, con el valor escrito en la
     celda: para leer el número exacto de cada tema en cada día. El color es
     secuencial (más fuerte, más mensajes) y la celda en 0 queda sin color.
 
     `totales`: el total de cada período, que va debajo de su etiqueta.
+
+    Con `escala_por_fila`, el color de cada fila va de 0 a su propio máximo: el
+    mejor período de un tema chico se ve tan fuerte como el de uno grande, y dos
+    filas ya no se comparan por el color. El texto y el hover siguen diciendo el
+    valor real, y el hover suma el máximo del tema.
     """
     pasos = colores._CHART_SEQUENTIAL[_tema()]
     escala = [[0, "rgba(0,0,0,0)"]] + [[max(0.001, i / (len(pasos) - 1)), c] for i, c in enumerate(pasos)]
     fig = go.Figure()
     if tabla.empty:
         return fig
-    z = tabla.to_numpy(dtype=float)
+    valores = tabla.to_numpy(dtype=float)
+    maximos = valores.max(axis=1, keepdims=True)
+    # Una fila toda en 0 se divide por 1 y queda en 0: sin color.
+    z = valores / np.where(maximos > 0, maximos, 1.0) if escala_por_fila else valores
     textos = [[(f"{v:.1f}".replace(".", ",") if porcentaje else _miles(v)) if v else "" for v in fila]
-              for fila in z]
+              for fila in valores]
     ejes = etiquetas_x if totales is None else [f"{e}<br><b>{_valor(t, False)}</b>".replace(" mensajes", "")
                                                for e, t in zip(etiquetas_x, totales)]
     columnas = len(etiquetas_x)
+    filas = [str(i) for i in tabla.index]
     fig.add_heatmap(
-        z=z, x=list(range(columnas)), y=[str(i) for i in tabla.index], colorscale=escala, zmin=0,
-        text=textos, texttemplate="%{text}" if columnas <= 24 else None, textfont=dict(size=11),
-        customdata=[[[etiquetas_x[j], _valor(v, porcentaje)] for j, v in enumerate(fila)] for fila in z],
-        hovertemplate="<b>%{y}</b><br>%{customdata[0]}<br>%{customdata[1]}<extra></extra>",
+        z=z, x=list(range(columnas)), y=filas, colorscale=escala, zmin=0,
+        zmax=1 if escala_por_fila else None,
+        customdata=[[[etiquetas_x[j], _valor(v, porcentaje), _valor(maximo, porcentaje)]
+                     for j, v in enumerate(fila)] for fila, maximo in zip(valores, maximos[:, 0])],
+        hovertemplate="<b>%{y}</b><br>%{customdata[0]}<br>%{customdata[1]}"
+                      + ("<br>máximo del tema: %{customdata[2]}" if escala_por_fila else "")
+                      + "<extra></extra>",
         xgap=2, ygap=2, showscale=False,
     )
+    # El número va aparte para elegir su color: el de Plotly queda gris claro sobre
+    # los tonos medios y claros, y con escala por fila hay celdas claras en todas
+    # las filas. Una traza por color, no una anotación por celda: con cientos de
+    # temas serían miles. Con muchas columnas no entra y lo dice el hover.
+    if columnas <= 24:
+        tope = float(z.max()) or 1.0
+        celdas: dict[str, tuple[list, list, list]] = {}
+        for i, fila in enumerate(filas):
+            for j in range(columnas):
+                if textos[i][j]:
+                    xs, ys, ts = celdas.setdefault(_texto_sobre(z[i, j] / tope), ([], [], []))
+                    xs.append(j)
+                    ys.append(fila)
+                    ts.append(textos[i][j])
+        for color, (xs, ys, ts) in celdas.items():
+            fig.add_scatter(x=xs, y=ys, text=ts, mode="text", textfont=dict(size=11, color=color),
+                            hoverinfo="skip", showlegend=False)
     fig.update_layout(
         height=max(240, 26 * len(tabla) + 110), margin=dict(l=10, r=10, t=10, b=10), separators=",.",
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
