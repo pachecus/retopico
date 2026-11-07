@@ -151,8 +151,10 @@ El LLM nombra, describe y asigna, pero no da las palabras clave: al terminar
 cada `transform`, `_log_odds.py` junta los mensajes asignados a cada tópico y
 elige las más distintivas con el log-odds con prior informativo de Monroe,
 Colaresi y Quinn (2008, *Fightin' Words*). Cada tópico se compara contra todos
-los demás, "Otros" incluido, que no recibe palabras. El peso es un z-score, y se
-guardan 30 por tópico, solo con z positivo.
+los demás, "Otros" incluido, que no recibe palabras. El peso es un z-score. Se
+calculan 30 por tópico, solo con z positivo, pero al resultado (`topics.json` y
+`keywords_dt`) llegan las 10 primeras, porque `ejecucion.py` llama a
+`get_topics()` con su `top_n` por defecto.
 
 - **Sin stopwords**: el vocabulario es el del pipeline, sin sacar ni agregar
   nada. Las palabras de función quedan cerca de 0 porque aparecen en la misma
@@ -175,8 +177,8 @@ guardan 30 por tópico, solo con z positivo.
 #### Por qué es el método recomendado (exp1)
 
 Se compararon cuatro formas de sacar las palabras clave con Gemma 4 (E4B y E2B)
-en exp1.1 y exp1.2, con los prompts versionados del catálogo (ver el README de
-`lib/prompts_llm`):
+en exp1.1 y exp1.2, con los prompts del catálogo, que se bajan desde la página
+Prompts (ver el README de `lib/prompts_llm`):
 
 | Método | Runs | C_V | NPMI | Diversidad | Similitud entre tópicos |
 |---|---|---:|---:|---:|---:|
