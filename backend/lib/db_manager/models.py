@@ -364,6 +364,9 @@ class DynamicTopic(Base):
     # Nombre legible. Por defecto son las palabras clave unidas por comas, pero
     # puede ser cualquier cosa (una etiqueta editada a mano, la de un LLM).
     name_dt = Column(String(100))
+    # Qué abarca el tópico, en texto libre. La escriben los modelos que la
+    # generan (los LLM); en los demás queda NULL.
+    description_dt = Column(mysql.TEXT(), nullable=True)
     # `[[palabra, peso], ...]` de mayor a menor peso. El peso es el que da el
     # modelo (P(w|z) en BTM, c-TF-IDF en BERTopic), no siempre una probabilidad.
     keywords_dt = Column(JSON(), nullable=True)

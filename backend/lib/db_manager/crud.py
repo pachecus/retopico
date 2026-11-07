@@ -2296,8 +2296,9 @@ def guardar_topicos(
 
     `topicos` es la salida de `BaseTopicModel.get_topics()`:
         [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
-    Un modelo puede sumar dos claves opcionales:
+    Un modelo puede sumar claves opcionales:
         "name":       nombre legible. Por defecto, las palabras unidas por comas.
+        "description": qué abarca el tópico (los LLM la generan). Por defecto, NULL.
         "is_outlier": True para el tópico que agrupa lo que no cayó en ninguno
                       (en BERTopic, el -1). Es una marca informativa: no cambia
                       cómo se guarda ni obliga a nadie a excluirlo después.
@@ -2333,11 +2334,13 @@ def guardar_topicos(
         )
         if len(nombre) > 100:
             nombre = nombre[:97] + "..."
+        descripcion = str(t.get("description") or "").strip() or None
 
         filas.append({
             "id_r": id_r,
             "topic_idx_dt": idx,
             "name_dt": nombre,
+            "description_dt": descripcion,
             "keywords_dt": [[w, peso] for w, peso in palabras],
             "is_outlier_dt": es_outlier,
         })
@@ -2345,6 +2348,7 @@ def guardar_topicos(
     stmt = mysql_insert(DynamicTopic).values(filas)
     stmt = stmt.on_duplicate_key_update(
         name_dt=stmt.inserted.name_dt,
+        description_dt=stmt.inserted.description_dt,
         keywords_dt=stmt.inserted.keywords_dt,
         is_outlier_dt=stmt.inserted.is_outlier_dt,
     )
@@ -4130,6 +4134,7 @@ def run_ficha(session: Session, id_r: int) -> dict:
         ),
         "topics": [
             {"id_dt": t.id_dt, "topic_idx_dt": t.topic_idx_dt, "name_dt": t.name_dt,
+             "description_dt": t.description_dt,
              "keywords_dt": t.keywords_dt, "is_outlier_dt": bool(t.is_outlier_dt)}
             for t in topics
         ],

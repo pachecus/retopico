@@ -17,7 +17,8 @@ Diferencias con BTM:
 - La asignación es dura: la matriz de `transform` es one-hot.
 - Siempre hay un tópico más, "Otros", en la última columna.
 - Las palabras clave las escribe el LLM, sin pesos (todas valen 1.0), y alguna
-  puede no aparecer en los mensajes.
+  puede no aparecer en los mensajes. Con ``palabras_clave="log_odds"`` salen en
+  cambio de los mensajes asignados a cada tópico, con su z-score como peso.
 - No es determinista del todo, ni con `temperature=0`. Lo entrenado (la lista
   de tópicos) queda fijo en el `.pkl`.
 
@@ -37,6 +38,7 @@ from numpy.typing import NDArray
 
 from lib import prompts_llm
 
+from ._log_odds import log_odds_keywords
 from .base import BaseTopicModel, sin_log
 from .llm_estrategias import obtener as obtener_estrategia
 from .llm_estrategias.comun import OTHER_TOPIC_NAME, merge_objects
@@ -56,6 +58,13 @@ _MIN_ECHO_CHARS = 40
 
 # Quién responde: un modelo local de HuggingFace o Gemini por su API.
 PROVEEDORES = ("huggingface", "gemini")
+
+# De dónde salen las palabras clave: las que da el prompt (el LLM o, en TopicGPT,
+# las copiadas de los mensajes), o las más distintivas de los mensajes asignados.
+PALABRAS_CLAVE = ("llm", "log_odds")
+
+# Cuántas palabras se guardan por tópico con log-odds. `get_topics` corta después.
+_LOG_ODDS_TOP_N = 30
 
 
 class LLMTopicModel(BaseTopicModel):
@@ -91,6 +100,7 @@ class LLMTopicModel(BaseTopicModel):
         prompt_format: str = "auto",
         proveedor: str = "huggingface",
         pausa_segundos: float | None = None,
+        palabras_clave: str = "llm",
         log: JobLog | None = None,
         carga: ConfigCarga | None = None,
     ) -> None:
@@ -117,6 +127,10 @@ class LLMTopicModel(BaseTopicModel):
                 API de Google; ver `llm_gemini.py`).
             pausa_segundos: Pausa entre pedidos a Gemini, para no pasar la cuota
                 por minuto. ``None`` usa la del nivel gratuito. Sólo con Gemini.
+            palabras_clave: ``"llm"`` (las del prompt) o ``"log_odds"`` (al
+                terminar cada `transform`, las más distintivas de los mensajes
+                asignados a cada tópico contra el resto; ver `_log_odds.py`.
+                "Otros" cuenta como resto, pero no recibe palabras).
             carga: Dónde y cómo cargar el LLM. Es de la máquina, no del
                 modelo: no se guarda en el ``.pkl``. Sólo con HuggingFace.
 
@@ -145,6 +159,8 @@ class LLMTopicModel(BaseTopicModel):
             raise ValueError(f"proveedor debe ser uno de {PROVEEDORES}, recibió {proveedor!r}.")
         if pausa_segundos is not None and pausa_segundos < 0:
             raise ValueError(f"pausa_segundos debe ser >= 0, recibió {pausa_segundos}.")
+        if palabras_clave not in PALABRAS_CLAVE:
+            raise ValueError(f"palabras_clave debe ser uno de {PALABRAS_CLAVE}, recibió {palabras_clave!r}.")
 
         self.model = model
         self.num_topics = num_topics
@@ -158,6 +174,7 @@ class LLMTopicModel(BaseTopicModel):
         self.prompt_format = prompt_format
         self.proveedor = proveedor
         self.pausa_segundos = pausa_segundos
+        self.palabras_clave = palabras_clave
         if isinstance(prompt, dict):
             prompts_llm.validar(prompt)
             self.prompt = prompt
@@ -185,6 +202,7 @@ class LLMTopicModel(BaseTopicModel):
             lote_asignacion=lote_asignacion,
             prompt_format=prompt_format,
             proveedor=proveedor,
+            palabras_clave=palabras_clave,
             **self.estrategia.describir(self),
         )
         self._avisar_parametros_ignorados()
@@ -229,6 +247,7 @@ class LLMTopicModel(BaseTopicModel):
             "prompt_format": self.prompt_format,
             "proveedor": self.proveedor,
             "pausa_segundos": self.pausa_segundos,
+            "palabras_clave": self.palabras_clave,
         }
 
     # ------------------------------------------------------------------
@@ -435,6 +454,9 @@ class LLMTopicModel(BaseTopicModel):
     ) -> NDArray[np.floating]:
         """Clasifica cada texto con la estrategia del prompt, que recibe `kwargs`.
 
+        Con ``palabras_clave="log_odds"``, además, recalcula las palabras clave
+        de cada tópico con estos textos y su asignación.
+
         Returns:
             Matriz one-hot ``(n_docs, len(topics_) + 1)``; la última columna
             es "Otros".
@@ -445,16 +467,50 @@ class LLMTopicModel(BaseTopicModel):
         if not texts_list:
             raise ValueError("La secuencia de textos está vacía.")
         self._validate_ids(ids, texts_list)
-        return self.estrategia.transform(self, texts_list, **kwargs)
+        matrix = self.estrategia.transform(self, texts_list, **kwargs)
+        if self.palabras_clave == "log_odds":
+            self._set_log_odds_keywords(texts_list, matrix)
+        return matrix
+
+    def _set_log_odds_keywords(self, texts: list[str], matrix: NDArray[np.floating]) -> None:
+        """Pone en cada tópico las palabras más distintivas de los textos que se
+        le asignaron. "Otros" es un grupo más: cuenta como el resto contra el que
+        se compara cada tópico. Un tópico sin mensajes conserva las palabras que
+        tenía."""
+        columns = np.asarray(matrix).argmax(axis=1)
+        groups: list[list[str]] = [[] for _ in range(len(self.topics_) + 1)]
+        for text, column in zip(texts, columns):
+            if text and text.strip():
+                groups[column].append(text)
+        keywords = log_odds_keywords(groups, _LOG_ODDS_TOP_N)
+        sin_palabras = []
+        for topic, words in zip(self.topics_, keywords):
+            if words:
+                topic["keywords"] = [w for w, _ in words]
+                topic["keyword_weights"] = [p for _, p in words]
+            else:
+                sin_palabras.append(topic["name"])
+        self._log.info(
+            "llm_log_odds_keywords",
+            topics=len(self.topics_),
+            docs_por_topico=[len(g) for g in groups],
+            sin_palabras=sin_palabras,
+        )
 
     def get_topics(self, top_n: int = 10) -> list[dict[str, Any]]:
         """Los tópicos finales más "Otros", en el orden de las columnas de
-        `transform`. Las ``words`` llevan peso 1.0: el LLM no da pesos."""
+        `transform`. El peso de cada palabra (`keyword_weights`) es su z-score
+        con ``palabras_clave="log_odds"``; si no, en cuántos lotes del
+        descubrimiento apareció, si salió de los mensajes, o 1.0 si la escribió
+        el LLM."""
         self._ensure_fitted()
         topics = [
             {
                 "topic_id": i,
-                "words": [(word, 1.0) for word in topic["keywords"][:top_n]],
+                "words": list(zip(
+                    topic["keywords"][:top_n],
+                    topic.get("keyword_weights") or [1.0] * len(topic["keywords"]),
+                )),
                 "name": topic["name"],
                 "description": topic["description"],
             }

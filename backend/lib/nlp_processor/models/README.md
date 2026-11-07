@@ -142,8 +142,68 @@ tópicos** (no el LLM): una inferencia posterior clasifica con esa misma lista.
 |---|---|---|
 | `transform()` | Matriz de probabilidades $P(z \mid d)$ | Matriz **one-hot** |
 | Cantidad de tópicos | Exactamente `num_topics` | **Como máximo** `num_topics`, **más "Otros"** en la última columna |
-| Palabras de `get_topics()` | Las más probables, con su peso | Las **escribe el LLM**, todas con peso 1.0; alguna puede no estar en el corpus (importa para las métricas de coherencia) |
+| Palabras de `get_topics()` | Las más probables, con su peso | Con `palabras_clave: log_odds`, **las más distintivas de los mensajes asignados** a cada tópico (abajo). Si no, en TopicGPT y si el prompt lo pide, **salen de los mensajes**, con en cuántos lotes del descubrimiento apareció cada una como peso (ver el README de `lib/prompts_llm`). Si no, las **escribe el LLM**, todas con peso 1.0, y alguna puede no estar en el corpus (importa para las métricas de coherencia) |
 | Determinismo | Con `seed`, sí | Con `temperature=0`, casi |
+
+### Palabras clave por log-odds (`palabras_clave: log_odds`)
+
+El LLM nombra, describe y asigna, pero no da las palabras clave: al terminar
+cada `transform`, `_log_odds.py` junta los mensajes asignados a cada tópico y
+elige las más distintivas con el log-odds con prior informativo de Monroe,
+Colaresi y Quinn (2008, *Fightin' Words*). Cada tópico se compara contra todos
+los demás, "Otros" incluido, que no recibe palabras. El peso es un z-score. Se
+calculan 30 por tópico, solo con z positivo, pero al resultado (`topics.json` y
+`keywords_dt`) llegan las 10 primeras, porque `ejecucion.py` llama a
+`get_topics()` con su `top_n` por defecto.
+
+- **Sin stopwords**: el vocabulario es el del pipeline, sin sacar ni agregar
+  nada. Las palabras de función quedan cerca de 0 porque aparecen en la misma
+  proporción en todos los tópicos, y una palabra rara no gana por azar porque el
+  z-score divide por su desvío.
+- **Por qué no c-TF-IDF** (lo de BERTopic): con la asignación real de un run de
+  14 tópicos, sin stopwords ganaban "que, de, la" en todos, aun con BM25, conteo
+  por mensaje o raíz del TF. Con pocos grupos, el IDF casi no castiga lo que
+  está en todos. El log-odds daba, en el mismo run, "gobierno, presidente, fa,
+  lacalle, ministro" o "ómnibus, cutcsa, frecuencias, bondi".
+- Un tópico de charla personal puede tener "me, mi, te": no es ruido, es lo que
+  lo distingue.
+- Solo cuentan palabras de dos letras o más, sin dígitos: los números y las
+  etiquetas del preprocesamiento (`etq_num`, `etq_fecha`) no entran.
+- Una inferencia vuelve a calcularlas con sus propios mensajes. En el `.pkl`
+  quedan las del prompt, porque se guarda antes de asignar.
+- Conviene un prompt que no pida palabras clave: no se usan y alargan cada
+  respuesta del descubrimiento.
+
+#### Por qué es el método recomendado (exp1)
+
+Se compararon cuatro formas de sacar las palabras clave con Gemma 4 (E4B y E2B)
+en exp1.1 y exp1.2, con los prompts del catálogo, que se bajan desde la página
+Prompts (ver el README de `lib/prompts_llm`):
+
+| Método | Runs | C_V | NPMI | Diversidad | Similitud entre tópicos |
+|---|---|---:|---:|---:|---:|
+| Prompt inicial (`topicgpt-en-espanol`): las escribe el LLM | 413-415 | 0,28-0,33 | -0,22 a -0,28 | 0,96-1,00 * | 0,000-0,006 * |
+| Copiadas de los mensajes en el descubrimiento | 416-419 | 0,33-0,35 | -0,12 a -0,22 | 0,88-0,95 | 0,016-0,033 |
+| **`log_odds`** | 420-423 | **0,43-0,50** | -0,06 a -0,12 | 0,94-0,96 | 0,006-0,013 |
+| c-TF-IDF con stopwords, sobre la misma asignación | 424-427 | 0,38-0,45 | -0,06 a -0,10 | 0,70-0,77 | 0,075-0,144 |
+
+\* Con 5 palabras por tópico y no 10, y abstractas ("crítica, social,
+descontento"): el 85 a 89 % de los mensajes no tiene ninguna de las de su
+tópico, así que la diversidad, la similitud y el lift no se comparan con los
+demás.
+
+- `log_odds` tiene el mejor C_V en las cuatro configuraciones y un NPMI muy
+  superior a las dos variantes con LLM. c-TF-IDF gana algo de NPMI, pero repite
+  "gente", "uruguay" o "años" en casi todos los tópicos.
+- Las palabras copiadas de los mensajes describen mensajes puntuales ("bus es un
+  desastre"): entre el 61 y el 80 % de los mensajes quedan mejor cubiertos por
+  las palabras de otro tópico (`better_elsewhere`).
+- Costo: en CPU (8 núcleos Intel, sin otra corrida en el nodo) la asignación,
+  que es más del 90 % del tiempo, tarda unos 82 a 86 s por lote de 20 mensajes
+  con E4B y 44 s con E2B, con cualquiera de los tres prompts. El descubrimiento
+  sin palabras clave es el más rápido, y el log-odds tarda 1 a 2 s.
+- Las palabras de `log_odds` salen de la asignación, así que tienen ventaja en
+  `assignment_coverage`, pero no en NPMI ni en C_V, que también lo dan ganador.
 
 Conviene darle la salida de un pipeline de LLM: **"3.1. LLM"** (texto sin
 transformar) o **"3.2. LLM"** (con el ruido etiquetado). Con la de bolsa de
@@ -206,6 +266,7 @@ Los parámetros de carga local (`prompt_format`, `dispositivo`, `precision`,
 | `max_chars_per_message` | 500 | Recorte de cada mensaje dentro del prompt. |
 | `max_new_tokens` | 2048 | Límite de la respuesta. `None` = el máximo del modelo: Gemini usa el suyo (no se manda el campo) y HuggingFace lo calcula por pedido como contexto menos prompt. |
 | `temperature`, `seed` | 0.0, 42 | Determinismo, y la semilla de la muestra. |
+| `palabras_clave` | `llm` | `llm` (las del prompt) o `log_odds` (las más distintivas de los mensajes asignados; ver arriba). `log_odds` es el recomendado y el default del schema de la base; el código queda en `llm` para no cambiar las instancias que ya existen. |
 | `dispositivo`, `precision`, `hilos`, `trust_remote_code` | `cpu`, `float32`, todos, no | Cómo se carga el modelo en la máquina donde corre (`ConfigCarga`). No van al `.pkl`. Solo con `huggingface`. |
 
 ### Costo
@@ -273,4 +334,4 @@ backend/lib/nlp_processor/
 1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores), ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado) y LLM (`llm.py`, ver sección 5).
 2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **`models/llm.py`:** `LLMTopicModel` con cualquier modelo de HuggingFace. Probado con un LLM simulado y con corridas reales de Qwen 2.5 de 1,5B, en Docker y en el cluster.
-4. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave e índice), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.
+4. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave, índice y, en los LLM, descripción), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

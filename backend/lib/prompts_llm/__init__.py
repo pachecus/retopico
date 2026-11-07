@@ -62,6 +62,15 @@ ESTRATEGIAS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
+# Variables que pueden ir en lugar de una obligatoria, por fase: la consigna
+# tiene que tener la obligatoria o alguna de estas. En la asignación eligen qué
+# ve el LLM de cada tópico: `{topicos}` es «3. Nombre: descripción»,
+# `{topicos_con_palabras}` le suma «(palabras: a, b, c)» y
+# `{topicos_solo_palabras}` deja «3. Nombre (palabras: a, b, c)».
+ALTERNATIVAS: dict[str, dict[str, tuple[str, ...]]] = {
+    "asignacion": {"topicos": ("topicos_con_palabras", "topicos_solo_palabras")},
+}
+
 # Cómo se le explica cada estrategia a quien arma un prompt. Va junto al contrato
 # y no en el frontend, para que una estrategia nueva llegue con su explicación
 # (la API la sirve en /prompt-variables).
@@ -88,7 +97,9 @@ EXPLICACIONES: dict[str, dict[str, Any]] = {
             "**Consolidación** (al entrenar): un único pedido con todos los candidatos y su "
             "frecuencia. El LLM los une y descarta hasta dejar como máximo `num_topics`, cada "
             "uno con nombre, descripción y palabras clave. K es un tope: si devuelve más, se "
-            "recortan.",
+            "recortan. Si el prompt pide palabras clave en el descubrimiento y que cada "
+            "tópico diga qué candidatos une, las palabras clave salen de los mensajes y no "
+            "las inventa el LLM.",
             "**Asignación** (al entrenar y al inferir): todos los mensajes, de a "
             "`lote_asignacion` por pedido. Cada uno va a un tópico de la lista o a «Otros».",
         ],
@@ -248,17 +259,31 @@ EXPLICACIONES: dict[str, dict[str, Any]] = {
 FASES_INFO: dict[str, dict[str, str]] = {
     "descubrimiento": {
         "nombre": "Descubrimiento",
-        "que_hace": "El LLM lee lotes de mensajes y propone tópicos.",
-        "respuesta": '{"topics": [{"name": "...", "description": "..."}]}',
+        "que_hace": (
+            "El LLM lee lotes de mensajes y propone tópicos. Las palabras clave son "
+            "opcionales: se guardan sólo las que aparecen tal cual en los mensajes."
+        ),
+        "respuesta": '{"topics": [{"name": "...", "description": "...", "keywords": ["...", "..."]}]}',
     },
     "consolidacion": {
         "nombre": "Consolidación",
-        "que_hace": "Une los tópicos candidatos en como máximo K finales.",
-        "respuesta": '{"topics": [{"name": "...", "description": "...", "keywords": ["...", "..."]}]}',
+        "que_hace": (
+            "Une los tópicos candidatos en como máximo K finales. Si cada tópico dice qué "
+            "candidatos une, sus palabras clave son las de esos candidatos y se ignoran "
+            "las que escriba el LLM."
+        ),
+        "respuesta": (
+            '{"topics": [{"name": "...", "description": "...", "candidatos": ["...", "..."], '
+            '"keywords": ["...", "..."]}]}'
+        ),
     },
     "asignacion": {
         "nombre": "Asignación",
-        "que_hace": "Clasifica cada mensaje en un tópico de la lista ya cerrada o en «Otros».",
+        "que_hace": (
+            "Clasifica cada mensaje en un tópico de la lista ya cerrada o en «Otros». En "
+            "lugar de {topicos} (nombre y descripción) se puede usar {topicos_con_palabras} "
+            "(suma las palabras clave) o {topicos_solo_palabras} (nombre y palabras clave)."
+        ),
         "respuesta": '{"<n° de mensaje>": <n° de tópico, 0 = Otros>}',
     },
     "descubrir_y_asignar": {
@@ -378,12 +403,27 @@ def validar(prompt: Any) -> None:
         if not isinstance(consigna, str) or not consigna.strip():
             errores.append(f"{fase}: falta 'consigna'")
         else:
-            faltan = [v for v in variables if "{" + v + "}" not in consigna]
+            alternativas = ALTERNATIVAS.get(fase, {})
+            faltan = [
+                v for v in variables
+                if not any("{" + x + "}" in consigna for x in (v, *alternativas.get(v, ())))
+            ]
             if faltan:
                 errores.append(
                     f"{fase}: a la consigna le faltan las variables "
-                    + ", ".join("{" + v + "}" for v in faltan)
+                    + ", ".join(
+                        " o ".join("{" + x + "}" for x in (v, *alternativas.get(v, ())))
+                        for v in faltan
+                    )
                 )
+            if estrategia == "lista_fija":
+                # Los temas de la lista no tienen palabras clave.
+                con_palabras = [x for xs in alternativas.values() for x in xs if "{" + x + "}" in consigna]
+                if con_palabras:
+                    errores.append(
+                        f"{fase}: lista_fija no tiene palabras clave, usá {{topicos}} en vez de "
+                        + ", ".join("{" + x + "}" for x in con_palabras)
+                    )
         ejemplos = datos.get("ejemplos")
         if not isinstance(ejemplos, list):
             errores.append(f"{fase}: 'ejemplos' tiene que ser una lista (vacía para zero-shot)")

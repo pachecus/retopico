@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -106,9 +107,66 @@ def resolve_reference(text: Any, known: set[str]) -> str | None:
     return None
 
 
-def numbered_topics(topics: list[dict[str, Any]]) -> str:
-    """Los tópicos numerados desde 1, como los ve el LLM al asignar."""
-    return "\n".join(f"{i}. {t['name']}: {t['description']}" for i, t in enumerate(topics, start=1))
+def textual_keywords(keywords: Any, text: str) -> tuple[list[str], int]:
+    """Las palabras clave de `keywords` que aparecen tal cual en `text` (sin
+    distinguir mayúsculas y como palabra completa, así "paro" no entra por
+    "disparo"), sin repetidos, y cuántas se descartaron por no aparecer.
+
+    Una expresión de varias palabras ("frente amplio") cuenta si aparece con
+    esas palabras seguidas. No se corrige nada: "jubilación" no entra si el
+    mensaje dice "jubilacion".
+    """
+    if not isinstance(keywords, list):
+        return [], 0
+    haystack = " ".join(text.split()).lower()
+    kept: list[str] = []
+    discarded = 0
+    for keyword in keywords:
+        word = " ".join(str(keyword).split()).lower()
+        if not word or word in kept:
+            continue
+        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", haystack):
+            kept.append(word)
+        else:
+            discarded += 1
+    return kept, discarded
+
+
+def set_keywords(topic: dict[str, Any], counts: Counter) -> None:
+    """Pone en `topic` las palabras de `counts`, de la más a la menos repetida,
+    con su cuenta como peso (`keyword_weights`, en el mismo orden). Que el tópico
+    tenga pesos es la marca de que sus palabras salieron de los mensajes y no
+    las escribió el LLM."""
+    ranked = counts.most_common()
+    topic["keywords"] = [word for word, _ in ranked]
+    topic["keyword_weights"] = [float(count) for _, count in ranked]
+
+
+# Cuántas palabras clave de cada tópico se le muestran al LLM al asignar, con
+# `{topicos_con_palabras}` o `{topicos_solo_palabras}`.
+KEYWORDS_IN_PROMPT = 10
+
+
+def numbered_topics(
+    topics: list[dict[str, Any]], keywords: bool = False, description: bool = True,
+) -> str:
+    """Los tópicos numerados desde 1, como los ve el LLM al asignar.
+
+    Por defecto ``3. Nombre: descripción``. Con `keywords` se agregan sus
+    palabras clave al final (``(palabras: a, b, c)``) y sin `description` queda
+    solo el nombre con las palabras. Un tópico sin palabras clave se muestra con
+    su descripción, para que no quede sin nada que lo explique.
+    """
+    lines = []
+    for i, t in enumerate(topics, start=1):
+        words = ", ".join(t.get("keywords", [])[:KEYWORDS_IN_PROMPT]) if keywords else ""
+        if not words:
+            lines.append(f"{i}. {t['name']}: {t['description']}")
+        elif description:
+            lines.append(f"{i}. {t['name']}: {t['description']} (palabras: {words})")
+        else:
+            lines.append(f"{i}. {t['name']} (palabras: {words})")
+    return "\n".join(lines)
 
 
 def parse_assignment(data: Any, n_texts: int, n_topics: int) -> dict[int, int]:
@@ -206,7 +264,13 @@ def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -
     van a "Otros" y se cuentan en el log.
     """
     instruction, examples = modelo._phase(fase)
-    topics_text = numbered_topics(modelo.topics_)
+    # La consigna elige qué ve el LLM de cada tópico según la variable que use;
+    # las que no aparecen en ella no se reemplazan.
+    topic_lists = {
+        "topicos": numbered_topics(modelo.topics_),
+        "topicos_con_palabras": numbered_topics(modelo.topics_, keywords=True),
+        "topicos_solo_palabras": numbered_topics(modelo.topics_, keywords=True, description=False),
+    }
     other_column = len(modelo.topics_)
     p_zd = np.zeros((len(textos), other_column + 1))
 
@@ -225,7 +289,7 @@ def assign(modelo: LLMTopicModel, textos: list[str], fase: str = "asignacion") -
             subset = [textos[i] for i in missing]
             data = modelo._ask_json(
                 prompts_llm.renderizar(
-                    instruction, topicos=topics_text, otros=OTHER_TOPIC_NAME,
+                    instruction, **topic_lists, otros=OTHER_TOPIC_NAME,
                     mensajes=modelo._format_messages(subset),
                 ),
                 examples,
