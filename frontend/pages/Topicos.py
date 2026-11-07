@@ -42,6 +42,7 @@ levanta la evaluación en su próximo ciclo. Por eso el panel se refresca solo.
 import os
 import sys
 import time
+from datetime import date
 
 import pandas as pd
 import plotly.express as px
@@ -1043,9 +1044,34 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
 
 
 # ── En el tiempo ──────────────────────────────────────────────────────────────
+# «Cada fila con su escala», a la derecha de la fila del título y con el texto a
+# la izquierda del interruptor: `st.toggle` siempre pone el texto a la derecha.
+# Cuelga de la `key` de cada interruptor (`.st-key-tiempo_escala_*`), no de
+# clases internas, como el CSS de `components/ui.py`.
+SCALE_TOGGLE_CSS = """<style>
+[class*="st-key-tiempo_escala_"] [data-testid="stCheckbox"] { justify-content: flex-end; }
+[class*="st-key-tiempo_escala_"] label { flex-direction: row-reverse; gap: .5rem; }
+</style>"""
+
+
 @st.cache_data(ttl=300, show_spinner="Contando los mensajes de cada tópico por día…")
 def _topics_by_day(run_id: int):
     return fetch(f"/runs/{run_id}/topicos/por-dia", timeout=TIMEOUT_LARGO)
+
+
+def _date_range(value) -> tuple[date | None, date | None]:
+    """Lo que devuelve un `st.date_input` de rango, como `(inicio, fin)`. Con una
+    sola fecha (mientras se elige la segunda), ese día; vacío, `(None, None)`.
+    Igual que el muestreo de Mensajes."""
+    if isinstance(value, (tuple, list)):
+        if len(value) == 2:
+            return value[0], value[1]
+        if len(value) == 1:
+            return value[0], value[0]
+        return None, None
+    if isinstance(value, date):
+        return value, value
+    return None, None
 
 
 def time_section(run_id: int, imported: bool, run_key: str):
@@ -1063,22 +1089,23 @@ def time_section(run_id: int, imported: bool, run_key: str):
         return
 
     numbers = topic_numbers({str(t["id_dt"]): None for t in data["topicos"]})
-    names, outliers = {}, set()
+    names, outliers, words_by_id = {}, set(), {}
     for t in data["topicos"]:
         id_dt = str(t["id_dt"])
+        words_by_id[id_dt] = [str(p[0]) for p in (t.get("keywords_dt") or []) if p]
         if t["is_outlier_dt"]:
             outliers.add(id_dt)
             names[id_dt] = f"T{numbers[id_dt]} · sin tópico"
         else:
-            words = [str(p[0]) for p in (t.get("keywords_dt") or []) if p]
-            names[id_dt] = topic_label(numbers[id_dt], words)
+            names[id_dt] = topic_label(numbers[id_dt], words_by_id[id_dt])
     df = pd.DataFrame(data["filas"])
     df["id_dt"] = df["id_dt"].astype(str)
     df["dia"] = pd.to_datetime(df["dia"])
     by_day = df.pivot_table(index="id_dt", columns="dia", values="messages", aggfunc="sum", fill_value=0)
     span = (by_day.columns.max() - by_day.columns.min()).days + 1
 
-    c1, c2, c3, c4 = st.columns([1.4, 1.4, 1.6, 1.2])
+    # «Cada fila con su escala» no va acá: hay uno junto a cada gráfico que lo usa.
+    c1, c2, c3 = st.columns([1.4, 1.4, 1.6])
     period = c1.segmented_control(
         "Agrupar por", list(tendencias.PERIODOS), format_func=tendencias.PERIODOS.get,
         default=tendencias.periodo_sugerido(span), key=f"tiempo_periodo_{run_key}",
@@ -1094,13 +1121,8 @@ def time_section(run_id: int, imported: bool, run_key: str):
     count = int(c3.number_input(
         "Tópicos a mostrar", min_value=1, max_value=max(1, len(topics_total)), value=max(1, len(topics_total)),
         step=1, key=f"tiempo_cantidad_{run_key}",
-        help="Por defecto, todos. Con menos, quedan los de más mensajes en todo el run, en los dos gráficos.",
+        help="Por defecto, todos. Con menos, quedan los de más mensajes en todo el run, en los tres gráficos.",
     ))
-    own_scale = c4.toggle("Cada fila con su escala", value=False, key=f"tiempo_escala_{run_key}",
-                          help="Vale para la montaña y para el mapa de calor. Apagado: todas las filas en la "
-                               "misma escala, para comparar cuánto pesó cada tópico. Prendido: cada fila llega "
-                               "a su propio máximo, para ver cuándo se enciende cada uno aunque sea chico; en el "
-                               "mapa de calor, el número de cada celda sigue siendo el real.")
 
     grouped = tendencias.agrupar(by_day, period)
     if grouped.shape[1] < 2:
@@ -1116,49 +1138,9 @@ def time_section(run_id: int, imported: bool, run_key: str):
     labels = tendencias.etiquetas_de_periodos(grouped.columns, period)
     named = values.rename(index=names)
 
-    st.markdown("**Cuánto pesó cada tópico**")
-    st.plotly_chart(tendencias.ridgeline(named.loc[[names[i] for i in order[:count]]], labels, pct,
-                                         escala_comun=not own_scale, color="blue"),
-                    width="stretch", key=f"tiempo_ridge_{run_key}_{period}_{measure}_{count}_{own_scale}")
-    st.caption(
-        "Una fila por tópico, de más a menos mensajes en todo el run. La altura de la montaña es el volumen "
-        "del tópico en cada " + tendencias.PERIODOS[period].lower() + ": un pico es un momento en que se habló "
-        "mucho de eso. " + ("Cada fila llega a su propio máximo: sirve para ver cuándo se enciende cada tópico, "
-                            "pero dos filas no se comparan en tamaño." if own_scale else
-                            "Todas las filas están en la misma escala: una fila chata es un tópico chico.")
-        + (" El grupo sin tópico no se muestra." if outliers else "")
-    )
-
+    # Orden de la pestaña: quién lideró, cuánto pesó cada uno, el mapa de calor
+    # (clickeable) y, debajo, los mensajes de lo que se elija en él.
     unit = tendencias.PERIODOS[period].lower()
-    st.markdown(f"**Mensajes de cada tópico por {unit}**")
-    heat = named.loc[[names[i] for i in order[:count]]]
-    st.plotly_chart(tendencias.mapa_de_calor(heat, labels, pct, totales=list(period_total),
-                                             escala_por_fila=own_scale),
-                    width="stretch", key=f"tiempo_calor_{run_key}_{period}_{measure}_{count}_{own_scale}")
-    # «Semana» es femenino: «de la semana», «esa semana».
-    of_unit, that_unit = (f"de la {unit}", f"esa {unit}") if unit == "semana" else (f"del {unit}", f"ese {unit}")
-    st.caption(
-        (f"Cada celda es qué parte de los mensajes {of_unit} cayó en el tópico" if pct else
-         f"Cada celda es cuántos mensajes tuvo el tópico en {that_unit}")
-        + f"; vacía, ninguno. Debajo de cada fecha, el total de mensajes {of_unit} (con el grupo sin tópico). "
-        + ("El color compara cada tópico consigo mismo: la celda más fuerte de cada fila es su máximo, y dos "
-           "filas no se comparan por el color. El número es el real." if own_scale else
-           "Todas las filas comparten la escala de color: un tópico chico se ve apagado.")
-        + (" Con tantas columnas los números no entran: pasá el mouse o abrí la tabla." if len(labels) > 24 else "")
-    )
-    with st.expander("Ver como tabla", icon=":material/table:"):
-        table = heat.copy()
-        table.columns = labels
-        if pct:
-            # Sin columna de total: sumar porcentajes de días distintos no da nada que se lea.
-            st.dataframe(table.round(2), width="stretch")
-        else:
-            table.insert(0, "Total", table.sum(axis=1))
-            st.dataframe(table.astype(int), width="stretch",
-                         column_config={c: st.column_config.NumberColumn(format="localized") for c in table.columns})
-        st.caption("Un clic en una columna ordena por ella; el botón de arriba a la derecha de la tabla la "
-                   "descarga en CSV.")
-
     shown = [names[i] for i in order[:count]]
     st.markdown("**Quién lideró en cada " + tendencias.PERIODOS[period].lower() + "**")
     rank_key = f"tiempo_rank_{run_key}"
@@ -1180,6 +1162,129 @@ def time_section(run_id: int, imported: bool, run_key: str):
            "Con tantos tópicos los colores no alcanzan: el tono dice el tamaño del tópico en todo el run (más "
            "fuerte, más grande).")
     )
+
+    st.html(SCALE_TOGGLE_CSS)
+    c_title, c_toggle = st.columns([1.5, 1], vertical_alignment="center")
+    c_title.markdown("**Cuánto pesó cada tópico**")
+    ridge_scale = c_toggle.toggle(
+        "Cada fila con su escala", value=False, key=f"tiempo_escala_ridge_{run_key}", width="stretch",
+        help="Apagado: todas las montañas en la misma escala, para comparar cuánto pesó cada tópico. "
+             "Prendido: cada una llega a su propio máximo, para ver cuándo se enciende cada tópico aunque "
+             "sea chico; dos filas ya no se comparan en tamaño.")
+    st.plotly_chart(tendencias.ridgeline(named.loc[[names[i] for i in order[:count]]], labels, pct,
+                                         escala_comun=not ridge_scale, color="blue"),
+                    width="stretch", key=f"tiempo_ridge_{run_key}_{period}_{measure}_{count}_{ridge_scale}")
+    st.caption(
+        "Una fila por tópico, de más a menos mensajes en todo el run. La altura de la montaña es el volumen "
+        "del tópico en cada " + tendencias.PERIODOS[period].lower() + ": un pico es un momento en que se habló "
+        "mucho de eso. " + ("Cada fila llega a su propio máximo: sirve para ver cuándo se enciende cada tópico, "
+                            "pero dos filas no se comparan en tamaño." if ridge_scale else
+                            "Todas las filas están en la misma escala: una fila chata es un tópico chico.")
+        + (" El grupo sin tópico no se muestra." if outliers else "")
+    )
+
+    c_title, c_toggle = st.columns([1.5, 1], vertical_alignment="center")
+    c_title.markdown(f"**Mensajes de cada tópico por {unit}**")
+    heat_scale = c_toggle.toggle(
+        "Cada fila con su escala", value=False, key=f"tiempo_escala_calor_{run_key}", width="stretch",
+        help="Apagado: el color de todas las celdas en la misma escala, para comparar tópicos. Prendido: "
+             "cada fila va de 0 a su propio máximo, para ver cuándo se enciende cada tópico aunque sea "
+             "chico. El número de cada celda sigue siendo el real.")
+    heat = named.loc[[names[i] for i in order[:count]]]
+    # Un clic en una celda elige el tópico y las fechas de «Mensajes de un
+    # tópico», abajo (las de ese período); otro clic en la misma celda los
+    # suelta. Va antes de esos selectores, que toman su valor de acá. La clave del
+    # gráfico cambia con cada clic: si no, recuerda la celda y un segundo clic en
+    # ella no avisa nada. Las fechas no dependen de «Agrupar por»: se mantienen.
+    pick_topic_key, dates_key = f"tiempo_topico_{run_key}", f"tiempo_fechas_{run_key}"
+    st.session_state.setdefault(dates_key, ())
+    turn_key = f"tiempo_calor_vuelta_{run_key}"
+    turn = st.session_state.get(turn_key, 0)
+    heat_base_key = f"tiempo_calor_{run_key}_{period}_{measure}_{count}_{heat_scale}"
+    cell = tendencias.celda_clickeada(st.session_state.get(f"{heat_base_key}_{turn}"))
+    id_by_name = {name: id_dt for id_dt, name in names.items()}
+    if cell is not None and cell[0] in id_by_name:
+        turn += 1
+        st.session_state[turn_key] = turn
+        clicked_topic = id_by_name[cell[0]]
+        clicked_range = tendencias.rango_de_periodo(grouped.columns[cell[1]], period)
+        same = (st.session_state.get(pick_topic_key) == clicked_topic
+                and _date_range(st.session_state.get(dates_key)) == clicked_range)
+        st.session_state[pick_topic_key] = None if same else clicked_topic
+        st.session_state[dates_key] = () if same else clicked_range
+    picked_topic = st.session_state.get(pick_topic_key)
+    since, until = _date_range(st.session_state.get(dates_key))
+    selection = None
+    if picked_topic in names:
+        # Las columnas que el rango toca; sin fechas, todo el run.
+        touched = [j for j, start in enumerate(grouped.columns)
+                   if since is None or (tendencias.rango_de_periodo(start, period)[0] <= until
+                                        and tendencias.rango_de_periodo(start, period)[1] >= since)]
+        if touched:
+            selection = (names[picked_topic], touched[0], touched[-1])
+    st.plotly_chart(tendencias.mapa_de_calor(heat, labels, pct, totales=list(period_total),
+                                             escala_por_fila=heat_scale, seleccion=selection),
+                    width="stretch", key=f"{heat_base_key}_{turn}", on_select="rerun", selection_mode="points")
+    # «Semana» es femenino: «de la semana», «esa semana».
+    of_unit, that_unit = (f"de la {unit}", f"esa {unit}") if unit == "semana" else (f"del {unit}", f"ese {unit}")
+    st.caption(
+        (f"Cada celda es qué parte de los mensajes {of_unit} cayó en el tópico" if pct else
+         f"Cada celda es cuántos mensajes tuvo el tópico en {that_unit}")
+        + f"; vacía, ninguno. Debajo de cada fecha, el total de mensajes {of_unit} (con el grupo sin tópico). "
+        + ("El color compara cada tópico consigo mismo: la celda más fuerte de cada fila es su máximo, y dos "
+           "filas no se comparan por el color. El número es el real." if heat_scale else
+           "Todas las filas comparten la escala de color: un tópico chico se ve apagado.")
+        + (" Con tantas columnas los números no entran: pasá el mouse o abrí la tabla." if len(labels) > 24 else "")
+        + " Un clic en una celda muestra sus mensajes abajo, en «Mensajes de un tópico»."
+    )
+    with st.expander("Ver como tabla", icon=":material/table:"):
+        table = heat.copy()
+        table.columns = labels
+        if pct:
+            # Sin columna de total: sumar porcentajes de días distintos no da nada que se lea.
+            st.dataframe(table.round(2), width="stretch")
+        else:
+            table.insert(0, "Total", table.sum(axis=1))
+            st.dataframe(table.astype(int), width="stretch",
+                         column_config={c: st.column_config.NumberColumn(format="localized") for c in table.columns})
+        st.caption("Un clic en una columna ordena por ella; el botón de arriba a la derecha de la tabla la "
+                   "descarga en CSV.")
+
+    # Los mensajes de un tópico entre dos fechas: lo elegido con un clic en el
+    # mapa de calor (arriba) o con estos selectores. Mismo bloque que el Mapa.
+    st.markdown("**Mensajes de un tópico**")
+    # Más ancho que un selector común: «03 / 12 / 2022 – 03 / 12 / 2022» y el
+    # ícono del calendario no entraban en un tercio de la fila.
+    c_topic, c_dates, c_clear = st.columns([3, 2, 0.25], vertical_alignment="bottom")
+    c_topic.selectbox(
+        "Tópico", options=order, format_func=names.get, key=pick_topic_key, index=None,
+        placeholder="Elegí un tópico o hacé clic en una celda del mapa de calor")
+    c_dates.date_input(
+        "Fechas", key=dates_key, format="DD/MM/YYYY",
+        min_value=by_day.columns.min().date(), max_value=by_day.columns.max().date(),
+        help="Inicio y fin, los dos incluidos. Vacío: todo el run. Un clic en una celda del mapa de calor "
+             "pone las de su período.")
+    # `st.date_input` no tiene una cruz para vaciarse como `st.selectbox`. Vacía
+    # con un callback: el valor de un widget ya dibujado no se cambia en la misma corrida.
+    c_clear.button(
+        "", icon=":material/close:", type="tertiary", key=f"tiempo_fechas_limpiar_{run_key}",
+        help="Limpiar las fechas: todo el run.", disabled=_date_range(st.session_state.get(dates_key))[0] is None,
+        on_click=lambda: st.session_state.update({dates_key: ()}))
+    picked_topic = st.session_state.get(pick_topic_key)
+    since, until = _date_range(st.session_state.get(dates_key))
+    if picked_topic is None:
+        st.caption("Hacé clic en una celda del mapa de calor, o elegí acá un tópico y, si querés, un rango de "
+                   "fechas (vacío: todo el run), para ver qué se dijo ahí.")
+        return
+    if since is None:
+        period_text = None
+    elif since == until:
+        period_text = f"el {since:%d/%m/%Y}"
+    else:
+        period_text = f"entre el {since:%d/%m/%Y} y el {until:%d/%m/%Y}"
+    _topic_messages(run_id, run_key, {"id_dt": picked_topic, "words": words_by_id.get(picked_topic, []),
+                                      "messages": None},
+                    prefix="tiempo", since=since, until=until, period_text=period_text)
 
 
 # ── Mapa ──────────────────────────────────────────────────────────────────────
@@ -1208,9 +1313,12 @@ def _map_layout(ids: tuple[str, ...], edges: tuple[tuple[str, str, float], ...],
 
 
 @st.cache_data(ttl=300, show_spinner="Trayendo los mensajes…")
-def _map_messages(run_id: int, id_dt: str, n: int, order: str, sample: int):
-    """`sample` sólo cambia la clave del cache: «Otra muestra» pide otra al azar."""
-    return fetch(f"/runs/{run_id}/topicos/{id_dt}/mensajes?n={n}&orden={order}", timeout=60)
+def _map_messages(run_id: int, id_dt: str, n: int, order: str, sample: int,
+                  since: date | None = None, until: date | None = None):
+    """`sample` sólo cambia la clave del cache: «Otra muestra» pide otra al azar.
+    `since` y `until`: sólo los mensajes de esos días (los dos incluidos)."""
+    dates = (f"&desde={since.isoformat()}" if since else "") + (f"&hasta={until.isoformat()}" if until else "")
+    return fetch(f"/runs/{run_id}/topicos/{id_dt}/mensajes?n={n}&orden={order}{dates}", timeout=60)
 
 
 def _dominant_network(row: dict, flow: dict | None) -> tuple[str, float] | None:
@@ -1255,20 +1363,30 @@ def _clicked_topic(chart_key: str, ids: set[str]) -> str | None:
     return None
 
 
-def _topic_messages(run_id: int, run_key: str, row: dict):
-    """Los mensajes crudos del tópico elegido."""
+def _topic_messages(run_id: int, run_key: str, row: dict, prefix: str = "mapa",
+                    since: date | None = None, until: date | None = None,
+                    period_text: str | None = None):
+    """Los mensajes crudos del tópico elegido. Lo usan el Mapa y En el tiempo,
+    cada uno con su `prefix` en las keys para que sus controles no se pisen.
+
+    `row` necesita `id_dt`, `words` y `messages` (None: lo cuenta la API). Con
+    `since`/`until`, sólo los de esos días: el total lo da siempre la API y
+    `period_text` («el sáb 3 dic») lo dice en el caption."""
     id_dt = row["id_dt"]
-    total = row["messages"]
+    total = None if since or until else row["messages"]
     if total is None:
-        # Sin source_flow ni assignment_coverage: el total lo da la API.
-        probe, err = _map_messages(run_id, id_dt, 1, "probabilidad", 0)
+        # Sin source_flow ni assignment_coverage, o con fechas: el total lo da la API.
+        probe, err = _map_messages(run_id, id_dt, 1, "probabilidad", 0, since, until)
         if err:
             st.error(err)
             return
         total = probe["total"]
-    total = max(int(total), 1)
+    if not total:
+        st.info(f"El tópico no tiene mensajes {period_text or 'en esta base'}.", icon=":material/search_off:")
+        return
+    total = int(total)
 
-    n_key, all_key = f"mapa_n_{run_key}", f"mapa_todos_{run_key}"
+    n_key, all_key = f"{prefix}_n_{run_key}", f"{prefix}_todos_{run_key}"
     # «Ver todos» queda puesto al cambiar de tópico: cada uno se ve entero
     # hasta que se toque «Cuántos».
     if st.session_state.get(all_key):
@@ -1279,24 +1397,24 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
     c_order, c_n, c_all, c_again, c_text = st.columns([2, 1, 1, 1, 1.2], vertical_alignment="bottom")
     order = c_order.segmented_control(
         "Cuáles", options=list(MAP_ORDERS), format_func=MAP_ORDERS.get,
-        default="probabilidad", required=True, key=f"mapa_orden_{run_key}", help=MAP_ORDER_HELP)
+        default="probabilidad", required=True, key=f"{prefix}_orden_{run_key}", help=MAP_ORDER_HELP)
     n = c_n.number_input("Cuántos", min_value=1, max_value=total, step=5, key=n_key,
                          on_change=lambda: st.session_state.update({all_key: False}))
     c_all.button(f"Ver todos ({numero(total)})", icon=":material/select_all:", width="stretch",
-                 key=f"mapa_ver_todos_{run_key}", disabled=n >= total,
+                 key=f"{prefix}_ver_todos_{run_key}", disabled=n >= total,
                  on_click=lambda: st.session_state.update({all_key: True, n_key: total}))
-    sample_key = f"mapa_muestra_{run_key}"
+    sample_key = f"{prefix}_muestra_{run_key}"
     if c_again.button("Otra muestra", icon=":material/shuffle:", width="stretch",
-                      disabled=order != "azar" or n >= total, key=f"mapa_otra_{run_key}"):
+                      disabled=order != "azar" or n >= total, key=f"{prefix}_otra_{run_key}"):
         st.session_state[sample_key] = st.session_state.get(sample_key, 0) + 1
     show_clean = c_text.toggle(
-        "Texto preprocesado", value=False, key=f"mapa_preprocesado_{run_key}",
+        "Texto preprocesado", value=False, key=f"{prefix}_preprocesado_{run_key}",
         help="Prendido: el texto que vio el modelo, con las palabras del tópico marcadas. "
              "Apagado: el mensaje tal como se escribió, sin marcas: el preprocesado puede "
              "estar lematizado y sin stopwords, así que las palabras no siempre están igual.")
 
     data, err = _map_messages(run_id, id_dt, int(n), order,
-                              st.session_state.get(sample_key, 0) if order == "azar" else 0)
+                              st.session_state.get(sample_key, 0) if order == "azar" else 0, since, until)
     if err:
         st.error(err)
         return
@@ -1306,7 +1424,8 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
         # Miles de tarjetas traban la página: en tabla se leen igual, y se
         # pueden ordenar, buscar (la lupa de la tabla) y descargar.
         st.caption(f"Los {numero(len(messages))} de los {numero(data['total'])} mensajes del "
-                   f"tópico. Con más de {MAP_MAX_CARDS} van en tabla: la lupa busca, un clic en "
+                   f"tópico{' ' + period_text if period_text else ''}. Con más de {MAP_MAX_CARDS} "
+                   "van en tabla: la lupa busca, un clic en "
                    "una columna ordena y una celda se abre entera con doble clic.")
         st.dataframe(
             pd.DataFrame([{
@@ -1331,7 +1450,8 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
             },
         )
         return
-    st.caption(f"{len(messages)} de los {numero(data['total'])} mensajes del tópico. "
+    st.caption(f"{len(messages)} de los {numero(data['total'])} mensajes del tópico"
+               f"{' ' + period_text if period_text else ''}. "
                + ("Cada uno con el texto preprocesado que vio el modelo, con las palabras clave del "
                   "tópico marcadas." if show_clean else
                   "Cada uno tal como se escribió; prendé «Texto preprocesado» para ver las palabras "

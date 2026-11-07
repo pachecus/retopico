@@ -19,6 +19,8 @@ puede probar sola.
 
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -113,6 +115,19 @@ def etiquetas_de_periodos(columnas: pd.DatetimeIndex, periodo: str) -> list[str]
     return [f"{dias[c.weekday()]} {c.day} {meses[c.month - 1]}" for c in columnas]
 
 
+def rango_de_periodo(inicio: pd.Timestamp, periodo: str) -> tuple[date, date]:
+    """El primer y el último día (los dos incluidos) del período que empieza en
+    `inicio`, una columna de `agrupar`: ese día, su semana de lunes a domingo o
+    su mes entero."""
+    if periodo == "W":
+        fin = inicio + pd.Timedelta(days=6)
+    elif periodo == "MS":
+        fin = inicio + pd.offsets.MonthEnd(0)
+    else:
+        fin = inicio
+    return inicio.date(), fin.date()
+
+
 def ridgeline(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool = False,
               escala_comun: bool = True, color: str = "blue") -> go.Figure:
     """Una montaña por fila de `tabla` (de arriba abajo, en su orden).
@@ -159,7 +174,8 @@ def ridgeline(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool = Fa
 
 
 def mapa_de_calor(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool = False,
-                  totales: list[float] | None = None, escala_por_fila: bool = False) -> go.Figure:
+                  totales: list[float] | None = None, escala_por_fila: bool = False,
+                  seleccion: tuple[str, int, int] | None = None) -> go.Figure:
     """Una fila por tema y una columna por período, con el valor escrito en la
     celda: para leer el número exacto de cada tema en cada día. El color es
     secuencial (más fuerte, más mensajes) y la celda en 0 queda sin color.
@@ -170,6 +186,12 @@ def mapa_de_calor(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool 
     mejor período de un tema chico se ve tan fuerte como el de uno grande, y dos
     filas ya no se comparan por el color. El texto y el hover siguen diciendo el
     valor real, y el hover suma el máximo del tema.
+
+    Las celdas de un mapa de calor no se eligen con un clic en Plotly: encima va
+    un punto invisible por celda, que recibe el hover y el clic (como
+    `evolucion.mapa_de_eventos`); `celda_clickeada` lee cuál. `seleccion`,
+    `(tema, primera columna, última columna)`: las celdas de esa fila que van
+    marcadas con un borde, una o varias seguidas.
     """
     pasos = colores._CHART_SEQUENTIAL[_tema()]
     escala = [[0, "rgba(0,0,0,0)"]] + [[max(0.001, i / (len(pasos) - 1)), c] for i, c in enumerate(pasos)]
@@ -188,14 +210,29 @@ def mapa_de_calor(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool 
     filas = [str(i) for i in tabla.index]
     fig.add_heatmap(
         z=z, x=list(range(columnas)), y=filas, colorscale=escala, zmin=0,
-        zmax=1 if escala_por_fila else None,
-        customdata=[[[etiquetas_x[j], _valor(v, porcentaje), _valor(maximo, porcentaje)]
-                     for j, v in enumerate(fila)] for fila, maximo in zip(valores, maximos[:, 0])],
-        hovertemplate="<b>%{y}</b><br>%{customdata[0]}<br>%{customdata[1]}"
-                      + ("<br>máximo del tema: %{customdata[2]}" if escala_por_fila else "")
-                      + "<extra></extra>",
+        zmax=1 if escala_por_fila else None, hoverinfo="skip",
         xgap=2, ygap=2, showscale=False,
     )
+    # El punto invisible de cada celda: hover y clic. `selected`/`unselected` fijos:
+    # si no, al clickear uno Plotly apaga los demás.
+    invisible = dict(marker=dict(opacity=0))
+    fig.add_scatter(
+        x=[j for _ in filas for j in range(columnas)],
+        y=[fila for fila in filas for _ in range(columnas)],
+        mode="markers", marker=dict(symbol="square", size=22, opacity=0),
+        selected=invisible, unselected=invisible, showlegend=False,
+        customdata=[[etiquetas_x[j], _valor(v, porcentaje), _valor(maximo, porcentaje), nombre, j]
+                    for nombre, fila, maximo in zip(filas, valores, maximos[:, 0]) for j, v in enumerate(fila)],
+        hovertemplate="<b>%{customdata[3]}</b><br>%{customdata[0]}<br>%{customdata[1]}"
+                      + ("<br>máximo del tema: %{customdata[2]}" if escala_por_fila else "")
+                      + "<br><i>Clic para ver sus mensajes</i><extra></extra>",
+    )
+    if seleccion is not None and seleccion[0] in filas:
+        i = filas.index(seleccion[0])
+        primera, ultima = max(seleccion[1], 0), min(seleccion[2], columnas - 1)
+        if primera <= ultima:
+            fig.add_shape(type="rect", x0=primera - 0.5, x1=ultima + 0.5, y0=i - 0.5, y1=i + 0.5,
+                          line=dict(color=colores._COLOR_TEMA[_tema()]["text"], width=2))
     # El número va aparte para elegir su color: el de Plotly queda gris claro sobre
     # los tonos medios y claros, y con escala por fila hay celdas claras en todas
     # las filas. Una traza por color, no una anotación por celda: con cientos de
@@ -211,16 +248,31 @@ def mapa_de_calor(tabla: pd.DataFrame, etiquetas_x: list[str], porcentaje: bool 
                     ys.append(fila)
                     ts.append(textos[i][j])
         for color, (xs, ys, ts) in celdas.items():
+            fijo = dict(textfont=dict(color=color))
             fig.add_scatter(x=xs, y=ys, text=ts, mode="text", textfont=dict(size=11, color=color),
-                            hoverinfo="skip", showlegend=False)
+                            selected=fijo, unselected=fijo, hoverinfo="skip", showlegend=False)
     fig.update_layout(
         height=max(240, 26 * len(tabla) + 110), margin=dict(l=10, r=10, t=10, b=10), separators=",.",
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", hovermode="closest",
         yaxis=dict(autorange="reversed", showgrid=False, fixedrange=True),
         xaxis=dict(tickvals=list(range(columnas)), ticktext=ejes, side="bottom", showgrid=False,
                    tickangle=0 if columnas <= 10 else -45),
     )
     return fig
+
+
+def celda_clickeada(estado) -> tuple[str, int] | None:
+    """La celda `(tema, columna)` clickeada en `mapa_de_calor`, del estado que
+    Streamlit guarda para el gráfico. None si no hay ninguna."""
+    try:
+        puntos = estado["selection"]["points"] if estado else []
+    except (KeyError, TypeError):
+        return None
+    for punto in puntos:
+        datos = punto.get("customdata")
+        if isinstance(datos, list) and len(datos) == 5:
+            return str(datos[3]), int(datos[4])
+    return None
 
 
 def ranking(tabla: pd.DataFrame, mostrar: list, etiquetas_x: list[str], porcentaje: bool = False,

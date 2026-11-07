@@ -1905,15 +1905,22 @@ def mensajes_de_topico(
     # BERTopic pasa los 10.000 mensajes.
     n: int = Query(20, ge=1, le=1_000_000),
     orden: Literal["probabilidad", "azar", "recientes"] = "probabilidad",
+    desde: Optional[date] = Query(None, description="Primer día, incluido (AAAA-MM-DD)."),
+    hasta: Optional[date] = Query(None, description="Último día, incluido (AAAA-MM-DD)."),
     db: Session = Depends(get_db),
 ):
     """
     Los mensajes crudos de un tópico, con red, foro, hilo, fecha, el score de
     la asignación y el texto preprocesado que vio el modelo. `orden`:
-    `probabilidad` (los más típicos), `azar` o `recientes`. `total` es la
-    cantidad de mensajes del tópico, no la de los devueltos.
+    `probabilidad` (los más típicos), `azar` o `recientes`. Con `desde` y/o
+    `hasta`, sólo los de esos días (los dos incluidos). `total` es la
+    cantidad de mensajes del tópico (en ese rango, si lo hay), no la de los
+    devueltos.
     """
-    resultado = crud.topic_messages(db, id_r, id_dt, n, orden)
+    if desde is not None and hasta is not None and desde > hasta:
+        raise HTTPException(status_code=422,
+                            detail=f"`desde` ({desde}) es posterior a `hasta` ({hasta})")
+    resultado = crud.topic_messages(db, id_r, id_dt, n, orden, desde, hasta)
     if resultado is None:
         raise HTTPException(status_code=404,
                             detail=f"El tópico {id_dt} no es del run {id_r}")

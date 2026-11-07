@@ -131,7 +131,10 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   devuelve sus mensajes crudos con el texto preprocesado que vio el modelo: los más
   típicos (`orden=probabilidad`), una muestra al azar o los más recientes, los `n` que
   se pidan (sin tope práctico: el frontend tiene "Ver todos");
-  `total` es lo que tiene el tópico, no lo devuelto. Un tópico de otro run da 404.
+  `total` es lo que tiene el tópico, no lo devuelto. Con `desde` y `hasta` (días, los
+  dos incluidos) trae sólo los de ese rango y `total` cuenta los del rango: es lo que
+  usa «En el tiempo» para ver un tópico en un día, una semana o un mes. `desde`
+  posterior a `hasta` da 422. Un tópico de otro run da 404.
 - **Los tópicos por día vienen por día, siempre.** `GET /runs/{id}/topicos/por-dia`
   devuelve los tópicos del run con sus palabras y una fila por (tópico, día) con al
   menos un mensaje, para la pestaña «En el tiempo» de Tópicos. Juntar por semana o por

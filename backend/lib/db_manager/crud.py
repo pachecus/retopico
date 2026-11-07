@@ -3847,13 +3847,19 @@ def topic_counts_by_day(session: Session, id_r: int) -> list[dict]:
 
 
 def topic_messages(session: Session, id_r: int, id_dt: int, n: int,
-                   orden: str = "probabilidad") -> dict:
+                   orden: str = "probabilidad", desde: date | None = None,
+                   hasta: date | None = None) -> dict:
     """Los mensajes crudos de un tópico de un run, con su texto preprocesado.
 
     `orden`: "probabilidad" da los más típicos del tópico (el score más alto
     de `message_dt`), "azar" una muestra sin sesgo y "recientes" los últimos.
     Los más típicos solos engañan: muestran el centro del tópico y esconden
     lo que tiene adentro de verdad, por eso está la muestra al azar.
+
+    `desde` y `hasta` (los dos días incluidos, en la hora que guarda la base)
+    dejan sólo los mensajes de ese rango, y `total` cuenta los del rango: es lo
+    que usa la pestaña «En el tiempo» para ver un tópico en un día, una semana o
+    un mes.
 
     El texto limpio es el del pipeline del run (`message_versions`), el que
     vio el modelo; puede faltar si se borró. Devuelve None si el tópico no es
@@ -3867,11 +3873,16 @@ def topic_messages(session: Session, id_r: int, id_dt: int, n: int,
     )
     if topico is None:
         return None
-    total = (
-        session.query(func.count(MessageTopic.id_m))
-        .filter(MessageTopic.id_dt == id_dt)
-        .scalar()
-    )
+    filtros = [MessageTopic.id_dt == id_dt]
+    if desde is not None:
+        filtros.append(Message.date_m >= datetime.combine(desde, time.min))
+    if hasta is not None:
+        # Menor que el día siguiente: entra el último día entero.
+        filtros.append(Message.date_m < datetime.combine(hasta + timedelta(days=1), time.min))
+    total_q = session.query(func.count(MessageTopic.id_m))
+    if desde is not None or hasta is not None:
+        total_q = total_q.join(Message, Message.id_m == MessageTopic.id_m)
+    total = total_q.filter(*filtros).scalar()
     orden_sql = {
         "probabilidad": (MessageTopic.probability_mdt.desc(), MessageTopic.id_m),
         "azar": (func.rand(),),
@@ -3895,7 +3906,7 @@ def topic_messages(session: Session, id_r: int, id_dt: int, n: int,
         .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
         .outerjoin(MessageVersion, (MessageVersion.id_m == Message.id_m)
                    & (MessageVersion.id_pp == topico.id_pp))
-        .filter(MessageTopic.id_dt == id_dt)
+        .filter(*filtros)
         .order_by(*orden_sql)
         .limit(n)
         .all()
