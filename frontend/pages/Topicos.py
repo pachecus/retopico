@@ -63,7 +63,9 @@ from components.topic_quality import (
     ALERTS, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, badge_md, celda_miles, numero, param_chips, value_text
+from components.ui import (
+    ESTADOS_REACTIVABLES, badge_md, celda_miles, numero, param_chips, resaltar, value_text,
+)
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -1274,7 +1276,7 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
     st.session_state.setdefault(n_key, min(MAP_DEFAULT_MESSAGES, total))
     st.session_state[n_key] = min(max(int(st.session_state[n_key]), 1), total)
 
-    c_order, c_n, c_all, c_again = st.columns([2, 1, 1, 1], vertical_alignment="bottom")
+    c_order, c_n, c_all, c_again, c_text = st.columns([2, 1, 1, 1, 1.2], vertical_alignment="bottom")
     order = c_order.segmented_control(
         "Cuáles", options=list(MAP_ORDERS), format_func=MAP_ORDERS.get,
         default="probabilidad", required=True, key=f"mapa_orden_{run_key}", help=MAP_ORDER_HELP)
@@ -1287,6 +1289,11 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
     if c_again.button("Otra muestra", icon=":material/shuffle:", width="stretch",
                       disabled=order != "azar" or n >= total, key=f"mapa_otra_{run_key}"):
         st.session_state[sample_key] = st.session_state.get(sample_key, 0) + 1
+    show_clean = c_text.toggle(
+        "Texto preprocesado", value=False, key=f"mapa_preprocesado_{run_key}",
+        help="Prendido: el texto que vio el modelo, con las palabras del tópico marcadas. "
+             "Apagado: el mensaje tal como se escribió, sin marcas: el preprocesado puede "
+             "estar lematizado y sin stopwords, así que las palabras no siempre están igual.")
 
     data, err = _map_messages(run_id, id_dt, int(n), order,
                               st.session_state.get(sample_key, 0) if order == "azar" else 0)
@@ -1294,6 +1301,7 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
         st.error(err)
         return
     messages = data["mensajes"]
+    keywords = row["words"]
     if len(messages) > MAP_MAX_CARDS:
         # Miles de tarjetas traban la página: en tabla se leen igual, y se
         # pueden ordenar, buscar (la lupa de la tabla) y descargar.
@@ -1304,6 +1312,7 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
             pd.DataFrame([{
                 "Mensaje": m["mensaje"],
                 "Preprocesado": m.get("mensaje_limpio"),
+                "Palabras del tópico": ", ".join(resaltar(m.get("mensaje_limpio") or "", keywords)[1]),
                 "Score": m.get("probabilidad"),
                 "Fecha": str(m["fecha"]).replace("T", " ")[:16],
                 "Red": m["red_social"],
@@ -1315,25 +1324,39 @@ def _topic_messages(run_id: int, run_key: str, row: dict):
             column_config={
                 "Mensaje": st.column_config.TextColumn(width="large"),
                 "Preprocesado": st.column_config.TextColumn(width="medium"),
+                "Palabras del tópico": st.column_config.TextColumn(
+                    help="Las palabras clave del tópico que aparecen en el texto preprocesado."),
                 "Score": st.column_config.NumberColumn(format="%.3f"),
                 "id_m": st.column_config.NumberColumn(format="%d"),
             },
         )
         return
-    st.caption(f"{len(messages)} de los {numero(data['total'])} mensajes del tópico. Debajo de "
-               "cada uno, en gris, el texto preprocesado que vio el modelo.")
+    st.caption(f"{len(messages)} de los {numero(data['total'])} mensajes del tópico. "
+               + ("Cada uno con el texto preprocesado que vio el modelo, con las palabras clave del "
+                  "tópico marcadas." if show_clean else
+                  "Cada uno tal como se escribió; prendé «Texto preprocesado» para ver las palabras "
+                  "del tópico marcadas.")
+               + f" Arriba de cada mensaje, cuántas de las {len(keywords)} palabras del tópico "
+                 "aparecen en el texto preprocesado.")
     with st.container(height=640, border=False):
         for m in messages:
             score = m.get("probabilidad")
             score_text = f" · score {score:.3f}" if score is not None else ""
+            clean = m.get("mensaje_limpio")
+            marked, found = resaltar(clean, keywords) if clean else ("", [])
+            words_text = (f" · {len(found)} de {len(keywords)} palabras del tópico" if clean
+                          else " · sin texto preprocesado")
             with st.container(border=True):
                 st.caption(f"#{m['id_m']} · {m['red_social']} › {m['foro']} › {m['hilo']} · "
-                           f"{str(m['fecha']).replace('T', ' ')[:16]}{score_text}")
-                # `st.text`: el mensaje tal cual, sin que Markdown lo interprete.
-                st.text(str(m["mensaje"]))
-                clean = m.get("mensaje_limpio")
-                st.caption(f"preprocesado: {clean}" if clean else
-                           "preprocesado: (sin versión limpia con el pipeline del run)")
+                           f"{str(m['fecha']).replace('T', ' ')[:16]}{score_text}{words_text}")
+                if show_clean and clean:
+                    # `st.html` y no Markdown: el texto va escapado y las marcas son HTML.
+                    st.html(f'<div style="white-space: pre-wrap;">{marked}</div>')
+                else:
+                    if show_clean:
+                        st.caption("Sin versión limpia con el pipeline del run: va el mensaje crudo.")
+                    # `st.text`: el mensaje tal cual, sin que Markdown lo interprete.
+                    st.text(str(m["mensaje"]))
 
 
 def _connections_table(row: dict, rows_by_id: dict, similarity: list[dict],
