@@ -300,6 +300,31 @@ modelo local usa `torch` y `transformers`, las mismas dependencias de BERTopic
   `run.sh` carga el `.env` de la raíz del repo (`GEMINI_API_KEY`, `GEMINI_API_KEYS`). El prompt
   viaja completo dentro del YAML que exporta la API.
 
+### Un LLM para descubrir y otro para asignar (`LLM_DOS_MODELOS`)
+
+`LLMDosModelosTopicModel` ([`llm_dos_modelos.py`](llm_dos_modelos.py),
+`name_mdl = "LLM_DOS_MODELOS"`) es el mismo `LLMTopicModel` con la estrategia
+`topicgpt`, con una sola diferencia: el descubrimiento y la consolidación
+(`fit`) los hace un LLM y la asignación (`transform`) otro. Sirve para, por
+ejemplo, descubrir con un modelo grande o con Gemini, que entiende mejor los
+mensajes, y asignar con uno chico y local, que es más del 90 % del tiempo.
+
+- **Parámetros**: los de la tabla de arriba, salvo `model` y `proveedor`, que
+  van uno por fase: `model_descubrimiento` y `proveedor_descubrimiento`,
+  `model_asignacion` y `proveedor_asignacion`. Los demás (`lote_asignacion`,
+  `prompt_format`, `pausa_segundos`, `max_new_tokens`, la carga...) son
+  compartidos. `prompt_format` vale para los modelos de HuggingFace y
+  `pausa_segundos` para los de Gemini: solo se avisa que se ignoran si ninguna
+  fase usa ese proveedor.
+- **Solo `topicgpt`**: un prompt de otra estrategia se rechaza al construir.
+- **Memoria**: al terminar `fit` se suelta el LLM de descubrimiento y, si la
+  asignación usa otro, se vacía el caché de `llm_hf.py`, así que dos modelos
+  locales no conviven en memoria. Si los dos son el mismo, se carga una vez.
+- **`.pkl`**: guarda los cuatro parámetros. Una inferencia posterior solo usa
+  (y solo carga) el modelo de asignación.
+- **Cluster**: si los dos son de HuggingFace, los dos tienen que estar en el
+  caché antes de lanzar.
+
 ---
 
 ## 6. Estructura de Archivos del Módulo
@@ -322,6 +347,7 @@ backend/lib/nlp_processor/
     ├── gsdmm.py                 # Implementación de GSDMMModel (numpy, ver ../README.md)
     ├── lda.py                   # Implementación de LDAModel (scikit-learn)
     ├── llm.py                   # LLMTopicModel (estilo TopicGPT)
+    ├── llm_dos_modelos.py       # LLMDosModelosTopicModel (un LLM por fase)
     ├── llm_estrategias/         # Qué pedidos se le hacen al LLM y en qué orden
     ├── llm_hf.py                # Carga y generación con un modelo de HuggingFace
     └── registro.py              # name_mdl -> clase
