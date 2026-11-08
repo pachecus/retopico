@@ -276,10 +276,14 @@ def celda_clickeada(estado) -> tuple[str, int] | None:
 
 
 def ranking(tabla: pd.DataFrame, mostrar: list, etiquetas_x: list[str], porcentaje: bool = False,
-            resaltados: list | None = None) -> go.Figure:
+            resaltados: list | None = None, tabla_total: pd.DataFrame | None = None) -> go.Figure:
     """El puesto de los temas de `mostrar` en cada período, entre todas las
     filas de `tabla` (no solo las mostradas). Si no se muestran todos, un tema
     que cae más abajo del último puesto que se ve queda en la fila «más abajo».
+
+    Para ordenar una página de temas entre sí, `tabla` son solo esos temas y
+    `tabla_total` todos: el eje dice el puesto en la página y el hover suma el
+    puesto entre todos.
 
     Hasta `MAX_COLORES` temas, uno por color de la paleta. Con más, los colores
     se repetirían y dos temas se confundirían: ahí el color dice el tamaño del
@@ -309,6 +313,8 @@ def ranking(tabla: pd.DataFrame, mostrar: list, etiquetas_x: list[str], porcenta
     # Puesto 1 = más mensajes. Los empates (sobre todo en 0) se desempatan por el
     # orden de la tabla, así cada tema tiene su fila y los nombres no se pisan.
     puestos = tabla.rank(axis=0, ascending=False, method="first")
+    puestos_total = (tabla_total.rank(axis=0, ascending=False, method="first")
+                     if tabla_total is not None else None)
     todos = n >= len(tabla)
     tope = len(tabla) if todos else n + 1
     xs = list(range(len(etiquetas_x)))
@@ -350,9 +356,13 @@ def ranking(tabla: pd.DataFrame, mostrar: list, etiquetas_x: list[str], porcenta
             marker=dict(size=punto, color=c, line=dict(color=fondo, width=1.5 if denso or apagado else 2)),
             # Sin esto, al clickear un punto Plotly apaga todos los demás.
             selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)),
-            customdata=[[etiquetas_x[j], int(reales[j]), _valor(valores[j], porcentaje), str(nombre)] for j in xs],
+            customdata=[[etiquetas_x[j], int(reales[j]), _valor(valores[j], porcentaje), str(nombre),
+                         int(puestos_total.loc[nombre].iloc[j]) if puestos_total is not None else None]
+                        for j in xs],
             hovertemplate=(f"<b>{nombre}</b><br>%{{customdata[0]}}<br>puesto %{{customdata[1]}} de {len(tabla)}"
-                           "<br>%{customdata[2]}<extra></extra>"),
+                           + (f" en la página · %{{customdata[4]}}.º de {len(tabla_total)}"
+                              if puestos_total is not None else "")
+                           + "<br>%{customdata[2]}<extra></extra>"),
             showlegend=False,
         )
         # Nombre a la derecha, solo si el tema llega al último período: se lee

@@ -1044,6 +1044,12 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
 
 
 # ── En el tiempo ──────────────────────────────────────────────────────────────
+# Los gráficos muestran los tópicos de a páginas, de más a menos mensajes en
+# todo el run: con muchos tópicos, todos juntos no se leen. Cuántos por página
+# se escribe a mano; este es el de entrada (o todos, si son menos). 7 porque es
+# lo que alcanza la paleta del ranking (`tendencias.MAX_COLORES`): con más, el
+# color deja de distinguir los tópicos.
+TIME_PAGE_SIZE = 7
 # «Cada fila con su escala», a la derecha de la fila del título y con el texto a
 # la izquierda del interruptor: `st.toggle` siempre pone el texto a la derecha.
 # Cuelga de la `key` de cada interruptor (`.st-key-tiempo_escala_*`), no de
@@ -1105,7 +1111,7 @@ def time_section(run_id: int, imported: bool, run_key: str):
     span = (by_day.columns.max() - by_day.columns.min()).days + 1
 
     # «Cada fila con su escala» no va acá: hay uno junto a cada gráfico que lo usa.
-    c1, c2, c3 = st.columns([1.4, 1.4, 1.6])
+    c1, c2, c_size, c_page = st.columns([1.3, 1.4, 0.8, 1.7], vertical_alignment="bottom")
     period = c1.segmented_control(
         "Agrupar por", list(tendencias.PERIODOS), format_func=tendencias.PERIODOS.get,
         default=tendencias.periodo_sugerido(span), key=f"tiempo_periodo_{run_key}",
@@ -1117,12 +1123,38 @@ def time_section(run_id: int, imported: bool, run_key: str):
              "día (o semana, o mes) cayó en el tópico; corrige los días con más o menos actividad, como los "
              "fines de semana.",
     ) or "Mensajes"
-    topics_total = by_day.drop(index=list(outliers), errors="ignore")
-    count = int(c3.number_input(
-        "Tópicos a mostrar", min_value=1, max_value=max(1, len(topics_total)), value=max(1, len(topics_total)),
-        step=1, key=f"tiempo_cantidad_{run_key}",
-        help="Por defecto, todos. Con menos, quedan los de más mensajes en todo el run, en los tres gráficos.",
-    ))
+    # Las páginas de tópicos: «1–10», «11–20»…, con flechas para la anterior y la
+    # siguiente. Para verlos todos, tantos por página como tópicos. La página va
+    # en una key por tamaño: al cambiar cuántos por página se vuelve a la primera.
+    total_topics = max(1, len(by_day.drop(index=list(outliers), errors="ignore")))
+    per_page = int(c_size.number_input(
+        "Por página", min_value=1, max_value=total_topics, value=min(TIME_PAGE_SIZE, total_topics), step=1,
+        key=f"tiempo_por_pagina_{run_key}",
+        help=f"Cuántos tópicos muestra cada página de los tres gráficos. Para verlos todos, {total_topics}."))
+    pages = list(range(0, total_topics, per_page))
+    page_key = f"tiempo_pagina_{run_key}_{per_page}"
+    if st.session_state.get(page_key) not in pages:
+        st.session_state[page_key] = pages[0]
+
+    def _step_page(delta: int):
+        current = st.session_state[page_key]
+        st.session_state[page_key] = pages[min(max(pages.index(current) + delta, 0), len(pages) - 1)]
+
+    current_page = st.session_state[page_key]
+    # `wrap=False`: en una columna angosta, el contenedor partía la fila y dejaba
+    # la flecha de la izquierda sola, arriba del selector.
+    with c_page.container(horizontal=True, vertical_alignment="bottom", gap="small", wrap=False):
+        st.button("", icon=":material/chevron_left:", key=f"tiempo_pagina_anterior_{run_key}",
+                  help="Página anterior", on_click=_step_page, args=(-1,),
+                  disabled=current_page == pages[0])
+        st.selectbox(
+            f"Tópicos (de {total_topics})", pages, key=page_key,
+            format_func=lambda s: f"{s + 1}–{min(s + per_page, total_topics)}",
+            help="Qué tópicos muestran los tres gráficos, de más a menos mensajes en todo el run.")
+        st.button("", icon=":material/chevron_right:", key=f"tiempo_pagina_siguiente_{run_key}",
+                  help="Página siguiente", on_click=_step_page, args=(1,),
+                  disabled=current_page == pages[-1])
+    page_start = st.session_state[page_key]
 
     grouped = tendencias.agrupar(by_day, period)
     if grouped.shape[1] < 2:
@@ -1141,20 +1173,29 @@ def time_section(run_id: int, imported: bool, run_key: str):
     # Orden de la pestaña: quién lideró, cuánto pesó cada uno, el mapa de calor
     # (clickeable) y, debajo, los mensajes de lo que se elija en él.
     unit = tendencias.PERIODOS[period].lower()
-    shown = [names[i] for i in order[:count]]
+    page_ids = order[page_start:page_start + per_page]
+    shown = [names[i] for i in page_ids]
+    page_end = page_start + len(shown)
+    # Para las keys de los gráficos: qué página se ve.
+    page_tag = f"{page_start}_{page_end}"
     st.markdown("**Quién lideró en cada " + tendencias.PERIODOS[period].lower() + "**")
     rank_key = f"tiempo_rank_{run_key}"
     highlighted, chart_key = tendencias.selector_de_resaltados(shown, rank_key, f"tiempo_resaltar_{run_key}",
                                                                "tópicos")
-    st.plotly_chart(tendencias.ranking(named, shown, labels, pct, resaltados=highlighted), width="stretch",
-                    key=chart_key, on_select="rerun", selection_mode="points")
+    # Los tópicos de la página, ordenados entre sí: si el puesto fuera entre
+    # todos, los que un día caen por debajo de la página se amontonaban en una
+    # fila «más abajo» y perdían el nombre. El puesto entre todos va en el hover.
+    st.plotly_chart(tendencias.ranking(named.loc[shown], shown, labels, pct, resaltados=highlighted,
+                                       tabla_total=named),
+                    width="stretch", key=chart_key, on_select="rerun", selection_mode="points")
     st.caption(
         ("El puesto de cada tópico" if len(shown) == len(topics) else
-         f"El puesto de los {len(shown)} tópicos más grandes del run, entre los {len(topics)},")
+         f"El puesto de los tópicos {page_start + 1} a {page_end} del run (de más a menos mensajes en todo el "
+         "run), ordenados entre ellos,")
         + f" en cada {tendencias.PERIODOS[period].lower()}: 1º es el que más mensajes tuvo. Las líneas que se "
         "cruzan son cambios de liderazgo"
         + ("" if len(shown) == len(topics) else
-           "; una que baja a «más abajo» es un tópico que ese período quedó fuera de los que se muestran")
+           f". El puesto entre los {len(topics)} tópicos del run está en el hover")
         + ". Una línea cortada es un tópico que ese período no tuvo mensajes; el nombre está a la derecha si llega "
         "al último período, y si no, en el hover. Muestra el orden, no la distancia: pasar del 3º al 2º por "
         "diez mensajes se ve igual que por mil. "
@@ -1171,9 +1212,9 @@ def time_section(run_id: int, imported: bool, run_key: str):
         help="Apagado: todas las montañas en la misma escala, para comparar cuánto pesó cada tópico. "
              "Prendido: cada una llega a su propio máximo, para ver cuándo se enciende cada tópico aunque "
              "sea chico; dos filas ya no se comparan en tamaño.")
-    st.plotly_chart(tendencias.ridgeline(named.loc[[names[i] for i in order[:count]]], labels, pct,
+    st.plotly_chart(tendencias.ridgeline(named.loc[shown], labels, pct,
                                          escala_comun=not ridge_scale, color="blue"),
-                    width="stretch", key=f"tiempo_ridge_{run_key}_{period}_{measure}_{count}_{ridge_scale}")
+                    width="stretch", key=f"tiempo_ridge_{run_key}_{period}_{measure}_{page_tag}_{ridge_scale}")
     st.caption(
         "Una fila por tópico, de más a menos mensajes en todo el run. La altura de la montaña es el volumen "
         "del tópico en cada " + tendencias.PERIODOS[period].lower() + ": un pico es un momento en que se habló "
@@ -1190,7 +1231,7 @@ def time_section(run_id: int, imported: bool, run_key: str):
         help="Apagado: el color de todas las celdas en la misma escala, para comparar tópicos. Prendido: "
              "cada fila va de 0 a su propio máximo, para ver cuándo se enciende cada tópico aunque sea "
              "chico. El número de cada celda sigue siendo el real.")
-    heat = named.loc[[names[i] for i in order[:count]]]
+    heat = named.loc[shown]
     # Un clic en una celda elige el tópico y las fechas de «Mensajes de un
     # tópico», abajo (las de ese período); otro clic en la misma celda los
     # suelta. Va antes de esos selectores, que toman su valor de acá. La clave del
@@ -1200,7 +1241,7 @@ def time_section(run_id: int, imported: bool, run_key: str):
     st.session_state.setdefault(dates_key, ())
     turn_key = f"tiempo_calor_vuelta_{run_key}"
     turn = st.session_state.get(turn_key, 0)
-    heat_base_key = f"tiempo_calor_{run_key}_{period}_{measure}_{count}_{heat_scale}"
+    heat_base_key = f"tiempo_calor_{run_key}_{period}_{measure}_{page_tag}_{heat_scale}"
     cell = tendencias.celda_clickeada(st.session_state.get(f"{heat_base_key}_{turn}"))
     id_by_name = {name: id_dt for id_dt, name in names.items()}
     if cell is not None and cell[0] in id_by_name:
