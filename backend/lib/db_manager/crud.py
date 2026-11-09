@@ -825,6 +825,41 @@ def contar_mensajes_filtrados(
     ).count()
 
 
+def ids_de_corpus(
+    session: Session,
+    id_ss: int | None = None,
+    fecha_inicio=None,
+    fecha_fin=None,
+    idiomas: list[str] | None = None,
+) -> list[int]:
+    """Todos los `id_m` de un corpus, ordenados: el universo de un sorteo con
+    semilla.
+
+    Mismos filtros que `_query_mensajes_filtrados` (y que un run con ese
+    snapshot, fechas e idiomas), sobre los mensajes crudos: no depende de que
+    estén preprocesados. A diferencia de `_elegir_ids_al_azar`, trae la lista
+    entera, porque quien sortea necesita el mismo universo en el mismo orden
+    para que la semilla repita la muestra. Pensada para corpus de una semana o
+    un mes (decenas de miles de ids), no para el corpus entero.
+    """
+    query = _query_mensajes_filtrados(
+        session, fecha_inicio, fecha_fin, id_ss=id_ss, idiomas=idiomas)
+    return [fila.id_m for fila in query.order_by(Message.id_m).all()]
+
+
+def textos_de_mensajes(session: Session, ids_m: list[int]) -> dict[int, str]:
+    """`{id_m: message_m}`: el texto original, sin preprocesar. Los ids que no
+    existen no aparecen."""
+    if not ids_m:
+        return {}
+    rows = (
+        session.query(Message.id_m, Message.message_m)
+        .filter(Message.id_m.in_(ids_m))
+        .all()
+    )
+    return {r.id_m: r.message_m for r in rows}
+
+
 # Cuántos IDs candidatos se sortean por cada mensaje pedido. Con el corpus
 # actual (~93% de densidad en id_m) un factor de 20 llena la muestra de una
 # pasada incluso con filtros que dejan afuera el 90% de las filas.
@@ -3560,6 +3595,27 @@ def obtener_run(session: Session, id_r: int):
     return _run_con_nombres(session).filter(Run.id_r == id_r).one_or_none()
 
 
+def runs_de_modelo_terminados(session: Session):
+    """Los runs de modelo (con instancia) en FINISHED, del más viejo al más
+    nuevo, con instancia, modelo, pipeline y autor cargados.
+
+    A diferencia de `listar_runs`, carga también el modelo de cada instancia:
+    quien la usa agrupa cientos de runs por modelo, y sin esto sería una
+    consulta por run.
+    """
+    return (
+        session.query(Run)
+        .options(
+            joinedload(Run.model_instance_1).joinedload(ModelInstance.model_1),
+            joinedload(Run.preprocessing_pipeline_1),
+            joinedload(Run.user_1),
+        )
+        .filter(Run.id_mi.isnot(None), Run.status_r == "FINISHED")
+        .order_by(Run.id_r)
+        .all()
+    )
+
+
 def es_run_de_cluster(run: Run) -> bool:
     """Si el run se ejecuta en el cluster y no en el orquestador local: lo marca
     `crear_run(..., for_cluster=True)` con `params_r["cluster"]`."""
@@ -3825,89 +3881,23 @@ def topic_counts_by_source(session: Session, id_r: int) -> list[dict]:
     return [{**r._asdict(), "messages": int(r.messages)} for r in rows]
 
 
-# --- Lectura: muestra para evaluación humana ---
+# --- Lectura: evaluación humana ---
 
-# Lo que lee `orchestrators/processing/muestra_evaluacion_humana.py`: los
-# mensajes que comparten varios runs, a qué tópico los mandó cada uno y las
-# métricas ya guardadas de esos tópicos. Todo sobre listas de ids chicas (la
-# muestra, los runs de un corpus), así que los IN no necesitan lotes.
+# Lo que lee `orchestrators/processing/evaluacion_humana.py`. Son listas de ids
+# chicas (una muestra, unos runs), así que los IN no necesitan lotes.
 
-def mensajes_asignados_en_todos(session: Session, ids_r: list[int]) -> list[int]:
-    """Los `id_m` que tienen tópico en **todos** los runs pedidos, ordenados.
-
-    Un mensaje puede faltar en un run si no sobrevivió a su preprocesamiento
-    o si el run usa otro pipeline. Sólo los que están en todos se pueden
-    comparar run contra run. El grupo sin tópico cuenta como asignación.
-    """
-    if not ids_r:
-        return []
-    rows = (
-        session.query(MessageTopic.id_m)
-        .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
-        .filter(DynamicTopic.id_r.in_(ids_r))
-        .group_by(MessageTopic.id_m)
-        .having(func.count(func.distinct(DynamicTopic.id_r)) == len(set(ids_r)))
-        .order_by(MessageTopic.id_m)
-        .all()
-    )
-    return [r.id_m for r in rows]
-
-
-def asignaciones_de_mensajes(session: Session, ids_r: list[int], ids_m: list[int]):
-    """Filas `(id_r, id_m, id_dt, probability_mdt)`: el tópico de cada mensaje
-    pedido en cada run pedido."""
+def topicos_de_mensajes_en_runs(session: Session, ids_r: list[int], ids_m: list[int]):
+    """Filas `(id_r, id_m, id_dt, name_dt, keywords_dt, is_outlier_dt)`: el
+    tópico que cada run le asignó a cada mensaje. Un par que no aparece es un
+    mensaje que ese run no asignó."""
     if not ids_r or not ids_m:
         return []
     return (
-        session.query(DynamicTopic.id_r, MessageTopic.id_m, MessageTopic.id_dt,
-                      MessageTopic.probability_mdt)
+        session.query(DynamicTopic.id_r, MessageTopic.id_m, DynamicTopic.id_dt,
+                      DynamicTopic.name_dt, DynamicTopic.keywords_dt,
+                      DynamicTopic.is_outlier_dt)
         .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
         .filter(DynamicTopic.id_r.in_(ids_r), MessageTopic.id_m.in_(ids_m))
-        .all()
-    )
-
-
-def mensajes_con_origen(session: Session, ids_m: list[int]):
-    """Filas `(id_m, message_m, date_m, name_t, name_f, name_sm)`: el texto
-    original de cada mensaje, sin preprocesar, con su hilo, foro y red."""
-    if not ids_m:
-        return []
-    return (
-        session.query(Message.id_m, Message.message_m, Message.date_m,
-                      Thread.name_t, Forum.name_f, SocialMedia.name_sm)
-        .join(Thread, Thread.id_t == Message.id_t)
-        .join(Forum, Forum.id_f == Thread.id_f)
-        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
-        .filter(Message.id_m.in_(ids_m))
-        .all()
-    )
-
-
-def textos_limpios_de_mensajes(session: Session, ids_m: list[int],
-                               id_pp: int) -> dict[int, str]:
-    """`{id_m: clean_message_mv}` de esos mensajes con ese pipeline. Los que no
-    tienen versión no aparecen."""
-    if not ids_m:
-        return {}
-    rows = (
-        session.query(MessageVersion.id_m, MessageVersion.clean_message_mv)
-        .filter(MessageVersion.id_pp == id_pp, MessageVersion.id_m.in_(ids_m))
-        .all()
-    )
-    return {r.id_m: r.clean_message_mv for r in rows}
-
-
-def topicos_de_runs(session: Session, ids_r: list[int]):
-    """Los tópicos de varios runs, `(id_r, id_dt, name_dt, description_dt,
-    keywords_dt, is_outlier_dt)`, en el orden de `topics_of_run`."""
-    if not ids_r:
-        return []
-    return (
-        session.query(DynamicTopic.id_r, DynamicTopic.id_dt, DynamicTopic.name_dt,
-                      DynamicTopic.description_dt, DynamicTopic.keywords_dt,
-                      DynamicTopic.is_outlier_dt)
-        .filter(DynamicTopic.id_r.in_(ids_r))
-        .order_by(DynamicTopic.id_r, DynamicTopic.id_dt)
         .all()
     )
 
