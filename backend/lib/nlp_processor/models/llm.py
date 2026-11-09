@@ -207,13 +207,21 @@ class LLMTopicModel(BaseTopicModel):
         )
         self._avisar_parametros_ignorados()
 
+    def _proveedores(self) -> set[str]:
+        """Los proveedores que usa el modelo. Uno con un LLM por fase
+        (`LLMDosModelosTopicModel`) devuelve los de todas."""
+        return {self.proveedor}
+
     def _avisar_parametros_ignorados(self) -> None:
-        """Cada proveedor usa sus parámetros: si la instancia trae los del otro, se
-        avisa en vez de ignorarlos callado."""
-        if self.proveedor == "gemini":
+        """Cada proveedor usa sus parámetros: si la instancia trae los de un
+        proveedor que no se usa, se avisa en vez de ignorarlos callado."""
+        proveedores = self._proveedores()
+        ignorados = []
+        if "huggingface" not in proveedores:
             from ..ejecucion import ConfigCarga
 
-            ignorados = ["prompt_format"] if self.prompt_format != "auto" else []
+            if self.prompt_format != "auto":
+                ignorados.append("prompt_format")
             # `hilos` no cuenta: en el cluster lo pone siempre el ejecutor, con los
             # núcleos de SLURM, aunque la instancia no lo pida.
             por_defecto = ConfigCarga()
@@ -221,12 +229,12 @@ class LLMTopicModel(BaseTopicModel):
                 self._carga.dispositivo, self._carga.precision, self._carga.trust_remote_code,
             ) != (por_defecto.dispositivo, por_defecto.precision, por_defecto.trust_remote_code):
                 ignorados.append("dispositivo, precision y trust_remote_code")
-        else:
-            ignorados = ["pausa_segundos"] if self.pausa_segundos is not None else []
+        if "gemini" not in proveedores and self.pausa_segundos is not None:
+            ignorados.append("pausa_segundos")
         if ignorados:
             self._log.warning(
-                "llm_parametros_ignorados", proveedor=self.proveedor, parametros=ignorados,
-                detail="Ese proveedor no los usa.",
+                "llm_parametros_ignorados", proveedor=", ".join(sorted(proveedores)),
+                parametros=ignorados, detail="Ese proveedor no los usa.",
             )
 
     def _config(self) -> dict[str, Any]:
@@ -273,16 +281,7 @@ class LLMTopicModel(BaseTopicModel):
         que salga sin ejemplos se acepta, aunque coincida: ya no hay qué copiar.
         """
         if self._generate is None:
-            if self.proveedor == "gemini":
-                self._generate = GeminiGenerator(
-                    self.model, self.max_new_tokens, self.temperature, self._log,
-                    pausa_segundos=self.pausa_segundos, seed=self.seed,
-                )
-            else:
-                self._generate = HFGenerator(
-                    self.model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
-                    carga=self._carga,
-                )
+            self._generate = self._nuevo_generador(self.model, self.proveedor)
         # Fuera del try de `_ask_once`: un error de configuración (ej. "chat" en
         # un modelo sin plantilla) también es ValueError y no tiene que pasar
         # por respuesta inválida.
@@ -295,6 +294,19 @@ class LLMTopicModel(BaseTopicModel):
             self._log.warning("llm_copied_example", detail="Se vuelve a pedir sin ejemplos.")
             data = self._ask_once(prompt, [], max_new_tokens)
         return data
+
+    def _nuevo_generador(self, model: str, proveedor: str) -> HFGenerator | GeminiGenerator:
+        """Un generador para `model` con `proveedor` y los demás parámetros de la
+        instancia. No carga el LLM: eso pasa en su `load`."""
+        if proveedor == "gemini":
+            return GeminiGenerator(
+                model, self.max_new_tokens, self.temperature, self._log,
+                pausa_segundos=self.pausa_segundos, seed=self.seed,
+            )
+        return HFGenerator(
+            model, self.max_new_tokens, self.temperature, self.prompt_format, self._log,
+            carga=self._carga,
+        )
 
     def _ask_once(
         self, prompt: str, examples: list[tuple[str, str]], max_new_tokens: int | None,

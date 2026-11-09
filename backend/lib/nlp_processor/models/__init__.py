@@ -13,6 +13,7 @@ Modelos disponibles:
 - `BTMModel`: Biterm Topic Model.
 - `BDPModel`: Biterm Dirichlet Process (no paramétrico).
 - `LLMTopicModel`: tópicos descubiertos y asignados por un LLM (estilo TopicGPT).
+- `LLMDosModelosTopicModel`: TopicGPT con un LLM para descubrir y otro para asignar.
 - `BERTopicModel`: BERTopic, con embeddings precalculados.
 - `LDAModel`: Latent Dirichlet Allocation.
 - `GSDMMModel`: GSDMM, un tópico por documento.
@@ -27,6 +28,7 @@ from .etm import ETMModel
 from .gsdmm import GSDMMModel
 from .lda import LDAModel
 from .llm import LLMTopicModel
+from .llm_dos_modelos import LLMDosModelosTopicModel
 from .registro import MODELOS, ModeloNoRegistrado, obtener_clase
 
 __all__ = [
@@ -37,6 +39,7 @@ __all__ = [
     "ETMModel",
     "GSDMMModel",
     "LDAModel",
+    "LLMDosModelosTopicModel",
     "LLMTopicModel",
     "MODELOS",
     "ModeloNoRegistrado",

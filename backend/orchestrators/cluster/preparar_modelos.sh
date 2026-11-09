@@ -29,25 +29,34 @@ fail() {
 
 # Los ids de HuggingFace del bloque `modelo.params` del YAML que exporta la API:
 # `model` (solo en el modelo LLM, y no con `proveedor: gemini`, que no es de
-# HuggingFace) y `embeddings`, como texto o como mapa con `modelo:`. Alcanza con
-# awk porque las claves van siempre con la misma sangría. `model` se decide al
-# final porque `proveedor` puede venir antes o después.
+# HuggingFace), `model_descubrimiento` y `model_asignacion` (en LLM_DOS_MODELOS,
+# cada uno según su proveedor) y `embeddings`, como texto o como mapa con
+# `modelo:`. Alcanza con awk porque las claves van siempre con la misma sangría.
+# Los `model*` se deciden al final porque su proveedor puede venir antes o después.
 modelos_de() {
     awk '
+        function valor(clave) { return substr($0, length("    " clave ": ") + 1) }
+        function es_gemini(v) { v = tolower(v); gsub(/[^a-z]/, "", v); return v == "gemini" }
         /^modelo:/ { m = 1; next }
         /^[^ ]/ { m = 0 }
-        m && /^  nombre: / { llm = (tolower($2) == "llm") }
+        m && /^  nombre: / { n = tolower($2); gsub(/[^a-z_]/, "", n); llm = (n == "llm"); dos = (n == "llm_dos_modelos") }
         m && /^  params:/ { p = 1; next }
         m && p && /^  [^ ]/ { p = 0 }
         !(m && p) { next }
         /^    [^ ]/ { e = 0 }
-        llm && index($0, "    model: ") == 1 { modelo_llm = substr($0, 12); hay = 1 }
-        llm && index($0, "    proveedor: ") == 1 { v = tolower(substr($0, 16)); gsub(/[^a-z]/, "", v); gemini = (v == "gemini") }
+        llm && index($0, "    model: ") == 1 { modelo["llm"] = valor("model") }
+        llm && index($0, "    proveedor: ") == 1 { gemini["llm"] = es_gemini(valor("proveedor")) }
+        dos && index($0, "    model_descubrimiento: ") == 1 { modelo["desc"] = valor("model_descubrimiento") }
+        dos && index($0, "    proveedor_descubrimiento: ") == 1 { gemini["desc"] = es_gemini(valor("proveedor_descubrimiento")) }
+        dos && index($0, "    model_asignacion: ") == 1 { modelo["asig"] = valor("model_asignacion") }
+        dos && index($0, "    proveedor_asignacion: ") == 1 { gemini["asig"] = es_gemini(valor("proveedor_asignacion")) }
         index($0, "    embeddings: ") == 1 { print substr($0, 17) }
         $0 == "    embeddings:" { e = 1 }
         e && index($0, "      modelo: ") == 1 { print substr($0, 15) }
         END {
-            if (llm && !gemini) print (hay ? modelo_llm : "SIN-MODELO")
+            if (llm && !gemini["llm"]) print (("llm" in modelo) ? modelo["llm"] : "SIN-MODELO")
+            if (dos && !gemini["desc"]) print (("desc" in modelo) ? modelo["desc"] : "SIN-MODELO")
+            if (dos && !gemini["asig"]) print (("asig" in modelo) ? modelo["asig"] : "SIN-MODELO")
         }
     ' "$1" | tr -d "'\"\r" | awk 'NF && $1 != "null" && $1 != "~" && $1 !~ /^[.\/~]/' | sort -u
 }
@@ -161,7 +170,7 @@ fi
 FALTAN=0
 while IFS= read -r MODELO; do
     if [[ "${MODELO}" == "SIN-MODELO" ]]; then
-        fail "la configuración es del modelo LLM pero no dice qué modelo usar ('model' en los parámetros de la instancia)."
+        fail "la configuración es de un modelo LLM pero no dice qué modelo usar ('model', o 'model_descubrimiento' y 'model_asignacion' en LLM_DOS_MODELOS, en los parámetros de la instancia)."
     elif en_cache "${MODELO}"; then
         [[ ${VERIFICAR} -eq 1 ]] || echo "ok       ${MODELO} ya está en el caché"
     elif [[ ${VERIFICAR} -eq 1 ]]; then
