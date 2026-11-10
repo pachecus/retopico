@@ -6,8 +6,8 @@ usan en este orden:
 2. `palabras`: a partir de ese CSV y unos runs, trae el texto original de cada
    mensaje y el tópico y las palabras que le dio cada run.
 3. `metricas`: junta los runs de un mismo modelo con los mismos
-   hiperparámetros en los distintos corpus, con su C_V, NPMI y lift, y el
-   promedio.
+   hiperparámetros en los distintos corpus, con su C_V, NPMI, lift,
+   diversidad y similitud, y el promedio.
 
 No recalcula nada: las métricas salen de `evaluation.results_ev`. Corre dentro
 del contenedor del orquestador de procesamiento, que ya tiene `lib/` y la
@@ -60,10 +60,15 @@ claves ordenadas). Una fila por configuración:
   hash corto de modelo, pipeline e hiperparámetros: es igual en todas las
   bases, así que sirve para cruzar las filas de los tres aunque los `id_r` se
   repitan. `autor` es el de los runs o, si no tienen, el `USUARIO` del .env.
-- Por cada corpus (`desde_hasta`): `run`, `cv`, `npmi`, `lift` y
-  `lift_normalizado`, del valor global de cada evaluación.
-- `promedio_cv`, `promedio_npmi`, `promedio_lift`, `promedio_lift_normalizado`:
-  sobre los corpus que tienen run, y `corpus_con_run`, cuántos son.
+- Por cada corpus (`desde_hasta`): `run`, `cv`, `npmi`, `lift`,
+  `lift_normalizado`, `diversidad` (`topic_diversity`) y `similitud`
+  (`topic_similarity`, el promedio de todos los pares: baja = los tópicos no
+  se pisan), del valor global de cada evaluación. Además `topicos` (sin el
+  grupo sin tópico, de `topic_diversity`), `outliers` (mensajes en el grupo
+  sin tópico) y `outliers_pct` (qué parte de los mensajes del run son), de
+  `assignment_coverage`.
+- `promedio_<métrica>` de cada una, sobre los corpus que tienen run, y
+  `corpus_con_run`, cuántos son.
 
 `--corpus` elige los corpus y su orden (por defecto, todos los que tengan
 runs). `--modelo` deja sólo esos modelos (`name_mdl`). Si una configuración
@@ -99,6 +104,16 @@ METRICAS = {
     "npmi": ("coherence_npmi", "value"),
     "lift": ("assignment_coverage", "value"),
     "lift_normalizado": ("assignment_coverage", "lift_normalized"),
+    "diversidad": ("topic_diversity", "value"),
+    "similitud": ("topic_similarity", "value"),
+    # Tópicos de verdad: sin el grupo sin tópico.
+    "topicos": ("topic_diversity", "topics"),
+    # Mensajes en el grupo sin tópico, y qué parte son de los del run.
+    "outliers": ("assignment_coverage", "messages_outlier"),
+    "outliers_pct": ("assignment_coverage", lambda g: (
+        round(g["messages_outlier"] / (g["messages"] + g["messages_outlier"]), 4)
+        if g.get("messages_outlier") is not None and g.get("messages") is not None
+        and g["messages"] + g["messages_outlier"] > 0 else None)),
 }
 METODOS = sorted({metodo for metodo, _ in METRICAS.values()})
 
@@ -218,8 +233,11 @@ def autor(run) -> str:
     return run.user_1.name_u if run.user_1 else (crud.local_user_name() or "")
 
 
-def valor_global(resultados: dict, id_r: int, metodo: str, campo: str):
-    return ((resultados.get((id_r, metodo)) or {}).get("global") or {}).get(campo)
+def valor_global(resultados: dict, id_r: int, metodo: str, campo):
+    """Un campo del `global` de una evaluación, o lo que calcule `campo` a
+    partir de ese `global` si es una función."""
+    glob = (resultados.get((id_r, metodo)) or {}).get("global") or {}
+    return campo(glob) if callable(campo) else glob.get(campo)
 
 
 def promedio(valores: list) -> float | None:
