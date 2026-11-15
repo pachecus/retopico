@@ -1108,7 +1108,8 @@ def time_section(run_id: int, imported: bool, run_key: str):
     df["id_dt"] = df["id_dt"].astype(str)
     df["dia"] = pd.to_datetime(df["dia"])
     by_day = df.pivot_table(index="id_dt", columns="dia", values="messages", aggfunc="sum", fill_value=0)
-    span = (by_day.columns.max() - by_day.columns.min()).days + 1
+    first_day, last_day = by_day.columns.min().date(), by_day.columns.max().date()
+    span = (last_day - first_day).days + 1
 
     # «Cada fila con su escala» no va acá: hay uno junto a cada gráfico que lo usa.
     c1, c2, c_size, c_page = st.columns([1.3, 1.4, 0.8, 1.7], vertical_alignment="bottom")
@@ -1239,6 +1240,12 @@ def time_section(run_id: int, imported: bool, run_key: str):
     # ella no avisa nada. Las fechas no dependen de «Agrupar por»: se mantienen.
     pick_topic_key, dates_key = f"tiempo_topico_{run_key}", f"tiempo_fechas_{run_key}"
     st.session_state.setdefault(dates_key, ())
+    # El selector de fechas no acepta días fuera del run, y un valor fuera de rango
+    # en su clave rompe la pestaña hasta recargar: si quedó uno, se recorta acá,
+    # antes de dibujarlo.
+    saved_since, saved_until = _date_range(st.session_state.get(dates_key))
+    if saved_since is not None and (saved_since < first_day or saved_until > last_day):
+        st.session_state[dates_key] = (max(saved_since, first_day), min(saved_until, last_day))
     turn_key = f"tiempo_calor_vuelta_{run_key}"
     turn = st.session_state.get(turn_key, 0)
     heat_base_key = f"tiempo_calor_{run_key}_{period}_{measure}_{page_tag}_{heat_scale}"
@@ -1248,7 +1255,11 @@ def time_section(run_id: int, imported: bool, run_key: str):
         turn += 1
         st.session_state[turn_key] = turn
         clicked_topic = id_by_name[cell[0]]
-        clicked_range = tendencias.rango_de_periodo(grouped.columns[cell[1]], period)
+        # La primera semana (o mes) puede empezar antes del run y la última terminar
+        # después: el rango se recorta a los días del run, que son los que acepta
+        # el selector de fechas.
+        period_start, period_end = tendencias.rango_de_periodo(grouped.columns[cell[1]], period)
+        clicked_range = (max(period_start, first_day), min(period_end, last_day))
         same = (st.session_state.get(pick_topic_key) == clicked_topic
                 and _date_range(st.session_state.get(dates_key)) == clicked_range)
         st.session_state[pick_topic_key] = None if same else clicked_topic
@@ -1302,7 +1313,7 @@ def time_section(run_id: int, imported: bool, run_key: str):
         placeholder="Elegí un tópico o hacé clic en una celda del mapa de calor")
     c_dates.date_input(
         "Fechas", key=dates_key, format="DD/MM/YYYY",
-        min_value=by_day.columns.min().date(), max_value=by_day.columns.max().date(),
+        min_value=first_day, max_value=last_day,
         help="Inicio y fin, los dos incluidos. Vacío: todo el run. Un clic en una celda del mapa de calor "
              "pone las de su período.")
     # `st.date_input` no tiene una cruz para vaciarse como `st.selectbox`. Vacía
