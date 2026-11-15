@@ -1992,37 +1992,47 @@ def guide_section():
 
 
 # ── Pestañas ──────────────────────────────────────────────────────────────────
+# `on_change="rerun"` las vuelve perezosas: Streamlit corre sólo la pestaña
+# abierta (`.open`). Sin eso corría todas en cada interacción, y el Mapa y En el
+# tiempo pedían sus consultas pesadas apenas se entraba a la página.
 tab_quality, tab_charts, tab_topics, tab_map, tab_time, tab_setup, tab_guide, tab_compare = st.tabs([
     "Calidad", "Gráficos", "Tópicos", "Mapa", "En el tiempo", "Cómo se hizo",
     "Guía de métricas", "Comparar runs",
-])
+], key="topicos_pestana", on_change="rerun")
 
 with tab_quality:
-    st.subheader(":blue[:material/monitoring:] Resumen del run")
-    quality_summary(quality_rows, results)
-    st.subheader(":orange[:material/fact_check:] Evaluaciones del run")
-    evaluations_panel()
+    if tab_quality.open:
+        st.subheader(":blue[:material/monitoring:] Resumen del run")
+        quality_summary(quality_rows, results)
+        st.subheader(":orange[:material/fact_check:] Evaluaciones del run")
+        evaluations_panel()
 
 with tab_charts:
-    scatter_section(quality_rows)
-    st.space("medium")
-    flow_section(evaluations, rows, run_key)
+    if tab_charts.open:
+        scatter_section(quality_rows)
+        st.space("medium")
+        flow_section(evaluations, rows, run_key)
 
 with tab_topics:
-    topics_section(quality_rows, results)
+    if tab_topics.open:
+        topics_section(quality_rows, results)
 
 with tab_map:
-    map_section(quality_rows, results, run_id, imported, run_key, ficha)
+    if tab_map.open:
+        map_section(quality_rows, results, run_id, imported, run_key, ficha)
 
 with tab_time:
-    time_section(run_id, imported, run_key)
+    if tab_time.open:
+        time_section(run_id, imported, run_key)
 
 with tab_setup:
-    own_run = None if imported else next((r for r in model_runs if r["id_r"] == run_id), None)
-    setup_section(ficha, err_ficha, own_run, evaluations)
+    if tab_setup.open:
+        own_run = None if imported else next((r for r in model_runs if r["id_r"] == run_id), None)
+        setup_section(ficha, err_ficha, own_run, evaluations)
 
 with tab_guide:
-    guide_section()
+    if tab_guide.open:
+        guide_section()
 
 with tab_compare:
     st.markdown(
