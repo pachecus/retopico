@@ -195,8 +195,11 @@ def topic_rows(results: dict[str, dict], topics: list[dict] | None = None) -> li
            | set(similarity) | set(weighted))
     if not ids:
         return []
-    numbers = topic_numbers(dict.fromkeys(ids))
     from_ficha = _ficha_topics(topics)
+    # Numerados sobre todos los tópicos del run (los de la ficha) y no solo
+    # sobre los que trae alguna evaluación: así el T12 de acá es el T12 de «En
+    # el tiempo», que numera todos los tópicos, aunque un método saltee alguno.
+    numbers = topic_numbers(dict.fromkeys(ids | set(from_ficha)))
     outliers = _outlier_ids(results)
 
     def messages_of(id_dt):

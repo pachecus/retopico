@@ -11,6 +11,13 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
 - Tópicos: los `per_topic` de todas las evaluaciones cruzados en una tabla,
   con alertas, y los pares de tópicos más parecidos (ver
   `components/topic_quality.py`).
+- Mapa: todos los tópicos como burbujas y todos los pares como líneas, con el
+  grosor según palabras o hilos en común (ver `components/topic_map.py`), y
+  los mensajes crudos del tópico que se elija.
+- En el tiempo: cuántos mensajes tuvo cada tópico por día, semana o mes, como
+  ridgeline (cuánto pesó cada uno), como mapa de calor con el número en cada
+  celda (y como tabla) y como ranking (quién lideró), ver
+  `components/tendencias.py`.
 - Cómo se hizo: modelo, instancia, snapshot y pipeline del run y del que
   entrenó su instancia, y con qué parámetros corrió cada evaluación.
 - Guía de métricas: qué mide cada método y cómo leerlo (ver
@@ -18,7 +25,10 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
 - Comparar runs: un botón que abre la página de comparación con este run ya
   elegido (ver `pages/Comparar.py`).
 
-Nada se calcula acá: todo se lee de `results_ev` y de la ficha del run.
+Casi nada se calcula acá: todo se lee de `results_ev` y de la ficha del run.
+Lo único que se pide aparte es lo del mapa (los hilos compartidos y los
+mensajes de un tópico) y los mensajes por día de En el tiempo, que la API saca
+de la base a demanda.
 
 Junto a los runs propios se listan los importados de otra base (su ficha, ver
 "Compartir un run" en el README de `lib/evaluation`). Se ven igual, porque la
@@ -32,6 +42,7 @@ levanta la evaluación en su próximo ciclo. Por eso el panel se refresca solo.
 import os
 import sys
 import time
+from datetime import date
 
 import pandas as pd
 import plotly.express as px
@@ -40,18 +51,22 @@ import streamlit as st
 
 # Asegurar que components/ esté en el path cuando se corre desde pages/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.api import fetch, fetch_binario, subir_archivo
+from components import topic_map
+from components.api import TIMEOUT_LARGO, fetch, fetch_binario, subir_archivo
+from components.colores import TOPIC_COLOR, color_red, color_tema
 from components.comparison import IMPORTED, OWN, PRESELECT, is_embedding, preselection
-from components.colores import color_red
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
-from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey
+from components import tendencias
+from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey, topic_label, topic_numbers
 from components.sidebar import render_sidebar
 from components.sources import cargar_redes, fuentes_de_params, texto_fuentes
 from components.topic_quality import (
     ALERTS, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
-from components.ui import ESTADOS_REACTIVABLES, badge_md, celda_miles, numero, param_chips, value_text
+from components.ui import (
+    ESTADOS_REACTIVABLES, badge_md, celda_miles, numero, param_chips, resaltar, value_text,
+)
 
 st.set_page_config(
     page_title="Tópicos · ReTópico",
@@ -1028,6 +1043,716 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
     )
 
 
+# ── En el tiempo ──────────────────────────────────────────────────────────────
+# Los gráficos muestran los tópicos de a páginas, de más a menos mensajes en
+# todo el run: con muchos tópicos, todos juntos no se leen. Cuántos por página
+# se escribe a mano; este es el de entrada (o todos, si son menos). 7 porque es
+# lo que alcanza la paleta del ranking (`tendencias.MAX_COLORES`): con más, el
+# color deja de distinguir los tópicos.
+TIME_PAGE_SIZE = 7
+# «Cada fila con su escala», a la derecha de la fila del título y con el texto a
+# la izquierda del interruptor: `st.toggle` siempre pone el texto a la derecha.
+# Cuelga de la `key` de cada interruptor (`.st-key-tiempo_escala_*`), no de
+# clases internas, como el CSS de `components/ui.py`.
+SCALE_TOGGLE_CSS = """<style>
+[class*="st-key-tiempo_escala_"] [data-testid="stCheckbox"] { justify-content: flex-end; }
+[class*="st-key-tiempo_escala_"] label { flex-direction: row-reverse; gap: .5rem; }
+</style>"""
+
+
+@st.cache_data(ttl=300, show_spinner="Contando los mensajes de cada tópico por día…")
+def _topics_by_day(run_id: int):
+    return fetch(f"/runs/{run_id}/topicos/por-dia", timeout=TIMEOUT_LARGO)
+
+
+def _date_range(value) -> tuple[date | None, date | None]:
+    """Lo que devuelve un `st.date_input` de rango, como `(inicio, fin)`. Con una
+    sola fecha (mientras se elige la segunda), ese día; vacío, `(None, None)`.
+    Igual que el muestreo de Mensajes."""
+    if isinstance(value, (tuple, list)):
+        if len(value) == 2:
+            return value[0], value[1]
+        if len(value) == 1:
+            return value[0], value[0]
+        return None, None
+    if isinstance(value, date):
+        return value, value
+    return None, None
+
+
+def time_section(run_id: int, imported: bool, run_key: str):
+    st.subheader(":blue[:material/show_chart:] Los tópicos en el tiempo")
+    if imported:
+        st.info("Run importado: sus mensajes no están en esta base, así que no se puede contar "
+                "cuántos tuvo cada tópico por día.", icon=":material/cloud_off:")
+        return
+    data, err = _topics_by_day(run_id)
+    if err:
+        st.warning(f"No se pudieron contar los mensajes por día: {err}")
+        return
+    if not data["filas"]:
+        st.info("El run no tiene mensajes asignados en esta base.", icon=":material/search_off:")
+        return
+
+    numbers = topic_numbers({str(t["id_dt"]): None for t in data["topicos"]})
+    names, outliers, words_by_id = {}, set(), {}
+    for t in data["topicos"]:
+        id_dt = str(t["id_dt"])
+        words_by_id[id_dt] = [str(p[0]) for p in (t.get("keywords_dt") or []) if p]
+        if t["is_outlier_dt"]:
+            outliers.add(id_dt)
+            names[id_dt] = f"T{numbers[id_dt]} · sin tópico"
+        else:
+            names[id_dt] = topic_label(numbers[id_dt], words_by_id[id_dt])
+    df = pd.DataFrame(data["filas"])
+    df["id_dt"] = df["id_dt"].astype(str)
+    df["dia"] = pd.to_datetime(df["dia"])
+    by_day = df.pivot_table(index="id_dt", columns="dia", values="messages", aggfunc="sum", fill_value=0)
+    first_day, last_day = by_day.columns.min().date(), by_day.columns.max().date()
+    span = (last_day - first_day).days + 1
+
+    # «Cada fila con su escala» no va acá: hay uno junto a cada gráfico que lo usa.
+    c1, c2, c_size, c_page = st.columns([1.3, 1.4, 0.8, 1.7], vertical_alignment="bottom")
+    period = c1.segmented_control(
+        "Agrupar por", list(tendencias.PERIODOS), format_func=tendencias.PERIODOS.get,
+        default=tendencias.periodo_sugerido(span), key=f"tiempo_periodo_{run_key}",
+        help=f"El run cubre {span} días. Con muchos puntos el eje no se lee: semana o mes los juntan.",
+    ) or tendencias.periodo_sugerido(span)
+    measure = c2.segmented_control(
+        "Medir", ["Mensajes", "% del período"], default="Mensajes", key=f"tiempo_medida_{run_key}",
+        help="**Mensajes**: el volumen de cada tópico. **% del período**: qué parte de los mensajes de ese "
+             "día (o semana, o mes) cayó en el tópico; corrige los días con más o menos actividad, como los "
+             "fines de semana.",
+    ) or "Mensajes"
+    # Las páginas de tópicos: «1–10», «11–20»…, con flechas para la anterior y la
+    # siguiente. Para verlos todos, tantos por página como tópicos. La página va
+    # en una key por tamaño: al cambiar cuántos por página se vuelve a la primera.
+    total_topics = max(1, len(by_day.drop(index=list(outliers), errors="ignore")))
+    per_page = int(c_size.number_input(
+        "Por página", min_value=1, max_value=total_topics, value=min(TIME_PAGE_SIZE, total_topics), step=1,
+        key=f"tiempo_por_pagina_{run_key}",
+        help=f"Cuántos tópicos muestra cada página de los tres gráficos. Para verlos todos, {total_topics}."))
+    pages = list(range(0, total_topics, per_page))
+    page_key = f"tiempo_pagina_{run_key}_{per_page}"
+    if st.session_state.get(page_key) not in pages:
+        st.session_state[page_key] = pages[0]
+
+    def _step_page(delta: int):
+        current = st.session_state[page_key]
+        st.session_state[page_key] = pages[min(max(pages.index(current) + delta, 0), len(pages) - 1)]
+
+    current_page = st.session_state[page_key]
+    # `wrap=False`: en una columna angosta, el contenedor partía la fila y dejaba
+    # la flecha de la izquierda sola, arriba del selector.
+    with c_page.container(horizontal=True, vertical_alignment="bottom", gap="small", wrap=False):
+        st.button("", icon=":material/chevron_left:", key=f"tiempo_pagina_anterior_{run_key}",
+                  help="Página anterior", on_click=_step_page, args=(-1,),
+                  disabled=current_page == pages[0])
+        st.selectbox(
+            f"Tópicos (de {total_topics})", pages, key=page_key,
+            format_func=lambda s: f"{s + 1}–{min(s + per_page, total_topics)}",
+            help="Qué tópicos muestran los tres gráficos, de más a menos mensajes en todo el run.")
+        st.button("", icon=":material/chevron_right:", key=f"tiempo_pagina_siguiente_{run_key}",
+                  help="Página siguiente", on_click=_step_page, args=(1,),
+                  disabled=current_page == pages[-1])
+    page_start = st.session_state[page_key]
+
+    grouped = tendencias.agrupar(by_day, period)
+    if grouped.shape[1] < 2:
+        one = "una sola" if period == "W" else "un solo"
+        st.info(f"El run entra en {one} {tendencias.PERIODOS[period].lower()}: no hay tendencia que "
+                "mostrar. Probá con un período más corto.", icon=":material/calendar_today:")
+        return
+    period_total = grouped.sum(axis=0)          # con el grupo sin tópico: todos los mensajes del período
+    topics = grouped.drop(index=list(outliers), errors="ignore")
+    pct = measure == "% del período"
+    values = topics.div(period_total.where(period_total > 0), axis=1).fillna(0) * 100 if pct else topics
+    order = list(topics.sum(axis=1).sort_values(ascending=False).index)
+    labels = tendencias.etiquetas_de_periodos(grouped.columns, period)
+    named = values.rename(index=names)
+
+    # Orden de la pestaña: quién lideró, cuánto pesó cada uno, el mapa de calor
+    # (clickeable) y, debajo, los mensajes de lo que se elija en él.
+    unit = tendencias.PERIODOS[period].lower()
+    page_ids = order[page_start:page_start + per_page]
+    shown = [names[i] for i in page_ids]
+    page_end = page_start + len(shown)
+    # Para las keys de los gráficos: qué página se ve.
+    page_tag = f"{page_start}_{page_end}"
+    st.markdown("**Quién lideró en cada " + tendencias.PERIODOS[period].lower() + "**")
+    rank_key = f"tiempo_rank_{run_key}"
+    highlighted, chart_key = tendencias.selector_de_resaltados(shown, rank_key, f"tiempo_resaltar_{run_key}",
+                                                               "tópicos")
+    # Los tópicos de la página, ordenados entre sí: si el puesto fuera entre
+    # todos, los que un día caen por debajo de la página se amontonaban en una
+    # fila «más abajo» y perdían el nombre. El puesto entre todos va en el hover.
+    st.plotly_chart(tendencias.ranking(named.loc[shown], shown, labels, pct, resaltados=highlighted,
+                                       tabla_total=named),
+                    width="stretch", key=chart_key, on_select="rerun", selection_mode="points")
+    st.caption(
+        ("El puesto de cada tópico" if len(shown) == len(topics) else
+         f"El puesto de los tópicos {page_start + 1} a {page_end} del run (de más a menos mensajes en todo el "
+         "run), ordenados entre ellos,")
+        + f" en cada {tendencias.PERIODOS[period].lower()}: 1º es el que más mensajes tuvo. Las líneas que se "
+        "cruzan son cambios de liderazgo"
+        + ("" if len(shown) == len(topics) else
+           f". El puesto entre los {len(topics)} tópicos del run está en el hover")
+        + ". Una línea cortada es un tópico que ese período no tuvo mensajes; el nombre está a la derecha si llega "
+        "al último período, y si no, en el hover. Muestra el orden, no la distancia: pasar del 3º al 2º por "
+        "diez mensajes se ve igual que por mil. "
+        + ("Un color por tópico." if len(shown) <= tendencias.MAX_COLORES else
+           "Con tantos tópicos los colores no alcanzan: el tono dice el tamaño del tópico en todo el run (más "
+           "fuerte, más grande).")
+    )
+
+    st.html(SCALE_TOGGLE_CSS)
+    c_title, c_toggle = st.columns([1.5, 1], vertical_alignment="center")
+    c_title.markdown("**Cuánto pesó cada tópico**")
+    ridge_scale = c_toggle.toggle(
+        "Cada fila con su escala", value=False, key=f"tiempo_escala_ridge_{run_key}", width="stretch",
+        help="Apagado: todas las montañas en la misma escala, para comparar cuánto pesó cada tópico. "
+             "Prendido: cada una llega a su propio máximo, para ver cuándo se enciende cada tópico aunque "
+             "sea chico; dos filas ya no se comparan en tamaño.")
+    st.plotly_chart(tendencias.ridgeline(named.loc[shown], labels, pct,
+                                         escala_comun=not ridge_scale, color="blue"),
+                    width="stretch", key=f"tiempo_ridge_{run_key}_{period}_{measure}_{page_tag}_{ridge_scale}")
+    st.caption(
+        "Una fila por tópico, de más a menos mensajes en todo el run. La altura de la montaña es el volumen "
+        "del tópico en cada " + tendencias.PERIODOS[period].lower() + ": un pico es un momento en que se habló "
+        "mucho de eso. " + ("Cada fila llega a su propio máximo: sirve para ver cuándo se enciende cada tópico, "
+                            "pero dos filas no se comparan en tamaño." if ridge_scale else
+                            "Todas las filas están en la misma escala: una fila chata es un tópico chico.")
+        + (" El grupo sin tópico no se muestra." if outliers else "")
+    )
+
+    c_title, c_toggle = st.columns([1.5, 1], vertical_alignment="center")
+    c_title.markdown(f"**Mensajes de cada tópico por {unit}**")
+    heat_scale = c_toggle.toggle(
+        "Cada fila con su escala", value=False, key=f"tiempo_escala_calor_{run_key}", width="stretch",
+        help="Apagado: el color de todas las celdas en la misma escala, para comparar tópicos. Prendido: "
+             "cada fila va de 0 a su propio máximo, para ver cuándo se enciende cada tópico aunque sea "
+             "chico. El número de cada celda sigue siendo el real.")
+    heat = named.loc[shown]
+    # Un clic en una celda elige el tópico y las fechas de «Mensajes de un
+    # tópico», abajo (las de ese período); otro clic en la misma celda los
+    # suelta. Va antes de esos selectores, que toman su valor de acá. La clave del
+    # gráfico cambia con cada clic: si no, recuerda la celda y un segundo clic en
+    # ella no avisa nada. Las fechas no dependen de «Agrupar por»: se mantienen.
+    pick_topic_key, dates_key = f"tiempo_topico_{run_key}", f"tiempo_fechas_{run_key}"
+    st.session_state.setdefault(dates_key, ())
+    # El selector de fechas no acepta días fuera del run, y un valor fuera de rango
+    # en su clave rompe la pestaña hasta recargar: si quedó uno, se recorta acá,
+    # antes de dibujarlo.
+    saved_since, saved_until = _date_range(st.session_state.get(dates_key))
+    if saved_since is not None and (saved_since < first_day or saved_until > last_day):
+        st.session_state[dates_key] = (max(saved_since, first_day), min(saved_until, last_day))
+    turn_key = f"tiempo_calor_vuelta_{run_key}"
+    turn = st.session_state.get(turn_key, 0)
+    heat_base_key = f"tiempo_calor_{run_key}_{period}_{measure}_{page_tag}_{heat_scale}"
+    cell = tendencias.celda_clickeada(st.session_state.get(f"{heat_base_key}_{turn}"))
+    id_by_name = {name: id_dt for id_dt, name in names.items()}
+    if cell is not None and cell[0] in id_by_name:
+        turn += 1
+        st.session_state[turn_key] = turn
+        clicked_topic = id_by_name[cell[0]]
+        # La primera semana (o mes) puede empezar antes del run y la última terminar
+        # después: el rango se recorta a los días del run, que son los que acepta
+        # el selector de fechas.
+        period_start, period_end = tendencias.rango_de_periodo(grouped.columns[cell[1]], period)
+        clicked_range = (max(period_start, first_day), min(period_end, last_day))
+        same = (st.session_state.get(pick_topic_key) == clicked_topic
+                and _date_range(st.session_state.get(dates_key)) == clicked_range)
+        st.session_state[pick_topic_key] = None if same else clicked_topic
+        st.session_state[dates_key] = () if same else clicked_range
+    picked_topic = st.session_state.get(pick_topic_key)
+    since, until = _date_range(st.session_state.get(dates_key))
+    selection = None
+    if picked_topic in names:
+        # Las columnas que el rango toca; sin fechas, todo el run.
+        touched = [j for j, start in enumerate(grouped.columns)
+                   if since is None or (tendencias.rango_de_periodo(start, period)[0] <= until
+                                        and tendencias.rango_de_periodo(start, period)[1] >= since)]
+        if touched:
+            selection = (names[picked_topic], touched[0], touched[-1])
+    st.plotly_chart(tendencias.mapa_de_calor(heat, labels, pct, totales=list(period_total),
+                                             escala_por_fila=heat_scale, seleccion=selection),
+                    width="stretch", key=f"{heat_base_key}_{turn}", on_select="rerun", selection_mode="points")
+    # «Semana» es femenino: «de la semana», «esa semana».
+    of_unit, that_unit = (f"de la {unit}", f"esa {unit}") if unit == "semana" else (f"del {unit}", f"ese {unit}")
+    st.caption(
+        (f"Cada celda es qué parte de los mensajes {of_unit} cayó en el tópico" if pct else
+         f"Cada celda es cuántos mensajes tuvo el tópico en {that_unit}")
+        + f"; vacía, ninguno. Debajo de cada fecha, el total de mensajes {of_unit} (con el grupo sin tópico). "
+        + ("El color compara cada tópico consigo mismo: la celda más fuerte de cada fila es su máximo, y dos "
+           "filas no se comparan por el color. El número es el real." if heat_scale else
+           "Todas las filas comparten la escala de color: un tópico chico se ve apagado.")
+        + (" Con tantas columnas los números no entran: pasá el mouse o abrí la tabla." if len(labels) > 24 else "")
+        + " Un clic en una celda muestra sus mensajes abajo, en «Mensajes de un tópico»."
+    )
+    with st.expander("Ver como tabla", icon=":material/table:"):
+        table = heat.copy()
+        table.columns = labels
+        if pct:
+            # Sin columna de total: sumar porcentajes de días distintos no da nada que se lea.
+            st.dataframe(table.round(2), width="stretch")
+        else:
+            table.insert(0, "Total", table.sum(axis=1))
+            st.dataframe(table.astype(int), width="stretch",
+                         column_config={c: st.column_config.NumberColumn(format="localized") for c in table.columns})
+        st.caption("Un clic en una columna ordena por ella; el botón de arriba a la derecha de la tabla la "
+                   "descarga en CSV.")
+
+    # Los mensajes de un tópico entre dos fechas: lo elegido con un clic en el
+    # mapa de calor (arriba) o con estos selectores. Mismo bloque que el Mapa.
+    st.markdown("**Mensajes de un tópico**")
+    # Más ancho que un selector común: «03 / 12 / 2022 – 03 / 12 / 2022» y el
+    # ícono del calendario no entraban en un tercio de la fila.
+    c_topic, c_dates, c_clear = st.columns([3, 2, 0.25], vertical_alignment="bottom")
+    c_topic.selectbox(
+        "Tópico", options=order, format_func=names.get, key=pick_topic_key, index=None,
+        placeholder="Elegí un tópico o hacé clic en una celda del mapa de calor")
+    c_dates.date_input(
+        "Fechas", key=dates_key, format="DD/MM/YYYY",
+        min_value=first_day, max_value=last_day,
+        help="Inicio y fin, los dos incluidos. Vacío: todo el run. Un clic en una celda del mapa de calor "
+             "pone las de su período.")
+    # `st.date_input` no tiene una cruz para vaciarse como `st.selectbox`. Vacía
+    # con un callback: el valor de un widget ya dibujado no se cambia en la misma corrida.
+    c_clear.button(
+        "", icon=":material/close:", type="tertiary", key=f"tiempo_fechas_limpiar_{run_key}",
+        help="Limpiar las fechas: todo el run.", disabled=_date_range(st.session_state.get(dates_key))[0] is None,
+        on_click=lambda: st.session_state.update({dates_key: ()}))
+    picked_topic = st.session_state.get(pick_topic_key)
+    since, until = _date_range(st.session_state.get(dates_key))
+    if picked_topic is None:
+        st.caption("Hacé clic en una celda del mapa de calor, o elegí acá un tópico y, si querés, un rango de "
+                   "fechas (vacío: todo el run), para ver qué se dijo ahí.")
+        return
+    if since is None:
+        period_text = None
+    elif since == until:
+        period_text = f"el {since:%d/%m/%Y}"
+    else:
+        period_text = f"entre el {since:%d/%m/%Y} y el {until:%d/%m/%Y}"
+    _topic_messages(run_id, run_key, {"id_dt": picked_topic, "words": words_by_id.get(picked_topic, []),
+                                      "messages": None},
+                    prefix="tiempo", since=since, until=until, period_text=period_text)
+
+
+# ── Mapa ──────────────────────────────────────────────────────────────────────
+MAP_ORDERS = {"probabilidad": "Más típicos", "azar": "Al azar", "recientes": "Más recientes"}
+MAP_ORDER_HELP = (
+    "**Más típicos**: el score de asignación más alto (cada modelo lo mide distinto: "
+    "probabilidad en BTM, fuerza de pertenencia en BERTopic). Muestran el centro del "
+    "tópico y esconden lo que tiene en los bordes: miralos junto con **Al azar**."
+)
+MAP_COLOR_NETWORK = "network"
+MAP_DEFAULT_MESSAGES = 25
+# Hasta cuántos mensajes se muestran como tarjetas; con más, en una tabla.
+MAP_MAX_CARDS = 200
+
+
+@st.cache_data(ttl=300, show_spinner="Buscando los hilos que comparten los tópicos…")
+def _map_relations(run_id: int):
+    return fetch(f"/runs/{run_id}/topicos/relaciones", timeout=TIMEOUT_LARGO)
+
+
+@st.cache_data(show_spinner="Acomodando las burbujas…")
+def _map_layout(ids: tuple[str, ...], edges: tuple[tuple[str, str, float], ...],
+                sizes: tuple[float, ...]):
+    return topic_map.layout(list(ids), [{"a": a, "b": b, "value": v} for a, b, v in edges],
+                            sizes=dict(zip(ids, sizes)))
+
+
+@st.cache_data(ttl=300, show_spinner="Trayendo los mensajes…")
+def _map_messages(run_id: int, id_dt: str, n: int, order: str, sample: int,
+                  since: date | None = None, until: date | None = None):
+    """`sample` sólo cambia la clave del cache: «Otra muestra» pide otra al azar.
+    `since` y `until`: sólo los mensajes de esos días (los dos incluidos)."""
+    dates = (f"&desde={since.isoformat()}" if since else "") + (f"&hasta={until.isoformat()}" if until else "")
+    return fetch(f"/runs/{run_id}/topicos/{id_dt}/mensajes?n={n}&orden={order}{dates}", timeout=60)
+
+
+def _dominant_network(row: dict, flow: dict | None) -> tuple[str, float] | None:
+    """La red con más mensajes del tópico y su fracción, de `source_flow`."""
+    per_source = ((flow or {}).get("per_topic") or {}).get(row["id_dt"], {}).get("per_source")
+    if not per_source:
+        return None
+    id_sm, n = max(per_source.items(), key=lambda kv: kv[1])
+    name = (flow.get("detail") or {}).get("sources", {}).get(str(id_sm), str(id_sm))
+    return name, n / sum(per_source.values())
+
+
+def _map_hover(row: dict, network: tuple[str, float] | None, threads: int | None) -> str:
+    lines = [f"<b>T{row['number']}</b> · {', '.join(row['words'][:8])}"]
+    if row["messages"] is not None:
+        share = f" ({row['share']:.1f} % del run)" if row["share"] is not None else ""
+        lines.append(f"{numero(row['messages'])} mensajes{share}")
+    extra = []
+    if network:
+        extra.append(f"{network[0]} {network[1]:.0%}")
+    if threads is not None:
+        extra.append(f"{numero(threads)} hilos")
+    if extra:
+        lines.append(" · ".join(extra))
+    lines.append(topic_hover(row))
+    return "<br>".join(lines)
+
+
+def _clicked_topic(chart_key: str, ids: set[str]) -> str | None:
+    """El tópico de la última burbuja clickeada, del estado del gráfico."""
+    state = st.session_state.get(chart_key)
+    try:
+        points = state["selection"]["points"] if state else []
+    except (KeyError, TypeError):
+        return None
+    for point in points:
+        data = point.get("customdata")
+        if isinstance(data, list):
+            data = data[0] if data else None
+        if data is not None and str(data) in ids:
+            return str(data)
+    return None
+
+
+def _topic_messages(run_id: int, run_key: str, row: dict, prefix: str = "mapa",
+                    since: date | None = None, until: date | None = None,
+                    period_text: str | None = None):
+    """Los mensajes crudos del tópico elegido. Lo usan el Mapa y En el tiempo,
+    cada uno con su `prefix` en las keys para que sus controles no se pisen.
+
+    `row` necesita `id_dt`, `words` y `messages` (None: lo cuenta la API). Con
+    `since`/`until`, sólo los de esos días: el total lo da siempre la API y
+    `period_text` («el sáb 3 dic») lo dice en el caption."""
+    id_dt = row["id_dt"]
+    total = None if since or until else row["messages"]
+    if total is None:
+        # Sin source_flow ni assignment_coverage, o con fechas: el total lo da la API.
+        probe, err = _map_messages(run_id, id_dt, 1, "probabilidad", 0, since, until)
+        if err:
+            st.error(err)
+            return
+        total = probe["total"]
+    if not total:
+        st.info(f"El tópico no tiene mensajes {period_text or 'en esta base'}.", icon=":material/search_off:")
+        return
+    total = int(total)
+
+    n_key, all_key = f"{prefix}_n_{run_key}", f"{prefix}_todos_{run_key}"
+    # «Ver todos» queda puesto al cambiar de tópico: cada uno se ve entero
+    # hasta que se toque «Cuántos».
+    if st.session_state.get(all_key):
+        st.session_state[n_key] = total
+    st.session_state.setdefault(n_key, min(MAP_DEFAULT_MESSAGES, total))
+    st.session_state[n_key] = min(max(int(st.session_state[n_key]), 1), total)
+
+    c_order, c_n, c_all, c_again, c_text = st.columns([2, 1, 1, 1, 1.2], vertical_alignment="bottom")
+    order = c_order.segmented_control(
+        "Cuáles", options=list(MAP_ORDERS), format_func=MAP_ORDERS.get,
+        default="probabilidad", required=True, key=f"{prefix}_orden_{run_key}", help=MAP_ORDER_HELP)
+    n = c_n.number_input("Cuántos", min_value=1, max_value=total, step=5, key=n_key,
+                         on_change=lambda: st.session_state.update({all_key: False}))
+    c_all.button(f"Ver todos ({numero(total)})", icon=":material/select_all:", width="stretch",
+                 key=f"{prefix}_ver_todos_{run_key}", disabled=n >= total,
+                 on_click=lambda: st.session_state.update({all_key: True, n_key: total}))
+    sample_key = f"{prefix}_muestra_{run_key}"
+    if c_again.button("Otra muestra", icon=":material/shuffle:", width="stretch",
+                      disabled=order != "azar" or n >= total, key=f"{prefix}_otra_{run_key}"):
+        st.session_state[sample_key] = st.session_state.get(sample_key, 0) + 1
+    show_clean = c_text.toggle(
+        "Texto preprocesado", value=False, key=f"{prefix}_preprocesado_{run_key}",
+        help="Prendido: el texto que vio el modelo, con las palabras del tópico marcadas. "
+             "Apagado: el mensaje tal como se escribió, sin marcas: el preprocesado puede "
+             "estar lematizado y sin stopwords, así que las palabras no siempre están igual.")
+
+    data, err = _map_messages(run_id, id_dt, int(n), order,
+                              st.session_state.get(sample_key, 0) if order == "azar" else 0, since, until)
+    if err:
+        st.error(err)
+        return
+    messages = data["mensajes"]
+    keywords = row["words"]
+    if len(messages) > MAP_MAX_CARDS:
+        # Miles de tarjetas traban la página: en tabla se leen igual, y se
+        # pueden ordenar, buscar (la lupa de la tabla) y descargar.
+        st.caption(f"Los {numero(len(messages))} de los {numero(data['total'])} mensajes del "
+                   f"tópico{' ' + period_text if period_text else ''}. Con más de {MAP_MAX_CARDS} "
+                   "van en tabla: la lupa busca, un clic en "
+                   "una columna ordena y una celda se abre entera con doble clic.")
+        st.dataframe(
+            pd.DataFrame([{
+                "Mensaje": m["mensaje"],
+                "Preprocesado": m.get("mensaje_limpio"),
+                "Palabras del tópico": ", ".join(resaltar(m.get("mensaje_limpio") or "", keywords)[1]),
+                "Score": m.get("probabilidad"),
+                "Fecha": str(m["fecha"]).replace("T", " ")[:16],
+                "Red": m["red_social"],
+                "Foro": m["foro"],
+                "Hilo": m["hilo"],
+                "id_m": m["id_m"],
+            } for m in messages]),
+            hide_index=True, width="stretch", height=640,
+            column_config={
+                "Mensaje": st.column_config.TextColumn(width="large"),
+                "Preprocesado": st.column_config.TextColumn(width="medium"),
+                "Palabras del tópico": st.column_config.TextColumn(
+                    help="Las palabras clave del tópico que aparecen en el texto preprocesado."),
+                "Score": st.column_config.NumberColumn(format="%.3f"),
+                "id_m": st.column_config.NumberColumn(format="%d"),
+            },
+        )
+        return
+    st.caption(f"{len(messages)} de los {numero(data['total'])} mensajes del tópico"
+               f"{' ' + period_text if period_text else ''}. "
+               + ("Cada uno con el texto preprocesado que vio el modelo, con las palabras clave del "
+                  "tópico marcadas." if show_clean else
+                  "Cada uno tal como se escribió; prendé «Texto preprocesado» para ver las palabras "
+                  "del tópico marcadas.")
+               + f" Arriba de cada mensaje, cuántas de las {len(keywords)} palabras del tópico "
+                 "aparecen en el texto preprocesado.")
+    with st.container(height=640, border=False):
+        for m in messages:
+            score = m.get("probabilidad")
+            score_text = f" · score {score:.3f}" if score is not None else ""
+            clean = m.get("mensaje_limpio")
+            marked, found = resaltar(clean, keywords) if clean else ("", [])
+            words_text = (f" · {len(found)} de {len(keywords)} palabras del tópico" if clean
+                          else " · sin texto preprocesado")
+            with st.container(border=True):
+                st.caption(f"#{m['id_m']} · {m['red_social']} › {m['foro']} › {m['hilo']} · "
+                           f"{str(m['fecha']).replace('T', ' ')[:16]}{score_text}{words_text}")
+                if show_clean and clean:
+                    # `st.html` y no Markdown: el texto va escapado y las marcas son HTML.
+                    st.html(f'<div style="white-space: pre-wrap;">{marked}</div>')
+                else:
+                    if show_clean:
+                        st.caption("Sin versión limpia con el pipeline del run: va el mensaje crudo.")
+                    # `st.text`: el mensaje tal cual, sin que Markdown lo interprete.
+                    st.text(str(m["mensaje"]))
+
+
+def _connections_table(row: dict, rows_by_id: dict, similarity: list[dict],
+                       threads: list[dict] | None, measure: str):
+    """Todos los demás tópicos, con cada medida contra el elegido."""
+    id_dt = row["id_dt"]
+    by_other: dict[str, dict] = {other: {} for other in rows_by_id if other != id_dt}
+    for e in similarity:
+        if id_dt in (e["a"], e["b"]):
+            other = e["b"] if e["a"] == id_dt else e["a"]
+            if other in by_other:
+                by_other[other].update(sim=e["value"], shared=e["shared"])
+    for e in threads or []:
+        if id_dt in (e["a"], e["b"]):
+            other = e["b"] if e["a"] == id_dt else e["a"]
+            if other in by_other:
+                by_other[other].update(threads=e["threads"], jaccard=e["jaccard"])
+    sort_key = {"palabras": "sim", "hilos": "threads", "hilos_rel": "jaccard"}[measure]
+    ordered = sorted(by_other.items(), key=lambda kv: -(kv[1].get(sort_key) or 0))
+    table = pd.DataFrame([{
+        "Tópico": _topic_name(rows_by_id[other], words=5),
+        "Mensajes": rows_by_id[other]["messages"],
+        "Similitud": values.get("sim", 0.0),
+        "Palabras compartidas": ", ".join(values.get("shared", [])),
+        **({"Hilos en común": values.get("threads", 0),
+            "Hilos, proporción": values.get("jaccard", 0.0)} if threads is not None else {}),
+    } for other, values in ordered])
+    st.dataframe(
+        table, hide_index=True, width="stretch", height=360,
+        column_config={
+            "Mensajes": st.column_config.NumberColumn(format="localized"),
+            "Similitud": st.column_config.ProgressColumn(
+                format="%.3f", min_value=0, max_value=1, color="violet",
+                help=topic_map.MEASURE_HELP["palabras"]),
+            "Palabras compartidas": st.column_config.Column(width="medium"),
+            "Hilos en común": st.column_config.NumberColumn(
+                format="localized", help=topic_map.MEASURE_HELP["hilos"]),
+            "Hilos, proporción": st.column_config.ProgressColumn(
+                format="%.3f", min_value=0, max_value=1, color="violet",
+                help=topic_map.MEASURE_HELP["hilos_rel"]),
+        },
+    )
+    st.caption(f"Los {len(table)} tópicos restantes, ordenados por "
+               f"{topic_map.MEASURES[measure].lower()}. Un 0 es que no comparten nada.")
+    if measure == "hilos_rel":
+        st.caption(topic_map.PROPORTION_NOTE)
+
+
+def map_section(rows: list[dict], results: dict[str, dict], run_id: int, imported: bool,
+                run_key: str, ficha: dict | None):
+    st.subheader(":violet[:material/bubble_chart:] Mapa de tópicos")
+    if not rows:
+        st.info(
+            "El mapa usa el tamaño y las métricas de cada tópico, que salen de sus "
+            "evaluaciones. Calculá al menos una en la pestaña Calidad y aparece acá.",
+            icon=":material/hourglass_empty:",
+        )
+        return
+
+    relations = None
+    if not imported:
+        relations, err_relations = _map_relations(run_id)
+        if err_relations:
+            st.warning(f"No se pudieron leer los hilos de los tópicos: {err_relations}")
+    topics = (relations or {}).get("topicos") or (ficha or {}).get("topics") or []
+    ids = [r["id_dt"] for r in rows]
+    id_set = set(ids)
+    rows_by_id = {r["id_dt"]: r for r in rows}
+
+    measures = list(topic_map.MEASURES) if relations else ["palabras"]
+    flow = results.get(SANKEY_METHOD)
+    color_options = ([MAP_COLOR_NETWORK] if flow else []) + list(METRICS) + [NO_COLOR]
+
+    c_measure, c_color = st.columns([2, 1.3])
+    measure = c_measure.segmented_control(
+        "Grosor de las líneas", options=measures, format_func=topic_map.MEASURES.get,
+        default="palabras", required=True, key=f"mapa_medida_{run_key}",
+        help=" \n\n".join(f"**{topic_map.MEASURES[m]}**: {topic_map.MEASURE_HELP[m]}"
+                          for m in measures))
+    color_by = c_color.selectbox(
+        "Color de las burbujas", options=color_options,
+        format_func=lambda k: ("Red con más mensajes" if k == MAP_COLOR_NETWORK
+                               else "Nada" if k == NO_COLOR else METRICS[k][0]),
+        key=f"mapa_color_{run_key}")
+    if imported:
+        st.caption("Run importado: sus mensajes no están en esta base, así que las líneas "
+                   "sólo pueden ser por palabras en común y no se ven sus mensajes.")
+
+    def name(id_dt: str) -> str:
+        return _topic_name(rows_by_id[id_dt], words=3)
+
+    similarity = [e for e in topic_map.similarity_edges(topics)
+                  if e["a"] in id_set and e["b"] in id_set]
+    for e in similarity:
+        e["hover"] = (f"{name(e['a'])}  ↔  {name(e['b'])}<br>similitud {e['value']:.3f}"
+                      f"<br>comparten: {', '.join(e['shared'])}")
+    threads = None
+    if relations:
+        threads = [e for e in topic_map.thread_edges(relations, relative=False)
+                   if e["a"] in id_set and e["b"] in id_set]
+        for e in threads:
+            e["hover"] = (f"{name(e['a'])}  ↔  {name(e['b'])}<br>{numero(e['threads'])} hilos "
+                          f"en común, de {numero(e['union'])} en los que aparece alguno "
+                          f"de los dos ({e['jaccard']:.0%})")
+    if measure == "palabras":
+        edges = similarity
+    else:
+        edges = [{**e, "value": e["jaccard"] if measure == "hilos_rel" else float(e["threads"])}
+                 for e in threads]
+
+    # Selección: un clic en una burbuja la elige y otro la suelta; también el
+    # selector de abajo. La clave del gráfico cambia con cada clic: si no, el
+    # gráfico recuerda el punto, un segundo clic en él no avisa nada y Plotly deja
+    # apagado todo lo demás (también con un clic en el punto de una línea).
+    pick_key = f"mapa_topico_{run_key}"
+    turn_key = f"mapa_grafo_{run_key}_{measure}_vuelta"
+    turn = st.session_state.get(turn_key, 0)
+    chart_key = f"mapa_grafo_{run_key}_{measure}_{turn}"
+    try:
+        points = st.session_state[chart_key]["selection"]["points"]
+    except (KeyError, TypeError):
+        points = []
+    if points:
+        clicked = _clicked_topic(chart_key, id_set)
+        turn += 1
+        st.session_state[turn_key] = turn
+        chart_key = f"mapa_grafo_{run_key}_{measure}_{turn}"
+        if clicked:
+            st.session_state[pick_key] = None if st.session_state.get(pick_key) == clicked else clicked
+    if st.session_state.get(pick_key) not in id_set:
+        st.session_state[pick_key] = None
+    selected = st.session_state[pick_key]
+
+    theme = color_tema()
+    if color_by == MAP_COLOR_NETWORK:
+        networks = (flow.get("detail") or {}).get("sources", {})
+        order = {nm: i for i, nm in enumerate(networks[k] for k in sorted(networks, key=int))}
+        dominant = {i: _dominant_network(rows_by_id[i], flow) for i in ids}
+        colors = {i: color_red(d[0], order.get(d[0], 0)) if d else TOPIC_COLOR
+                  for i, d in dominant.items()}
+    else:
+        dominant = {i: _dominant_network(rows_by_id[i], flow) for i in ids}
+        colors = (metric_colors(rows, color_by) if color_by != NO_COLOR
+                  else {i: theme["blue"] for i in ids})
+    thread_counts = {str(k): v for k, v in ((relations or {}).get("hilos") or {}).items()}
+    sizes = topic_map.node_sizes({i: rows_by_id[i]["messages"] for i in ids})
+    nodes = [{
+        "id": i,
+        "label": f"T{rows_by_id[i]['number']}",
+        "hover": _map_hover(rows_by_id[i], dominant[i], thread_counts.get(i)),
+        "size": sizes[i],
+        "color": TOPIC_COLOR if rows_by_id[i]["is_outlier"] else colors[i],
+    } for i in ids]
+
+    positions = _map_layout(tuple(ids), tuple((e["a"], e["b"], round(e["value"], 6))
+                                              for e in edges),
+                            tuple(round(sizes[i], 2) for i in ids))
+    # Leyendas arriba del gráfico, como en el Sankey.
+    if color_by == MAP_COLOR_NETWORK:
+        networks = (flow.get("detail") or {}).get("sources", {})
+        network_ids = sorted(networks, key=int)
+        st.markdown(_network_legend(networks, network_ids, network_ids), unsafe_allow_html=True)
+    elif color_by != NO_COLOR:
+        legend = metric_legend(rows, color_by)
+        if legend is not None:
+            st.markdown(_color_legend(legend), unsafe_allow_html=True)
+
+    fig = topic_map.build_map(
+        nodes, positions, edges,
+        edge_color=theme["violet"], highlight_color=theme["orange"], text_color=theme["text"],
+        selected=selected,
+    )
+    st.plotly_chart(fig, width="stretch", key=chart_key, on_select="rerun",
+                    selection_mode="points",
+                    config={"scrollZoom": True, "displaylogo": False})
+
+    if edges:
+        top = max(e["value"] for e in edges)
+        top_text = f"{top:.3f}" if measure != "hilos" else numero(int(top))
+        strength = f"La más gruesa vale {top_text}; el grosor es proporcional a eso."
+    else:
+        strength = "Ningún par de tópicos está relacionado con esta medida."
+    pairs = len(ids) * (len(ids) - 1) // 2
+    st.caption(
+        f"**{len(ids)} tópicos y {numero(len(edges))} líneas, todas** (de {numero(pairs)} pares "
+        f"posibles; los que faltan valen 0). {strength} Las débiles quedan tenues pero no se "
+        "sacan. El tamaño de cada burbuja es su cantidad de mensajes. La posición sale de "
+        "una simulación de fuerzas con la medida elegida: lo muy relacionado queda cerca, "
+        "pero los ejes no significan nada. Rueda para hacer zoom, arrastrar para moverse, "
+        "clic en una burbuja para verla abajo, y otro clic en ella para deseleccionarla."
+    )
+
+    st.subheader(":orange[:material/article:] Tópico elegido")
+    st.selectbox(
+        "Tópico", options=sorted(ids, key=lambda i: rows_by_id[i]["number"]),
+        format_func=lambda i: _topic_name(rows_by_id[i], words=6), key=pick_key, index=None,
+        placeholder="Hacé clic en una burbuja o elegí un tópico",
+        help="Para deseleccionar: otro clic en la misma burbuja, o la × de este selector.")
+    if selected is None:
+        return
+    row = rows_by_id[selected]
+    badges = [f":blue-badge[{numero(row['messages'] or 0)} mensajes]"]
+    if row["share"] is not None:
+        badges.append(f":blue-badge[{row['share']:.1f} % del run]")
+    if selected in thread_counts:
+        badges.append(f":violet-badge[{numero(thread_counts[selected])} hilos]")
+    if dominant.get(selected):
+        net, frac = dominant[selected]
+        badges.append(f":gray-badge[{net} {frac:.0%}]")
+    badges += [f":red-badge[{ALERTS[a][0]}]" for a in row["alerts"]]
+    st.markdown(" ".join(badges))
+    st.markdown("**Palabras:** " + (", ".join(row["words"]) or "—"))
+
+    tab_messages, tab_links = st.tabs(["Mensajes", "Con qué se relaciona"])
+    with tab_messages:
+        if imported:
+            st.info("Run importado: sus mensajes no están en esta base.",
+                    icon=":material/move_to_inbox:")
+        else:
+            _topic_messages(run_id, run_key, row)
+    with tab_links:
+        _connections_table(row, rows_by_id, similarity, threads, measure)
+
+
 # ── Cómo se hizo ──────────────────────────────────────────────────────────────
 def _params_text(params: dict | None) -> str:
     """`{"top_n": 10, "idiomas": ["es"]}` → `top_n = 10 · idiomas = es`."""
@@ -1267,31 +1992,47 @@ def guide_section():
 
 
 # ── Pestañas ──────────────────────────────────────────────────────────────────
-tab_quality, tab_charts, tab_topics, tab_setup, tab_guide, tab_compare = st.tabs([
-    "Calidad", "Gráficos", "Tópicos", "Cómo se hizo",
+# `on_change="rerun"` las vuelve perezosas: Streamlit corre sólo la pestaña
+# abierta (`.open`). Sin eso corría todas en cada interacción, y el Mapa y En el
+# tiempo pedían sus consultas pesadas apenas se entraba a la página.
+tab_quality, tab_charts, tab_topics, tab_map, tab_time, tab_setup, tab_guide, tab_compare = st.tabs([
+    "Calidad", "Gráficos", "Tópicos", "Mapa", "En el tiempo", "Cómo se hizo",
     "Guía de métricas", "Comparar runs",
-])
+], key="topicos_pestana", on_change="rerun")
 
 with tab_quality:
-    st.subheader(":blue[:material/monitoring:] Resumen del run")
-    quality_summary(quality_rows, results)
-    st.subheader(":orange[:material/fact_check:] Evaluaciones del run")
-    evaluations_panel()
+    if tab_quality.open:
+        st.subheader(":blue[:material/monitoring:] Resumen del run")
+        quality_summary(quality_rows, results)
+        st.subheader(":orange[:material/fact_check:] Evaluaciones del run")
+        evaluations_panel()
 
 with tab_charts:
-    scatter_section(quality_rows)
-    st.space("medium")
-    flow_section(evaluations, rows, run_key)
+    if tab_charts.open:
+        scatter_section(quality_rows)
+        st.space("medium")
+        flow_section(evaluations, rows, run_key)
 
 with tab_topics:
-    topics_section(quality_rows, results)
+    if tab_topics.open:
+        topics_section(quality_rows, results)
+
+with tab_map:
+    if tab_map.open:
+        map_section(quality_rows, results, run_id, imported, run_key, ficha)
+
+with tab_time:
+    if tab_time.open:
+        time_section(run_id, imported, run_key)
 
 with tab_setup:
-    own_run = None if imported else next((r for r in model_runs if r["id_r"] == run_id), None)
-    setup_section(ficha, err_ficha, own_run, evaluations)
+    if tab_setup.open:
+        own_run = None if imported else next((r for r in model_runs if r["id_r"] == run_id), None)
+        setup_section(ficha, err_ficha, own_run, evaluations)
 
 with tab_guide:
-    guide_section()
+    if tab_guide.open:
+        guide_section()
 
 with tab_compare:
     st.markdown(
@@ -1303,9 +2044,3 @@ with tab_compare:
     if st.button("Comparar este run con otros", icon=":material/compare_arrows:", key=f"comparar_{run_key}"):
         st.session_state[PRESELECT] = preselection(runs=[(IMPORTED if imported else OWN, run_id)])
         st.switch_page("pages/Comparar.py")
-
-st.space("medium")
-st.caption(
-    "Próximamente en esta página: evolución temporal de los tópicos y mensajes "
-    "representativos por tópico."
-)

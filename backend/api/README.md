@@ -124,6 +124,21 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   por preprocesar: el modelo correría en silencio sobre una parte. Ahí van los
   mensajes crudos (`/exportar/csv`) y el cluster preprocesa antes del modelo. `GET
   /runs/{id}/cobertura` dice de antemano cuál de los dos caminos toca.
+- **El mapa de tópicos pide todo, sin recortar.** `GET /runs/{id}/topicos/relaciones`
+  devuelve los tópicos del run con sus pesos (de ahí el frontend calcula la similitud
+  de todos los pares), en cuántos hilos aparece cada uno y cuántos hilos comparte cada
+  par, todos los que comparten al menos uno. `GET /runs/{id}/topicos/{id_dt}/mensajes`
+  devuelve sus mensajes crudos con el texto preprocesado que vio el modelo: los más
+  típicos (`orden=probabilidad`), una muestra al azar o los más recientes, los `n` que
+  se pidan (sin tope práctico: el frontend tiene "Ver todos");
+  `total` es lo que tiene el tópico, no lo devuelto. Con `desde` y `hasta` (días, los
+  dos incluidos) trae sólo los de ese rango y `total` cuenta los del rango: es lo que
+  usa «En el tiempo» para ver un tópico en un día, una semana o un mes. `desde`
+  posterior a `hasta` da 422. Un tópico de otro run da 404.
+- **Los tópicos por día vienen por día, siempre.** `GET /runs/{id}/topicos/por-dia`
+  devuelve los tópicos del run con sus palabras y una fila por (tópico, día) con al
+  menos un mensaje, para la pestaña «En el tiempo» de Tópicos. Juntar por semana o por
+  mes lo hace el frontend: un run de varios años son unos miles de filas por tópico.
 - **`/evolucion/*` tiene su propio archivo.** Vive en `evolucion.py` y
   `main.py` solo lo incluye. Una *serie* es un mismo modelo entrenado sobre ventanas de
   `largo` días que avanzan de a `largo - superposicion`:
@@ -143,9 +158,10 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
     qué vínculos arman las corrientes (`conectadas`, todos, o `mutuas`, los mejores pares
     mutuos), y `comparacion_modos` trae los números de las dos formas.
 
-  `lib/topic_evolution` necesita numpy (el resto de la API no lo usa). Se importa recién
-  al llamar a un endpoint: si la imagen no lo tiene, la API arranca igual y el endpoint
-  contesta 503 diciendo qué falta.
+  `lib/topic_evolution` necesita numpy (fuera de esto, solo lo usa `GET
+  /runs/{id}/topicos/relaciones`). Se importa recién al llamar a un endpoint: si la
+  imagen no lo tiene, la API arranca igual y el endpoint de evolución contesta 503
+  diciendo qué falta (`/topicos/relaciones`, en cambio, da 500).
 - **Los prompts del modelo LLM son archivos, no filas, y no se editan.** `/prompts`
   lee y escribe los YAML de `lib/prompts_llm/catalogo` (fuera de git, ver su
   README). No hay `PUT`: "modificar" uno es `POST` con `basado_en`, y un nombre
