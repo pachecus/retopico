@@ -1,8 +1,8 @@
 # Inventario de nombres — fase 1, paso 1.1
 
-Rama: `chore/refactor` · Fecha: 2026-11-16 · Estado: **propuesta, a validar**
+Rama: `chore/refactor` · Fecha: 2026-11-16 · Estado: **validado y aplicado** (ver el cierre de la fase 1 en el plan)
 
-Es la tabla "nombre viejo → nombre nuevo" de la fase 1 de [PLAN_REFACTOR.md](PLAN_REFACTOR.md). Nada de esto está hecho. Fuera de lo que figura acá no se renombra nada.
+Es la tabla "nombre viejo → nombre nuevo" de la fase 1 de [PLAN_REFACTOR.md](PLAN_REFACTOR.md). Fuera de lo que figura acá no se renombra nada.
 
 Relevado sobre el código de la rama: "scrap" aparece en 94 archivos y "standalone" en 35.
 

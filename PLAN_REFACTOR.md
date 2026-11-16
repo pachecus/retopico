@@ -170,7 +170,23 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 
 ---
 
-## Fase 1 — Nombres y ubicación
+## Fase 1 — Nombres y ubicación — hecha, en la rama `chore/refactor-fase1`
+
+### Cierre al 2026-11-16
+
+Hecha según [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md), en cuatro commits (dos de código, dos de documentación). Después de cada parte corrieron las dos suites completas, con el mismo resultado que la línea de base: **backend 1.173 pasan y 4 `xfail`; frontend 475 pasan**. El diff de las referencias es sólo de nombres: las 7 rutas y `config_de_recoleccion` en la parte A, cinco descripciones en la parte B. La imagen del orquestador de recolección construye e importa `lib.collectors`. Ningún enlace entre README quedó roto.
+
+Se trabajó en un worktree aparte (`.claude/worktrees/fase1`) porque el stack real monta por ruta las carpetas que se renombran: hacerlo en el checkout principal le habría cortado el recolector y la página en vivo. **Los cambios no están en `chore/refactor` hasta que se pasen**, y pasarlos es desplegar (ver "Al desplegar").
+
+Tres desvíos de lo planeado:
+
+- **El paso 1.2 no se hizo.** Proponía que los tests leyeran los nombres de una constante antes de renombrar. Los cambios en los tests fueron sustituciones de nombres de la tabla y nada más, así que se hicieron junto con el código.
+- **Un commit por parte, no por fila.** Las filas de una misma parte no se sostienen solas: mover `lib/scrapers` sin tocar sus imports no corre.
+- **Textos de los ejecutores que no estaban en la tabla.** Además de la documentación, decían "standalone" los correos de inicio y fin, una línea de log, la ayuda de `--help` y varios docstrings. Pasaron a "del cluster".
+
+Queda una aparición de "standalone" a propósito: `cluster_preprocessing/nombres.py:17` lo usa como nombre del archivo de log cuando el pipeline no tiene nombre. Cambiarlo cambia un nombre de archivo que no estaba en la tabla. Ver "Pendiente de decidir".
+
+Las otras apariciones que quedan son las dos migraciones de Alembic ya aplicadas.
 
 Es la única fase que cambia contratos, y solo en sus nombres. Va primero para que el diff de las referencias sea de nombres y nada más, sobre un código que todavía no se movió.
 
@@ -417,13 +433,11 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 
 ## Pendiente de decidir
 
-Para la fase 1:
+De la fase 1:
 
-- Los ocho puntos de "Lo que necesito que valides" de [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md).
-- **Rutas `/scraping/*`**: confirmar que pasan a `/collection/*` sin dejar alias de las viejas.
-- **Nombres de los ejecutores del cluster**: `cluster_preprocessing` y `cluster_modeling` (propuesta) o `preprocessing` y `modeling` a secas adentro de `cluster/`.
-- **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `comparison_guide.py`, `sources.py`, `language.py`): pasarlos a español como las páginas, o dejarlos.
-- **Scope de commits**: `scrapers` → `collection`.
+- **Cuándo pasar la fase 1 a `chore/refactor`**: es desplegar, y hay que reiniciar el stack en el mismo momento.
+- **`"standalone"` como nombre de log por defecto** (`cluster_preprocessing/nombres.py:17`): dejarlo, o pasarlo a `"cluster"`.
+- **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `sources.py`, `language.py` y otros): quedaron para la fase 8.
 
 Para más adelante:
 
