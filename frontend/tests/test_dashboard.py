@@ -182,3 +182,25 @@ def test_hay_un_acceso_por_cada_pagina_del_menu(pagina):
     for _, paginas in NAV:
         for _, etiqueta, _, _ in paginas:
             assert etiqueta in links
+
+
+# ── Rareza conocida ──────────────────────────────────────────────────────────
+
+def test_rareza_6_un_error_de_la_api_queda_guardado_en_la_cache(pagina, api):
+    """Rareza 6 de PLAN_REFACTOR.md: no se corrige en el refactor, se fija cómo es hoy.
+
+    El Dashboard guarda en caché lo que devuelve `fetch`, sea el dato o el error. Si
+    la API falla una vez, el dato queda vacío durante lo que dure la caché aunque la
+    API ya haya vuelto: acá, sigue avisando que no hay snapshots. La portada lo evita
+    a propósito (`_ErrorDeAPI` en `app.py`).
+    """
+    api.responder("GET", "/snapshots", {"detail": "se cortó la base"}, 500)
+    at = pagina()
+    sin_snapshots = "No hay ningún snapshot: las tareas no son reproducibles."
+    assert any(sin_snapshots in aviso for aviso in _avisos(at))
+
+    # La API vuelve a contestar bien, y la página se reejecuta (un clic, un refresco).
+    api.responder("GET", "/snapshots", SNAPSHOTS)
+    at.run()
+    assert not at.exception
+    assert any(sin_snapshots in aviso for aviso in _avisos(at))
