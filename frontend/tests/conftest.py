@@ -128,7 +128,8 @@ APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 
 PAGINAS = ["app.py", "pages/Dashboard.py", "pages/Mensajes.py", "pages/Pipelines.py",
            "pages/Modelos.py", "pages/Prompts.py", "pages/Tareas.py", "pages/Topicos.py",
-           "pages/Grilla.py", "pages/Scraping.py", "pages/Snapshots.py"]
+           "pages/Grilla.py", "pages/Scraping.py", "pages/Snapshots.py", "pages/Comparar.py",
+           "pages/Evolucion.py"]
 
 
 @pytest.fixture
