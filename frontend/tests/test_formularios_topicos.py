@@ -4,7 +4,7 @@ de un run. Los runs y sus evaluaciones se simulan.
 
 import pytest
 
-from conftest import boton, textos
+from conftest import abrir_bloque, boton, textos
 
 pytestmark = pytest.mark.api
 
@@ -38,6 +38,11 @@ def pagina(abrir, api):
             api.respuestas.setdefault(("GET", ruta), (200, cuerpo))
         return abrir(PAGINA)
     return armar
+
+
+def _pestana(at, etiqueta):
+    """La página dibuja sólo la pestaña abierta (`on_change="rerun"`): se abre por su key."""
+    return abrir_bloque(at, "topicos_pestana", etiqueta)
 
 
 def _elegir_importado(at):
@@ -104,7 +109,7 @@ def test_si_los_metodos_no_cargan_se_muestra_el_error(pagina, api):
 
 
 def test_la_guia_avisa_de_los_metodos_que_no_tiene(pagina):
-    pantalla = textos(pagina())
+    pantalla = textos(_pestana(pagina(), "Guía de métricas"))
     assert ":gray-badge[:material/help: Sin entrada en la guía todavía]" in pantalla
     assert "- `metodo_1`: Mide algo" in pantalla
 
@@ -112,7 +117,7 @@ def test_la_guia_avisa_de_los_metodos_que_no_tiene(pagina):
 # ── Cómo se hizo ─────────────────────────────────────────────────────────────
 
 def test_la_ficha_cuenta_como_se_hizo_el_run(pagina):
-    at = pagina()
+    at = _pestana(pagina(), "Cómo se hizo")
     pantalla = textos(at)
     # La receta: una tarjeta por etapa, del corpus al resultado.
     assert "#### :blue[Snapshot «2019»]" in pantalla
@@ -131,7 +136,7 @@ def test_una_inferencia_muestra_el_run_que_la_entreno(pagina, api):
     entreno = {"run": {"id_r": 40, "is_training_r": True}, "snapshot": None, "pipeline": PIPELINE}
     api.responder("GET", f"/runs/{ID}/exportar/ficha", {**FICHA, "run": {**FICHA["run"], "is_training_r": False},
                                                         "training_run": entreno})
-    at = pagina()
+    at = _pestana(pagina(), "Cómo se hizo")
     pantalla = textos(at)
     assert "lda_10  \ninferencia" in pantalla
     assert "Run que entrenó la instancia: #40" in [e.label for e in at.expander]
@@ -143,7 +148,7 @@ def test_sin_ficha_queda_lo_que_trae_el_listado(pagina, api):
     api.responder("GET", f"/runs/{ID}/exportar/ficha", {"detail": "Sin evaluaciones"}, 404)
     api.responder("GET", "/runs", [{**RUN, "date_r": "2026-01-01T10:00:00", "instancia": "lda_10",
                                     "pipeline": "limpieza", "snapshot": "2019"}])
-    pantalla = textos(pagina())
+    pantalla = textos(_pestana(pagina(), "Cómo se hizo"))
     assert "**Run #600** · entrenamiento · 2026-01-01 10:00" in pantalla
     assert "**Modelo:** LDA · instancia «lda_10»" in pantalla
     assert "**Snapshot:** 2019" in pantalla
@@ -151,7 +156,7 @@ def test_sin_ficha_queda_lo_que_trae_el_listado(pagina, api):
 
 def test_sin_ficha_explica_de_donde_sale_el_detalle(pagina, api):
     api.responder("GET", f"/runs/{ID}/exportar/ficha", {"detail": "Sin evaluaciones"}, 404)
-    assert any("sale de la ficha del run" in i.value for i in pagina().info)
+    assert any("sale de la ficha del run" in i.value for i in _pestana(pagina(), "Cómo se hizo").info)
 
 
 # ── Elegir un run ────────────────────────────────────────────────────────────
