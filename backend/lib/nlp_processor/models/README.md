@@ -285,7 +285,7 @@ varios proyectos (`GEMINI_API_KEYS`) la cuota del día se multiplica.
 ### Dónde corre
 
 En el orquestador de `orchestrators/processing` (Docker) y en el cluster con
-`orchestrators/modeling_standalone`; los dos llaman a `ejecutar_modelo`. Con un
+`orchestrators/cluster/cluster_modeling`; los dos llaman a `ejecutar_modelo`. Con un
 modelo local usa `torch` y `transformers`, las mismas dependencias de BERTopic
 (`requirements-bertopic.txt`); con Gemini, `google-genai`
 (`requirements-llm.txt`). Todas se importan adentro de las funciones.
@@ -358,6 +358,6 @@ backend/lib/nlp_processor/
 ## 7. Estado Actual
 
 1. **Modelos:** BTM (`btm.py`, con `bitermplus`), BDP (`bdp.py`, Proceso de Dirichlet sobre biterms), BERTopic (`bertopic_model.py`, con embeddings precalculados), LDA (`lda.py`, con `scikit-learn`, operando con `unidad = "hilo"`), GSDMM (`gsdmm.py`, implementación propia en numpy, validada contra la de los autores), ETM (`etm.py`, con PyTorch; embeddings de palabras aprendidos junto con el modelo, de un skip-gram sobre el corpus o de un archivo pre-entrenado) y LLM (`llm.py`, ver sección 5).
-2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/modeling_standalone`](../../../orchestrators/modeling_standalone/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
+2. **Ejecución:** `ejecutar_modelo` corre cualquier modelo del registro igual en el orquestador local (`orchestrators/processing`) y en el cluster ([`orchestrators/cluster/cluster_modeling`](../../../orchestrators/cluster/cluster_modeling/README.md)). Entrena o infiere, y guarda y carga el modelo entrenado.
 3. **`models/llm.py`:** `LLMTopicModel` con cualquier modelo de HuggingFace. Probado con un LLM simulado y con corridas reales de Qwen 2.5 de 1,5B, en Docker y en el cluster.
 4. **Persistencia en BD:** `crud.guardar_resultado_modelo` guarda tópicos (`dynamic_topics`, con palabras clave, índice y, en los LLM, descripción), asignaciones por mensaje (`message_dt`) y asignaciones por hilo (`thread_dt`), tanto cuando el modelo opera por `"mensaje"` como cuando opera por `"hilo"`. La usan el orquestador y el importador de resultados del cluster.

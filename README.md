@@ -29,8 +29,8 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - [`collection/`](backend/orchestrators/collection/README.md) — el scheduler de los recolectores.
     - [`processing/`](backend/orchestrators/processing/README.md) — la cola de preprocesamiento, modelos y evaluaciones.
     - [`cluster/`](backend/orchestrators/cluster/README.md) — cómo lanzar una tarea en ClusterUY.
-    - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
-    - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
+      - [`cluster_preprocessing/`](backend/orchestrators/cluster/cluster_preprocessing/README.md) — el ejecutor de preprocesamiento del cluster.
+      - [`cluster_modeling/`](backend/orchestrators/cluster/cluster_modeling/README.md) — el ejecutor de modelos del cluster.
   - [`tests/`](backend/tests/README.md) — los tests con pytest, contra una base de prueba aparte.
 - **[`frontend/`](frontend/README.md)** — ReTópico, la interfaz, en Streamlit.
 
@@ -50,15 +50,15 @@ backend/
 │   ├── prompts_llm/       # Prompts del modelo LLM: un YAML por prompt, fuera de git
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
-│   ├── collectors/            # Un módulo por red social
+│   ├── collectors/        # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública
 └── orchestrators/
-    ├── collection/               # Dispara por reloj, lee `schedule`
+    ├── collection/            # Dispara por reloj, lee `schedule`
     ├── processing/            # Consume la cola de `run`
-    ├── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
-    ├── processing_standalone/ # Preprocesamiento en el cluster: CSV y YAML, sin base
-    └── modeling_standalone/   # Modelos en el cluster: CSV y YAML, sin base
+    └── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
+        ├── cluster_preprocessing/ # Preprocesamiento en el cluster: CSV y YAML, sin base
+        └── cluster_modeling/      # Modelos en el cluster: CSV y YAML, sin base
 frontend/                 # Streamlit. Solo habla con api/
 ```
 

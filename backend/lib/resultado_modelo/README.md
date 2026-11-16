@@ -3,7 +3,7 @@
 [← Volver al índice](../../../README.md#mapa-de-la-documentación)
 
 El formato en archivos del resultado de un modelo de tópicos. Es el puente entre
-el cluster y la base: [`modeling_standalone`](../../orchestrators/modeling_standalone/README.md)
+el cluster y la base: [`cluster_modeling`](../../orchestrators/cluster/cluster_modeling/README.md)
 escribe una carpeta con este formato, y la API la lee para cargar el resultado
 en la base.
 

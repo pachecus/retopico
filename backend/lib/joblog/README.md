@@ -26,8 +26,8 @@ montan para escribir y la API en sólo lectura.
 |---|---|---|
 | [`collection`](../../orchestrators/collection/README.md) | El orquestador de recolección | `schedule_<id>_<fecha>_<hora>`: un job corre todos los días, así que cada corrida lleva su momento. |
 | [`processing`](../../orchestrators/processing/README.md) | El orquestador de procesamiento | `run_<id_r>` para una tarea y `evaluation_<id_r>_<id_em>` para una evaluación. |
-| [`processing_standalone`](../../orchestrators/processing_standalone/README.md) | El ejecutor de preprocesamiento del cluster | El nombre del pipeline más un timestamp: ahí no hay `id_r`. |
-| [`modeling_standalone`](../../orchestrators/modeling_standalone/README.md) | El ejecutor de modelos del cluster | El nombre del modelo más un timestamp. |
+| [`cluster_preprocessing`](../../orchestrators/cluster/cluster_preprocessing/README.md) | El ejecutor de preprocesamiento del cluster | El nombre del pipeline más un timestamp: ahí no hay `id_r`. |
+| [`cluster_modeling`](../../orchestrators/cluster/cluster_modeling/README.md) | El ejecutor de modelos del cluster | El nombre del modelo más un timestamp. |
 | `salud` | El orquestador de recolección, al detenerse | Un `.json` por parada, no un log (ver abajo). |
 
 Los nombres de área y de archivo sólo admiten letras, números, guiones y

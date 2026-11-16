@@ -25,7 +25,7 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 | `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de recolección entera por cada red con la fuente simulada, y el orquestador de recolección: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el recolector real y la parada al arrancar con una corrida colgada. `test_crud_casos_borde.py` cubre las estadísticas con filtros, la ventana del corpus y las fichas. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). `test_importaciones.py` cubre lo que vuelve del cluster, y `test_casos_borde.py`, los rechazos y los 404. | Sí |
 | `migraciones/` | Que las migraciones de Alembic suban desde cero, que cada una baje y vuelva a subir sola, que `models.py` coincida con la última (`alembic check`), y que con datos en todas las tablas se pueda bajar y volver a subir. Corre contra `db_migraciones`, nunca contra la base de prueba. | Sí (la suya) |
-| `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
+| `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores del cluster e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
 
 ## Ponerlo en marcha (una vez)
 
@@ -181,7 +181,7 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
 - **`db/test_mediciones.py`** (marca `medicion`) anota cuántas consultas y cuánto tiempo
   cuesta cada pedido que se quiere optimizar. No afirma nada: deja el resultado en
   `tests/cobertura/mediciones.json`, para compararlo con el de antes de optimizar
-  (`tests/referencias/linea_de_base_fase6.json`). Con `-s` lo muestra en pantalla:
+  (`tests/referencias/linea_de_base_eficiencia.json`). Con `-s` lo muestra en pantalla:
 
   ```bash
   docker compose -f docker-compose.test.yml run --rm tests pytest -m medicion -s
@@ -215,7 +215,7 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
   estrategia. El corpus de prueba tiene dos temas que no comparten palabras, así
   que se puede comprobar que cada modelo los separa. Lo que no se prueba es la
   conexión real con HuggingFace y con la API de Gemini.
-- **Los ejecutores standalone se corren en otro proceso**, como en el cluster
+- **Los ejecutores del cluster se corren en otro proceso**, como en el cluster
   (`correr_script` en `conftest.py`). Sus módulos se importan con `modulos_de`,
   porque las dos carpetas tienen `config.py`, `csv_io.py` y `main.py` y en un
   mismo proceso se pisarían. Coverage también mide esos procesos, por eso

@@ -28,8 +28,8 @@ cluster» se exporta a archivos, se corre allá y su resultado se importa despu�
 | Carpeta | Qué hace |
 |---|---|
 | [`cluster/`](cluster/README.md) | La capa de SLURM: lanza una tarea exportada, encadenando preprocesamiento y modelo si hacen falta los dos. Es el punto de entrada. |
-| [`processing_standalone/`](processing_standalone/README.md) | El ejecutor de preprocesamiento: de un CSV de mensajes a un CSV con los textos limpios. |
-| [`modeling_standalone/`](modeling_standalone/README.md) | El ejecutor de modelos: de un CSV de textos limpios a una carpeta de resultado. |
+| [`cluster/cluster_preprocessing/`](cluster/cluster_preprocessing/README.md) | El ejecutor de preprocesamiento: de un CSV de mensajes a un CSV con los textos limpios. |
+| [`cluster/cluster_modeling/`](cluster/cluster_modeling/README.md) | El ejecutor de modelos: de un CSV de textos limpios a una carpeta de resultado. |
 
 Los dos ejecutores usan las mismas librerías que el orquestador de
 procesamiento ([`lib/preprocessing`](../lib/preprocessing/README.md) y [`lib/nlp_processor`](../lib/nlp_processor/README.md)), así que una tarea da

@@ -1,6 +1,6 @@
-# orchestrators/processing_standalone
+# orchestrators/cluster/cluster_preprocessing
 
-[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 
 Ejecutor de preprocesamiento para correr en el cluster contratado para cargas
 pesadas, donde **no** se levanta el resto de la infraestructura: no hay
@@ -18,8 +18,8 @@ catálogo) y los mensajes (CSV en vez de la tabla `messages`).
 > [!NOTE]
 > Para correr una **tarea del sistema** (encolada con "Ejecutar en el
 > cluster") no hace falta nada de esta sección: la tarjeta de la tarea arma
-> los comandos, y `../cluster/lanzar.sh` lanza este ejecutor, solo o
-> encadenado con el modelo. Ver el [README de cluster](../cluster/README.md).
+> los comandos, y `../lanzar.sh` lanza este ejecutor, solo o
+> encadenado con el modelo. Ver el [README de cluster](../README.md).
 > Lo que sigue es para correrlo a mano: un CSV propio, o varias
 > configuraciones contra el mismo CSV con un array de SLURM.
 
@@ -75,7 +75,7 @@ source /etc/profile.d/modules.sh
 
 # Ajustá esta ruta a donde está tu clon del repo dentro del cluster.
 PROYECTO_DIR="${HOME}/proyect"
-RUN_SH="${PROYECTO_DIR}/uy-social-topic-modeling/backend/orchestrators/processing_standalone/run.sh"
+RUN_SH="${PROYECTO_DIR}/uy-social-topic-modeling/backend/orchestrators/cluster/cluster_preprocessing/run.sh"
 
 ID_R="${SLURM_ARRAY_TASK_ID}"
 
@@ -133,7 +133,7 @@ Si SLURM corta el job (tiempo límite o `scancel`), `run.sh` atrapa el
 no puede mandar correo, queda un aviso en el log de SLURM y la corrida sigue.
 
 El envío (armar el mensaje, `sendmail`, el log de SLURM adjunto) está en
-`../cluster/correo.sh`, compartido con el ejecutor de modelos: `run.sh` lo carga
+`../correo.sh`, compartido con el ejecutor de modelos: `run.sh` lo carga
 y arma el cuerpo de cada correo.
 
 > **Por qué `sendmail` y no `mail`:** el `mail` del cluster (heirloom mailx
@@ -268,7 +268,7 @@ Hay que esperar a que asigne el nodo (el prompt cambia al hostname del nodo
 de cómputo, no el del login).
 
 El setup de este ejecutor entra en esos 30 minutos, pero si en la misma sesión
-también armás el de [`modeling_standalone`](../modeling_standalone/README.md) (que instala torch y tarda más), SLURM
+también armás el de [`cluster_modeling`](../cluster_modeling/README.md) (que instala torch y tarda más), SLURM
 la corta a la mitad. Para tener más tiempo, pedí la sesión con `srun`:
 
 ```bash
@@ -296,7 +296,7 @@ Si da un error de red, avisar para revisar si hace falta un proxy.
 > ```
 
 ```bash
-cd "${HOME}/proyect/uy-social-topic-modeling/backend/orchestrators/processing_standalone"
+cd "${HOME}/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/cluster_preprocessing"
 ```
 
 (Ajustar la ruta si el clon del repo está en otro lado — es la misma
@@ -352,7 +352,7 @@ imagen).
 Con `--setup` (sólo en un trabajo interactivo): crea el virtualenv en
 `.venv/`, instala `lib/preprocessing/requirements.txt` más
 `requirements.txt` de esta carpeta (`PyYAML`) y descarga los datos y modelos
-(ver "Setup inicial del cluster"). No instala nada de [`lib/db_manager`](../../lib/db_manager/README.md) ni
+(ver "Setup inicial del cluster"). No instala nada de [`lib/db_manager`](../../../lib/db_manager/README.md) ni
 de recolección, ni las dependencias de LLM: este ejecutor sólo preprocesa.
 
 En una corrida:
@@ -393,7 +393,7 @@ tocar los otros:
   (`COLUMNAS_ENTRADA_REQUERIDAS`) y el loop de lectura/escritura por lotes
   (`procesar_csv`).
 - **`nombres.py`** — el nombre de corrida para `JobLog`
-  (`nombre_corrida_standalone`), a partir del nombre del pipeline y un
+  (`nombre_corrida_cluster`), a partir del nombre del pipeline y un
   timestamp (acá no hay `id_r`).
 
 ## Formato del archivo de configuración
@@ -408,8 +408,8 @@ legibilidad para un archivo que un humano va a escribir y revisar a mano
 antes de encolar un backfill. Solo se soporta YAML, no los dos formatos: dos
 formatos conviviendo es una fuente de inconsistencia que no aporta nada acá.
 
-Estructura, equivalente standalone de `preprocessing` + `pipeline_sequence` +
-`params_p` (ver [`lib/preprocessing/README.md`](../../lib/preprocessing/README.md)):
+Estructura, equivalente en el cluster de `preprocessing` + `pipeline_sequence` +
+`params_p` (ver [`lib/preprocessing/README.md`](../../../lib/preprocessing/README.md)):
 
 ```yaml
 pipeline:
@@ -465,7 +465,7 @@ ejecutor lo ignora por completo para decidir cómo procesar — sólo lee
 `config.get("pipeline")`, nunca `config.get("run")` — así que un archivo con
 o sin ese bloque se comporta exactamente igual acá. `config.metadata_run`
 lo lee únicamente para pasarlo como metadata a `JobLog` (trazabilidad: poder
-ver en el log standalone a qué `run.id_r` de la base corresponde esta
+ver en el log del cluster a qué `run.id_r` de la base corresponde esta
 corrida, sin abrir la base). El bloque es opaco para este ejecutor a
 propósito: quien sí lo interpreta es `POST /runs/{id_r}/importar`, del lado
 de la API, al volver a escribir el resultado en `message_versions`.
@@ -575,7 +575,7 @@ propaga):
 
 Se reusa `lib.joblog.JobLog` sin adaptarlo: ya está desacoplado de la base
 (escribe a `LOGS_DIR/<area>/<nombre>.jsonl` + stdout, ver
-`lib/joblog/jsonl.py`). El área es `processing_standalone`; el nombre de la
+`lib/joblog/jsonl.py`). El área es `cluster_preprocessing`; el nombre de la
 corrida sale de `pipeline.name` (sanitizado) más un timestamp, ya que acá no
 hay `id_r` para usar `nombre_corrida_run`. Mismo formato JSONL que el resto
 del proyecto, así que se puede revisar junto a los logs del orquestador real
@@ -584,13 +584,13 @@ si hace falta comparar corridas.
 ## No-objetivos
 
 - No corre modelos ni calcula embeddings: eso es
-  `orchestrators/modeling_standalone`, que toma como entrada el CSV que deja
+  `orchestrators/cluster/cluster_modeling`, que toma como entrada el CSV que deja
   este ejecutor (la columna `mensaje_procesado`). Esto es solo la etapa de
   preprocesamiento de texto.
 - No toca la tabla `run`, `crud.py`, ni `orchestrators/processing/main.py`.
 - No cambia la firma ni el comportamiento de `apply()`, `from_db_steps()`, ni
   de ningún paso en `lib/preprocessing/steps/*.py`.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas
-  fuera de la base (ver [`orchestrators/processing/README.md`](../processing/README.md)): el archivo de
+  fuera de la base (ver [`orchestrators/processing/README.md`](../../processing/README.md)): el archivo de
   configuración solo referencia el nombre del archivo en `hardware/`, igual
   que hace `params_p` hoy.

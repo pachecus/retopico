@@ -5,23 +5,23 @@
 Lanza en ClusterUY una tarea encolada con "Ejecutar en el cluster": el
 preprocesamiento, el modelo, o los dos encadenados. Es la capa de SLURM y nada
 más. No preprocesa ni modela por su cuenta: arma las rutas de la corrida, pide
-los recursos y llama a los dos ejecutores standalone, que son los que hacen el
+los recursos y llama a los dos ejecutores del cluster, que son los que hacen el
 trabajo.
 
 ```
 lanzar.sh 26
- ├─ preprocesar.sbatch 26 ──> processing_standalone/run.sh ──> limpia los textos
- └─ modelo.sbatch 26 ──────> modeling_standalone/run.sh ───> entrena el modelo
+ ├─ preprocessing.sbatch 26 ──> cluster_preprocessing/run.sh ──> limpia los textos
+ └─ modeling.sbatch 26 ──────> cluster_modeling/run.sh ───> entrena el modelo
 ```
 
 | Archivo | Qué hace |
 |---|---|
 | `preparar_modelos.sh --verificar <ID>` | Dice qué modelos de HuggingFace de la corrida faltan en el caché. Con `--instalar`, deja en el caché uno subido desde la PC. |
 | `lanzar.sh <ID>` | Mira la configuración de la corrida y lanza lo que haga falta. Se corre a mano. |
-| `preprocesar.sbatch <ID>` | Job de SLURM del preprocesamiento. |
-| `modelo.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
+| `preprocessing.sbatch <ID>` | Job de SLURM del preprocesamiento. |
+| `modeling.sbatch <ID> [CSV]` | Job de SLURM del modelo. Al final comprime el resultado en el `.zip` que se importa. |
 | `correo.sh` | Los correos de inicio y fin que mandan los dos ejecutores. No se corre: lo cargan sus `run.sh`. |
-| `entorno.sh` | Carga el `.env` de la raíz del repo (ej. `GEMINI_API_KEY`) en el entorno del job. No se corre: lo carga `modeling_standalone/run.sh`. |
+| `entorno.sh` | Carga el `.env` de la raíz del repo (ej. `GEMINI_API_KEY`) en el entorno del job. No se corre: lo carga `cluster_modeling/run.sh`. |
 
 Ninguno se edita por corrida: todo sale del ID.
 
@@ -129,7 +129,7 @@ cambiado por `-`.
 Todas las tareas de una grilla embeben los mismos textos, así que las que usan el
 mismo modelo de embeddings necesitan los mismos vectores: el mismo texto con el
 mismo modelo da siempre el mismo vector (ver "Embeddings" en el README de
-`lib/nlp_processor`). `modelo.sbatch` los guarda en `~/proyect/embeddings/`, un
+`lib/nlp_processor`). `modeling.sbatch` los guarda en `~/proyect/embeddings/`, un
 subdirectorio por modelo y textos, y una tarea que encuentra el cálculo hecho lo
 reutiliza. Con bge-m3, que en CPU calcula unos pocos mensajes por segundo, son
 horas por grilla que no se repiten.
@@ -185,12 +185,12 @@ trae el log de SLURM y, si terminó bien y no pesa más de `ADJUNTO_MAX_MB` (10 
 defecto), el resultado: el CSV procesado comprimido o el `run_<ID>_modelo.zip`,
 que se puede importar directo desde el correo sin bajarlo con `scp`. El
 mecanismo es `correo.sh`; lo que trae cada correo está en el README de
-[processing_standalone](../processing_standalone/README.md#correos-de-inicio-y-fin)
-y en el de [modeling_standalone](../modeling_standalone/README.md#correos).
+[cluster_preprocessing](cluster_preprocessing/README.md#correos-de-inicio-y-fin)
+y en el de [cluster_modeling](cluster_modeling/README.md#correos).
 
 ## Lo que tiene que estar en el cluster
 
-La estructura del [README de processing_standalone](../processing_standalone/README.md#estructura-de-carpetas-esperada),
+La estructura del [README de cluster_preprocessing](cluster_preprocessing/README.md#estructura-de-carpetas-esperada),
 con el repo clonado en `~/proyect/uy-social-topic-modeling`:
 
 ```
@@ -226,8 +226,8 @@ El panel lo muestra como un paso marcado "solo la primera vez", antes de lanzar.
 `echo $NOTIFICAR_A` confirma que ya está.
 
 Y el entorno de cada ejecutor armado una vez con su `run.sh --setup`: ver el
-[README de processing_standalone](../processing_standalone/README.md) y el de
-[modeling_standalone](../modeling_standalone/README.md). Los `.sbatch` dan todo
+[README de cluster_preprocessing](cluster_preprocessing/README.md) y el de
+[cluster_modeling](cluster_modeling/README.md). Los `.sbatch` dan todo
 eso por hecho.
 
 ### Los modelos de HuggingFace
@@ -303,7 +303,7 @@ porque falló una sola tarea. Para esa, `lanzar.sh <ID>` con su ID.
 
 Alcanzan para un rango de semanas. Para una corrida más grande no se edita el
 `.sbatch`: se lanza el job a mano con los recursos pisados, por ejemplo
-`sbatch --time=48:00:00 preprocesar.sbatch <ID>`.
+`sbatch --time=48:00:00 preprocessing.sbatch <ID>`.
 
 Para el job del modelo, `lanzar.sh` acepta `MEM_MODELO` y `TIEMPO_MODELO`, que
 pisan solo los de ese job (el del preprocesamiento queda igual):
@@ -335,4 +335,4 @@ frontend. Los ejecutores siguen sirviendo solos para lo que queda afuera:
   o en cualquier máquina sin base, con `--input`, `--config` y la salida a mano.
 - **Lo que `lanzar.sh` no hace**, como un array de SLURM con varias
   configuraciones contra el mismo CSV (ver el ejemplo en el README de
-  processing_standalone).
+  cluster_preprocessing).

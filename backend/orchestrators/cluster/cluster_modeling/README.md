@@ -1,42 +1,42 @@
-# orchestrators/modeling_standalone
+# orchestrators/cluster/cluster_modeling
 
-[← Volver al índice](../../../README.md#mapa-de-la-documentación)
+[← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 
 Ejecutor de modelos de tópicos para el cluster, donde no hay base, API ni
 frontend. Es un job de una sola pasada: lee un CSV de textos ya preprocesados y un
 YAML con el modelo, corre el modelo y deja una **carpeta de resultado** que después
 se importa en la base.
 
-Es el hermano de [`processing_standalone`](../processing_standalone/README.md) (misma disciplina: CSV y YAML, `JobLog`,
+Es el hermano de [`cluster_preprocessing`](../cluster_preprocessing/README.md) (misma disciplina: CSV y YAML, `JobLog`,
 exit codes, validación al arrancar, Singularity) y el análogo sin base de
-`_ejecutar_modelo` en [`orchestrators/processing`](../processing/README.md). Los dos llaman a la misma función,
-`ejecutar_modelo` de [`lib/nlp_processor`](../../lib/nlp_processor/README.md), así que **un modelo da lo mismo por
+`_ejecutar_modelo` en [`orchestrators/processing`](../../processing/README.md). Los dos llaman a la misma función,
+`ejecutar_modelo` de [`lib/nlp_processor`](../../../lib/nlp_processor/README.md), así que **un modelo da lo mismo por
 cualquiera de los dos caminos**: el orquestador local para pruebas chicas, el
 cluster para lo pesado.
 
 ## El flujo completo en el cluster
 
 ```
-CSV de mensajes ──► processing_standalone ──► CSV con mensaje_procesado
+CSV de mensajes ──► cluster_preprocessing ──► CSV con mensaje_procesado
                                                     │
-                          YAML del modelo ──► modeling_standalone ──► carpeta de resultado ──► importar en la base
+                          YAML del modelo ──► cluster_modeling ──► carpeta de resultado ──► importar en la base
 ```
 
 Son dos jobs encadenados: el preprocesamiento no sabe nada de modelos y este
 ejecutor no preprocesa. Si el texto ya está preprocesado (exportado de la base), se
 salta el primero.
 
-Para una **tarea del sistema** ese encadenado ya está armado: `../cluster/lanzar.sh`
+Para una **tarea del sistema** ese encadenado ya está armado: `../lanzar.sh`
 decide qué jobs hacen falta, los lanza con la dependencia y, en una inferencia,
 busca el modelo entrenado. La tarjeta de la tarea da los comandos. Ver el
-[README de cluster](../cluster/README.md). "Mandar una corrida", más abajo, es para
+[README de cluster](../README.md). "Mandar una corrida", más abajo, es para
 correr este ejecutor a mano.
 
 ## Entrada
 
 **CSV**: `id_m` (más `id_t` cuando el modelo opera con `unidad: hilo`, como LDA por
 defecto) y una columna de texto, por defecto `mensaje_procesado` (la que agrega
-`processing_standalone` o exporta `/runs/{id_r}/exportar/textos`); se cambia con
+`cluster_preprocessing` o exporta `/runs/{id_r}/exportar/textos`); se cambia con
 `--columna-texto`. El resto de las columnas se ignora.
 
 - Con `unidad: mensaje`: cada fila no vacía es un documento identificado por `id_m`.
@@ -84,7 +84,7 @@ después de horas de embeddings.
 ```
 
 El formato lo definen `escribir_salida` y `leer_salida`
-([`lib/resultado_modelo/__init__.py`](../../lib/resultado_modelo/__init__.py)): el importador
+([`lib/resultado_modelo/__init__.py`](../../../lib/resultado_modelo/__init__.py)): el importador
 lee con la misma función con la que se escribe. **Una carpeta sin `manifest.json`
 es una corrida que no terminó** y no se importa.
 
@@ -104,7 +104,7 @@ Con `--embeddings-compartidos`, la carpeta de `--embeddings` es común a varias
 corridas: cada cálculo va a un subdirectorio con el nombre del modelo de embeddings y
 una huella de los textos, y otra corrida que embebe lo mismo (otra combinación de la
 misma grilla) lo reutiliza en vez de calcularlo. Es lo que usa
-`../cluster/modelo.sbatch`, con `~/proyect/embeddings`. Dos corridas que comparten un
+`../modeling.sbatch`, con `~/proyect/embeddings`. Dos corridas que comparten un
 cálculo no se lanzan a la vez: escribirían el mismo directorio (ver el README de
 `cluster`, "Una grilla entera").
 
@@ -136,7 +136,7 @@ Hay que repetirlo si cambia la versión de `bitermplus` o la de Python.
 **2. El venv:**
 
 ```bash
-cd ~/proyect/uy-social-topic-modeling/backend/orchestrators/modeling_standalone
+cd ~/proyect/uy-social-topic-modeling/backend/orchestrators/cluster/cluster_modeling
 SINGULARITY_IMAGE=~/proyect/python311.sif WHEELHOUSE=~/proyect/wheels/repaired bash run.sh --setup
 ```
 
@@ -165,8 +165,8 @@ singularity exec ~/proyect/python311.sif .venv/bin/python3 -c \
 
 ## Mandar una corrida
 
-Una tarea del sistema se lanza con `../cluster/lanzar.sh`, que usa
-`../cluster/modelo.sbatch`. A mano (un CSV propio, otros recursos), un `.sbatch`
+Una tarea del sistema se lanza con `../lanzar.sh`, que usa
+`../modeling.sbatch`. A mano (un CSV propio, otros recursos), un `.sbatch`
 como este, con los mismos nombres de archivo que usa ese flujo:
 
 ```bash
@@ -191,7 +191,7 @@ export LOGS_DIR="${PROYECTO}/logs"
 # Embeddings en /scratch (disco local rápido); el resultado, chico, en el HOME.
 # Ojo: /scratch es de cada nodo. Para retomar un job cortado en otro nodo, los
 # embeddings a medias no están: se recalculan (o usar una carpeta del HOME).
-bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/modeling_standalone/run.sh" \
+bash "${PROYECTO}/uy-social-topic-modeling/backend/orchestrators/cluster/cluster_modeling/run.sh" \
     --input "${PROYECTO}/output/run_12_procesado.csv" \
     --config "${PROYECTO}/input/run_12_config.yaml" \
     --salida "${PROYECTO}/output/run_12_modelo" \
@@ -214,7 +214,7 @@ Los modelos que lo necesitan (hoy el LLM con `proveedor: gemini`, con
 `GEMINI_API_KEY` y, si hay más keys, `GEMINI_API_KEYS`) leen la clave del entorno. En Docker la inyecta compose, pero
 en el cluster nadie lee el `.env`
 por sí solo, así que `run.sh` carga el de la raíz del repo antes de lanzar Python
-(`cargar_env`, en `../cluster/entorno.sh`; Singularity hereda el entorno):
+(`cargar_env`, en `../entorno.sh`; Singularity hereda el entorno):
 
 - Alcanza con copiar el `.env` a la raíz del repo en el cluster
   (`~/proyect/uy-social-topic-modeling/.env`). Otra ruta: `ENV_FILE=...`.
@@ -228,7 +228,7 @@ por sí solo, así que `run.sh` carga el de la raíz del repo antes de lanzar Py
 ## Correos
 
 Con `NOTIFICAR_A` seteada, `run.sh` avisa al arrancar y al terminar, con el mismo
-mecanismo que `processing_standalone` (`../cluster/correo.sh`: `sendmail`, o
+mecanismo que `cluster_preprocessing` (`../correo.sh`: `sendmail`, o
 `mail` sin adjuntos; best effort, un correo que no sale no frena la corrida):
 
 - **Inicio**, `[modelo] inicio: <modelo>, instancia <nombre> (<entrenamiento o inferencia>)`:

@@ -21,7 +21,7 @@ SELECT * FROM run WHERE status_r = 'READY' ORDER BY id_r LIMIT 1
 
 Las corridas del cluster (la casilla "Ejecutar en el cluster" al encolar) nacen
 en `INTERRUPTED` con `params_r.cluster = true`, así que no se toman: se exportan,
-se corren con [`processing_standalone`](../processing_standalone/README.md) y [`modeling_standalone`](../modeling_standalone/README.md), y las cierra en
+se corren con [`cluster_preprocessing`](../cluster/cluster_preprocessing/README.md) y [`cluster_modeling`](../cluster/cluster_modeling/README.md), y las cierra en
 `FINISHED` el importador de la API. Reintentarlas las pasa a `READY` y entonces sí
 corren acá.
 
