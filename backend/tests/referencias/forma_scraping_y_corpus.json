@@ -1,0 +1,119 @@
+{
+  "cobertura": {
+    "cubiertos": "número",
+    "pendientes": "número",
+    "total": "número"
+  },
+  "config": {
+    "anio": "número",
+    "anio_inicio": "número",
+    "cambiada_en": "texto",
+    "cobertura": {
+      "cubiertos": "número",
+      "pendientes": "número",
+      "total": "número"
+    },
+    "ventana_utc": {
+      "desde": "texto",
+      "hasta": "texto"
+    }
+  },
+  "distribucion": {
+    "total": "número",
+    "tramos": [
+      {
+        "acumulado_desde": "número",
+        "cantidad": "número",
+        "desde": "número",
+        "etiqueta": "texto",
+        "hasta": "número",
+        "porcentaje": "número",
+        "tramo": "número"
+      }
+    ]
+  },
+  "foros": [
+    {
+      "estado": "texto",
+      "external_id_f": "texto",
+      "hilos": "número",
+      "id_f": "número",
+      "id_sm": "número",
+      "last_update_f": "texto",
+      "nombre": "texto",
+      "red": "texto",
+      "red_activa": "booleano"
+    }
+  ],
+  "idiomas": {
+    "idiomas": [
+      "texto"
+    ],
+    "sin_detectar": "texto"
+  },
+  "job": {
+    "enabled_s": "booleano",
+    "id_schedule": "número",
+    "id_sm": "número",
+    "last_run_s": "null",
+    "red_social": "texto",
+    "service_s": "texto",
+    "status_s": "texto",
+    "window_start_time_s": "texto"
+  },
+  "jobs": [
+    {
+      "enabled_s": "booleano",
+      "id_schedule": "número",
+      "id_sm": "número",
+      "last_run_s": "null",
+      "red_social": "texto",
+      "service_s": "texto",
+      "status_s": "texto",
+      "window_start_time_s": "texto"
+    }
+  ],
+  "logs_del_job": [],
+  "logs_huerfanos": [],
+  "muestreo": [
+    {
+      "fecha": "texto",
+      "foro": "texto",
+      "id_m": "número",
+      "idioma": "texto",
+      "mensaje": "texto",
+      "probabilidad": "número",
+      "red_social": "texto",
+      "thread": "texto"
+    }
+  ],
+  "redes": [
+    {
+      "enabled_sm": "booleano",
+      "id_sm": "número",
+      "name_sm": "texto"
+    }
+  ],
+  "resumen": {
+    "dynamic_topics": "número",
+    "forum": "número",
+    "messages": "número",
+    "messages_without_language": "número",
+    "thread": "número"
+  },
+  "salud": {
+    "database": "texto",
+    "status": "texto"
+  },
+  "snapshots": [
+    {
+      "date_ss": "texto",
+      "desc_ss": "null|texto",
+      "id_ss": "número",
+      "max_id_m_ss": "número",
+      "msg_qtty_ss": "número",
+      "name_ss": "texto"
+    }
+  ],
+  "solapamientos": []
+}

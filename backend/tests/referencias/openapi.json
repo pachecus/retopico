@@ -1,0 +1,5054 @@
+{
+  "components": {
+    "schemas": {
+      "AnioUpdate": {
+        "description": "Payload para mover la ventana del corpus.\n\n`forzar` no saca la guarda: la deja pasar a pedido. Sin él, el endpoint\nsigue aceptando únicamente el año siguiente, que es el movimiento normal y\nel que no necesita que nadie piense.",
+        "properties": {
+          "anio": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Anio",
+            "type": "integer"
+          },
+          "forzar": {
+            "default": false,
+            "title": "Forzar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "anio"
+        ],
+        "title": "AnioUpdate",
+        "type": "object"
+      },
+      "Body_import_run_ficha_runs_importados_post": {
+        "properties": {
+          "archivo": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_import_run_ficha_runs_importados_post",
+        "type": "object"
+      },
+      "Body_importar_modelo_entrenado_runs__id_r__importar_modelo_entrenado_post": {
+        "properties": {
+          "archivo": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_importar_modelo_entrenado_runs__id_r__importar_modelo_entrenado_post",
+        "type": "object"
+      },
+      "Body_importar_prompt_prompts_importar_post": {
+        "properties": {
+          "archivo": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_importar_prompt_prompts_importar_post",
+        "type": "object"
+      },
+      "Body_importar_resultado_modelo_runs__id_r__importar_modelo_post": {
+        "properties": {
+          "archivo": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_importar_resultado_modelo_runs__id_r__importar_modelo_post",
+        "type": "object"
+      },
+      "Body_importar_run_runs__id_r__importar_post": {
+        "properties": {
+          "archivo": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_importar_run_runs__id_r__importar_post",
+        "type": "object"
+      },
+      "EvaluationCreate": {
+        "description": "`status_ev` no se acepta: una evaluación nueva siempre nace en READY.\n`force` recalcula una que ya terminó y pisa su resultado.",
+        "properties": {
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "id_em": {
+            "title": "Id Em",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id_em"
+        ],
+        "title": "EvaluationCreate",
+        "type": "object"
+      },
+      "EvolucionIn": {
+        "description": "Qué serie analizar y con qué parámetros.",
+        "properties": {
+          "filtrar_ruido": {
+            "default": true,
+            "title": "Filtrar Ruido",
+            "type": "boolean"
+          },
+          "metodo": {
+            "default": "palabras",
+            "enum": [
+              "palabras",
+              "combinado"
+            ],
+            "title": "Metodo",
+            "type": "string"
+          },
+          "modo_corrientes": {
+            "default": "conectadas",
+            "description": "qué vínculos arman las corrientes y los eventos: todos o solo los mejores pares mutuos",
+            "enum": [
+              "conectadas",
+              "mutuas"
+            ],
+            "title": "Modo Corrientes",
+            "type": "string"
+          },
+          "runs": {
+            "description": "ids de los runs de la serie",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "minItems": 2,
+            "title": "Runs",
+            "type": "array"
+          },
+          "salto": {
+            "default": 1,
+            "description": "ventanas que un tema puede faltar y seguir siendo el mismo",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Salto",
+            "type": "integer"
+          },
+          "umbral": {
+            "default": 0.3,
+            "description": "puntaje mínimo para dar dos tópicos por el mismo tema",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Umbral",
+            "type": "number"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "EvolucionIn",
+        "type": "object"
+      },
+      "ForoCreate": {
+        "description": "Payload para agregar un canal, subreddit o foro.\n\n`external_id_f` es con qué se le pregunta a la fuente —un handle, un nombre\nde subreddit, un id de foro—, no cómo se muestra. El nombre visible lo\nescribe el scraper cuando lo resuelve por primera vez.",
+        "properties": {
+          "external_id_f": {
+            "title": "External Id F",
+            "type": "string"
+          },
+          "id_sm": {
+            "title": "Id Sm",
+            "type": "integer"
+          },
+          "name_f": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name F"
+          }
+        },
+        "required": [
+          "id_sm",
+          "external_id_f"
+        ],
+        "title": "ForoCreate",
+        "type": "object"
+      },
+      "ForoUpdate": {
+        "description": "Payload para corregir el identificador con el que se consulta la fuente.",
+        "properties": {
+          "external_id_f": {
+            "title": "External Id F",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_id_f"
+        ],
+        "title": "ForoUpdate",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ModelInstanceCreate": {
+        "description": "Payload para crear una instancia de modelo.",
+        "properties": {
+          "id_mdl": {
+            "title": "Id Mdl",
+            "type": "integer"
+          },
+          "name_mi": {
+            "title": "Name Mi",
+            "type": "string"
+          },
+          "params_mi": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params Mi"
+          }
+        },
+        "required": [
+          "id_mdl",
+          "name_mi"
+        ],
+        "title": "ModelInstanceCreate",
+        "type": "object"
+      },
+      "ModelInstanceUpdate": {
+        "description": "Payload para actualizar una instancia de modelo existente.",
+        "properties": {
+          "name_mi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Mi"
+          },
+          "params_mi": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params Mi"
+          }
+        },
+        "title": "ModelInstanceUpdate",
+        "type": "object"
+      },
+      "ModeloCreate": {
+        "description": "Payload para dar de alta un nuevo modelo base.",
+        "properties": {
+          "desc_mdl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Mdl"
+          },
+          "name_mdl": {
+            "title": "Name Mdl",
+            "type": "string"
+          },
+          "params_mdl": {
+            "additionalProperties": true,
+            "title": "Params Mdl",
+            "type": "object"
+          },
+          "trainable_mdl": {
+            "default": true,
+            "title": "Trainable Mdl",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name_mdl",
+          "params_mdl"
+        ],
+        "title": "ModeloCreate",
+        "type": "object"
+      },
+      "ModeloUpdate": {
+        "description": "Payload para actualizar un modelo base existente.",
+        "properties": {
+          "desc_mdl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Mdl"
+          },
+          "name_mdl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Mdl"
+          },
+          "params_mdl": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params Mdl"
+          },
+          "trainable_mdl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trainable Mdl"
+          }
+        },
+        "title": "ModeloUpdate",
+        "type": "object"
+      },
+      "ModuloPreprocesamientoCreate": {
+        "description": "Payload para dar de alta un módulo nuevo en el catálogo.",
+        "properties": {
+          "date_p": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date P"
+          },
+          "desc_p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc P"
+          },
+          "name_p": {
+            "title": "Name P",
+            "type": "string"
+          },
+          "params_p": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params P"
+          },
+          "version_p": {
+            "title": "Version P",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_p",
+          "version_p"
+        ],
+        "title": "ModuloPreprocesamientoCreate",
+        "type": "object"
+      },
+      "ModuloPreprocesamientoUpdate": {
+        "description": "Payload para editar un módulo existente (todos los campos opcionales).\n`date_p` no se puede editar: es fija.",
+        "properties": {
+          "desc_p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc P"
+          },
+          "name_p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name P"
+          },
+          "params_p": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params P"
+          },
+          "version_p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version P"
+          }
+        },
+        "title": "ModuloPreprocesamientoUpdate",
+        "type": "object"
+      },
+      "PipelineCreate": {
+        "description": "Payload para crear un pipeline nuevo (sin pasos todavía).",
+        "properties": {
+          "desc_pp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Pp"
+          },
+          "name_pp": {
+            "title": "Name Pp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_pp"
+        ],
+        "title": "PipelineCreate",
+        "type": "object"
+      },
+      "PipelineUpdate": {
+        "description": "Payload para editar name_pp / desc_pp de un pipeline existente.",
+        "properties": {
+          "desc_pp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Pp"
+          },
+          "name_pp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Pp"
+          }
+        },
+        "title": "PipelineUpdate",
+        "type": "object"
+      },
+      "PromptCreate": {
+        "description": "Payload para crear un prompt del modelo LLM. El id sale del nombre. `fases`\nno se tipa acá a propósito: la valida `lib.prompts_llm` contra el contrato de\nla estrategia, y devuelve todos los errores juntos y no solo el primero.",
+        "properties": {
+          "basado_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basado En"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descripcion"
+          },
+          "estrategia": {
+            "title": "Estrategia",
+            "type": "string"
+          },
+          "fases": {
+            "additionalProperties": true,
+            "title": "Fases",
+            "type": "object"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nombre",
+          "estrategia",
+          "fases"
+        ],
+        "title": "PromptCreate",
+        "type": "object"
+      },
+      "RunCreate": {
+        "description": "`status_r` no se acepta: una corrida nueva nace en READY, o en\nINTERRUPTED con `for_cluster` para que el orquestador local no la tome.",
+        "properties": {
+          "desc_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc R"
+          },
+          "for_cluster": {
+            "default": false,
+            "title": "For Cluster",
+            "type": "boolean"
+          },
+          "id_mi": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Mi"
+          },
+          "id_pp": {
+            "title": "Id Pp",
+            "type": "integer"
+          },
+          "id_ss": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Ss"
+          },
+          "id_u": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id U"
+          },
+          "is_training_r": {
+            "default": false,
+            "title": "Is Training R",
+            "type": "boolean"
+          },
+          "params_r": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params R"
+          }
+        },
+        "required": [
+          "id_pp"
+        ],
+        "title": "RunCreate",
+        "type": "object"
+      },
+      "ScheduleCreate": {
+        "description": "Payload para crear un schedule nuevo.",
+        "properties": {
+          "enabled_s": {
+            "default": true,
+            "title": "Enabled S",
+            "type": "boolean"
+          },
+          "id_sm": {
+            "title": "Id Sm",
+            "type": "integer"
+          },
+          "service_s": {
+            "title": "Service S",
+            "type": "string"
+          },
+          "window_start_time_s": {
+            "format": "time",
+            "title": "Window Start Time S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_sm",
+          "service_s",
+          "window_start_time_s"
+        ],
+        "title": "ScheduleCreate",
+        "type": "object"
+      },
+      "ScheduleUpdate": {
+        "description": "Payload para actualizar un schedule existente (todos los campos opcionales).\n\n`status_s` solo acepta READY: los otros cuatro estados son resultados de una\nejecucion y los escribe el orquestador. Un cliente poniendo RUNNING deja el job\ntrabado hasta el proximo arranque del orquestador, que es el unico que saca de\nese estado.",
+        "properties": {
+          "enabled_s": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled S"
+          },
+          "service_s": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service S"
+          },
+          "status_s": {
+            "anyOf": [
+              {
+                "const": "READY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status S"
+          },
+          "window_start_time_s": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start Time S"
+          }
+        },
+        "title": "ScheduleUpdate",
+        "type": "object"
+      },
+      "SecuenciaPipeline": {
+        "description": "Lista ordenada de id_p que define la secuencia completa de un pipeline.\nReemplaza la secuencia anterior entera: sirve tanto para armar un pipeline\nnuevo como para agregar, quitar o reordenar pasos de uno existente.",
+        "properties": {
+          "secuencia": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Secuencia",
+            "type": "array"
+          }
+        },
+        "required": [
+          "secuencia"
+        ],
+        "title": "SecuenciaPipeline",
+        "type": "object"
+      },
+      "SerieIn": {
+        "description": "Una serie nueva: el período, el modelo y dónde se corre.",
+        "properties": {
+          "cluster": {
+            "default": false,
+            "title": "Cluster",
+            "type": "boolean"
+          },
+          "fin": {
+            "format": "date",
+            "title": "Fin",
+            "type": "string"
+          },
+          "id_mdl": {
+            "title": "Id Mdl",
+            "type": "integer"
+          },
+          "id_pp": {
+            "title": "Id Pp",
+            "type": "integer"
+          },
+          "id_ss": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "snapshot; sin él la serie no es reproducible",
+            "title": "Id Ss"
+          },
+          "idiomas": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idiomas"
+          },
+          "inicio": {
+            "format": "date",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "largo": {
+            "default": 6,
+            "description": "días de cada ventana",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Largo",
+            "type": "integer"
+          },
+          "nombre": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Nombre",
+            "type": "string"
+          },
+          "params_mi": {
+            "additionalProperties": true,
+            "title": "Params Mi",
+            "type": "object"
+          },
+          "solo_primera": {
+            "default": false,
+            "description": "crear sólo la primera ventana, para probar el preprocesamiento y el modelo antes que el resto",
+            "title": "Solo Primera",
+            "type": "boolean"
+          },
+          "superposicion": {
+            "default": 3,
+            "description": "días que comparte cada ventana con la siguiente",
+            "maximum": 89.0,
+            "minimum": 0.0,
+            "title": "Superposicion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inicio",
+          "fin",
+          "nombre",
+          "id_mdl",
+          "id_pp"
+        ],
+        "title": "SerieIn",
+        "type": "object"
+      },
+      "SnapshotCreate": {
+        "description": "El límite y la cantidad no se piden: los resuelve la base.",
+        "properties": {
+          "desc_ss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Ss"
+          },
+          "name_ss": {
+            "title": "Name Ss",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_ss"
+        ],
+        "title": "SnapshotCreate",
+        "type": "object"
+      },
+      "SocialMediaUpdate": {
+        "description": "Payload para retirar una red de la recolección, o reactivarla.",
+        "properties": {
+          "enabled_sm": {
+            "title": "Enabled Sm",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled_sm"
+        ],
+        "title": "SocialMediaUpdate",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VentanasIn": {
+        "description": "Qué período cubre la serie y cómo se corta en ventanas, y sobre qué mensajes.",
+        "properties": {
+          "fin": {
+            "format": "date",
+            "title": "Fin",
+            "type": "string"
+          },
+          "id_ss": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "snapshot; sin él la serie no es reproducible",
+            "title": "Id Ss"
+          },
+          "idiomas": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idiomas"
+          },
+          "inicio": {
+            "format": "date",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "largo": {
+            "default": 6,
+            "description": "días de cada ventana",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Largo",
+            "type": "integer"
+          },
+          "superposicion": {
+            "default": 3,
+            "description": "días que comparte cada ventana con la siguiente",
+            "maximum": 89.0,
+            "minimum": 0.0,
+            "title": "Superposicion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inicio",
+          "fin"
+        ],
+        "title": "VentanasIn",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "uy-social-topic-modeling API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/evaluation-methods": {
+      "get": {
+        "description": "Catálogo de métodos de evaluación.",
+        "operationId": "list_evaluation_methods_evaluation_methods_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Evaluation Methods"
+      }
+    },
+    "/evaluations": {
+      "get": {
+        "description": "Las evaluaciones de todos los runs, con el resultado global y no el\ndetalle: `source_flow` guarda conteos por tópico y por foro, y la vista\nde conjunto no los necesita. El detalle sigue en `/runs/{id_r}/evaluations`.",
+        "operationId": "list_all_evaluations_evaluations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List All Evaluations"
+      }
+    },
+    "/evolucion/analizar": {
+      "post": {
+        "description": "Vincula los tópicos de los runs de la serie y devuelve el reporte: ventanas,\ncorrientes (con su volumen, palabras y desglose por red y por foro por ventana),\neventos, vínculos, advertencias y, si las ventanas se superponen, la\ncomparación con la misma serie sin superposición.",
+        "operationId": "analizar_serie_evolucion_analizar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvolucionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analizar Serie",
+        "tags": [
+          "evolución de tópicos"
+        ]
+      }
+    },
+    "/evolucion/series": {
+      "get": {
+        "description": "Las series creadas desde la pestaña, con sus tareas y el estado de cada una.",
+        "operationId": "listar_series_evolucion_series_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Series",
+        "tags": [
+          "evolución de tópicos"
+        ]
+      },
+      "post": {
+        "description": "Crea una instancia del modelo y una tarea de entrenamiento por ventana.\n\nEs idempotente: una ventana que ya tiene su tarea se saltea, así que se puede\ncrear primero sólo la primera (`solo_primera`) y después el resto con la misma\nllamada. Si ya hay una serie con ese nombre y otra configuración, contesta 409.",
+        "operationId": "crear_serie_evolucion_series_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerieIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Serie",
+        "tags": [
+          "evolución de tópicos"
+        ]
+      }
+    },
+    "/evolucion/series/vista-previa": {
+      "post": {
+        "description": "Las ventanas que saldrían y cuántos mensajes tiene cada una. No escribe nada.",
+        "operationId": "vista_previa_evolucion_series_vista_previa_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VentanasIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Vista Previa",
+        "tags": [
+          "evolución de tópicos"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Estado del servicio. Además del propio proceso, intenta una conexión real\na la base (SELECT 1) para que se note enseguida si el problema es la base\ny no la app en sí.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/mensajes/conteo": {
+      "get": {
+        "description": "Cantidad de mensajes que cumplen el filtro de fecha y/o red social.\nPensado para que el frontend muestre \"hay N mensajes disponibles\" antes\nde que el usuario dispare el muestreo, así puede ajustar el rango o la\ncantidad con esa información a la vista.\n\nAcepta exactamente los mismos filtros que `/mensajes/muestreo` —snapshot,\nidiomas, rango de probabilidad— porque su razón de ser es anticipar cuántos\nmensajes va a devolver ese muestreo. Si aceptara menos, el número mostrado\nsería el de otro universo.\n\n`foros` es el filtro de fuentes de un run (`id_f` incluidos), repetido para\npedir varios (`?foros=3&foros=4`). Está acá y no en el muestreo porque este\nconteo también anticipa cuántos mensajes va a tener una tarea al encolarla.\nSin el parámetro, todos los foros.",
+        "operationId": "contar_mensajes_mensajes_conteo_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_ss",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Ss"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idiomas",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idiomas"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Max"
+            }
+          },
+          {
+            "in": "query",
+            "name": "foros",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Foros"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contar Mensajes"
+      }
+    },
+    "/mensajes/estadisticas/distribucion-probabilidad": {
+      "get": {
+        "description": "Cuántos mensajes hay en cada tramo de confianza de la detección.\n\nEl promedio por idioma esconde la forma del reparto: 0,85 puede ser todo\njunto en 0,85 o mitad en 0,99 y mitad en 0,6, y esas dos situaciones piden\numbrales distintos. Este endpoint devuelve el histograma para poder verlo.\n\nCada fila trae:\n- `tramo`: el índice del bin que devuelve la base (0 = [0,0-0,1) … 9 =\n  [0,9-1,0]; -1 = con idioma pero sin confianza guardada).\n- `desde` / `hasta`: los bordes ya calculados, en None para el tramo -1.\n- `etiqueta`: el texto listo para mostrar, para que cada cliente no arme\n  el suyo y terminen distintos.\n- `cantidad` y `porcentaje` sobre el total del filtro.\n- `acumulado_desde`: cuántos mensajes hay en este tramo y en todos los de\n  más confianza. Es la columna que responde la pregunta que motiva la\n  tabla: \"si corto en 0,7, ¿con cuántos mensajes me quedo?\". Los que no\n  tienen confianza guardada quedan afuera de este acumulado: no se puede\n  afirmar que estén por encima de ningún corte.",
+        "operationId": "distribucion_probabilidad_idioma_mensajes_estadisticas_distribucion_probabilidad_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idiomas",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idiomas"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Max"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Distribucion Probabilidad Idioma"
+      }
+    },
+    "/mensajes/estadisticas/por-anio": {
+      "get": {
+        "description": "Cantidad de mensajes por año, opcionalmente filtrado por red social y/o franja de fechas.",
+        "operationId": "estadisticas_mensajes_por_anio_mensajes_estadisticas_por_anio_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estadisticas Mensajes Por Anio"
+      }
+    },
+    "/mensajes/estadisticas/por-foro": {
+      "get": {
+        "description": "Cantidad de mensajes por foro dentro de una red social puntual,\nopcionalmente acotada a una franja de fechas. Es el \"nivel de abajo\" del\ngráfico de torta por red social: al elegir una red social específica,\nel frontend usa este endpoint para mostrar cómo se reparten sus\nmensajes entre sus distintos foros.",
+        "operationId": "estadisticas_mensajes_por_foro_mensajes_estadisticas_por_foro_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": true,
+            "schema": {
+              "title": "Id Sm",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estadisticas Mensajes Por Foro"
+      }
+    },
+    "/mensajes/estadisticas/por-idioma": {
+      "get": {
+        "description": "Cantidad de mensajes por idioma detectado, opcionalmente filtrado\npor red social, franja de fechas, idioma(s) y rango de confianza.\n\nLos mensajes sin idioma detectado todavía (`language_m IS NULL`) no\naparecen: no son un idioma, son trabajo pendiente de `detectLanguage.py`.\nPor lo mismo, el valor especial `sin_detectar` no tiene sentido acá: si es\nlo único que se pide, la respuesta es una lista vacía.\n\nCon `prob_min`/`prob_max` puestos, la `cantidad` de cada idioma es la de ese\nrango de confianza, y el promedio que la acompaña también.",
+        "operationId": "estadisticas_mensajes_por_idioma_mensajes_estadisticas_por_idioma_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idiomas",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idiomas"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Max"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estadisticas Mensajes Por Idioma"
+      }
+    },
+    "/mensajes/estadisticas/por-red-social": {
+      "get": {
+        "description": "Cantidad de mensajes por red social, opcionalmente acotada a una franja de fechas.",
+        "operationId": "estadisticas_mensajes_por_red_social_mensajes_estadisticas_por_red_social_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estadisticas Mensajes Por Red Social"
+      }
+    },
+    "/mensajes/exportar": {
+      "get": {
+        "description": "Exporta a CSV el universo COMPLETO de mensajes que cumplen el filtro de\nfecha, red social, snapshot, idioma(s) y/o rango de confianza — sin el\nlímite de cantidad que tiene `/mensajes/muestreo`. Ver\n`_generar_csv_mensajes` para el detalle del streaming.\n\n`idiomas` se repite para pedir varios (`?idiomas=es&idiomas=pt`), igual\nque en `/mensajes/muestreo` y `/mensajes/conteo`.",
+        "operationId": "exportar_mensajes_mensajes_exportar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_ss",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Ss"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idiomas",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idiomas"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Max"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exportar Mensajes"
+      }
+    },
+    "/mensajes/idiomas": {
+      "get": {
+        "description": "Códigos de idioma detectados en el corpus, para armar el filtro.\n\nSólo los códigos: la cantidad por idioma la da\n`/mensajes/estadisticas/por-idioma`, y contar acá sería recorrer el índice\nentero cada vez que se abre un desplegable.",
+        "operationId": "listar_idiomas_mensajes_idiomas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Idiomas"
+      }
+    },
+    "/mensajes/muestreo": {
+      "get": {
+        "description": "Muestra aleatoria de mensajes filtrada por rango de fechas, red social,\nsnapshot, idioma(s) detectado(s) y confianza de esa detección.\n`cantidad` acotada a [1, 500] para no castigar la base con muestreos gigantes.\n\n`idiomas` se repite para pedir varios (`?idiomas=es&idiomas=pt`). El valor\nespecial que devuelve `/mensajes/idiomas` en `sin_detectar` trae los que\ntodavía no pasaron por la detección.\n\nOjo con combinar ese valor especial con `prob_min`/`prob_max`: un mensaje\nsin idioma tampoco tiene probabilidad, y una probabilidad NULL no entra en\nningún rango, así que la combinación devuelve cero filas. Es correcto, pero\nconviene avisarlo en la UI.\n\nCada fila incluye `idioma` y `probabilidad` aunque no se haya filtrado por\nellos: es lo que permite leer la muestra y juzgar la detección sin ir a\nconsultar mensaje por mensaje.",
+        "operationId": "muestreo_mensajes_mensajes_muestreo_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_ss",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Ss"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cantidad",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Cantidad",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idiomas",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idiomas"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prob_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prob Max"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Muestreo Mensajes"
+      }
+    },
+    "/model-instances": {
+      "get": {
+        "description": "Lista todas las instancias de modelos con sus metadatos, modelo base y estado de entrenamiento.",
+        "operationId": "listar_model_instances_model_instances_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Model Instances"
+      },
+      "post": {
+        "description": "Crea una instancia de un modelo con sus parámetros.",
+        "operationId": "crear_model_instance_model_instances_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInstanceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Model Instance"
+      }
+    },
+    "/model-instances/{id_mi}": {
+      "delete": {
+        "description": "Borra una instancia si no está en uso.",
+        "operationId": "borrar_model_instance_model_instances__id_mi__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_mi",
+            "required": true,
+            "schema": {
+              "title": "Id Mi",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrar Model Instance"
+      },
+      "patch": {
+        "description": "Actualiza una instancia de modelo existente.",
+        "operationId": "modificar_model_instance_model_instances__id_mi__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_mi",
+            "required": true,
+            "schema": {
+              "title": "Id Mi",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInstanceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modificar Model Instance"
+      }
+    },
+    "/model-instances/{id_mi}/modelo-entrenado": {
+      "get": {
+        "description": "El modelo entrenado de la instancia, para inferir con él en el cluster. La\ncarpeta (BERTopic, ETM) va comprimida.",
+        "operationId": "descargar_modelo_entrenado_model_instances__id_mi__modelo_entrenado_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_mi",
+            "required": true,
+            "schema": {
+              "title": "Id Mi",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Descargar Modelo Entrenado"
+      }
+    },
+    "/models": {
+      "get": {
+        "description": "Catálogo de modelos, con su schema y metadatos.",
+        "operationId": "listar_modelos_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Modelos"
+      },
+      "post": {
+        "description": "Da de alta un modelo base en el catálogo.",
+        "operationId": "crear_modelo_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeloCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Modelo"
+      }
+    },
+    "/models/{id_mdl}": {
+      "delete": {
+        "description": "Borra un modelo base (siempre que no tenga instancias asociadas).",
+        "operationId": "eliminar_modelo_models__id_mdl__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_mdl",
+            "required": true,
+            "schema": {
+              "title": "Id Mdl",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Eliminar Modelo"
+      },
+      "patch": {
+        "description": "Actualiza un modelo base existente.",
+        "operationId": "actualizar_modelo_models__id_mdl__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_mdl",
+            "required": true,
+            "schema": {
+              "title": "Id Mdl",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeloUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Modelo"
+      }
+    },
+    "/preprocessing/coverage": {
+      "get": {
+        "description": "Mensajes procesados por cada pipeline, sobre todo el corpus. Sólo\naparecen los pipelines que ya procesaron algo.",
+        "operationId": "preprocessing_coverage_preprocessing_coverage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preprocessing Coverage"
+      }
+    },
+    "/preprocessing/modules": {
+      "get": {
+        "description": "Catálogo de módulos de preprocesamiento (name_p, version_p, desc_p,\ndate_p), con la cantidad de pipelines donde aparece cada uno.",
+        "operationId": "listar_modulos_preprocesamiento_preprocessing_modules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Modulos Preprocesamiento"
+      },
+      "post": {
+        "description": "Da de alta un módulo nuevo en el catálogo de preprocesamiento.",
+        "operationId": "crear_modulo_preprocessing_modules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuloPreprocesamientoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Modulo"
+      }
+    },
+    "/preprocessing/modules/{id_p}": {
+      "delete": {
+        "description": "Borra un módulo del catálogo. Falla con 409 si está en uso en algún pipeline.",
+        "operationId": "eliminar_modulo_preprocessing_modules__id_p__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_p",
+            "required": true,
+            "schema": {
+              "title": "Id P",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Eliminar Modulo"
+      },
+      "get": {
+        "description": "Detalle de un módulo puntual, incluyendo `params_p` (JSON) completo.",
+        "operationId": "detalle_modulo_preprocesamiento_preprocessing_modules__id_p__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_p",
+            "required": true,
+            "schema": {
+              "title": "Id P",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detalle Modulo Preprocesamiento"
+      },
+      "patch": {
+        "description": "Actualiza parcialmente un módulo existente del catálogo.",
+        "operationId": "actualizar_modulo_preprocessing_modules__id_p__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_p",
+            "required": true,
+            "schema": {
+              "title": "Id P",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuloPreprocesamientoUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Modulo"
+      }
+    },
+    "/preprocessing/pipelines": {
+      "get": {
+        "description": "Lista de pipelines (name_pp, desc_pp) con la cantidad de pasos que tiene cada uno.",
+        "operationId": "listar_pipelines_preprocessing_pipelines_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Pipelines"
+      },
+      "post": {
+        "description": "Crea un pipeline nuevo, sin pasos. Los pasos se cargan aparte con\nPUT /preprocessing/pipelines/{id_pp}/sequence.",
+        "operationId": "crear_pipeline_preprocessing_pipelines_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Pipeline"
+      }
+    },
+    "/preprocessing/pipelines/{id_pp}": {
+      "delete": {
+        "description": "Borra un pipeline y su secuencia. Falla con 409 si ya tiene mensajes\nprocesados o runs asociados.",
+        "operationId": "eliminar_pipeline_preprocessing_pipelines__id_pp__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Eliminar Pipeline"
+      },
+      "get": {
+        "description": "Detalle de un pipeline con sus pasos ordenados por `order_ps`, cada uno\ncon el nombre, versión y parámetros del módulo que le corresponde.",
+        "operationId": "detalle_pipeline_preprocessing_pipelines__id_pp__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detalle Pipeline"
+      },
+      "patch": {
+        "description": "Actualiza name_pp / desc_pp de un pipeline existente (no toca la secuencia).",
+        "operationId": "actualizar_pipeline_preprocessing_pipelines__id_pp__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Pipeline"
+      }
+    },
+    "/preprocessing/pipelines/{id_pp}/sequence": {
+      "put": {
+        "description": "Reemplaza la secuencia completa de pasos de un pipeline por la lista\nordenada de `id_p` recibida (el `order_ps` sale de la posición en la\nlista). Crear la secuencia inicial, agregar un paso, quitar uno o\nreordenarlos son todos casos de este mismo endpoint.",
+        "operationId": "reemplazar_secuencia_preprocessing_pipelines__id_pp__sequence_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuenciaPipeline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reemplazar Secuencia"
+      }
+    },
+    "/preprocessing/sandbox/conteo": {
+      "get": {
+        "description": "Cantidad de mensajes ya procesados por el pipeline `id_pp`, según el filtro dado.",
+        "operationId": "contar_mensajes_procesados_preprocessing_sandbox_conteo_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contar Mensajes Procesados"
+      }
+    },
+    "/preprocessing/sandbox/muestreo": {
+      "get": {
+        "description": "Muestra aleatoria de mensajes ya procesados por el pipeline `id_pp`,\ncon el texto original (`mensaje_original`) y el limpio (`mensaje_limpio`)\nlado a lado. Pensado para el split-screen del sandbox.",
+        "operationId": "muestreo_comparacion_mensajes_preprocessing_sandbox_muestreo_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_pp",
+            "required": true,
+            "schema": {
+              "title": "Id Pp",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_inicio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Inicio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fecha_fin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Fin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cantidad",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "title": "Cantidad",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Muestreo Comparacion Mensajes"
+      }
+    },
+    "/prompt-variables": {
+      "get": {
+        "description": "Las estrategias, con sus fases en orden y las variables que tiene que tener\nla consigna de cada una, más cómo se explica cada estrategia y cada fase.\nViajan desde acá para que el frontend no repita la lista.",
+        "operationId": "variables_de_prompt_prompt_variables_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Variables De Prompt"
+      }
+    },
+    "/prompts": {
+      "get": {
+        "description": "Los prompts del catálogo, sin el texto de las fases, con las instancias que\nusa cada uno. Un archivo roto aparece con `error` en vez de esconderse.",
+        "operationId": "listar_prompts_prompts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Prompts"
+      },
+      "post": {
+        "description": "Crea un prompt nuevo, de cero o a partir de otro (`basado_en`). Nunca pisa uno\nexistente: con un nombre repetido devuelve 409.",
+        "operationId": "crear_prompt_prompts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Prompt"
+      }
+    },
+    "/prompts/importar": {
+      "post": {
+        "description": "Crea un prompt a partir del `.yaml` bajado de otro catálogo. Mismos errores\nque `POST /prompts`; `basado_en` se descarta porque puede no estar acá.",
+        "operationId": "importar_prompt_prompts_importar_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_prompt_prompts_importar_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Importar Prompt"
+      }
+    },
+    "/prompts/{id_prompt}": {
+      "delete": {
+        "description": "Borra un prompt, solo si ninguna instancia lo usa: una instancia que apunta a\nun prompt borrado no se puede volver a entrenar.",
+        "operationId": "borrar_prompt_prompts__id_prompt__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_prompt",
+            "required": true,
+            "schema": {
+              "title": "Id Prompt",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrar Prompt"
+      },
+      "get": {
+        "description": "Un prompt completo, con sus tres fases.",
+        "operationId": "obtener_prompt_prompts__id_prompt__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_prompt",
+            "required": true,
+            "schema": {
+              "title": "Id Prompt",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Obtener Prompt"
+      }
+    },
+    "/prompts/{id_prompt}/yaml": {
+      "get": {
+        "description": "El archivo del prompt, para compartirlo por fuera del repo (Drive).",
+        "operationId": "bajar_prompt_yaml_prompts__id_prompt__yaml_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_prompt",
+            "required": true,
+            "schema": {
+              "title": "Id Prompt",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bajar Prompt Yaml"
+      }
+    },
+    "/resumen": {
+      "get": {
+        "description": "Totales por tabla.",
+        "operationId": "resumen_resumen_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Resumen"
+      }
+    },
+    "/runs": {
+      "get": {
+        "description": "La cola de corridas, de la más nueva a la más vieja.",
+        "operationId": "listar_runs_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Runs"
+      },
+      "post": {
+        "description": "Encola una corrida. La API no espera a que termine.",
+        "operationId": "crear_run_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Run"
+      }
+    },
+    "/runs-importados": {
+      "get": {
+        "description": "Los runs importados de otras bases, sin su ficha.",
+        "operationId": "list_imported_runs_runs_importados_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Imported Runs"
+      },
+      "post": {
+        "description": "Importa la ficha que devuelve `GET /runs/{id_r}/exportar/ficha`.\n\nReimportar la ficha de un run que ya estaba la pisa (200 en vez de 201).\nSe rechaza entera (409) si trae métodos que no están en el catálogo de esta\nbase o si es de un run propio. `avisos` dice si el snapshot coincide con\nalguno de acá; no impide importar.",
+        "operationId": "import_run_ficha_runs_importados_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_run_ficha_runs_importados_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Run Ficha"
+      }
+    },
+    "/runs-importados/{id_ir}": {
+      "delete": {
+        "description": "Borra un run importado. Es una copia: se puede volver a importar.",
+        "operationId": "delete_imported_run_runs_importados__id_ir__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_ir",
+            "required": true,
+            "schema": {
+              "title": "Id Ir",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Imported Run"
+      },
+      "get": {
+        "description": "Un run importado con su ficha completa.",
+        "operationId": "get_imported_run_runs_importados__id_ir__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_ir",
+            "required": true,
+            "schema": {
+              "title": "Id Ir",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Imported Run"
+      }
+    },
+    "/runs-importados/{id_ir}/evaluations": {
+      "get": {
+        "description": "Las evaluaciones de un run importado, con la misma forma que\n`/runs/{id_r}/evaluations` para que la página las lea igual. `id_em` es el\ndel catálogo de esta base, emparejado por nombre.",
+        "operationId": "list_imported_run_evaluations_runs_importados__id_ir__evaluations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_ir",
+            "required": true,
+            "schema": {
+              "title": "Id Ir",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imported Run Evaluations"
+      }
+    },
+    "/runs/{id_r}": {
+      "delete": {
+        "description": "Borra un run en INTERRUPTED o ERROR que no tenga resultados.",
+        "operationId": "delete_run_runs__id_r__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Run"
+      },
+      "get": {
+        "description": "Detalle de una corrida por su id.",
+        "operationId": "detalle_run_runs__id_r__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detalle Run"
+      }
+    },
+    "/runs/{id_r}/cobertura": {
+      "get": {
+        "description": "Para saber qué llevar al cluster: con `completo`, los textos limpios; si no,\nlos mensajes crudos para preprocesar allá. En rangos grandes tarda: pedirlo a\ndemanda, no en cada refresco.",
+        "operationId": "cobertura_run_runs__id_r__cobertura_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cobertura Run"
+      }
+    },
+    "/runs/{id_r}/evaluations": {
+      "get": {
+        "description": "Las evaluaciones de un run, con su estado y su resultado.",
+        "operationId": "list_run_evaluations_runs__id_r__evaluations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Run Evaluations"
+      },
+      "post": {
+        "description": "Encola un método sobre un run. La API no espera a que termine.\n\nSólo se evalúan runs de modelo terminados: uno de preprocesamiento no\ntiene tópicos, y uno que sigue corriendo todavía no los guardó.\n\nUn método ya aplicado se rechaza (409), salvo que esté en ERROR o\nINTERRUPTED (reintento) o que venga `force` y esté FINISHED (recalcular).",
+        "operationId": "enqueue_evaluation_runs__id_r__evaluations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enqueue Evaluation"
+      }
+    },
+    "/runs/{id_r}/exportar/csv": {
+      "get": {
+        "description": "CSV con el universo de mensajes que le corresponden a esta corrida —\nscope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y\nlos foros de `run.params_r` — para llevar al cluster junto con\n`GET /runs/{id_r}/exportar/yaml`.\n\nMismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,\n`foro`, `thread`, `fecha`, `mensaje`): es justamente el contrato de CSV\nde entrada que espera `orchestrators/processing_standalone`\n(`COLUMNAS_ENTRADA_REQUERIDAS`).",
+        "operationId": "exportar_run_csv_runs__id_r__exportar_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exportar Run Csv"
+      }
+    },
+    "/runs/{id_r}/exportar/ficha": {
+      "get": {
+        "description": "La ficha de un run de modelo terminado, para importar en otra base con\n`POST /runs-importados`.",
+        "operationId": "exportar_run_ficha_runs__id_r__exportar_ficha_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exportar Run Ficha"
+      }
+    },
+    "/runs/{id_r}/exportar/textos": {
+      "get": {
+        "description": "CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la\nentrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.\n\n409 si el preprocesamiento está incompleto: el modelo correría sobre una parte\nde los mensajes. Ahí va el CSV crudo y el cluster preprocesa.",
+        "operationId": "exportar_run_textos_runs__id_r__exportar_textos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exportar Run Textos"
+      }
+    },
+    "/runs/{id_r}/exportar/yaml": {
+      "get": {
+        "description": "YAML de configuración para correr esta `run` en el cluster: un bloque\n`run:` con los IDs que necesita `POST /runs/{id_r}/importar` para volver\na encontrar esta fila, y (salvo que ya esté todo procesado) un bloque\n`pipeline:` en el mismo formato que ya entiende\n`orchestrators/processing_standalone` (`from_file_steps`).\n\n`preprocesamiento_ya_aplicado` sale de `crud.cobertura_preprocesamiento`\nsobre el mismo scope que usa el CSV: si TODOS los mensajes del scope ya\ntienen `MessageVersion` para `run.id_pp`, no tiene sentido mandar un\n`pipeline:` para que el cluster reprocese — se omite esa clave entera y\nel flag queda en `true`. Con un scope vacío (`total == 0`) el flag queda\nen `false`: no hay nada \"ya aplicado\" sobre cero mensajes, y omitir\n`pipeline:` ahí dejaría un YAML sin ninguna instrucción útil.\n\nNota: la lectura real de este flag del lado de un ejecutor de MODELO\n(`lib/nlp_processor`, todavía no existe) queda pendiente de confirmar\ncon quien lo esté armando — ver el informe, sección de preguntas\nabiertas. `orchestrators/processing_standalone` no lo lee (ver su\nREADME, \"El bloque run: (opcional)\").",
+        "operationId": "exportar_run_yaml_runs__id_r__exportar_yaml_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exportar Run Yaml"
+      }
+    },
+    "/runs/{id_r}/importar": {
+      "post": {
+        "description": "Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y\n`mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.\n\nEl CSV no dice de qué corrida es, y sus textos se guardan como versiones del\npipeline de esta: uno ajeno corrompe datos sin aviso. Antes de escribir se\nrechaza (409) si el nombre es `run_<ID>_...` de otra corrida, o si algún\n`id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).\n\nSolo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el\nimport del .zip, que la exige en INTERRUPTED y con el preprocesamiento\ncompleto: por eso el CSV va primero y acá el estado no se toca. En una con\nmodelo ya terminada también se acepta, para completar una que se cerró sin él.",
+        "operationId": "importar_run_runs__id_r__importar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_run_runs__id_r__importar_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Importar Run"
+      }
+    },
+    "/runs/{id_r}/importar/modelo": {
+      "post": {
+        "description": "Recibe la carpeta de resultado de `orchestrators/modeling_standalone`\ncomprimida en un .zip, la guarda en `dynamic_topics`, `message_dt` y (si la\ninstancia tiene `derivar_hilos`, por defecto sí) `thread_dt`, y cierra la\ncorrida en FINISHED.\n\nUsa `crud.guardar_resultado_modelo`, la misma función que usa el orquestador\nlocal: un resultado importado queda igual que uno corrido acá.\n\nSe niega (409) si la corrida no es del cluster (`for_cluster`) o no está en\nINTERRUPTED, que es donde espera una corrida del cluster: una en READY o\nRUNNING la puede estar corriendo el orquestador local, y los dos resultados se\nmezclarían. También si el resultado no es de esta corrida: otro modelo, otro\ntipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida\nque ya tiene tópicos. Y si a la corrida le falta preprocesamiento: cerrarla\nescondería el import del CSV y la dejaría con tópicos pero sin sus textos.\n\nEs `def` y no `async def`: la inserción puede tardar y así corre en el pool de\nhilos, sin bloquear el resto de la API mientras tanto.",
+        "operationId": "importar_resultado_modelo_runs__id_r__importar_modelo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_resultado_modelo_runs__id_r__importar_modelo_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Importar Resultado Modelo"
+      }
+    },
+    "/runs/{id_r}/importar/modelo-entrenado": {
+      "post": {
+        "description": "Trae a esta PC el modelo que entrenó la corrida en el cluster\n(`run_<ID>_modelo_entrenado.zip`) y lo deja donde lo busca el orquestador\nlocal, reemplazando el que hubiera.\n\n`def` y no `async def`: copiar un modelo grande no frena al resto de la API.",
+        "operationId": "importar_modelo_entrenado_runs__id_r__importar_modelo_entrenado_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_importar_modelo_entrenado_runs__id_r__importar_modelo_entrenado_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Importar Modelo Entrenado"
+      }
+    },
+    "/runs/{id_r}/interrupt": {
+      "post": {
+        "description": "Saca de la cola un run en READY: lo pasa a INTERRUPTED. Vuelve con\n`/reintentar`.",
+        "operationId": "interrupt_run_runs__id_r__interrupt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interrupt Run"
+      }
+    },
+    "/runs/{id_r}/log": {
+      "get": {
+        "description": "El log de una corrida. 404 mientras no arrancó: el archivo recién existe\ncuando el orquestador la levanta.",
+        "operationId": "leer_log_de_run_runs__id_r__log_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leer Log De Run"
+      }
+    },
+    "/runs/{id_r}/progress": {
+      "get": {
+        "description": "Fase, avance y tiempo restante de una corrida, leídos de su log (ver\n`joblog.summarize_progress`). 404 mientras no arrancó, igual que `/log`.",
+        "operationId": "run_progress_runs__id_r__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Progress"
+      }
+    },
+    "/runs/{id_r}/reintentar": {
+      "post": {
+        "description": "Reencola un run que terminó en ERROR: lo vuelve a READY para que el\norquestador lo retome en su próximo ciclo.",
+        "operationId": "reintentar_run_runs__id_r__reintentar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reintentar Run"
+      }
+    },
+    "/runs/{id_r}/topicos/por-dia": {
+      "get": {
+        "description": "Cuántos mensajes tuvo cada tópico del run en cada día, para ver qué temas\npesaron más y cuándo. `topicos` trae las palabras de cada uno para\nnombrarlos; `filas` una fila por (tópico, día) con al menos un mensaje.",
+        "operationId": "topicos_por_dia_runs__id_r__topicos_por_dia_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Topicos Por Dia"
+      }
+    },
+    "/runs/{id_r}/topicos/relaciones": {
+      "get": {
+        "description": "Lo que necesita el mapa de tópicos del frontend: los tópicos del run con\nsus palabras y pesos (`keywords_dt`, de donde sale la similitud), en\ncuántos hilos tiene mensajes cada uno y cuántos hilos comparte cada par.\nTodos los pares con al menos un hilo en común, sin recortar.",
+        "operationId": "relaciones_entre_topicos_runs__id_r__topicos_relaciones_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Relaciones Entre Topicos"
+      }
+    },
+    "/runs/{id_r}/topicos/{id_dt}/mensajes": {
+      "get": {
+        "description": "Los mensajes crudos de un tópico, con red, foro, hilo, fecha, el score de\nla asignación y el texto preprocesado que vio el modelo. `orden`:\n`probabilidad` (los más típicos), `azar` o `recientes`. Con `desde` y/o\n`hasta`, sólo los de esos días (los dos incluidos). `total` es la\ncantidad de mensajes del tópico (en ese rango, si lo hay), no la de los\ndevueltos.",
+        "operationId": "mensajes_de_topico_runs__id_r__topicos__id_dt__mensajes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_r",
+            "required": true,
+            "schema": {
+              "title": "Id R",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id_dt",
+            "required": true,
+            "schema": {
+              "title": "Id Dt",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "n",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "N",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "orden",
+            "required": false,
+            "schema": {
+              "default": "probabilidad",
+              "enum": [
+                "probabilidad",
+                "azar",
+                "recientes"
+              ],
+              "title": "Orden",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Primer día, incluido (AAAA-MM-DD).",
+            "in": "query",
+            "name": "desde",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Primer día, incluido (AAAA-MM-DD).",
+              "title": "Desde"
+            }
+          },
+          {
+            "description": "Último día, incluido (AAAA-MM-DD).",
+            "in": "query",
+            "name": "hasta",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Último día, incluido (AAAA-MM-DD).",
+              "title": "Hasta"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mensajes De Topico"
+      }
+    },
+    "/scheduler/jobs": {
+      "get": {
+        "description": "Lista todos los schedules con el nombre de su red social.",
+        "operationId": "listar_jobs_scheduler_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Jobs"
+      },
+      "post": {
+        "description": "Crea un schedule nuevo. Una red social puede tener varios.",
+        "operationId": "crear_job_scheduler_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Job"
+      }
+    },
+    "/scheduler/jobs/{id_schedule}": {
+      "delete": {
+        "description": "Saca un schedule. Sus corridas quedan en el volumen de logs.\n\n409 y no 400 en los estados que lo impiden: no es un payload mal armado,\nes el estado actual del sistema el que no lo permite. Mismo criterio que\n`DELETE /scraping/foros/{id_f}`.",
+        "operationId": "borrar_job_scheduler_jobs__id_schedule__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_schedule",
+            "required": true,
+            "schema": {
+              "title": "Id Schedule",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrar Job"
+      },
+      "get": {
+        "description": "Detalle de un schedule por su id.",
+        "operationId": "detalle_job_scheduler_jobs__id_schedule__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_schedule",
+            "required": true,
+            "schema": {
+              "title": "Id Schedule",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detalle Job"
+      },
+      "patch": {
+        "description": "Actualiza parcialmente un schedule existente.",
+        "operationId": "actualizar_job_scheduler_jobs__id_schedule__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_schedule",
+            "required": true,
+            "schema": {
+              "title": "Id Schedule",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Job"
+      }
+    },
+    "/scheduler/jobs/{id_schedule}/logs": {
+      "get": {
+        "description": "Corridas de un schedule, de la más reciente a la más vieja.\n\nNo consulta la base: los logs son archivos en el volumen compartido.",
+        "operationId": "listar_logs_de_job_scheduler_jobs__id_schedule__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_schedule",
+            "required": true,
+            "schema": {
+              "title": "Id Schedule",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Listar Logs De Job"
+      }
+    },
+    "/scheduler/jobs/{id_schedule}/logs/{nombre}": {
+      "get": {
+        "description": "Las líneas de una corrida puntual de un schedule.",
+        "operationId": "leer_log_de_job_scheduler_jobs__id_schedule__logs__nombre__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_schedule",
+            "required": true,
+            "schema": {
+              "title": "Id Schedule",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "nombre",
+            "required": true,
+            "schema": {
+              "title": "Nombre",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leer Log De Job"
+      }
+    },
+    "/scheduler/logs/huerfanos": {
+      "get": {
+        "description": "Corridas cuyo schedule ya no existe, agrupadas por el id que tenían.\n\nBorrar un schedule no borra su historial: los logs son archivos y la API\nlos monta en sólo lectura. Sin esto quedarían sin camino desde la\npantalla, aunque `/scheduler/jobs/{id}/logs` los siga sirviendo.",
+        "operationId": "listar_logs_huerfanos_scheduler_logs_huerfanos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Logs Huerfanos"
+      }
+    },
+    "/scheduler/reactivar": {
+      "post": {
+        "description": "Levanta el sistema después de una parada: todos los schedules a READY.\n\nEndpoint propio y no un campo del PATCH porque es una acción.",
+        "operationId": "reactivar_schedules_scheduler_reactivar_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reactivar Schedules"
+      }
+    },
+    "/scheduler/salud": {
+      "get": {
+        "description": "El último reporte de salud, o 404 si nunca hubo una parada.\n\nLo escribe el orquestador; acá sólo se sirve el archivo. Calcularlo tarda un\nminuto y no puede estar en una request.",
+        "operationId": "diagnostico_de_salud_scheduler_salud_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Diagnostico De Salud"
+      }
+    },
+    "/scheduler/solapamientos": {
+      "get": {
+        "description": "Ventanas habilitadas demasiado juntas para un worker único.\n\nEndpoint propio y no parte de `/scheduler/salud`: ese sirve el último\nreporte que dejó el orquestador al pararse y da 404 mientras no hubo\nninguna parada. Esto es un chequeo en vivo contra la base, y es lo único\nque cubre los schedules que ya estaban creados.",
+        "operationId": "listar_solapamientos_scheduler_solapamientos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Solapamientos"
+      }
+    },
+    "/scraping/cobertura": {
+      "get": {
+        "description": "Cuántos foros faltan para que el año en curso esté cubierto.\n\nEn cero, el año cerró: es el momento de congelar un snapshot y avanzar al\nsiguiente.",
+        "operationId": "cobertura_scraping_cobertura_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cobertura"
+      }
+    },
+    "/scraping/config": {
+      "get": {
+        "description": "La ventana vigente del corpus y cuándo se movió por última vez.",
+        "operationId": "config_de_scraping_scraping_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Config De Scraping"
+      }
+    },
+    "/scraping/config/anio": {
+      "put": {
+        "description": "Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.\n\nEndpoint propio y no un PATCH genérico porque **son escrituras que tienen\nque ir juntas**: el año, la marca que invalida las pasadas hechas sobre el\naño anterior y —si el año forzado baja del piso— el piso mismo. Separadas,\nmover la ventana no recolectaría nada nuevo y no habría forma de darse\ncuenta.\n\n409 y no 422 al rechazar un salto sin `forzar`: el payload está bien armado,\nlo que no admite el movimiento es el estado actual de la ventana.\n\nEl texto del resultado lo arma `crud`: cambia según la dirección, y lo que\nhay que decir sobre saltear, volver o rehacer es dominio y no presentación.",
+        "operationId": "avanzar_ventana_scraping_config_anio_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnioUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Avanzar Ventana"
+      }
+    },
+    "/scraping/foros": {
+      "get": {
+        "description": "Lo que el scraper recorre, con su estado frente al año en curso.",
+        "operationId": "foros_con_estado_scraping_foros_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Foros Con Estado"
+      },
+      "post": {
+        "description": "Agrega un canal, subreddit o foro. Entra en la próxima corrida.",
+        "operationId": "crear_foro_scraping_foros_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Foro"
+      }
+    },
+    "/scraping/foros/{id_f}": {
+      "delete": {
+        "description": "Saca un foro. Sólo si todavía no bajó nada.",
+        "operationId": "borrar_foro_scraping_foros__id_f__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_f",
+            "required": true,
+            "schema": {
+              "title": "Id F",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrar Foro"
+      },
+      "patch": {
+        "description": "Corrige el identificador de un foro. Sin él, el scraper lo saltea.",
+        "operationId": "actualizar_foro_scraping_foros__id_f__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_f",
+            "required": true,
+            "schema": {
+              "title": "Id F",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForoUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Foro"
+      }
+    },
+    "/snapshots": {
+      "get": {
+        "description": "Cortes del corpus registrados, del más reciente al más viejo.",
+        "operationId": "listar_snapshots_snapshots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Snapshots"
+      },
+      "post": {
+        "description": "Fija un corte del corpus. Tarda unos segundos: cuenta los mensajes.",
+        "operationId": "crear_snapshot_snapshots_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Snapshot"
+      }
+    },
+    "/social-media": {
+      "get": {
+        "description": "Catálogo de redes sociales, usado por el frontend para armar el\ncombobox de selección al crear un schedule (id_sm + name_sm).\n\nIncluye las retiradas, con `enabled_sm` en False. No se filtran acá porque\nesta misma lista arma los filtros de Mensajes y Pipelines, y los mensajes de\nuna red retirada siguen siendo corpus: esconderlos ahí sería esconder datos.\nCada pantalla decide qué hacer con la marca.",
+        "operationId": "listar_social_media_social_media_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Social Media"
+      }
+    },
+    "/social-media/{id_sm}": {
+      "patch": {
+        "description": "Retira una red de la recolección, o la vuelve a poner.\n\nRetirarla no borra nada: sus foros, hilos y mensajes quedan, y se siguen\nconsultando igual. Lo que cambia es que el orquestador deja de levantar sus\njobs y que sus foros salen de la cuenta de cobertura — sin eso quedarían\npendientes para siempre y el año no cerraría nunca.",
+        "operationId": "cambiar_estado_red_social_media__id_sm__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_sm",
+            "required": true,
+            "schema": {
+              "title": "Id Sm",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialMediaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cambiar Estado Red"
+      }
+    }
+  }
+}

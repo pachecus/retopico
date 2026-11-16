@@ -1,0 +1,1493 @@
+{
+  "metodos_de_evaluacion": {
+    "assignment_coverage": {
+      "desc_em": "Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (lift)."
+    },
+    "coherence_cv": {
+      "desc_em": "Coherencia C_V de las top 10 palabras de cada tópico sobre los textos del run. De 0 a 1."
+    },
+    "coherence_npmi": {
+      "desc_em": "Coherencia NPMI de las top 10 palabras de cada tópico sobre los textos del run. De -1 a 1."
+    },
+    "coherence_npmi_weighted": {
+      "desc_em": "Coherencia NPMI con cada par de palabras ponderado por su peso en el tópico. De -1 a 1."
+    },
+    "source_flow": {
+      "desc_em": "Mensajes por red y foro en cada tópico, y su reparto entre redes. Alimenta el Sankey."
+    },
+    "topic_diversity": {
+      "desc_em": "Proporción de palabras únicas entre las top 10 de todos los tópicos."
+    },
+    "topic_embedding_minilm": {
+      "desc_em": "Ubicación de cada tópico en el espacio de embeddings de paraphrase-multilingual-MiniLM-L12-v2: el promedio de sus top 10 palabras, ponderado por su peso. Para el mapa de tópicos."
+    },
+    "topic_embedding_mpnet": {
+      "desc_em": "Ubicación de cada tópico en el espacio de embeddings de paraphrase-multilingual-mpnet-base-v2: el promedio de sus top 10 palabras, ponderado por su peso. Para el mapa de tópicos."
+    },
+    "topic_similarity": {
+      "desc_em": "Similitud coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 a 1; baja = no se pisan."
+    }
+  },
+  "modelos": {
+    "BDP": {
+      "desc_mdl": "Biterm Dirichlet Process - Modelo no paramétrico para textos cortos",
+      "params_mdl": {
+        "properties": {
+          "alpha": {
+            "default": 1.0,
+            "description": "Parámetro de concentración del Proceso de Dirichlet. Valores más altos favorecen la creación de más tópicos.",
+            "minimum": 1e-09,
+            "nullable": false,
+            "title": "Alpha (Concentración DP)",
+            "type": [
+              "number"
+            ]
+          },
+          "beta": {
+            "default": 0.01,
+            "description": "Hiperparámetro de Dirichlet para la distribución palabra-tópico.",
+            "minimum": 1e-10,
+            "nullable": false,
+            "title": "Beta (Prior de Palabras)",
+            "type": [
+              "number"
+            ]
+          },
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "initial_topics": {
+            "default": 1,
+            "description": "Cantidad inicial de tópicos al comenzar el muestreo de Gibbs.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Tópicos Iniciales",
+            "type": [
+              "integer"
+            ]
+          },
+          "iterations": {
+            "default": 1000,
+            "description": "Número de iteraciones de Collapsed Gibbs Sampling.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Iteraciones del Muestreo (Gibbs)",
+            "type": [
+              "integer"
+            ]
+          },
+          "max_topics": {
+            "default": 100,
+            "description": "Cota superior de tópicos activos simultáneos durante el muestreo.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Tópicos Máximos (Tope)",
+            "type": [
+              "integer"
+            ]
+          },
+          "min_biterms": {
+            "default": 5,
+            "description": "Umbral de poda post-muestreo: descarta micro-tópicos residuales con menos biterms que este valor.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Mínimo de Biterms por Tópico",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla aleatoria para reproducibilidad.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Semilla Random",
+            "type": [
+              "integer"
+            ]
+          },
+          "top_words_m": {
+            "default": 10,
+            "description": "Número de palabras principales por tópico.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Top Words (M)",
+            "type": [
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "alpha",
+          "beta",
+          "initial_topics",
+          "max_topics",
+          "min_biterms",
+          "iterations",
+          "top_words_m",
+          "seed"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "BERTopic": {
+      "desc_mdl": "BERTopic - Tópicos por cercanía semántica (embeddings + UMAP + HDBSCAN)",
+      "params_mdl": {
+        "properties": {
+          "cluster_selection_method": {
+            "default": "eom",
+            "description": "eom (recomendado): se queda con los grupos más estables. leaf: más tópicos y más chicos, pero más mensajes sin tópico.",
+            "enum": [
+              "eom",
+              "leaf"
+            ],
+            "nullable": false,
+            "title": "Selección de tópicos (HDBSCAN)",
+            "type": [
+              "string"
+            ]
+          },
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "embeddings": {
+            "default": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+            "description": "Nombre de un modelo de HuggingFace (sentence-transformers). Se calcula sobre el texto del pipeline del run, cortado en 512 tokens o en el largo del modelo si es menor (128 en MiniLM y mpnet). Al comparar modelos, parte de la diferencia es cuánto lee cada uno de los mensajes largos.",
+            "nullable": false,
+            "title": "Modelo de embeddings",
+            "type": [
+              "string"
+            ]
+          },
+          "embeddings_largos": {
+            "default": "cortar",
+            "description": "Qué hacer con un mensaje que pasa de lo que lee el modelo de embeddings (512 tokens, o 128 en MiniLM y mpnet). cortar: el modelo lee el principio. promediar: el mensaje se parte en tramos, se embebe cada uno y se promedian; sigue siendo un mensaje con un solo tópico. Solo cambia algo en los mensajes largos: con 512 tokens, el 0,05 % del corpus; con 128, el 1,1 %.",
+            "enum": [
+              "cortar",
+              "promediar"
+            ],
+            "nullable": false,
+            "title": "Mensajes más largos que el modelo de embeddings",
+            "type": [
+              "string"
+            ]
+          },
+          "min_cluster_size": {
+            "default": 15,
+            "description": "Mínimo de documentos para formar un tópico (HDBSCAN). Es lo que más pesa en cuántos tópicos salen.",
+            "minimum": 2,
+            "nullable": false,
+            "title": "Tamaño mínimo de tópico",
+            "type": [
+              "integer"
+            ]
+          },
+          "min_df": {
+            "default": 1,
+            "description": "En cuántos tópicos tiene que aparecer una palabra para ser palabra clave. Dejar en 1: más alto saca las palabras propias de cada tópico, y falla si salen menos tópicos que este valor.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Mínimo de tópicos por palabra clave",
+            "type": [
+              "integer"
+            ]
+          },
+          "min_samples": {
+            "default": 0,
+            "description": "Más alto, más documentos quedan sin tópico. 0 usa el tamaño mínimo de tópico.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "min_samples (HDBSCAN)",
+            "type": [
+              "integer"
+            ]
+          },
+          "n_components": {
+            "default": 5,
+            "description": "Dimensiones a las que se reducen los embeddings antes de agrupar.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Dimensiones (UMAP)",
+            "type": [
+              "integer"
+            ]
+          },
+          "n_neighbors": {
+            "default": 15,
+            "description": "Más alto da tópicos más generales.",
+            "minimum": 2,
+            "nullable": false,
+            "title": "Vecinos (UMAP)",
+            "type": [
+              "integer"
+            ]
+          },
+          "nr_topics": {
+            "default": 0,
+            "description": "Fusiona tópicos hasta dejar esta cantidad. 0 no reduce.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Reducir a N tópicos",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla de UMAP, para reproducibilidad.",
+            "nullable": false,
+            "title": "Semilla",
+            "type": [
+              "integer"
+            ]
+          },
+          "sin_duplicados": {
+            "default": true,
+            "description": "Agrupa con un ejemplar de cada texto repetido y le da a cada copia el tópico de su ejemplar. Evita que un texto pegado muchas veces deforme los tópicos.",
+            "nullable": false,
+            "title": "Entrenar sin mensajes repetidos",
+            "type": [
+              "boolean"
+            ]
+          },
+          "stopwords_archivo": {
+            "default": "spanish.txt",
+            "description": "Archivo en lib/preprocessing/hardware (ej. spanish.txt). Solo afecta las palabras clave, no el texto embebido. Vacío: ninguna.",
+            "nullable": false,
+            "title": "Stopwords de las palabras clave",
+            "type": [
+              "string"
+            ]
+          },
+          "top_n_words": {
+            "default": 10,
+            "description": "Palabras clave que describen cada tópico.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Palabras por tópico",
+            "type": [
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "embeddings",
+          "min_cluster_size",
+          "n_neighbors",
+          "n_components",
+          "top_n_words",
+          "min_df",
+          "seed"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "BTM": {
+      "desc_mdl": "Biterm Topic Model - Optimizado para inferencia en textos cortos",
+      "params_mdl": {
+        "properties": {
+          "alpha": {
+            "description": "Hiperparámetro de Dirichlet para la distribución tópico-documento.",
+            "minimum": 0.0,
+            "nullable": true,
+            "title": "Alpha (Prior de Tópicos)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "beta": {
+            "default": 0.01,
+            "description": "Hiperparámetro de Dirichlet para la distribución palabra-tópico.",
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Beta (Prior de Palabras)",
+            "type": [
+              "number"
+            ]
+          },
+          "iterations": {
+            "default": 1000,
+            "description": "Número de iteraciones de Gibbs Sampling.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Iteraciones del Muestreo (Gibbs)",
+            "type": [
+              "integer"
+            ]
+          },
+          "num_topics": {
+            "default": 20,
+            "description": "Número de tópicos a extraer del corpus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Cantidad de Tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla aleatoria para reproducibilidad.",
+            "nullable": false,
+            "title": "Semilla Random",
+            "type": [
+              "integer"
+            ]
+          },
+          "top_words_m": {
+            "default": 20,
+            "description": "Número de palabras top por tópico para cálculos internos de bitermplus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Top Words (M)",
+            "type": [
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "num_topics",
+          "beta",
+          "iterations",
+          "top_words_m"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "ETM": {
+      "desc_mdl": "Embedded Topic Model - Palabras y tópicos en un mismo espacio de embeddings",
+      "params_mdl": {
+        "properties": {
+          "batch_size": {
+            "default": 1000,
+            "description": "Documentos por paso del optimizador.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Tamaño del batch",
+            "type": [
+              "integer"
+            ]
+          },
+          "clip": {
+            "default": 0.0,
+            "description": "Norma máxima del gradiente. 0 no recorta.",
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Recorte del gradiente",
+            "type": [
+              "number"
+            ]
+          },
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "embeddings_palabras": {
+            "default": "aprendidos",
+            "description": "De dónde salen los vectores de las palabras (ρ). aprendidos: se entrenan junto con el modelo. skipgram: un word2vec skip-gram sobre los mismos textos, antes del ETM. archivo: vectores pre-entrenados de un archivo (fastText, word2vec).",
+            "enum": [
+              "aprendidos",
+              "skipgram",
+              "archivo"
+            ],
+            "nullable": false,
+            "title": "Embeddings de palabras",
+            "type": [
+              "string"
+            ]
+          },
+          "enc_drop": {
+            "default": 0.0,
+            "description": "Proporción de dropout a la salida del encoder. 0 no aplica dropout.",
+            "maximum": 0.99,
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Dropout del encoder",
+            "type": [
+              "number"
+            ]
+          },
+          "entrenar_embeddings": {
+            "default": false,
+            "description": "Con skipgram o archivo: si los vectores de las palabras se siguen entrenando con el ETM o quedan fijos. Con aprendidos no se usa.",
+            "nullable": false,
+            "title": "Seguir ajustando los embeddings",
+            "type": [
+              "boolean"
+            ]
+          },
+          "epochs": {
+            "default": 100,
+            "description": "Pasadas completas por el corpus durante el entrenamiento.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Épocas",
+            "type": [
+              "integer"
+            ]
+          },
+          "lr": {
+            "default": 0.005,
+            "description": "Tasa de aprendizaje del optimizador. Si la pérdida deja de ser un número, bajarla.",
+            "minimum": 1e-06,
+            "nullable": false,
+            "title": "Learning rate",
+            "type": [
+              "number"
+            ]
+          },
+          "max_df": {
+            "default": 0.7,
+            "description": "Se sacan del vocabulario las palabras que aparecen en más de esta proporción de los documentos.",
+            "maximum": 1.0,
+            "minimum": 0.01,
+            "nullable": false,
+            "title": "Máximo de documentos por palabra (proporción)",
+            "type": [
+              "number"
+            ]
+          },
+          "max_vocab": {
+            "default": 0,
+            "description": "Se queda con las palabras más frecuentes hasta esta cantidad. 0 sin tope.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Tope del vocabulario",
+            "type": [
+              "integer"
+            ]
+          },
+          "min_df": {
+            "default": 2,
+            "description": "Una palabra entra al vocabulario si aparece en al menos esta cantidad de documentos.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Mínimo de documentos por palabra",
+            "type": [
+              "integer"
+            ]
+          },
+          "num_topics": {
+            "default": 20,
+            "description": "Número de tópicos a extraer del corpus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Cantidad de Tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "optimizer": {
+            "default": "adam",
+            "description": "Algoritmo de optimización. adam es el de la implementación de referencia.",
+            "enum": [
+              "adam",
+              "adagrad",
+              "adadelta",
+              "rmsprop",
+              "asgd",
+              "sgd"
+            ],
+            "nullable": false,
+            "title": "Optimizador",
+            "type": [
+              "string"
+            ]
+          },
+          "rho_size": {
+            "default": 300,
+            "description": "Dimensión del espacio donde viven palabras y tópicos. Con archivo la define el archivo.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Dimensión de los embeddings",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla de los pesos iniciales, el orden de los batches y el muestreo, para reproducibilidad.",
+            "nullable": false,
+            "title": "Semilla",
+            "type": [
+              "integer"
+            ]
+          },
+          "skipgram_epocas": {
+            "default": 50,
+            "description": "Pasadas del skip-gram por el corpus. Solo con skipgram.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Épocas del skip-gram",
+            "type": [
+              "integer"
+            ]
+          },
+          "skipgram_hilos": {
+            "default": 1,
+            "description": "Con 1, la misma semilla da los mismos vectores. Con más va más rápido, pero deja de ser reproducible. Solo con skipgram.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Hilos del skip-gram",
+            "type": [
+              "integer"
+            ]
+          },
+          "skipgram_negativos": {
+            "default": 10,
+            "description": "Palabras al azar que el skip-gram contrasta con cada par palabra-contexto. 10 es el de la implementación de referencia. Solo con skipgram.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Muestras negativas del skip-gram",
+            "type": [
+              "integer"
+            ]
+          },
+          "skipgram_ventana": {
+            "default": 4,
+            "description": "Palabras de contexto a cada lado. Solo con skipgram.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Ventana del skip-gram",
+            "type": [
+              "integer"
+            ]
+          },
+          "t_hidden_size": {
+            "default": 800,
+            "description": "Neuronas de cada una de las dos capas ocultas del encoder.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Tamaño del encoder",
+            "type": [
+              "integer"
+            ]
+          },
+          "theta_act": {
+            "default": "relu",
+            "description": "Función de activación de las capas ocultas del encoder.",
+            "enum": [
+              "relu",
+              "tanh",
+              "softplus",
+              "rrelu",
+              "leakyrelu",
+              "elu",
+              "selu"
+            ],
+            "nullable": false,
+            "title": "Activación del encoder",
+            "type": [
+              "string"
+            ]
+          },
+          "top_n_words": {
+            "default": 10,
+            "description": "Palabras que describen cada tópico.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Palabras por tópico",
+            "type": [
+              "integer"
+            ]
+          },
+          "vectores_archivo": {
+            "default": "",
+            "description": "Con archivo: nombre del archivo en lib/nlp_processor/vectores (ej. cc.es.300.vec.gz), en formato texto de word2vec/fastText, .vec o .vec.gz. Vacío con las otras opciones.",
+            "nullable": false,
+            "title": "Archivo de vectores",
+            "type": [
+              "string"
+            ]
+          },
+          "vectores_faltantes": {
+            "default": "aprender",
+            "description": "Con archivo: aprender (arrancan al azar y se entrenan, aunque las demás queden fijas) o descartar (salen del vocabulario).",
+            "enum": [
+              "aprender",
+              "descartar"
+            ],
+            "nullable": false,
+            "title": "Palabras que no están en el archivo",
+            "type": [
+              "string"
+            ]
+          },
+          "weight_decay": {
+            "default": 1.2e-06,
+            "description": "Regularización L2 del optimizador.",
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Weight decay",
+            "type": [
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "embeddings_palabras",
+          "num_topics",
+          "epochs",
+          "batch_size",
+          "lr",
+          "optimizer",
+          "t_hidden_size",
+          "theta_act",
+          "rho_size",
+          "min_df",
+          "max_df",
+          "top_n_words",
+          "seed"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "GSDMM": {
+      "desc_mdl": "GSDMM - Un tópico por documento, para textos cortos (Gibbs Sampling Dirichlet Multinomial Mixture)",
+      "params_mdl": {
+        "properties": {
+          "alpha": {
+            "default": 0.1,
+            "description": "Más alto, más chance de que un mensaje vaya a un cluster chico o vacío.",
+            "minimum": 0.001,
+            "nullable": false,
+            "title": "Alpha (prior de clusters)",
+            "type": [
+              "number"
+            ]
+          },
+          "beta": {
+            "default": 0.1,
+            "description": "Más bajo, clusters más homogéneos y, en general, más clusters.",
+            "minimum": 0.001,
+            "nullable": false,
+            "title": "Beta (prior de palabras)",
+            "type": [
+              "number"
+            ]
+          },
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "iterations": {
+            "default": 30,
+            "description": "Barridos de Gibbs sobre todo el corpus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Iteraciones (Gibbs)",
+            "type": [
+              "integer"
+            ]
+          },
+          "num_topics": {
+            "default": 40,
+            "description": "Cota superior: los clusters que quedan vacíos se descartan, así que salen menos. Conviene que sobre.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Máximo de tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla de la inicialización y del muestreo, para reproducibilidad.",
+            "nullable": false,
+            "title": "Semilla",
+            "type": [
+              "integer"
+            ]
+          },
+          "sin_duplicados": {
+            "default": false,
+            "description": "Entrena con un ejemplar de cada texto repetido y le da a cada copia el tópico de su ejemplar.",
+            "nullable": false,
+            "title": "Entrenar sin mensajes repetidos",
+            "type": [
+              "boolean"
+            ]
+          },
+          "top_n_words": {
+            "default": 10,
+            "description": "Palabras clave que describen cada tópico.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Palabras por tópico",
+            "type": [
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "num_topics",
+          "alpha",
+          "beta",
+          "iterations",
+          "top_n_words",
+          "seed"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "LDA": {
+      "desc_mdl": "Latent Dirichlet Allocation - Modelo generativo sobre hilos concatenados",
+      "params_mdl": {
+        "properties": {
+          "alpha": {
+            "description": "Prior de Dirichlet documento-tópico (doc_topic_prior). Null usa 1/K.",
+            "exclusiveMinimum": 0.0,
+            "minimum": 0.0,
+            "nullable": true,
+            "title": "Alpha (Prior Documento-Tópico)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "batch_size": {
+            "default": 128,
+            "description": "Cantidad de documentos por mini-batch en modo online.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Tamaño de lote (online)",
+            "type": [
+              "integer"
+            ]
+          },
+          "beta": {
+            "description": "Prior de Dirichlet tópico-palabra (topic_word_prior). Null usa 1/K.",
+            "exclusiveMinimum": 0.0,
+            "minimum": 0.0,
+            "nullable": true,
+            "title": "Beta (Prior Tópico-Palabra)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "learning_decay": {
+            "default": 0.7,
+            "description": "Parámetro kappa en (0.5, 1.0] que controla la velocidad de aprendizaje en modo online.",
+            "exclusiveMinimum": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.5,
+            "nullable": false,
+            "title": "Tasa de decaimiento (online)",
+            "type": [
+              "number"
+            ]
+          },
+          "learning_method": {
+            "default": "batch",
+            "description": "batch: usa todo el corpus en cada iteración EM. online: actualiza por mini-batches variacionales.",
+            "enum": [
+              "batch",
+              "online"
+            ],
+            "nullable": false,
+            "title": "Método de aprendizaje",
+            "type": [
+              "string"
+            ]
+          },
+          "learning_offset": {
+            "default": 10.0,
+            "description": "Parámetro tau_0 (> 0) que atenúa las primeras iteraciones en modo online.",
+            "exclusiveMinimum": 0.0,
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Offset de aprendizaje (online)",
+            "type": [
+              "number"
+            ]
+          },
+          "max_df": {
+            "default": 0.95,
+            "description": "Fracción máxima de documentos (0.0, 1.0] en que puede aparecer un término antes de descartarse por demasiado frecuente.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Proporción máxima de documentos (max_df)",
+            "type": [
+              "number"
+            ]
+          },
+          "max_features": {
+            "description": "Cantidad máxima de términos más frecuentes a conservar. Null no impone límite.",
+            "minimum": 1,
+            "nullable": true,
+            "title": "Tamaño máximo de vocabulario",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_iter": {
+            "default": 20,
+            "description": "Cantidad de pasadas de Expectation-Maximization sobre el corpus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Iteraciones máximas (EM)",
+            "type": [
+              "integer"
+            ]
+          },
+          "min_df": {
+            "default": 2,
+            "description": "En cuántos documentos (hilos) debe aparecer un término para entrar al vocabulario.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Mínimo de documentos por palabra (min_df)",
+            "type": [
+              "integer"
+            ]
+          },
+          "num_topics": {
+            "default": 20,
+            "description": "Número de tópicos a extraer del corpus.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Cantidad de Tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla aleatoria para reproducibilidad. Null no fija semilla.",
+            "minimum": 0,
+            "nullable": true,
+            "title": "Semilla Random",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stopwords_archivo": {
+            "description": "Archivo opcional en lib/preprocessing/hardware (ej. spanish.txt). Null si el pipeline ya quitó las stopwords.",
+            "nullable": true,
+            "title": "Stopwords adicionales",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "top_n_words": {
+            "default": 10,
+            "description": "Cantidad de palabras clave principales que describen cada tópico.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Palabras por tópico",
+            "type": [
+              "integer"
+            ]
+          },
+          "unidad": {
+            "default": "hilo",
+            "description": "Qué se toma como documento para entrenar e inferir: hilo (concatena todos los mensajes limpios del hilo) o mensaje.",
+            "enum": [
+              "hilo",
+              "mensaje"
+            ],
+            "nullable": false,
+            "title": "Unidad de documento",
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "unidad",
+          "num_topics",
+          "max_iter",
+          "learning_method",
+          "min_df",
+          "max_df",
+          "top_n_words"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "LLM": {
+      "desc_mdl": "LLM - Tópicos descubiertos y asignados por un modelo de lenguaje (local, de HuggingFace, o Gemini), con el proceso que define el prompt (estrategia)",
+      "params_mdl": {
+        "properties": {
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "dispositivo": {
+            "default": "cpu",
+            "description": "cpu o cuda (GPU). La GPU nunca se elige sola: se usa solo si se pide acá. Solo con huggingface.",
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
+            "nullable": false,
+            "title": "Dispositivo",
+            "type": [
+              "string"
+            ]
+          },
+          "embeddings": {
+            "description": "Sólo para las estrategias que agrupan los mensajes con embeddings: nombre de un modelo de sentence-transformers. Cada texto se corta en 512 tokens o en el largo del modelo si es menor. Vacío en las demás.",
+            "nullable": true,
+            "title": "Modelo de embeddings",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hilos": {
+            "description": "Hilos que usa torch. Vacío: todos los núcleos. En el cluster lo fija SLURM. Solo con huggingface.",
+            "minimum": 1,
+            "nullable": true,
+            "title": "Hilos de CPU",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lote_asignacion": {
+            "default": 20,
+            "description": "1 = de a uno; 0 = todos en un solo pedido.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes por pedido al asignar",
+            "type": [
+              "integer"
+            ]
+          },
+          "lote_descubrimiento": {
+            "default": 20,
+            "description": "1 = de a uno; 0 = todos en un solo pedido. Más grande es más rápido, pero un modelo chico se pierde con lotes largos.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes por pedido al descubrir",
+            "type": [
+              "integer"
+            ]
+          },
+          "max_chars_per_message": {
+            "default": 500,
+            "description": "Cada mensaje se recorta a esta cantidad de caracteres dentro del prompt.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Largo máximo de cada mensaje",
+            "type": [
+              "integer"
+            ]
+          },
+          "max_new_tokens": {
+            "default": 2048,
+            "description": "Tokens que puede generar el LLM en cada pedido. Si queda corto, la respuesta se corta y no se puede leer. Null usa el máximo del modelo.",
+            "minimum": 1,
+            "nullable": true,
+            "title": "Largo máximo de la respuesta",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "model": {
+            "default": "Qwen/Qwen2.5-1.5B-Instruct",
+            "description": "Con huggingface, el id en el Hub (ej. Qwen/Qwen2.5-1.5B-Instruct, google/gemma-2-2b-it): sirve cualquier modelo de generación de texto, instruct o base, y los que piden aceptar una licencia (Gemma, Llama) necesitan un token de HuggingFace en la máquina. Con gemini, el id del modelo de Gemini (ej. gemini-flash-lite-latest).",
+            "nullable": false,
+            "title": "Modelo",
+            "type": [
+              "string"
+            ]
+          },
+          "num_topics": {
+            "default": 20,
+            "description": "Tope de tópicos, sin contar «Otros». Según la estrategia es un tope duro o una sugerencia.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Máximo de tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "palabras_clave": {
+            "default": "log_odds",
+            "description": "De dónde salen las palabras clave de cada tópico. log_odds (recomendado): las más distintivas de los mensajes asignados, sin stopwords; conviene con un prompt que no se las pida al LLM, como topicgpt-zero-shot-exp1-sin-palabras-clave. llm: las que escribe el LLM según el prompt.",
+            "enum": [
+              "log_odds",
+              "llm"
+            ],
+            "nullable": false,
+            "title": "Palabras clave",
+            "type": [
+              "string"
+            ]
+          },
+          "pausa_segundos": {
+            "description": "Segundos entre un pedido a Gemini y el siguiente, para no pasar la cuota por minuto. Vacío: 3.5, la del nivel gratuito. Solo con gemini.",
+            "minimum": 0.0,
+            "nullable": true,
+            "title": "Pausa entre pedidos (Gemini)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precision": {
+            "default": "float32",
+            "description": "float32 o bfloat16 (la mitad de memoria; en CPU puede ser más lento). Solo con huggingface.",
+            "enum": [
+              "float32",
+              "bfloat16"
+            ],
+            "nullable": false,
+            "title": "Precisión",
+            "type": [
+              "string"
+            ]
+          },
+          "prompt": {
+            "description": "Prompt del catálogo (página Prompts). Su estrategia define la forma del proceso: qué pedidos se le hacen al LLM y en qué orden.",
+            "nullable": false,
+            "title": "Prompt",
+            "type": [
+              "string"
+            ],
+            "x-catalogo": "prompts"
+          },
+          "prompt_format": {
+            "default": "auto",
+            "description": "auto (recomendado): chat si el modelo trae plantilla de chat, completion si no. chat: modelos instruct. completion: modelos base, que siguen mejor los ejemplos que la consigna. Solo con huggingface.",
+            "enum": [
+              "auto",
+              "chat",
+              "completion"
+            ],
+            "nullable": false,
+            "title": "Formato del prompt",
+            "type": [
+              "string"
+            ]
+          },
+          "proveedor": {
+            "default": "huggingface",
+            "description": "Quién responde. huggingface: un modelo local, en la máquina donde corre. gemini: la API de Google; manda el texto de los mensajes a Google y necesita GEMINI_API_KEY.",
+            "enum": [
+              "huggingface",
+              "gemini"
+            ],
+            "nullable": false,
+            "title": "Proveedor",
+            "type": [
+              "string"
+            ]
+          },
+          "sample_size": {
+            "default": 500,
+            "description": "Cuántos mensajes se leen para descubrir los tópicos. 0 = todos. La asignación siempre recorre todos.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes para descubrir",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla para elegir la muestra de descubrimiento.",
+            "nullable": false,
+            "title": "Semilla",
+            "type": [
+              "integer"
+            ]
+          },
+          "temperature": {
+            "default": 0.0,
+            "description": "0 = lo más determinista posible (recomendado).",
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Temperatura",
+            "type": [
+              "number"
+            ]
+          },
+          "trust_remote_code": {
+            "default": false,
+            "description": "Algunos modelos del Hub traen código propio que hay que ejecutar para cargarlos. Activar solo con modelos de confianza. Solo con huggingface.",
+            "nullable": false,
+            "title": "Permitir código del modelo",
+            "type": [
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "proveedor",
+          "model",
+          "prompt",
+          "prompt_format",
+          "num_topics",
+          "sample_size",
+          "lote_descubrimiento",
+          "lote_asignacion",
+          "max_chars_per_message",
+          "temperature",
+          "seed",
+          "dispositivo",
+          "precision"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    },
+    "LLM_DOS_MODELOS": {
+      "desc_mdl": "LLM con dos modelos - TopicGPT con un modelo de lenguaje para descubrir y consolidar los tópicos y otro para asignar los mensajes (cada uno local, de HuggingFace, o Gemini)",
+      "params_mdl": {
+        "properties": {
+          "derivar_hilos": {
+            "default": true,
+            "description": "Además de mensaje-tópico, calcula hilo-tópico a partir de los mensajes.",
+            "nullable": false,
+            "title": "Calcular tópicos por hilo",
+            "type": [
+              "boolean"
+            ]
+          },
+          "dispositivo": {
+            "default": "cpu",
+            "description": "cpu o cuda (GPU). La GPU nunca se elige sola: se usa solo si se pide acá. Solo con huggingface.",
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
+            "nullable": false,
+            "title": "Dispositivo",
+            "type": [
+              "string"
+            ]
+          },
+          "hilos": {
+            "description": "Hilos que usa torch. Vacío: todos los núcleos. En el cluster lo fija SLURM. Solo con huggingface.",
+            "minimum": 1,
+            "nullable": true,
+            "title": "Hilos de CPU",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lote_asignacion": {
+            "default": 20,
+            "description": "1 = de a uno; 0 = todos en un solo pedido.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes por pedido al asignar",
+            "type": [
+              "integer"
+            ]
+          },
+          "lote_descubrimiento": {
+            "default": 20,
+            "description": "1 = de a uno; 0 = todos en un solo pedido. Más grande es más rápido, pero un modelo chico se pierde con lotes largos.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes por pedido al descubrir",
+            "type": [
+              "integer"
+            ]
+          },
+          "max_chars_per_message": {
+            "default": 500,
+            "description": "Cada mensaje se recorta a esta cantidad de caracteres dentro del prompt.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Largo máximo de cada mensaje",
+            "type": [
+              "integer"
+            ]
+          },
+          "max_new_tokens": {
+            "default": 2048,
+            "description": "Tokens que puede generar el LLM en cada pedido. Si queda corto, la respuesta se corta y no se puede leer. Null usa el máximo del modelo.",
+            "minimum": 1,
+            "nullable": true,
+            "title": "Largo máximo de la respuesta",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "model_asignacion": {
+            "default": "Qwen/Qwen2.5-1.5B-Instruct",
+            "description": "El que asigna cada mensaje a un tópico. Mismo formato que el modelo al descubrir. Una inferencia posterior solo usa este.",
+            "nullable": false,
+            "title": "Modelo al asignar",
+            "type": [
+              "string"
+            ]
+          },
+          "model_descubrimiento": {
+            "default": "Qwen/Qwen2.5-1.5B-Instruct",
+            "description": "El que descubre y consolida los tópicos. Con huggingface, el id en el Hub (ej. Qwen/Qwen2.5-1.5B-Instruct); los que piden aceptar una licencia (Gemma, Llama) necesitan un token de HuggingFace en la máquina. Con gemini, el id del modelo de Gemini (ej. gemini-flash-lite-latest).",
+            "nullable": false,
+            "title": "Modelo al descubrir",
+            "type": [
+              "string"
+            ]
+          },
+          "num_topics": {
+            "default": 20,
+            "description": "Tope de tópicos, sin contar «Otros». Según la estrategia es un tope duro o una sugerencia.",
+            "minimum": 1,
+            "nullable": false,
+            "title": "Máximo de tópicos (K)",
+            "type": [
+              "integer"
+            ]
+          },
+          "palabras_clave": {
+            "default": "log_odds",
+            "description": "De dónde salen las palabras clave de cada tópico. log_odds (recomendado): las más distintivas de los mensajes asignados, sin stopwords; conviene con un prompt que no se las pida al LLM, como topicgpt-zero-shot-exp1-sin-palabras-clave. llm: las que escribe el LLM según el prompt.",
+            "enum": [
+              "log_odds",
+              "llm"
+            ],
+            "nullable": false,
+            "title": "Palabras clave",
+            "type": [
+              "string"
+            ]
+          },
+          "pausa_segundos": {
+            "description": "Segundos entre un pedido a Gemini y el siguiente, para no pasar la cuota por minuto. Vacío: 3.5, la del nivel gratuito. Solo con gemini; si los dos son de gemini, vale para los dos.",
+            "minimum": 0.0,
+            "nullable": true,
+            "title": "Pausa entre pedidos (Gemini)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precision": {
+            "default": "float32",
+            "description": "float32 o bfloat16 (la mitad de memoria; en CPU puede ser más lento). Solo con huggingface.",
+            "enum": [
+              "float32",
+              "bfloat16"
+            ],
+            "nullable": false,
+            "title": "Precisión",
+            "type": [
+              "string"
+            ]
+          },
+          "prompt": {
+            "description": "Prompt del catálogo (página Prompts) de estrategia topicgpt; los de otras estrategias se rechazan.",
+            "nullable": false,
+            "title": "Prompt",
+            "type": [
+              "string"
+            ],
+            "x-catalogo": "prompts"
+          },
+          "prompt_format": {
+            "default": "auto",
+            "description": "auto (recomendado): chat si el modelo trae plantilla de chat, completion si no. chat: modelos instruct. completion: modelos base, que siguen mejor los ejemplos que la consigna. Solo con huggingface; si los dos son de huggingface, vale para los dos.",
+            "enum": [
+              "auto",
+              "chat",
+              "completion"
+            ],
+            "nullable": false,
+            "title": "Formato del prompt",
+            "type": [
+              "string"
+            ]
+          },
+          "proveedor_asignacion": {
+            "default": "huggingface",
+            "description": "Quién asigna cada mensaje a un tópico. huggingface o gemini, como al descubrir; puede ser otro.",
+            "enum": [
+              "huggingface",
+              "gemini"
+            ],
+            "nullable": false,
+            "title": "Proveedor al asignar",
+            "type": [
+              "string"
+            ]
+          },
+          "proveedor_descubrimiento": {
+            "default": "huggingface",
+            "description": "Quién descubre y consolida los tópicos. huggingface: un modelo local, en la máquina donde corre. gemini: la API de Google; manda el texto de los mensajes a Google y necesita GEMINI_API_KEY.",
+            "enum": [
+              "huggingface",
+              "gemini"
+            ],
+            "nullable": false,
+            "title": "Proveedor al descubrir",
+            "type": [
+              "string"
+            ]
+          },
+          "sample_size": {
+            "default": 500,
+            "description": "Cuántos mensajes se leen para descubrir los tópicos. 0 = todos. La asignación siempre recorre todos.",
+            "minimum": 0,
+            "nullable": false,
+            "title": "Mensajes para descubrir",
+            "type": [
+              "integer"
+            ]
+          },
+          "seed": {
+            "default": 42,
+            "description": "Semilla para elegir la muestra de descubrimiento.",
+            "nullable": false,
+            "title": "Semilla",
+            "type": [
+              "integer"
+            ]
+          },
+          "temperature": {
+            "default": 0.0,
+            "description": "0 = lo más determinista posible (recomendado).",
+            "minimum": 0.0,
+            "nullable": false,
+            "title": "Temperatura",
+            "type": [
+              "number"
+            ]
+          },
+          "trust_remote_code": {
+            "default": false,
+            "description": "Algunos modelos del Hub traen código propio que hay que ejecutar para cargarlos. Activar solo con modelos de confianza. Solo con huggingface.",
+            "nullable": false,
+            "title": "Permitir código del modelo",
+            "type": [
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "proveedor_descubrimiento",
+          "proveedor_asignacion",
+          "model_descubrimiento",
+          "model_asignacion",
+          "prompt",
+          "prompt_format",
+          "num_topics",
+          "sample_size",
+          "lote_descubrimiento",
+          "lote_asignacion",
+          "max_chars_per_message",
+          "temperature",
+          "seed",
+          "dispositivo",
+          "precision"
+        ],
+        "type": "object"
+      },
+      "trainable_mdl": true
+    }
+  },
+  "modulos_de_preprocesamiento": {
+    "Corrección de tildes · 1.0.0": {
+      "desc_p": "Repone la tilde de las palabras que en el corpus aparecen sobre todo con ella (pais -> país, futbol -> fútbol), según hardware/tildes_es.csv."
+    },
+    "Eliminación de stopwords (español) · 1.0.0": {
+      "desc_p": "Saca stopwords en español según la lista de hardware/spanish.txt."
+    },
+    "Eliminación de stopwords (inglés) · 1.0.0": {
+      "desc_p": "Saca stopwords en inglés según la lista de hardware/english.txt."
+    },
+    "Eliminación de stopwords (muletillas) · 1.0.0": {
+      "desc_p": "Saca saludos, voseo, muletillas e interjecciones (hola, vos, tipo, claro, che), según hardware/spanish_muletillas.txt."
+    },
+    "Eliminación de stopwords (redes) · 1.0.0": {
+      "desc_p": "Saca etq_num, mas, querer y la versión sin tilde de las stopwords en español, según hardware/spanish_redes.txt."
+    },
+    "Expansión de jergas (después de lematizar) · 1.0.0": {
+      "desc_p": "Expande las jergas que la lematización vuelve a generar (morfamos -> morfar -> comer) y corrige lemas equivocados (salar -> salir), según hardware/jergas_lemas_es.csv."
+    },
+    "Expansión de jergas (español rioplatense) · 1.0.0": {
+      "desc_p": "Reemplaza jergas y abreviaturas (\"xq\" -> \"porque\", \"tmb\" -> \"también\") por su forma estándar, según hardware/jergas_es.csv."
+    },
+    "Filtro por diccionario (placeholder) · 0.1.0": {
+      "desc_p": "Pendiente de implementación: por ahora no transforma el texto (equivale a identity). La idea es filtrar palabras ausentes de un diccionario de referencia."
+    },
+    "Identidad · 1.0.0": {
+      "desc_p": "No transforma el texto. Sirve para probar el encadenado de pasos sin depender de ninguna librería de NLP."
+    },
+    "Lematización (simplemma) · 1.0.0": {
+      "desc_p": "Lleva cada palabra a su forma de diccionario usando simplemma. No usa contexto de oración."
+    },
+    "Limpieza de ruido (bolsa de palabras) · 2.0.0": {
+      "desc_p": "Saca URLs, menciones y puntuación, pasa a minúsculas, etiqueta fechas/horas/números (etq_fecha, etq_hora, etq_num), separa hashtags por mayúsculas (#TodoEstaBien -> todo esta bien) y deja cada emoji como un token único (emoji_cara_sonriendo). Pensada para LDA/BTM."
+    },
+    "Limpieza de ruido (bolsa de palabras) · 3.0.0": {
+      "desc_p": "Saca URLs, menciones, puntuación, símbolos e invisibles, fechas/horas, números y emojis; pasa a minúsculas y separa hashtags por mayúsculas (#TodoEstaBien -> todo esta bien). No deja etiquetas. Pensada para LDA/BTM."
+    },
+    "Limpieza de ruido (embeddings) · 2.0.0": {
+      "desc_p": "Saca URLs y menciones, protege fechas/horas y números, separa hashtags por mayúsculas y reemplaza emojis por su descripción en español como texto. No pasa a minúsculas. Pensada para BERTopic y LLMs."
+    },
+    "Limpieza de ruido (embeddings) · 3.0.0": {
+      "desc_p": "Saca URLs, menciones, puntuación, símbolos e invisibles, fechas/horas, números y emojis, y separa hashtags por mayúsculas. No pasa a minúsculas. Pensada para BERTopic."
+    },
+    "Limpieza de ruido (etiquetado) · 3.0.0": {
+      "desc_p": "Saca URLs y menciones. Reemplaza fechas/horas por etq_fecha/etq_hora, números por etq_num y emojis por su descripción en español. Separa hashtags por mayúsculas (camelcase). No saca puntuación ni símbolos ni pasa a minúsculas."
+    },
+    "Limpieza de ruido superficial (etiquetado + minúsculas) · 2.0.0": {
+      "desc_p": "Igual que \"Limpieza de ruido superficial\" pero reemplaza fechas/horas por etq_fecha/etq_hora, dígitos por etq_num, convierte emojis a texto plano y pasa todo a minúsculas."
+    },
+    "Limpieza de ruido superficial · 2.0.0": {
+      "desc_p": "Saca URLs, menciones (@usuario) y puntuación. Protege fechas/horas y dígitos (no los toca la puntuación) y saca emojis con la librería emoji."
+    },
+    "Minúsculas (después de lematizar) · 1.0.0": {
+      "desc_p": "Sólo pasa a minúsculas, sin sacar nada: simplemma devuelve algunos nombres propios con mayúscula (uruguay -> Uruguay). Va después de la lematización."
+    },
+    "Normalización de repeticiones (sin risas) · 1.0.0": {
+      "desc_p": "Colapsa las letras repetidas 3 veces o más (noooo -> no, holaaa -> hola) y saca las risas (jajaja, jeje, xd). Va antes de las jergas y las stopwords."
+    },
+    "Normalización ortográfica (autocorrect) · 1.0.0": {
+      "desc_p": "Corrige ortografía palabra por palabra con autocorrect. Para español puede requerir descargar el diccionario desde una URL externa al instanciarse."
+    },
+    "Normalización ortográfica (spellchecker) · 1.0.0": {
+      "desc_p": "Corrige ortografía palabra por palabra con pyspellchecker. No requiere descargar diccionarios en tiempo de ejecución."
+    }
+  }
+}

@@ -1,0 +1,283 @@
+{
+  "cobertura_de_pipelines": [
+    {
+      "id_pp": "número",
+      "name_pp": "texto",
+      "processed": "número"
+    }
+  ],
+  "instancias": [
+    {
+      "desc_mdl": "texto",
+      "entrenada_en_cluster": "booleano",
+      "has_training_run": "booleano",
+      "id_mdl": "número",
+      "id_mi": "número",
+      "modelo_en_pc": "null|texto",
+      "name_mdl": "texto",
+      "name_mi": "texto",
+      "params_mdl": "objeto",
+      "params_mi": "objeto",
+      "run_entrenamiento": "null|número",
+      "trainable_mdl": "booleano"
+    }
+  ],
+  "modelos": [
+    {
+      "desc_mdl": "texto",
+      "id_mdl": "número",
+      "name_mdl": "texto",
+      "params_mdl": "objeto",
+      "trainable_mdl": "booleano"
+    }
+  ],
+  "modulos": [
+    {
+      "date_p": "texto",
+      "desc_p": "texto",
+      "id_p": "número",
+      "name_p": "texto",
+      "pipelines_count": "número",
+      "version_p": "texto"
+    }
+  ],
+  "pipeline": {
+    "desc_pp": "texto",
+    "id_pp": "número",
+    "name_pp": "texto",
+    "pasos": [
+      {
+        "id_p": "número",
+        "name_p": "texto",
+        "order_ps": "número",
+        "params_p": "objeto",
+        "version_p": "texto"
+      }
+    ]
+  },
+  "pipelines": [
+    {
+      "desc_pp": "null|texto",
+      "id_pp": "número",
+      "name_pp": "texto",
+      "steps_count": "número"
+    }
+  ],
+  "prompt": {
+    "basado_en": "texto",
+    "creado": "texto",
+    "descripcion": "texto",
+    "estrategia": "texto",
+    "fases": {
+      "asignacion": {
+        "consigna": "texto",
+        "ejemplos": []
+      },
+      "descubrir_y_asignar": {
+        "consigna": "texto",
+        "ejemplos": []
+      }
+    },
+    "id": "texto",
+    "instancias": [
+      "texto"
+    ],
+    "nombre": "texto"
+  },
+  "prompts": [
+    {
+      "basado_en": "null|texto",
+      "creado": "texto",
+      "descripcion": "texto",
+      "ejemplos": {
+        "asignacion": "número",
+        "consolidacion": "número",
+        "descubrimiento": "número",
+        "descubrir_y_asignar": "número"
+      },
+      "estrategia": "texto",
+      "id": "texto",
+      "instancias": [
+        "texto"
+      ],
+      "nombre": "texto"
+    }
+  ],
+  "sandbox_conteo": {
+    "cantidad": "número"
+  },
+  "sandbox_muestreo": [
+    {
+      "fecha": "texto",
+      "fecha_procesado": "texto",
+      "foro": "texto",
+      "id_m": "número",
+      "mensaje_limpio": "texto",
+      "mensaje_original": "texto",
+      "red_social": "texto",
+      "thread": "texto"
+    }
+  ],
+  "variables_de_prompt": {
+    "estrategias": {
+      "agrupar_y_nombrar": {
+        "nombrar": [
+          "texto"
+        ]
+      },
+      "etiquetar_y_agrupar": {
+        "agrupacion": [
+          "texto"
+        ],
+        "asignacion": [
+          "texto"
+        ],
+        "etiquetado": [
+          "texto"
+        ]
+      },
+      "lista_fija": {
+        "asignacion": [
+          "texto"
+        ],
+        "temas": []
+      },
+      "topicgpt": {
+        "asignacion": [
+          "texto"
+        ],
+        "consolidacion": [
+          "texto"
+        ],
+        "descubrimiento": [
+          "texto"
+        ]
+      },
+      "topicgpt_con_refinamiento": {
+        "asignacion": [
+          "texto"
+        ],
+        "consolidacion": [
+          "texto"
+        ],
+        "descubrimiento": [
+          "texto"
+        ],
+        "refinamiento": [
+          "texto"
+        ]
+      },
+      "una_pasada": {
+        "asignacion": [
+          "texto"
+        ],
+        "descubrir_y_asignar": [
+          "texto"
+        ]
+      }
+    },
+    "explicaciones": {
+      "agrupar_y_nombrar": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      },
+      "etiquetar_y_agrupar": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      },
+      "lista_fija": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      },
+      "topicgpt": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      },
+      "topicgpt_con_refinamiento": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      },
+      "una_pasada": {
+        "cuando": "texto",
+        "en_simple": "texto",
+        "pasos": [
+          "texto"
+        ],
+        "pedidos": "texto",
+        "resumen": "texto"
+      }
+    },
+    "fases": {
+      "agrupacion": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "asignacion": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "consolidacion": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "descubrimiento": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "descubrir_y_asignar": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "etiquetado": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "nombrar": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "refinamiento": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      },
+      "temas": {
+        "nombre": "texto",
+        "que_hace": "texto",
+        "respuesta": "texto"
+      }
+    }
+  }
+}

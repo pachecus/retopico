@@ -1,0 +1,1583 @@
+{
+  "distribucion_en_marzo": {
+    "total": 74044,
+    "tramos": [
+      {
+        "acumulado_desde": 40196,
+        "cantidad": 40196,
+        "desde": 0.9,
+        "etiqueta": "0.90 – 1.00 (incl.)",
+        "hasta": 1.0,
+        "porcentaje": 54.286640375992654,
+        "tramo": 9
+      },
+      {
+        "acumulado_desde": 47439,
+        "cantidad": 7243,
+        "desde": 0.8,
+        "etiqueta": "0.80 – 0.90",
+        "hasta": 0.9,
+        "porcentaje": 9.782021500729297,
+        "tramo": 8
+      },
+      {
+        "acumulado_desde": 51777,
+        "cantidad": 4338,
+        "desde": 0.7,
+        "etiqueta": "0.70 – 0.80",
+        "hasta": 0.8,
+        "porcentaje": 5.85867862352115,
+        "tramo": 7
+      },
+      {
+        "acumulado_desde": 55195,
+        "cantidad": 3418,
+        "desde": 0.6,
+        "etiqueta": "0.60 – 0.70",
+        "hasta": 0.7,
+        "porcentaje": 4.616174166711685,
+        "tramo": 6
+      },
+      {
+        "acumulado_desde": 58072,
+        "cantidad": 2877,
+        "desde": 0.5,
+        "etiqueta": "0.50 – 0.60",
+        "hasta": 0.6,
+        "porcentaje": 3.885527524174815,
+        "tramo": 5
+      },
+      {
+        "acumulado_desde": 60807,
+        "cantidad": 2735,
+        "desde": 0.4,
+        "etiqueta": "0.40 – 0.50",
+        "hasta": 0.5,
+        "porcentaje": 3.693749662362919,
+        "tramo": 4
+      },
+      {
+        "acumulado_desde": 63578,
+        "cantidad": 2771,
+        "desde": 0.3,
+        "etiqueta": "0.30 – 0.40",
+        "hasta": 0.4,
+        "porcentaje": 3.7423694019772027,
+        "tramo": 3
+      },
+      {
+        "acumulado_desde": 66402,
+        "cantidad": 2824,
+        "desde": 0.2,
+        "etiqueta": "0.20 – 0.30",
+        "hasta": 0.3,
+        "porcentaje": 3.813948463076009,
+        "tramo": 2
+      },
+      {
+        "acumulado_desde": 70000,
+        "cantidad": 3598,
+        "desde": 0.1,
+        "etiqueta": "0.10 – 0.20",
+        "hasta": 0.2,
+        "porcentaje": 4.859272864783102,
+        "tramo": 1
+      },
+      {
+        "acumulado_desde": 74044,
+        "cantidad": 4044,
+        "desde": 0.0,
+        "etiqueta": "0.00 – 0.10",
+        "hasta": 0.1,
+        "porcentaje": 5.461617416671168,
+        "tramo": 0
+      }
+    ]
+  },
+  "distribucion_en_marzo_espanol": {
+    "total": 64205,
+    "tramos": [
+      {
+        "acumulado_desde": 39783,
+        "cantidad": 39783,
+        "desde": 0.9,
+        "etiqueta": "0.90 – 1.00 (incl.)",
+        "hasta": 1.0,
+        "porcentaje": 61.962463982555875,
+        "tramo": 9
+      },
+      {
+        "acumulado_desde": 46909,
+        "cantidad": 7126,
+        "desde": 0.8,
+        "etiqueta": "0.80 – 0.90",
+        "hasta": 0.9,
+        "porcentaje": 11.098824079121563,
+        "tramo": 8
+      },
+      {
+        "acumulado_desde": 51134,
+        "cantidad": 4225,
+        "desde": 0.7,
+        "etiqueta": "0.70 – 0.80",
+        "hasta": 0.8,
+        "porcentaje": 6.58048438595125,
+        "tramo": 7
+      },
+      {
+        "acumulado_desde": 54420,
+        "cantidad": 3286,
+        "desde": 0.6,
+        "etiqueta": "0.60 – 0.70",
+        "hasta": 0.7,
+        "porcentaje": 5.117981465617943,
+        "tramo": 6
+      },
+      {
+        "acumulado_desde": 57086,
+        "cantidad": 2666,
+        "desde": 0.5,
+        "etiqueta": "0.50 – 0.60",
+        "hasta": 0.6,
+        "porcentaje": 4.1523245853126705,
+        "tramo": 5
+      },
+      {
+        "acumulado_desde": 59361,
+        "cantidad": 2275,
+        "desde": 0.4,
+        "etiqueta": "0.40 – 0.50",
+        "hasta": 0.5,
+        "porcentaje": 3.543337746281442,
+        "tramo": 4
+      },
+      {
+        "acumulado_desde": 61279,
+        "cantidad": 1918,
+        "desde": 0.3,
+        "etiqueta": "0.30 – 0.40",
+        "hasta": 0.4,
+        "porcentaje": 2.9873062845572775,
+        "tramo": 3
+      },
+      {
+        "acumulado_desde": 62716,
+        "cantidad": 1437,
+        "desde": 0.2,
+        "etiqueta": "0.20 – 0.30",
+        "hasta": 0.3,
+        "porcentaje": 2.2381434467720585,
+        "tramo": 2
+      },
+      {
+        "acumulado_desde": 63840,
+        "cantidad": 1124,
+        "desde": 0.1,
+        "etiqueta": "0.10 – 0.20",
+        "hasta": 0.2,
+        "porcentaje": 1.7506424733276225,
+        "tramo": 1
+      },
+      {
+        "acumulado_desde": 64205,
+        "cantidad": 365,
+        "desde": 0.0,
+        "etiqueta": "0.00 – 0.10",
+        "hasta": 0.1,
+        "porcentaje": 0.5684915505022974,
+        "tramo": 0
+      }
+    ]
+  },
+  "distribucion_en_marzo_primera_red": {
+    "total": 925,
+    "tramos": [
+      {
+        "acumulado_desde": 587,
+        "cantidad": 587,
+        "desde": 0.9,
+        "etiqueta": "0.90 – 1.00 (incl.)",
+        "hasta": 1.0,
+        "porcentaje": 63.45945945945946,
+        "tramo": 9
+      },
+      {
+        "acumulado_desde": 660,
+        "cantidad": 73,
+        "desde": 0.8,
+        "etiqueta": "0.80 – 0.90",
+        "hasta": 0.9,
+        "porcentaje": 7.891891891891892,
+        "tramo": 8
+      },
+      {
+        "acumulado_desde": 703,
+        "cantidad": 43,
+        "desde": 0.7,
+        "etiqueta": "0.70 – 0.80",
+        "hasta": 0.8,
+        "porcentaje": 4.648648648648648,
+        "tramo": 7
+      },
+      {
+        "acumulado_desde": 738,
+        "cantidad": 35,
+        "desde": 0.6,
+        "etiqueta": "0.60 – 0.70",
+        "hasta": 0.7,
+        "porcentaje": 3.7837837837837838,
+        "tramo": 6
+      },
+      {
+        "acumulado_desde": 769,
+        "cantidad": 31,
+        "desde": 0.5,
+        "etiqueta": "0.50 – 0.60",
+        "hasta": 0.6,
+        "porcentaje": 3.3513513513513513,
+        "tramo": 5
+      },
+      {
+        "acumulado_desde": 806,
+        "cantidad": 37,
+        "desde": 0.4,
+        "etiqueta": "0.40 – 0.50",
+        "hasta": 0.5,
+        "porcentaje": 4.0,
+        "tramo": 4
+      },
+      {
+        "acumulado_desde": 830,
+        "cantidad": 24,
+        "desde": 0.3,
+        "etiqueta": "0.30 – 0.40",
+        "hasta": 0.4,
+        "porcentaje": 2.5945945945945947,
+        "tramo": 3
+      },
+      {
+        "acumulado_desde": 853,
+        "cantidad": 23,
+        "desde": 0.2,
+        "etiqueta": "0.20 – 0.30",
+        "hasta": 0.3,
+        "porcentaje": 2.4864864864864864,
+        "tramo": 2
+      },
+      {
+        "acumulado_desde": 887,
+        "cantidad": 34,
+        "desde": 0.1,
+        "etiqueta": "0.10 – 0.20",
+        "hasta": 0.2,
+        "porcentaje": 3.675675675675676,
+        "tramo": 1
+      },
+      {
+        "acumulado_desde": 925,
+        "cantidad": 38,
+        "desde": 0.0,
+        "etiqueta": "0.00 – 0.10",
+        "hasta": 0.1,
+        "porcentaje": 4.108108108108108,
+        "tramo": 0
+      }
+    ]
+  },
+  "idiomas": {
+    "idiomas": [
+      "ace",
+      "af",
+      "am",
+      "an",
+      "ar",
+      "ary",
+      "arz",
+      "az",
+      "ba",
+      "bcl",
+      "be",
+      "bg",
+      "bn",
+      "br",
+      "bs",
+      "ca",
+      "crh",
+      "cs",
+      "cy",
+      "da",
+      "de",
+      "dz",
+      "el",
+      "en",
+      "eo",
+      "es",
+      "et",
+      "eu",
+      "ext",
+      "fa",
+      "fi",
+      "fo",
+      "fr",
+      "fuv",
+      "fy",
+      "ga",
+      "gcf",
+      "gcr",
+      "gd",
+      "gl",
+      "gom",
+      "grc",
+      "gu",
+      "gug",
+      "guw",
+      "ha",
+      "hbo",
+      "he",
+      "hi",
+      "hr",
+      "ht",
+      "hu",
+      "hy",
+      "id",
+      "ig",
+      "is",
+      "it",
+      "ja",
+      "jv",
+      "ka",
+      "kab",
+      "kik",
+      "kk",
+      "km",
+      "kn",
+      "ko",
+      "ku",
+      "ky",
+      "la",
+      "lb",
+      "lg",
+      "lij",
+      "ln",
+      "lo",
+      "lt",
+      "ltg",
+      "lv",
+      "mg",
+      "mk",
+      "ml",
+      "mn",
+      "mr",
+      "ms",
+      "mt",
+      "my",
+      "ne",
+      "nl",
+      "nn",
+      "no",
+      "nso",
+      "oc",
+      "om",
+      "or",
+      "pcm",
+      "pl",
+      "ps",
+      "pt",
+      "qu",
+      "ro",
+      "ru",
+      "rw",
+      "sdh",
+      "se",
+      "sk",
+      "sl",
+      "sn",
+      "so",
+      "sq",
+      "sr",
+      "st",
+      "sv",
+      "sw",
+      "tg",
+      "th",
+      "tk",
+      "tl",
+      "tr",
+      "tt",
+      "ug",
+      "uk",
+      "ur",
+      "uz",
+      "uzs",
+      "vec",
+      "vi",
+      "vo",
+      "wa",
+      "wuu",
+      "xh",
+      "yo",
+      "yue",
+      "zh",
+      "zu",
+      "zxx"
+    ],
+    "sin_detectar": "sin_detectar"
+  },
+  "por_anio": [
+    {
+      "anio": 2019,
+      "cantidad": 1142834
+    },
+    {
+      "anio": 2020,
+      "cantidad": 337
+    }
+  ],
+  "por_anio_en_marzo_por_red": {
+    "1": [
+      {
+        "anio": 2019,
+        "cantidad": 925
+      }
+    ],
+    "100": [
+      {
+        "anio": 2019,
+        "cantidad": 471
+      }
+    ],
+    "102": [
+      {
+        "anio": 2019,
+        "cantidad": 37463
+      }
+    ],
+    "2": [
+      {
+        "anio": 2019,
+        "cantidad": 801
+      }
+    ],
+    "3": [
+      {
+        "anio": 2019,
+        "cantidad": 18398
+      }
+    ],
+    "4": [
+      {
+        "anio": 2019,
+        "cantidad": 15986
+      }
+    ]
+  },
+  "por_foro_en_marzo": {
+    "1": [
+      {
+        "cantidad": 493,
+        "foro": "Noticias - Actualidad - Politica"
+      },
+      {
+        "cantidad": 294,
+        "foro": "De Todo Un Poco"
+      },
+      {
+        "cantidad": 138,
+        "foro": "Consultas - Sugerencias"
+      }
+    ],
+    "100": [
+      {
+        "cantidad": 70,
+        "foro": "Presente / Ejercito Nacional"
+      },
+      {
+        "cantidad": 59,
+        "foro": "Presente / Armada Nacional"
+      },
+      {
+        "cantidad": 57,
+        "foro": "Futuro / Fuerza Aerea"
+      },
+      {
+        "cantidad": 56,
+        "foro": "Presente / Fuerza Aerea"
+      },
+      {
+        "cantidad": 52,
+        "foro": "Futuro / Armada Nacional"
+      },
+      {
+        "cantidad": 42,
+        "foro": "Varios / Geopolitica"
+      },
+      {
+        "cantidad": 32,
+        "foro": "Futuro / Ejercito Nacional"
+      },
+      {
+        "cantidad": 29,
+        "foro": "Presente / MInisterio de Defensa"
+      },
+      {
+        "cantidad": 29,
+        "foro": "Varios / ADES"
+      },
+      {
+        "cantidad": 13,
+        "foro": "Ministerio del Interior / Policia Nacional"
+      },
+      {
+        "cantidad": 5,
+        "foro": "Entretenimiento / Fotos"
+      },
+      {
+        "cantidad": 5,
+        "foro": "Pasado / Ejercito Nacional"
+      },
+      {
+        "cantidad": 5,
+        "foro": "Varios / Historia Reciente"
+      },
+      {
+        "cantidad": 5,
+        "foro": "Varios / Internacional - Varios"
+      },
+      {
+        "cantidad": 4,
+        "foro": "Varios / Corrupcion"
+      },
+      {
+        "cantidad": 3,
+        "foro": "Principal / Anuncios"
+      },
+      {
+        "cantidad": 2,
+        "foro": "Principal / Presentacion nuevos usuarios"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Entretenimiento / Videos"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Pasado / Fuerza Aerea"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Varios / Otros"
+      }
+    ],
+    "102": [
+      {
+        "cantidad": 26023,
+        "foro": "Noticias"
+      },
+      {
+        "cantidad": 6249,
+        "foro": "Deportes"
+      },
+      {
+        "cantidad": 2993,
+        "foro": "Pantallazo"
+      },
+      {
+        "cantidad": 919,
+        "foro": "Archivo"
+      },
+      {
+        "cantidad": 806,
+        "foro": "Tiempo libre"
+      },
+      {
+        "cantidad": 457,
+        "foro": "Ciencia y Tecnología"
+      },
+      {
+        "cantidad": 15,
+        "foro": "Modo saludable"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Columnistas"
+      }
+    ],
+    "2": [
+      {
+        "cantidad": 135,
+        "foro": "General"
+      },
+      {
+        "cantidad": 102,
+        "foro": "Pedidos y Consultas"
+      },
+      {
+        "cantidad": 80,
+        "foro": "Offtopic"
+      },
+      {
+        "cantidad": 75,
+        "foro": "Home Theater"
+      },
+      {
+        "cantidad": 65,
+        "foro": "Ayuda técnica"
+      },
+      {
+        "cantidad": 56,
+        "foro": "Shooters"
+      },
+      {
+        "cantidad": 53,
+        "foro": "Hardware"
+      },
+      {
+        "cantidad": 38,
+        "foro": "GameGear"
+      },
+      {
+        "cantidad": 34,
+        "foro": "Eventos"
+      },
+      {
+        "cantidad": 21,
+        "foro": "Presentaciones"
+      },
+      {
+        "cantidad": 20,
+        "foro": "Mobile"
+      },
+      {
+        "cantidad": 20,
+        "foro": "RPG, MMORPG, MOBA"
+      },
+      {
+        "cantidad": 18,
+        "foro": "Arte & Fotografía"
+      },
+      {
+        "cantidad": 17,
+        "foro": "Ocio"
+      },
+      {
+        "cantidad": 15,
+        "foro": "Programas y Sistemas"
+      },
+      {
+        "cantidad": 14,
+        "foro": "Pantalla Chica"
+      },
+      {
+        "cantidad": 13,
+        "foro": "Ofertas, Sorteos y Regalos"
+      },
+      {
+        "cantidad": 10,
+        "foro": "Música"
+      },
+      {
+        "cantidad": 6,
+        "foro": "Work in Progress"
+      },
+      {
+        "cantidad": 4,
+        "foro": "Deportes"
+      },
+      {
+        "cantidad": 3,
+        "foro": "Pantalla Grande"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Consolas"
+      },
+      {
+        "cantidad": 1,
+        "foro": "Proyectos Personales"
+      }
+    ],
+    "3": [
+      {
+        "cantidad": 18382,
+        "foro": "r/uruguay"
+      },
+      {
+        "cantidad": 15,
+        "foro": "r/Alfajor"
+      },
+      {
+        "cantidad": 1,
+        "foro": "r/ROU"
+      }
+    ],
+    "4": [
+      {
+        "cantidad": 7441,
+        "foro": "Alaska"
+      },
+      {
+        "cantidad": 2558,
+        "foro": "EL BANANERO OFICIAL"
+      },
+      {
+        "cantidad": 2539,
+        "foro": "KAMIKAZE"
+      },
+      {
+        "cantidad": 1876,
+        "foro": "En Perspectiva + VIDEO "
+      },
+      {
+        "cantidad": 1346,
+        "foro": "ZIN TV"
+      },
+      {
+        "cantidad": 226,
+        "foro": "El Observador"
+      }
+    ]
+  },
+  "por_idioma_en_marzo": [
+    {
+      "cantidad": 64205,
+      "idioma": "es",
+      "probabilidad_promedio": 0.8424182142192896
+    },
+    {
+      "cantidad": 1012,
+      "idioma": "en",
+      "probabilidad_promedio": 0.571292076907728
+    },
+    {
+      "cantidad": 876,
+      "idioma": "gl",
+      "probabilidad_promedio": 0.25554990416954027
+    },
+    {
+      "cantidad": 746,
+      "idioma": "ext",
+      "probabilidad_promedio": 0.2721779700143927
+    },
+    {
+      "cantidad": 665,
+      "idioma": "an",
+      "probabilidad_promedio": 0.2367799356271674
+    },
+    {
+      "cantidad": 600,
+      "idioma": "pt",
+      "probabilidad_promedio": 0.26816872168798
+    },
+    {
+      "cantidad": 476,
+      "idioma": "sr",
+      "probabilidad_promedio": 0.0168665095130686
+    },
+    {
+      "cantidad": 340,
+      "idioma": "it",
+      "probabilidad_promedio": 0.1780338687274386
+    },
+    {
+      "cantidad": 314,
+      "idioma": "zxx",
+      "probabilidad_promedio": 0.1821493526363069
+    },
+    {
+      "cantidad": 280,
+      "idioma": "ca",
+      "probabilidad_promedio": 0.2372480597147452
+    },
+    {
+      "cantidad": 258,
+      "idioma": "oc",
+      "probabilidad_promedio": 0.21090021852201732
+    },
+    {
+      "cantidad": 224,
+      "idioma": "sl",
+      "probabilidad_promedio": 0.13877163733455486
+    },
+    {
+      "cantidad": 209,
+      "idioma": "la",
+      "probabilidad_promedio": 0.11927861994818638
+    },
+    {
+      "cantidad": 205,
+      "idioma": "om",
+      "probabilidad_promedio": 0.20075980387628078
+    },
+    {
+      "cantidad": 187,
+      "idioma": "eo",
+      "probabilidad_promedio": 0.17814368066343075
+    },
+    {
+      "cantidad": 187,
+      "idioma": "vec",
+      "probabilidad_promedio": 0.2243986063123865
+    },
+    {
+      "cantidad": 133,
+      "idioma": "gug",
+      "probabilidad_promedio": 0.12603628660615226
+    },
+    {
+      "cantidad": 132,
+      "idioma": "ha",
+      "probabilidad_promedio": 0.10159323725736502
+    },
+    {
+      "cantidad": 123,
+      "idioma": "ln",
+      "probabilidad_promedio": 0.07685437078428704
+    },
+    {
+      "cantidad": 113,
+      "idioma": "bcl",
+      "probabilidad_promedio": 0.11517762257593923
+    },
+    {
+      "cantidad": 101,
+      "idioma": "pcm",
+      "probabilidad_promedio": 0.1615423417585616
+    },
+    {
+      "cantidad": 98,
+      "idioma": "ro",
+      "probabilidad_promedio": 0.1211325879189737
+    },
+    {
+      "cantidad": 91,
+      "idioma": "fr",
+      "probabilidad_promedio": 0.18392603033846552
+    },
+    {
+      "cantidad": 86,
+      "idioma": "et",
+      "probabilidad_promedio": 0.13458522428693467
+    },
+    {
+      "cantidad": 85,
+      "idioma": "nl",
+      "probabilidad_promedio": 0.08302437645547531
+    },
+    {
+      "cantidad": 85,
+      "idioma": "tl",
+      "probabilidad_promedio": 0.1035211739513804
+    },
+    {
+      "cantidad": 84,
+      "idioma": "so",
+      "probabilidad_promedio": 0.16400972206056827
+    },
+    {
+      "cantidad": 77,
+      "idioma": "fi",
+      "probabilidad_promedio": 0.10811706811383173
+    },
+    {
+      "cantidad": 75,
+      "idioma": "fuv",
+      "probabilidad_promedio": 0.14576881863176822
+    },
+    {
+      "cantidad": 69,
+      "idioma": "eu",
+      "probabilidad_promedio": 0.11853748071344866
+    },
+    {
+      "cantidad": 69,
+      "idioma": "uz",
+      "probabilidad_promedio": 0.10634817516404217
+    },
+    {
+      "cantidad": 68,
+      "idioma": "st",
+      "probabilidad_promedio": 0.12519449277726166
+    },
+    {
+      "cantidad": 63,
+      "idioma": "cy",
+      "probabilidad_promedio": 0.08933789114512149
+    },
+    {
+      "cantidad": 63,
+      "idioma": "pl",
+      "probabilidad_promedio": 0.09623100456323415
+    },
+    {
+      "cantidad": 62,
+      "idioma": "rw",
+      "probabilidad_promedio": 0.1479854539277092
+    },
+    {
+      "cantidad": 61,
+      "idioma": "de",
+      "probabilidad_promedio": 0.18547926647741286
+    },
+    {
+      "cantidad": 56,
+      "idioma": "sn",
+      "probabilidad_promedio": 0.11411743092217616
+    },
+    {
+      "cantidad": 55,
+      "idioma": "qu",
+      "probabilidad_promedio": 0.13663336248560384
+    },
+    {
+      "cantidad": 52,
+      "idioma": "hr",
+      "probabilidad_promedio": 0.0973806633040882
+    },
+    {
+      "cantidad": 52,
+      "idioma": "wa",
+      "probabilidad_promedio": 0.08873987885621878
+    },
+    {
+      "cantidad": 51,
+      "idioma": "lij",
+      "probabilidad_promedio": 0.16233981568731515
+    },
+    {
+      "cantidad": 47,
+      "idioma": "br",
+      "probabilidad_promedio": 0.09047512718020602
+    },
+    {
+      "cantidad": 45,
+      "idioma": "sk",
+      "probabilidad_promedio": 0.09805945418775082
+    },
+    {
+      "cantidad": 43,
+      "idioma": "lg",
+      "probabilidad_promedio": 0.09926193276810091
+    },
+    {
+      "cantidad": 42,
+      "idioma": "ht",
+      "probabilidad_promedio": 0.11551249923095816
+    },
+    {
+      "cantidad": 41,
+      "idioma": "jv",
+      "probabilidad_promedio": 0.14735090078377142
+    },
+    {
+      "cantidad": 39,
+      "idioma": "sw",
+      "probabilidad_promedio": 0.13846575612059006
+    },
+    {
+      "cantidad": 38,
+      "idioma": "sv",
+      "probabilidad_promedio": 0.059075405282017435
+    },
+    {
+      "cantidad": 37,
+      "idioma": "hu",
+      "probabilidad_promedio": 0.1334131665628504
+    },
+    {
+      "cantidad": 37,
+      "idioma": "nso",
+      "probabilidad_promedio": 0.19871842876278065
+    },
+    {
+      "cantidad": 35,
+      "idioma": "lb",
+      "probabilidad_promedio": 0.08232644014060497
+    },
+    {
+      "cantidad": 34,
+      "idioma": "lt",
+      "probabilidad_promedio": 0.107530388104565
+    },
+    {
+      "cantidad": 34,
+      "idioma": "no",
+      "probabilidad_promedio": 0.08999935592360356
+    },
+    {
+      "cantidad": 33,
+      "idioma": "af",
+      "probabilidad_promedio": 0.1103799423823754
+    },
+    {
+      "cantidad": 33,
+      "idioma": "da",
+      "probabilidad_promedio": 0.08870538414427728
+    },
+    {
+      "cantidad": 33,
+      "idioma": "se",
+      "probabilidad_promedio": 0.1642748127606782
+    },
+    {
+      "cantidad": 33,
+      "idioma": "zu",
+      "probabilidad_promedio": 0.11038103981903105
+    },
+    {
+      "cantidad": 31,
+      "idioma": "ru",
+      "probabilidad_promedio": 0.7180691024949474
+    },
+    {
+      "cantidad": 29,
+      "idioma": "id",
+      "probabilidad_promedio": 0.0749426616420006
+    },
+    {
+      "cantidad": 29,
+      "idioma": "kab",
+      "probabilidad_promedio": 0.09109394155956548
+    },
+    {
+      "cantidad": 28,
+      "idioma": "lv",
+      "probabilidad_promedio": 0.10922891739755869
+    },
+    {
+      "cantidad": 28,
+      "idioma": "mg",
+      "probabilidad_promedio": 0.09667351489354457
+    },
+    {
+      "cantidad": 26,
+      "idioma": "sq",
+      "probabilidad_promedio": 0.11968856885169561
+    },
+    {
+      "cantidad": 25,
+      "idioma": "xh",
+      "probabilidad_promedio": 0.0831630602478981
+    },
+    {
+      "cantidad": 24,
+      "idioma": "fy",
+      "probabilidad_promedio": 0.1327468705518792
+    },
+    {
+      "cantidad": 24,
+      "idioma": "mt",
+      "probabilidad_promedio": 0.10427111247554421
+    },
+    {
+      "cantidad": 23,
+      "idioma": "ko",
+      "probabilidad_promedio": 0.8302219497930744
+    },
+    {
+      "cantidad": 23,
+      "idioma": "ltg",
+      "probabilidad_promedio": 0.11416958256260208
+    },
+    {
+      "cantidad": 22,
+      "idioma": "cs",
+      "probabilidad_promedio": 0.12925589042292399
+    },
+    {
+      "cantidad": 22,
+      "idioma": "ga",
+      "probabilidad_promedio": 0.11274094168435443
+    },
+    {
+      "cantidad": 22,
+      "idioma": "ms",
+      "probabilidad_promedio": 0.08048148673366416
+    },
+    {
+      "cantidad": 22,
+      "idioma": "tr",
+      "probabilidad_promedio": 0.36975233019752934
+    },
+    {
+      "cantidad": 19,
+      "idioma": "bs",
+      "probabilidad_promedio": 0.08461814805081017
+    },
+    {
+      "cantidad": 19,
+      "idioma": "gd",
+      "probabilidad_promedio": 0.14834683015942574
+    },
+    {
+      "cantidad": 19,
+      "idioma": "ig",
+      "probabilidad_promedio": 0.13444994674309305
+    },
+    {
+      "cantidad": 18,
+      "idioma": "ace",
+      "probabilidad_promedio": 0.08306326655050118
+    },
+    {
+      "cantidad": 16,
+      "idioma": "nn",
+      "probabilidad_promedio": 0.07889485731720924
+    },
+    {
+      "cantidad": 16,
+      "idioma": "yo",
+      "probabilidad_promedio": 0.0764286748599261
+    },
+    {
+      "cantidad": 15,
+      "idioma": "tk",
+      "probabilidad_promedio": 0.09335351958870888
+    },
+    {
+      "cantidad": 14,
+      "idioma": "fo",
+      "probabilidad_promedio": 0.049817628626312525
+    },
+    {
+      "cantidad": 11,
+      "idioma": "guw",
+      "probabilidad_promedio": 0.1750557707114653
+    },
+    {
+      "cantidad": 11,
+      "idioma": "is",
+      "probabilidad_promedio": 0.0563151997260072
+    },
+    {
+      "cantidad": 11,
+      "idioma": "kik",
+      "probabilidad_promedio": 0.16095634651455012
+    },
+    {
+      "cantidad": 10,
+      "idioma": "ja",
+      "probabilidad_promedio": 0.5395804371684789
+    },
+    {
+      "cantidad": 9,
+      "idioma": "gcf",
+      "probabilidad_promedio": 0.13577666568259397
+    },
+    {
+      "cantidad": 9,
+      "idioma": "gcr",
+      "probabilidad_promedio": 0.051986433358656034
+    },
+    {
+      "cantidad": 8,
+      "idioma": "arz",
+      "probabilidad_promedio": 0.18733894580509514
+    },
+    {
+      "cantidad": 7,
+      "idioma": "ar",
+      "probabilidad_promedio": 0.5195872161005225
+    },
+    {
+      "cantidad": 7,
+      "idioma": "crh",
+      "probabilidad_promedio": 0.1373082133276122
+    },
+    {
+      "cantidad": 6,
+      "idioma": "ku",
+      "probabilidad_promedio": 0.0874793150772651
+    },
+    {
+      "cantidad": 5,
+      "idioma": "az",
+      "probabilidad_promedio": 0.11715217791497708
+    },
+    {
+      "cantidad": 5,
+      "idioma": "vo",
+      "probabilidad_promedio": 0.024064040184020995
+    },
+    {
+      "cantidad": 4,
+      "idioma": "mk",
+      "probabilidad_promedio": 0.3602537512779236
+    },
+    {
+      "cantidad": 4,
+      "idioma": "uk",
+      "probabilidad_promedio": 0.5212022513151169
+    },
+    {
+      "cantidad": 4,
+      "idioma": "vi",
+      "probabilidad_promedio": 0.04416232439689338
+    },
+    {
+      "cantidad": 3,
+      "idioma": "am",
+      "probabilidad_promedio": 0.037136200815439224
+    },
+    {
+      "cantidad": 3,
+      "idioma": "be",
+      "probabilidad_promedio": 0.16132733722527823
+    },
+    {
+      "cantidad": 3,
+      "idioma": "mn",
+      "probabilidad_promedio": 0.3450373311837514
+    },
+    {
+      "cantidad": 2,
+      "idioma": "ary",
+      "probabilidad_promedio": 0.02167040016502142
+    },
+    {
+      "cantidad": 2,
+      "idioma": "bg",
+      "probabilidad_promedio": 0.3231224939227104
+    },
+    {
+      "cantidad": 2,
+      "idioma": "he",
+      "probabilidad_promedio": 0.9049279987812042
+    },
+    {
+      "cantidad": 2,
+      "idioma": "th",
+      "probabilidad_promedio": 0.929529994726181
+    },
+    {
+      "cantidad": 2,
+      "idioma": "tt",
+      "probabilidad_promedio": 0.1323920041322708
+    },
+    {
+      "cantidad": 2,
+      "idioma": "zh",
+      "probabilidad_promedio": 0.47848714143037796
+    },
+    {
+      "cantidad": 1,
+      "idioma": "ba",
+      "probabilidad_promedio": 0.19765199720859528
+    },
+    {
+      "cantidad": 1,
+      "idioma": "el",
+      "probabilidad_promedio": 0.06760449707508087
+    },
+    {
+      "cantidad": 1,
+      "idioma": "grc",
+      "probabilidad_promedio": 0.24840399622917175
+    },
+    {
+      "cantidad": 1,
+      "idioma": "ky",
+      "probabilidad_promedio": 0.47254499793052673
+    },
+    {
+      "cantidad": 1,
+      "idioma": "ne",
+      "probabilidad_promedio": 0.022213799878954887
+    },
+    {
+      "cantidad": 1,
+      "idioma": "tg",
+      "probabilidad_promedio": 0.23173999786376953
+    }
+  ],
+  "por_idioma_en_marzo_confiable": [
+    {
+      "cantidad": 39783,
+      "idioma": "es",
+      "probabilidad_promedio": 0.9787469951242229
+    },
+    {
+      "cantidad": 323,
+      "idioma": "en",
+      "probabilidad_promedio": 0.9763769640272985
+    },
+    {
+      "cantidad": 32,
+      "idioma": "pt",
+      "probabilidad_promedio": 0.9777172468602657
+    },
+    {
+      "cantidad": 18,
+      "idioma": "ko",
+      "probabilidad_promedio": 0.9968789484765794
+    },
+    {
+      "cantidad": 13,
+      "idioma": "zxx",
+      "probabilidad_promedio": 0.9738102280176603
+    },
+    {
+      "cantidad": 8,
+      "idioma": "ru",
+      "probabilidad_promedio": 0.9628162607550621
+    },
+    {
+      "cantidad": 4,
+      "idioma": "ja",
+      "probabilidad_promedio": 0.9905744940042496
+    },
+    {
+      "cantidad": 4,
+      "idioma": "tr",
+      "probabilidad_promedio": 0.9490444958209991
+    },
+    {
+      "cantidad": 3,
+      "idioma": "de",
+      "probabilidad_promedio": 0.9925583402315775
+    },
+    {
+      "cantidad": 3,
+      "idioma": "it",
+      "probabilidad_promedio": 0.9745383262634277
+    },
+    {
+      "cantidad": 1,
+      "idioma": "ca",
+      "probabilidad_promedio": 0.9528980255126953
+    },
+    {
+      "cantidad": 1,
+      "idioma": "fr",
+      "probabilidad_promedio": 0.9126889705657959
+    },
+    {
+      "cantidad": 1,
+      "idioma": "he",
+      "probabilidad_promedio": 0.9554539918899536
+    },
+    {
+      "cantidad": 1,
+      "idioma": "pcm",
+      "probabilidad_promedio": 0.9493600130081177
+    },
+    {
+      "cantidad": 1,
+      "idioma": "th",
+      "probabilidad_promedio": 1.0
+    }
+  ],
+  "por_idioma_en_marzo_primera_red": [
+    {
+      "cantidad": 832,
+      "idioma": "es",
+      "probabilidad_promedio": 0.8775050499333212
+    },
+    {
+      "cantidad": 15,
+      "idioma": "ext",
+      "probabilidad_promedio": 0.2993017042676608
+    },
+    {
+      "cantidad": 10,
+      "idioma": "gl",
+      "probabilidad_promedio": 0.272053150087595
+    },
+    {
+      "cantidad": 8,
+      "idioma": "an",
+      "probabilidad_promedio": 0.15575927565805614
+    },
+    {
+      "cantidad": 5,
+      "idioma": "crh",
+      "probabilidad_promedio": 0.09329629689455032
+    },
+    {
+      "cantidad": 5,
+      "idioma": "it",
+      "probabilidad_promedio": 0.1865959219634533
+    },
+    {
+      "cantidad": 4,
+      "idioma": "cy",
+      "probabilidad_promedio": 0.02797482581809163
+    },
+    {
+      "cantidad": 4,
+      "idioma": "zxx",
+      "probabilidad_promedio": 0.24255912378430367
+    },
+    {
+      "cantidad": 3,
+      "idioma": "bcl",
+      "probabilidad_promedio": 0.21424120105803013
+    },
+    {
+      "cantidad": 3,
+      "idioma": "br",
+      "probabilidad_promedio": 0.12027096624175708
+    },
+    {
+      "cantidad": 3,
+      "idioma": "bs",
+      "probabilidad_promedio": 0.06976493448019028
+    },
+    {
+      "cantidad": 3,
+      "idioma": "en",
+      "probabilidad_promedio": 0.7148480117321014
+    },
+    {
+      "cantidad": 3,
+      "idioma": "oc",
+      "probabilidad_promedio": 0.25892066955566406
+    },
+    {
+      "cantidad": 2,
+      "idioma": "ca",
+      "probabilidad_promedio": 0.15208185464143753
+    },
+    {
+      "cantidad": 2,
+      "idioma": "ga",
+      "probabilidad_promedio": 0.07268574833869934
+    },
+    {
+      "cantidad": 2,
+      "idioma": "hr",
+      "probabilidad_promedio": 0.04312244988977909
+    },
+    {
+      "cantidad": 2,
+      "idioma": "nl",
+      "probabilidad_promedio": 0.06999994907528162
+    },
+    {
+      "cantidad": 2,
+      "idioma": "nso",
+      "probabilidad_promedio": 0.2127775065600872
+    },
+    {
+      "cantidad": 2,
+      "idioma": "om",
+      "probabilidad_promedio": 0.1665142960846424
+    },
+    {
+      "cantidad": 2,
+      "idioma": "pt",
+      "probabilidad_promedio": 0.20278449729084969
+    },
+    {
+      "cantidad": 2,
+      "idioma": "sl",
+      "probabilidad_promedio": 0.0815284512937069
+    },
+    {
+      "cantidad": 1,
+      "idioma": "eo",
+      "probabilidad_promedio": 0.06800559908151627
+    },
+    {
+      "cantidad": 1,
+      "idioma": "fr",
+      "probabilidad_promedio": 0.10430900007486343
+    },
+    {
+      "cantidad": 1,
+      "idioma": "hu",
+      "probabilidad_promedio": 0.6097220182418823
+    },
+    {
+      "cantidad": 1,
+      "idioma": "is",
+      "probabilidad_promedio": 0.040558598935604095
+    },
+    {
+      "cantidad": 1,
+      "idioma": "lb",
+      "probabilidad_promedio": 0.08089769631624222
+    },
+    {
+      "cantidad": 1,
+      "idioma": "lt",
+      "probabilidad_promedio": 0.4811660051345825
+    },
+    {
+      "cantidad": 1,
+      "idioma": "qu",
+      "probabilidad_promedio": 0.01650870032608509
+    },
+    {
+      "cantidad": 1,
+      "idioma": "sn",
+      "probabilidad_promedio": 0.11057200282812119
+    },
+    {
+      "cantidad": 1,
+      "idioma": "sw",
+      "probabilidad_promedio": 0.25110501050949097
+    },
+    {
+      "cantidad": 1,
+      "idioma": "tl",
+      "probabilidad_promedio": 0.03234130144119263
+    },
+    {
+      "cantidad": 1,
+      "idioma": "wa",
+      "probabilidad_promedio": 0.04690910130739212
+    }
+  ],
+  "por_red_social": [
+    {
+      "cantidad": 552215,
+      "red_social": "Montevideo Portal"
+    },
+    {
+      "cantidad": 315960,
+      "red_social": "Youtube"
+    },
+    {
+      "cantidad": 241598,
+      "red_social": "Reddit"
+    },
+    {
+      "cantidad": 15528,
+      "red_social": "Forobolso"
+    },
+    {
+      "cantidad": 14416,
+      "red_social": "GameOver Uruguay"
+    },
+    {
+      "cantidad": 3454,
+      "red_social": "UruguayMilitaria"
+    }
+  ],
+  "por_red_social_en_marzo": [
+    {
+      "cantidad": 37463,
+      "red_social": "Montevideo Portal"
+    },
+    {
+      "cantidad": 18398,
+      "red_social": "Reddit"
+    },
+    {
+      "cantidad": 15986,
+      "red_social": "Youtube"
+    },
+    {
+      "cantidad": 925,
+      "red_social": "Forobolso"
+    },
+    {
+      "cantidad": 801,
+      "red_social": "GameOver Uruguay"
+    },
+    {
+      "cantidad": 471,
+      "red_social": "UruguayMilitaria"
+    }
+  ]
+}

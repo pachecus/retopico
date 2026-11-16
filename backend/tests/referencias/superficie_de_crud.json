@@ -1,0 +1,792 @@
+{
+  "BINS_PROBABILIDAD": {
+    "tipo": "constante",
+    "valor": "10"
+  },
+  "CANDIDATOS_POR_MENSAJE": {
+    "tipo": "constante",
+    "valor": "20"
+  },
+  "FICHA_VERSION": {
+    "tipo": "constante",
+    "valor": "1"
+  },
+  "FRENO_FRACCION": {
+    "tipo": "constante",
+    "valor": "0.5"
+  },
+  "FRENO_MINIMO": {
+    "tipo": "constante",
+    "valor": "20"
+  },
+  "FichaConflict": {
+    "bases": [
+      "ValueError"
+    ],
+    "campos": [],
+    "tipo": "clase"
+  },
+  "HORA_RESET": {
+    "tipo": "constante",
+    "valor": "datetime.time(0, 30)"
+  },
+  "IDIOMA_SIN_DETECTAR": {
+    "tipo": "constante",
+    "valor": "'sin_detectar'"
+  },
+  "MARCADOR_IMAGEN": {
+    "tipo": "constante",
+    "valor": "'[imagen]'"
+  },
+  "MAX_BYTES_MENSAJE": {
+    "tipo": "constante",
+    "valor": "65535"
+  },
+  "MAX_EXECUTION_TIME": {
+    "tipo": "constante",
+    "valor": "datetime.timedelta(seconds=7200)"
+  },
+  "MissingMethods": {
+    "bases": [
+      "FichaConflict"
+    ],
+    "campos": [],
+    "tipo": "clase"
+  },
+  "Reconciliacion": {
+    "bases": [
+      "tuple"
+    ],
+    "campos": [
+      "insertados",
+      "borrados",
+      "frenado",
+      "guardados"
+    ],
+    "tipo": "clase"
+  },
+  "TRAMO_SIN_PROBABILIDAD": {
+    "tipo": "constante",
+    "valor": "-1"
+  },
+  "_BASE64": {
+    "tipo": "constante",
+    "valor": "'A-Za-z0-9+/='"
+  },
+  "_FILAS_POR_UPDATE": {
+    "tipo": "constante",
+    "valor": "1000"
+  },
+  "_IMAGEN_INCRUSTADA": {
+    "tipo": "constante",
+    "valor": "re.compile('(?:https?://[^\\\\s/]+/|data:)?image/[A-Za-z0-9.+-]+;base64,(?:[A-Za-z0-9+/= ]*[A-Za-z0-9+/=](?=\\\\n)|[A-Za-z0-9+/= ]{1000,}[A-Za-z0-9+/=]\\\\Z|[A-Za-z0-9+/=]+)')"
+  },
+  "_OFFSET_UY": {
+    "tipo": "constante",
+    "valor": "datetime.timedelta(seconds=10800)"
+  },
+  "_SUFIJO_RECORTE": {
+    "tipo": "constante",
+    "valor": "'[recortado]'"
+  },
+  "_UN_DIA": {
+    "tipo": "constante",
+    "valor": "datetime.timedelta(days=1)"
+  },
+  "_codigos_de_idioma": {
+    "firma": "(idiomas: list[str] | None) -> list[str] | None",
+    "tipo": "función"
+  },
+  "_como_time": {
+    "firma": "(delta: datetime.timedelta) -> str",
+    "tipo": "función"
+  },
+  "_conteo_mensajes_por_thread": {
+    "firma": "(fecha_inicio=None, fecha_fin=None)",
+    "tipo": "función"
+  },
+  "_conteo_mensajes_por_thread_e_idioma": {
+    "firma": "(fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None)",
+    "tipo": "función"
+  },
+  "_conteo_mensajes_por_thread_y_anio": {
+    "firma": "(fecha_inicio=None, fecha_fin=None)",
+    "tipo": "función"
+  },
+  "_desde_medianoche": {
+    "firma": "(hora: datetime.time) -> datetime.timedelta",
+    "tipo": "función"
+  },
+  "_elegir_ids_al_azar": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, cantidad: int = 50, id_ss: int | None = None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None) -> list[int]",
+    "tipo": "función"
+  },
+  "_elegir_ids_procesados_al_azar": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, cantidad: int = 10) -> list[int]",
+    "tipo": "función"
+  },
+  "_entrantes": {
+    "firma": "(mensajes: list[tuple[str, datetime.datetime]], ventana: tuple[datetime.datetime, datetime.datetime]) -> tuple[collections.Counter, dict]",
+    "tipo": "función"
+  },
+  "_filter_by_run_forums": {
+    "firma": "(query, run: lib.db_manager.models.Run)",
+    "tipo": "función"
+  },
+  "_filter_by_run_language": {
+    "firma": "(query, run: lib.db_manager.models.Run)",
+    "tipo": "función"
+  },
+  "_filtrar_por_foros": {
+    "firma": "(query, foros: list[int] | None, unir_thread: bool = True)",
+    "tipo": "función"
+  },
+  "_filtrar_por_idioma": {
+    "firma": "(query, idiomas: list[str] | None)",
+    "tipo": "función"
+  },
+  "_filtrar_por_probabilidad": {
+    "firma": "(query, prob_min: float | None, prob_max: float | None)",
+    "tipo": "función"
+  },
+  "_frena": {
+    "firma": "(a_borrar: int, guardados: int) -> bool",
+    "tipo": "función"
+  },
+  "_hilos_a_refrescar": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, antes_de: datetime.datetime)",
+    "tipo": "función"
+  },
+  "_idioma_de": {
+    "firma": "(texto: str, detector) -> dict",
+    "tipo": "función"
+  },
+  "_iso": {
+    "firma": "(moment: datetime.datetime | None) -> str | None",
+    "tipo": "función"
+  },
+  "_mensaje_de_ventana": {
+    "firma": "(desde: int, hasta: int, piso_nuevo: int | None) -> str",
+    "tipo": "función"
+  },
+  "_message_counts_by_thread_and_topic": {
+    "firma": "(id_r: int)",
+    "tipo": "función"
+  },
+  "_query_mensajes_filtrados": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, id_ss: int | None = None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None)",
+    "tipo": "función"
+  },
+  "_query_mensajes_procesados": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None)",
+    "tipo": "función"
+  },
+  "_run_con_nombres": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "_run_setup": {
+    "firma": "(session: sqlalchemy.orm.session.Session, run: lib.db_manager.models.Run) -> dict",
+    "tipo": "función"
+  },
+  "_snapshot_warnings": {
+    "firma": "(session: sqlalchemy.orm.session.Session, snapshot) -> list[str]",
+    "tipo": "función"
+  },
+  "_techo_de_ids": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_ss: int | None) -> int | None",
+    "tipo": "función"
+  },
+  "_tramo_probabilidad": {
+    "firma": "(bins: int)",
+    "tipo": "función"
+  },
+  "_ultima_version_limpia": {
+    "firma": "()",
+    "tipo": "función"
+  },
+  "_ultimo_borde": {
+    "firma": "(hora_reset: datetime.time)",
+    "tipo": "función"
+  },
+  "_validate_ficha": {
+    "firma": "(ficha) -> datetime.datetime",
+    "tipo": "función"
+  },
+  "_valor_config": {
+    "firma": "(session: sqlalchemy.orm.session.Session, clave: str) -> str",
+    "tipo": "función"
+  },
+  "actualizar_identificador": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int, external_id_f: str) -> None",
+    "tipo": "función"
+  },
+  "actualizar_modelo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mdl: int, **campos)",
+    "tipo": "función"
+  },
+  "actualizar_modulo_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_p: int, **campos)",
+    "tipo": "función"
+  },
+  "actualizar_pipeline": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, **campos)",
+    "tipo": "función"
+  },
+  "actualizar_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_schedule: int, **campos)",
+    "tipo": "función"
+  },
+  "avanzar_ventana": {
+    "firma": "(session: sqlalchemy.orm.session.Session, anio: int, forzar: bool = False) -> dict",
+    "tipo": "función"
+  },
+  "borrar_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int) -> None",
+    "tipo": "función"
+  },
+  "borrar_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, ids: list[int], lote: int = 1000) -> int",
+    "tipo": "función"
+  },
+  "borrar_model_instance": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mi: int)",
+    "tipo": "función"
+  },
+  "borrar_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_schedule: int) -> None",
+    "tipo": "función"
+  },
+  "buscar_en_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, termino: str, limite: int = 50)",
+    "tipo": "función"
+  },
+  "cambiar_estado_social_media": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, enabled_sm: bool)",
+    "tipo": "función"
+  },
+  "cerrar_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, estado: str) -> None",
+    "tipo": "función"
+  },
+  "cerrar_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_schedule: int, estado: str) -> None",
+    "tipo": "función"
+  },
+  "close_evaluation": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, id_em: int, status: str, results: dict | None) -> None",
+    "tipo": "función"
+  },
+  "cobertura_de_la_ventana": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int | None = None) -> dict",
+    "tipo": "función"
+  },
+  "cobertura_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, id_ss: int | None = None, fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None) -> dict",
+    "tipo": "función"
+  },
+  "config_de_scraping": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> dict",
+    "tipo": "función"
+  },
+  "contar_hilos_a_refrescar": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, antes_de: datetime.datetime) -> int",
+    "tipo": "función"
+  },
+  "contar_ids_en_alcance": {
+    "firma": "(session: sqlalchemy.orm.session.Session, ids_m: list[int], id_ss: int | None = None, fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None) -> int",
+    "tipo": "función"
+  },
+  "contar_mensajes_filtrados": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, id_ss: int | None = None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None)",
+    "tipo": "función"
+  },
+  "contar_mensajes_procesados": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None)",
+    "tipo": "función"
+  },
+  "contar_mensajes_sin_idioma": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "contar_registros": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "contar_topicos_de_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> int",
+    "tipo": "función"
+  },
+  "crear_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, external_id_f: str, name_f: str | None = None) -> lib.db_manager.models.Forum",
+    "tipo": "función"
+  },
+  "crear_hilo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int, external_id_t: str, name_t: str, date_t: datetime.datetime | None = None) -> int",
+    "tipo": "función"
+  },
+  "crear_mensaje": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, message_m: str, date_m)",
+    "tipo": "función"
+  },
+  "crear_model_instance": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mdl: int, name_mi: str, params_mi: dict | None = None)",
+    "tipo": "función"
+  },
+  "crear_modelo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, name_mdl: str, desc_mdl: str | None, params_mdl: dict, trainable_mdl: bool = True)",
+    "tipo": "función"
+  },
+  "crear_modulo_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session, name_p: str, version_p: str, desc_p: str | None = None, params_p: dict | None = None, date_p=None)",
+    "tipo": "función"
+  },
+  "crear_pipeline": {
+    "firma": "(session: sqlalchemy.orm.session.Session, name_pp: str, desc_pp: str | None = None)",
+    "tipo": "función"
+  },
+  "crear_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, id_mi: int | None = None, id_ss: int | None = None, id_u: int | None = None, desc_r: str | None = None, params_r: dict | None = None, is_training_r: bool = False, for_cluster: bool = False)",
+    "tipo": "función"
+  },
+  "crear_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, service_s: str, enabled_s: bool = True, window_start_time_s=None, status_s: str | None = None)",
+    "tipo": "función"
+  },
+  "crear_snapshot": {
+    "firma": "(session: sqlalchemy.orm.session.Session, name_ss: str, desc_ss: str | None = None)",
+    "tipo": "función"
+  },
+  "crear_thread": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int, name_t: str, last_update_t)",
+    "tipo": "función"
+  },
+  "delete_imported_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_ir: int) -> None",
+    "tipo": "función"
+  },
+  "delete_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> None",
+    "tipo": "función"
+  },
+  "detener_todo": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "diagnostico": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> dict",
+    "tipo": "función"
+  },
+  "distribucion_probabilidad_idioma": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int | None = None, fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, bins: int = 10)",
+    "tipo": "función"
+  },
+  "eliminar_modelo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mdl: int)",
+    "tipo": "función"
+  },
+  "eliminar_modulo_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_p: int)",
+    "tipo": "función"
+  },
+  "eliminar_pipeline": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int)",
+    "tipo": "función"
+  },
+  "enqueue_evaluation": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, id_em: int, force: bool = False) -> lib.db_manager.models.Evaluation",
+    "tipo": "función"
+  },
+  "enqueue_run_evaluations": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> int",
+    "tipo": "función"
+  },
+  "es_run_de_cluster": {
+    "firma": "(run: lib.db_manager.models.Run) -> bool",
+    "tipo": "función"
+  },
+  "estadisticas_mensajes_por_anio": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int | None = None, fecha_inicio=None, fecha_fin=None)",
+    "tipo": "función"
+  },
+  "estadisticas_mensajes_por_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, fecha_inicio=None, fecha_fin=None)",
+    "tipo": "función"
+  },
+  "estadisticas_mensajes_por_idioma": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int | None = None, fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None)",
+    "tipo": "función"
+  },
+  "estadisticas_mensajes_por_red_social": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None)",
+    "tipo": "función"
+  },
+  "exportar_mensajes_filtrados": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, id_ss: int | None = None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None)",
+    "tipo": "función"
+  },
+  "foros_a_recorrer": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int) -> list[lib.db_manager.models.Forum]",
+    "tipo": "función"
+  },
+  "foros_con_estado": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int | None = None) -> list[dict]",
+    "tipo": "función"
+  },
+  "foros_inexistentes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, foros: list[int]) -> list[int]",
+    "tipo": "función"
+  },
+  "get_evaluation_method": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_em: int)",
+    "tipo": "función"
+  },
+  "get_imported_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_ir: int)",
+    "tipo": "función"
+  },
+  "get_or_create_user": {
+    "firma": "(session: sqlalchemy.orm.session.Session, name_u: str) -> lib.db_manager.models.User",
+    "tipo": "función"
+  },
+  "guardar_asignaciones_hilos": {
+    "firma": "(session: sqlalchemy.orm.session.Session, asignaciones: list[tuple[int, int, float]]) -> None",
+    "tipo": "función"
+  },
+  "guardar_asignaciones_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, asignaciones: list[tuple[int, int, float]]) -> None",
+    "tipo": "función"
+  },
+  "guardar_idiomas": {
+    "firma": "(session: sqlalchemy.orm.session.Session, clasificados: list[dict]) -> int",
+    "tipo": "función"
+  },
+  "guardar_resultado_modelo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, topicos: list[dict], asignaciones: list[tuple[int, int, float]], derivar_hilos: bool = True) -> dict[str, int]",
+    "tipo": "función"
+  },
+  "guardar_topicos": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, topicos: list[dict]) -> dict[int, int]",
+    "tipo": "función"
+  },
+  "guardar_versiones_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, versiones: list[tuple[int, str]]) -> None",
+    "tipo": "función"
+  },
+  "hay_schedules_en_error": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> bool",
+    "tipo": "función"
+  },
+  "hilos_a_refrescar": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, antes_de: datetime.datetime) -> list[tuple]",
+    "tipo": "función"
+  },
+  "hilos_de_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, ids_m: list[int]) -> dict[int, int]",
+    "tipo": "función"
+  },
+  "hilos_del_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int) -> dict[str, tuple]",
+    "tipo": "función"
+  },
+  "import_run_ficha": {
+    "firma": "(session: sqlalchemy.orm.session.Session, ficha: dict) -> tuple[lib.db_manager.models.ImportedRun, bool, list[str]]",
+    "tipo": "función"
+  },
+  "iniciar_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> None",
+    "tipo": "función"
+  },
+  "iniciar_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_schedule: int) -> None",
+    "tipo": "función"
+  },
+  "insertar_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, mensajes: list[tuple[str, datetime.datetime]], existentes: collections.Counter, ventana: tuple[datetime.datetime, datetime.datetime], idioma_de=None, contadores: dict | None = None) -> int",
+    "tipo": "función"
+  },
+  "interrupt_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> bool",
+    "tipo": "función"
+  },
+  "limpiar_mensaje": {
+    "firma": "(texto: str) -> tuple[str, bool, bool]",
+    "tipo": "función"
+  },
+  "list_all_evaluations": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "list_evaluation_methods": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "list_evaluations": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int)",
+    "tipo": "función"
+  },
+  "list_imported_runs": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_foros": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_idiomas_detectados": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_mensajes_de_thread": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, limit: int = 20, offset: int = 0)",
+    "tipo": "función"
+  },
+  "listar_model_instances": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_modelos": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_modulos_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_pipelines": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_pipelines_combo": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_runs": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_schedules": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_snapshots": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_social_media": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "listar_threads_de_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int)",
+    "tipo": "función"
+  },
+  "local_user_name": {
+    "firma": "() -> str | None",
+    "tipo": "función"
+  },
+  "mapa_contexto_threads": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> dict[int, tuple[str, str, str]]",
+    "tipo": "función"
+  },
+  "marcar_foro_completo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int, momento: datetime.datetime) -> None",
+    "tipo": "función"
+  },
+  "marcar_hilo_completo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, momento: datetime.datetime, revision: str | None) -> None",
+    "tipo": "función"
+  },
+  "marcar_hilo_incompleto": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int) -> None",
+    "tipo": "función"
+  },
+  "mensajes_existentes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, ventana: tuple[datetime.datetime, datetime.datetime]) -> collections.Counter",
+    "tipo": "función"
+  },
+  "mensajes_hasta": {
+    "firma": "(session: sqlalchemy.orm.session.Session, hasta_id: int, desde_id: int = 0, limite: int = 50000)",
+    "tipo": "función"
+  },
+  "mensajes_limpios_para_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, run: lib.db_manager.models.Run)",
+    "tipo": "función"
+  },
+  "mensajes_para_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, run: lib.db_manager.models.Run)",
+    "tipo": "función"
+  },
+  "mensajes_sin_idioma": {
+    "firma": "(session: sqlalchemy.orm.session.Session, limite: int, desde_id: int = 0)",
+    "tipo": "función"
+  },
+  "modificar_model_instance": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mi: int, name_mi: str | None = None, params_mi: dict | None = None)",
+    "tipo": "función"
+  },
+  "muestrear_comparacion_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, cantidad: int = 10)",
+    "tipo": "función"
+  },
+  "muestrear_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, fecha_inicio=None, fecha_fin=None, id_sm: int | None = None, cantidad: int = 50, id_ss: int | None = None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None)",
+    "tipo": "función"
+  },
+  "next_evaluation": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "obtener_modulo_preprocesamiento": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_p: int)",
+    "tipo": "función"
+  },
+  "obtener_pipeline_con_pasos": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int)",
+    "tipo": "función"
+  },
+  "obtener_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int)",
+    "tipo": "función"
+  },
+  "obtener_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_schedule: int)",
+    "tipo": "función"
+  },
+  "preprocessing_coverage": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "proximo_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "proximo_schedule": {
+    "firma": "(session: sqlalchemy.orm.session.Session, max_execution: datetime.timedelta)",
+    "tipo": "función"
+  },
+  "rango_recolectado": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int) -> tuple[datetime.datetime, datetime.datetime]",
+    "tipo": "función"
+  },
+  "reactivar_todos": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "reconciliar_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, mensajes: list[tuple[str, datetime.datetime]], rango: tuple[datetime.datetime, datetime.datetime], idioma_de=None, contadores: dict | None = None, forzar: bool = False) -> lib.db_manager.crud.Reconciliacion",
+    "tipo": "función"
+  },
+  "recover_hung_evaluations": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "recuperar_runs_colgados": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "reemplazar_secuencia_pipeline": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, secuencia: list[int])",
+    "tipo": "función"
+  },
+  "registrar_ejecucion_cluster": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, fecha: datetime.datetime | None = None) -> None",
+    "tipo": "función"
+  },
+  "reintentar_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> lib.db_manager.models.Run | None",
+    "tipo": "función"
+  },
+  "renombrar_foro": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_f: int, nombre: str) -> None",
+    "tipo": "función"
+  },
+  "resetear_schedules": {
+    "firma": "(session: sqlalchemy.orm.session.Session, hora_reset: datetime.time) -> int",
+    "tipo": "función"
+  },
+  "run_ficha": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> dict",
+    "tipo": "función"
+  },
+  "run_forum_filter": {
+    "firma": "(run: lib.db_manager.models.Run) -> dict",
+    "tipo": "función"
+  },
+  "run_language_filters": {
+    "firma": "(run: lib.db_manager.models.Run) -> dict",
+    "tipo": "función"
+  },
+  "run_sources": {
+    "firma": "(session: sqlalchemy.orm.session.Session, run: lib.db_manager.models.Run) -> list[dict] | None",
+    "tipo": "función"
+  },
+  "schedules_colgados": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> list[str]",
+    "tipo": "función"
+  },
+  "snapshots_hasta": {
+    "firma": "(session: sqlalchemy.orm.session.Session, hasta_id: int)",
+    "tipo": "función"
+  },
+  "solapamientos": {
+    "firma": "(session: sqlalchemy.orm.session.Session, max_execution: datetime.timedelta = datetime.timedelta(seconds=7200)) -> list[dict]",
+    "tipo": "función"
+  },
+  "start_evaluation": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, id_em: int) -> None",
+    "tipo": "función"
+  },
+  "topic_assignments": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> dict[int, int]",
+    "tipo": "función"
+  },
+  "topic_counts_by_day": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> list[dict]",
+    "tipo": "función"
+  },
+  "topic_counts_by_source": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> list[dict]",
+    "tipo": "función"
+  },
+  "topic_messages": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int, id_dt: int, n: int, orden: str = 'probabilidad', desde: datetime.date | None = None, hasta: datetime.date | None = None) -> dict",
+    "tipo": "función"
+  },
+  "topic_shared_threads": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> dict",
+    "tipo": "función"
+  },
+  "topics_of_run": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int)",
+    "tipo": "función"
+  },
+  "total_mensajes": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> int",
+    "tipo": "función"
+  },
+  "ultima_ventana_valida": {
+    "firma": "(max_execution: datetime.timedelta = datetime.timedelta(seconds=7200)) -> datetime.time",
+    "tipo": "función"
+  },
+  "upsert_filas": {
+    "firma": "(session: sqlalchemy.orm.session.Session, modelo, filas: list[dict]) -> int",
+    "tipo": "función"
+  },
+  "validar_ventana": {
+    "firma": "(hora_inicio: datetime.time | None, max_execution: datetime.timedelta = datetime.timedelta(seconds=7200), hora_reset: datetime.time = datetime.time(0, 30)) -> str | None",
+    "tipo": "función"
+  },
+  "ventana_cambiada_en": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> datetime.datetime",
+    "tipo": "función"
+  },
+  "ventana_del_corpus": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> tuple[datetime.datetime, datetime.datetime]",
+    "tipo": "función"
+  },
+  "verificar_snapshot": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_ss: int) -> tuple[int, int] | None",
+    "tipo": "función"
+  }
+}

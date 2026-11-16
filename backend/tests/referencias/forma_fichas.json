@@ -1,0 +1,187 @@
+{
+  "al_importar": {
+    "author_ir": "texto",
+    "avisos": [],
+    "creado": "booleano",
+    "date_ir": "texto",
+    "desc_ir": "texto",
+    "id_ir": "número",
+    "model_ir": "texto",
+    "origin_date_ir": "texto",
+    "origin_id_r_ir": "número"
+  },
+  "evaluaciones_del_importado": [
+    {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": "objeto",
+      "status_ev": "texto"
+    }
+  ],
+  "ficha": {
+    "author": "texto",
+    "evaluations": [
+      {
+        "name_em": "texto",
+        "results_ev": "objeto"
+      }
+    ],
+    "exported": "texto",
+    "model": {
+      "desc_mdl": "texto",
+      "name_mdl": "texto",
+      "params_mdl": "objeto",
+      "trainable_mdl": "booleano"
+    },
+    "model_instance": {
+      "name_mi": "texto",
+      "params_mi": "objeto"
+    },
+    "pipeline": {
+      "desc_pp": "texto",
+      "name_pp": "texto",
+      "steps": [
+        {
+          "name_p": "texto",
+          "order_ps": "número",
+          "params_p": "objeto",
+          "version_p": "texto"
+        }
+      ]
+    },
+    "run": {
+      "date_r": "texto",
+      "desc_r": "texto",
+      "id_r": "número",
+      "is_training_r": "booleano",
+      "params_r": "objeto",
+      "topic_qtty_r": "null"
+    },
+    "skipped_evaluations": [],
+    "snapshot": {
+      "date_ss": "texto",
+      "desc_ss": "texto",
+      "max_id_m_ss": "número",
+      "msg_qtty_ss": "número",
+      "name_ss": "texto"
+    },
+    "sources": [
+      {
+        "forums": [
+          "texto"
+        ],
+        "name_sm": "texto",
+        "total": "número"
+      }
+    ],
+    "topics": [
+      {
+        "description_dt": "null",
+        "id_dt": "número",
+        "is_outlier_dt": "booleano",
+        "keywords_dt": [
+          [
+            "número|texto"
+          ]
+        ],
+        "name_dt": "texto",
+        "topic_idx_dt": "número"
+      }
+    ],
+    "training_run": "null",
+    "version": "número"
+  },
+  "importado": {
+    "author_ir": "texto",
+    "date_ir": "texto",
+    "desc_ir": "texto",
+    "ficha_ir": {
+      "author": "texto",
+      "evaluations": [
+        {
+          "name_em": "texto",
+          "results_ev": "objeto"
+        }
+      ],
+      "exported": "texto",
+      "model": {
+        "desc_mdl": "texto",
+        "name_mdl": "texto",
+        "params_mdl": "objeto",
+        "trainable_mdl": "booleano"
+      },
+      "model_instance": {
+        "name_mi": "texto",
+        "params_mi": "objeto"
+      },
+      "pipeline": {
+        "desc_pp": "texto",
+        "name_pp": "texto",
+        "steps": [
+          {
+            "name_p": "texto",
+            "order_ps": "número",
+            "params_p": "objeto",
+            "version_p": "texto"
+          }
+        ]
+      },
+      "run": {
+        "date_r": "texto",
+        "desc_r": "texto",
+        "id_r": "número",
+        "is_training_r": "booleano",
+        "params_r": "objeto",
+        "topic_qtty_r": "null"
+      },
+      "skipped_evaluations": [],
+      "snapshot": {
+        "date_ss": "texto",
+        "desc_ss": "texto",
+        "max_id_m_ss": "número",
+        "msg_qtty_ss": "número",
+        "name_ss": "texto"
+      },
+      "sources": [
+        {
+          "forums": [
+            "texto"
+          ],
+          "name_sm": "texto",
+          "total": "número"
+        }
+      ],
+      "topics": [
+        {
+          "description_dt": "null",
+          "id_dt": "número",
+          "is_outlier_dt": "booleano",
+          "keywords_dt": [
+            [
+              "número|texto"
+            ]
+          ],
+          "name_dt": "texto",
+          "topic_idx_dt": "número"
+        }
+      ],
+      "training_run": "null",
+      "version": "número"
+    },
+    "id_ir": "número",
+    "model_ir": "texto",
+    "origin_date_ir": "texto",
+    "origin_id_r_ir": "número"
+  },
+  "importados": [
+    {
+      "author_ir": "texto",
+      "date_ir": "texto",
+      "desc_ir": "texto",
+      "id_ir": "número",
+      "model_ir": "texto",
+      "origin_date_ir": "texto",
+      "origin_id_r_ir": "número"
+    }
+  ]
+}

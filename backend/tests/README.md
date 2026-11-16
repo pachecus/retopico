@@ -140,6 +140,40 @@ cada carpeta por separado, para que también aparezca en 0% lo que ningún test
 importa. Quedan fuera del reporte las herramientas de consola de `db_manager`
 (`backup`, `corpus_io` y `menu`) y `backfill_idioma.py`. El frontend se mide aparte.
 
+## Referencias
+
+`tests/referencias/` guarda lo que la API y `crud` devolvían en un momento dado, para
+notar un cambio que no se buscaba. Los tests que comparan contra ellas llevan la
+marca `referencias` (`api/test_contratos.py` y `unit/test_referencias.py`).
+
+| Archivo | Qué fija | Cómo se compara |
+|---|---|---|
+| `openapi.json` | Cada ruta con su método, parámetros, cuerpo y códigos. | Valor exacto |
+| `corpus_conteos.json`, `corpus_estadisticas.json`, `corpus_cargado.json` | Conteos y estadísticas sobre marzo de 2019 con cada filtro, y lo que trae el snapshot. | Valor exacto |
+| `catalogos.json` | Las filas de modelos, métodos y módulos que cargan los README. | Valor exacto, fila por fila |
+| `forma_*.json` | Las claves y los tipos de cada endpoint de lectura que depende de los runs. | Forma |
+| `superficie_de_crud.json` | Cada función de `crud` con su firma y cada constante con su valor. | Valor exacto |
+
+Por **forma** se comparan claves y tipos, sin los valores: un campo que desaparece,
+aparece, cambia de nombre o de tipo falla; un valor distinto, un `null` o una lista
+vacía, no. El detalle está en `tests/contratos.py`.
+
+Si un test de estos falla y el cambio **no** se buscaba, es un bug. Si se buscaba, se
+regeneran y se revisa el diff antes de copiarlas (el código está montado en sólo
+lectura, así que las nuevas quedan en `tests/cobertura/referencias/`):
+
+```bash
+docker compose -f docker-compose.test.yml run --rm -e ACTUALIZAR_REFERENCIAS=1 tests pytest -m referencias
+```
+
+```bash
+git diff --no-index backend/tests/referencias backend/tests/cobertura/referencias
+```
+
+```bash
+cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
+```
+
 ## Qué tener en cuenta
 
 - **Lo que crean los tests queda en la base de prueba.** Cada test usa nombres

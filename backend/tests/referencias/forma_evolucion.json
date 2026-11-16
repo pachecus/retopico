@@ -1,0 +1,220 @@
+{
+  "analisis": {
+    "acuerdos": [
+      {
+        "aciertos_1": "número",
+        "aciertos_3": "número",
+        "desde": "número",
+        "evaluados": "número",
+        "hasta": "número",
+        "medida": "texto",
+        "mensajes_compartidos": "número",
+        "tasa_1": "número",
+        "tasa_3": "número",
+        "topicos_de_a": "número",
+        "topicos_de_b": "número"
+      }
+    ],
+    "advertencias": [
+      "texto"
+    ],
+    "comparacion": "null",
+    "comparacion_modos": {
+      "conectadas": {
+        "corrientes_persistentes": "número",
+        "dias_maximo": "número",
+        "dias_mediano": "número",
+        "max_topicos_por_ventana": "número",
+        "proporcion_en_corrientes_persistentes": "número",
+        "se_divide": "número",
+        "se_fusiona": "número",
+        "tasa_muere": "número",
+        "tasa_nace": "número",
+        "topicos_en_la_mayor": "número",
+        "vinculos": "número"
+      },
+      "mutuas": {
+        "corrientes_persistentes": "número",
+        "dias_maximo": "número",
+        "dias_mediano": "número",
+        "max_topicos_por_ventana": "número",
+        "proporcion_en_corrientes_persistentes": "número",
+        "se_divide": "número",
+        "se_fusiona": "número",
+        "tasa_muere": "número",
+        "tasa_nace": "número",
+        "topicos_en_la_mayor": "número",
+        "vinculos": "número"
+      }
+    },
+    "config": {
+      "metodo": "texto",
+      "modo_corrientes": "texto",
+      "umbral": "número"
+    },
+    "corrientes": [
+      {
+        "dias": "número",
+        "etiqueta": "texto",
+        "foros": "objeto",
+        "huecos": "número",
+        "id": "número",
+        "largo": "número",
+        "mensajes": [
+          "número"
+        ],
+        "palabras": {
+          "<id>": [
+            "texto"
+          ]
+        },
+        "primera": "número",
+        "redes": "objeto",
+        "topicos": {
+          "<id>": [
+            {
+              "etiqueta": "texto",
+              "id_dt": "número",
+              "mensajes": "número"
+            }
+          ]
+        },
+        "ultima": "número",
+        "unicos": "número"
+      }
+    ],
+    "corrientes_persistentes": "número",
+    "eventos": [],
+    "geometria": "null",
+    "medidas_por_par": [
+      [
+        "texto"
+      ]
+    ],
+    "resumen": {
+      "advertencias": "número",
+      "corrientes": "número",
+      "corrientes_de_2_o_mas": "número",
+      "dias_maximo": "número",
+      "dias_mediano": "número",
+      "dias_medio": "número",
+      "eventos": {
+        "continua": "número",
+        "muere": "número",
+        "nace": "número",
+        "se_divide": "número",
+        "se_fusiona": "número"
+      },
+      "largo_maximo": "número",
+      "largo_mediano": "número",
+      "largo_medio": "número",
+      "mensajes_con_tema": "número",
+      "mensajes_en_corrientes_persistentes": "número",
+      "proporcion_en_corrientes_persistentes": "número",
+      "saltos_descartados": "número",
+      "sin_topico_por_ventana": [
+        {
+          "mensajes": "número",
+          "mensajes_sin_contenido": "número",
+          "proporcion": "número",
+          "topicos_sin_contenido": "número",
+          "ventana": "número"
+        }
+      ],
+      "tasa_muere": "número",
+      "tasa_nace": "número",
+      "topicos": "número",
+      "ventanas": "número",
+      "vinculos": "número",
+      "vinculos_con_salto": "número",
+      "vinculos_de_todos_los_modos": "número"
+    },
+    "totales": {
+      "foros": "objeto",
+      "redes": "objeto"
+    },
+    "ventanas": [
+      {
+        "desde": "texto",
+        "etiqueta": "texto",
+        "hasta": "texto",
+        "id_r": "número",
+        "instancia": "texto",
+        "sin_contenido": "número",
+        "sin_topico": "número",
+        "topicos": [
+          {
+            "es_outlier": "booleano",
+            "etiqueta": "texto",
+            "id_dt": "número",
+            "mensajes": "número",
+            "posicion": "número",
+            "sin_contenido": "booleano"
+          }
+        ],
+        "total": "número",
+        "ventana": "número"
+      }
+    ],
+    "vinculos": [
+      {
+        "desde": [
+          "número"
+        ],
+        "hasta": [
+          "número"
+        ],
+        "salto": "número",
+        "score": "número"
+      }
+    ]
+  },
+  "series": [
+    {
+      "cluster": "booleano",
+      "config": {
+        "fin": "texto",
+        "id_mdl": "número",
+        "id_pp": "número",
+        "id_ss": "número",
+        "idiomas": [],
+        "inicio": "texto",
+        "largo": "número",
+        "params_mi": "objeto",
+        "superposicion": "número"
+      },
+      "estados": {
+        "INTERRUPTED": "número"
+      },
+      "largo": "número",
+      "modelo": "texto",
+      "nombre": "texto",
+      "superposicion": "número",
+      "tareas": [
+        {
+          "cluster": "booleano",
+          "desde": "texto",
+          "hasta": "texto",
+          "id_r": "número",
+          "status_r": "texto",
+          "topic_qtty_r": "null",
+          "ventana": "número"
+        }
+      ],
+      "terminadas": "número",
+      "ventanas_total": "número"
+    }
+  ],
+  "vista_previa": {
+    "cubre_hasta": "texto",
+    "paso": "número",
+    "ventanas": [
+      {
+        "desde": "texto",
+        "hasta": "texto",
+        "mensajes": "número",
+        "ventana": "número"
+      }
+    ]
+  }
+}
