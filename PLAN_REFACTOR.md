@@ -34,19 +34,21 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.3 hechos)
+### Avance al 2026-11-16 (pasos 0.1 a 0.4 hechos)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
 | Causa | Tests | Qué se hizo |
 |---|---|---|
-| El catálogo creció en `main` (8 modelos, 9 métodos de evaluación) | 4 | Se actualizaron los valores esperados |
+| El catálogo creció en `main` (8 modelos, 9 métodos de evaluación) | 4, más 8 que se salteaban | Se actualizaron los valores esperados |
 | Los métodos `topic_embedding_*` necesitan un modelo de HuggingFace y los tests corren sin red | 4 | Encoder falso para toda la sesión (`conftest.py`) |
 | Tópicos dibuja solo la pestaña abierta (commit `e895b73`) | 5 | Los tests abren la pestaña antes de mirar |
 | Faltaban archivos en `lib/preprocessing/hardware/` | 2 | Se trajeron los archivos; los tests no cambiaron |
 | BERTopic cargado de disco deja mensajes en -1 con `numpy 1.26.4` | 1 | `xfail`; anotado como rareza 10 |
 
-Falta: estabilidad (0.4), validación (0.5) y completar la cobertura (0.6 en adelante).
+**Estabilidad (0.4), hecha**: tres corridas completas con el mismo resultado, la tercera sobre una base de prueba recreada desde cero. La corrida sobre base limpia mostró que 8 tests de `frontend/tests/test_componentes.py` se salteaban: buscaban un run con exactamente 7 métodos terminados y pasaban solo con datos viejos. Ahora comparan contra el catálogo.
+
+Falta: validación (0.5) y completar la cobertura (0.6 en adelante).
 
 ### Qué cubre y qué no
 
