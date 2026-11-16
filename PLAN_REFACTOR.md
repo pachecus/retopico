@@ -34,7 +34,7 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.7 hechos)
+### Avance al 2026-11-16 (pasos 0.1 a 0.8 hechos)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
@@ -63,7 +63,9 @@ La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comp
 
 **Contratos completos (0.7), hechos**: 13 referencias en `backend/tests/referencias/` y 38 tests que comparan contra ellas (`backend/tests/api/test_contratos.py`, `backend/tests/unit/test_referencias.py`): el esquema OpenAPI, los conteos y estadísticas del corpus con cada filtro, los catálogos, la forma (claves y tipos) de cada endpoint de lectura y la superficie de `crud` (cada función con su firma). Otro test recorre el backend y comprueba que todo `crud.<nombre>` que se usa exista. Cómo se regeneran: `backend/tests/README.md`, "Referencias". La suite queda en **backend 957 pasan y 4 `xfail`**.
 
-Falta: 0.8 en adelante (caminos de error, alcance de un run, medición y rarezas).
+**Caminos de error (0.8), hechos**: 105 tests en `backend/tests/api/test_caminos_de_error.py`. Para 31 endpoints de escritura se fuerza la falla de su llamada a `crud` con tres excepciones (un corte inesperado, un `ValueError` y un `LookupError`) y se fija el código y el detalle de cada una; lo que un endpoint no atrapa también queda fijado. Para las 8 altas, se hace fallar el commit y se comprueba que conteste 400 y que no quede nada escrito. La tabla de casos de ese archivo es el contrato de la fase 5. La suite queda en **backend 1.062 pasan y 4 `xfail`**.
+
+Falta: 0.9 en adelante (alcance de un run, medición y rarezas).
 
 ### Qué cubre y qué no
 
