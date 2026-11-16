@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-16 (fase 1).
+Se va completando fase por fase. Última actualización: 2026-11-16 (fase 2).
 
 ## Resumen
 
@@ -140,6 +140,12 @@ El detalle completo de cada nombre está en [INVENTARIO_NOMBRES.md](INVENTARIO_N
 
 Origen de los pasos 2 a 8. Ya aplicado en la máquina de desarrollo el 2026-11-16: pasos 1 a 4 y 6. Falta el paso 5 (ClusterUY) y el 7 (carpetas viejas, sin borrar).
 
+### Fase 2 — Partir `crud.py` por dominio (2026-11-16)
+
+No agrega pasos. `lib/db_manager/crud.py` pasó a ser la carpeta `lib/db_manager/crud/`, con los mismos nombres. Alcanza con el reinicio del paso 3: los procesos que ya están corriendo tienen el código viejo en memoria y siguen andando, pero no toman el nuevo hasta reiniciar.
+
+Después del `git pull` puede quedar `backend/lib/db_manager/__pycache__/crud.*.pyc` del archivo viejo. No molesta (Python usa la carpeta), y se puede borrar.
+
 ### Fases siguientes
 
-Las fases 2 a 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.
+Las fases 3 a 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.

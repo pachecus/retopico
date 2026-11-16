@@ -278,7 +278,26 @@ El paso 1.1 puede sumar filas a esta tabla; ninguna se ejecuta sin validar.
 
 ---
 
-## Fase 2 — Partir `crud.py` por dominio
+## Fase 2 — Partir `crud.py` por dominio — hecha
+
+### Cierre al 2026-11-16
+
+`backend/lib/db_manager/crud.py` es ahora el paquete `crud/`, con 22 módulos (el más grande, `mensajes_lectura.py`, tiene 530 líneas) y un `__init__.py` que re-exporta los 194 nombres, privados incluidos, más lo que el archivo original importaba de otro lado (`crud.random`, los modelos). Desde afuera no cambia nada: todo se sigue pidiendo como `crud.<nombre>`. La lista de módulos está en `backend/lib/db_manager/README.md`.
+
+El corte lo hizo un script, moviendo bloques contiguos del archivo sin editarlos. Cómo se comprobó:
+
+- **Mismo código**: las 194 definiciones tienen el mismo texto y el mismo árbol sintáctico que antes, y las 3.720 líneas no vacías del original están todas, en el mismo orden, repartidas en los módulos.
+- **Mismos nombres**: `__init__.py` expone exactamente lo que `crud.py` tenía en su espacio de nombres, ni uno más ni uno menos.
+- **Sin ciclos**: las dependencias entre dominios ya iban en un solo sentido, así que cada módulo importa lo que usa arriba de todo, sin trucos.
+- **Suites completas**: backend 1.173 pasan y 4 `xfail`; frontend 475 pasan.
+
+Lo único que cambió en una referencia: la firma de `reconciliar_mensajes` se imprime con la ruta del módulo de la clase que devuelve (`lib.db_manager.crud.mensajes_escritura.Reconciliacion` en vez de `lib.db_manager.crud.Reconciliacion`). Es la consecuencia de mover la clase; el nombre `crud.Reconciliacion` sigue existiendo.
+
+Un solo test dependía de la estructura interna: reemplazaba `crud.local_user_name` para una llamada que `run_ficha` hace por dentro. Se adaptó en un commit previo, comprobado contra el `crud.py` sin partir.
+
+Se trabajó en un worktree, como la fase 1. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 `backend/lib/db_manager/crud.py` tiene 4.490 líneas y unas 190 funciones de 20 dominios.
 

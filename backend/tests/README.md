@@ -203,7 +203,7 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
 - **Lo que sólo pasa si falla la base no se fuerza:** el `except Exception` que repiten
   26 endpoints queda sin cubrir a propósito, igual que las funciones de `crud` que no
   usa nadie o que sólo usan `corpus_io` y `backfill_idioma`. Son casi todo lo que falta
-  en `api/main.py` y `crud.py`.
+  en `api/main.py` y `crud/`.
 - **Un test no deja módulos sin `modulo`:** los de `db/test_catalogos_y_corpus.py` revisan
   el catálogo entero, y uno así los rompe. Lo que se crea para probar eso se borra.
 - **Los prompts se prueban sobre una copia del catálogo** (fixture

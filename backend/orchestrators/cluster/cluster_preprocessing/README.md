@@ -587,7 +587,7 @@ si hace falta comparar corridas.
   `orchestrators/cluster/cluster_modeling`, que toma como entrada el CSV que deja
   este ejecutor (la columna `mensaje_procesado`). Esto es solo la etapa de
   preprocesamiento de texto.
-- No toca la tabla `run`, `crud.py`, ni `orchestrators/processing/main.py`.
+- No toca la tabla `run`, `crud`, ni `orchestrators/processing/main.py`.
 - No cambia la firma ni el comportamiento de `apply()`, `from_db_steps()`, ni
   de ningún paso en `lib/preprocessing/steps/*.py`.
 - No resuelve el "tapón conocido" de las listas de palabras versionadas

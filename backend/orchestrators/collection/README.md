@@ -171,7 +171,7 @@ Dos límites, que **ya no dependen de que alguien se acuerde**: los valida
   horas— no se puede dar; la validación lo cubre igual, para que mover el reset
   no reabra el agujero en silencio.
 
-Las dos constantes viven en `lib/db_manager/crud.py`, al lado de
+Las dos constantes viven en `lib/db_manager/crud/schedules.py`, al lado de
 `proximo_schedule`, y no acá: la API las necesita para validar y no puede
 importar un orquestador. Se siguen pasando explícitas en cada llamada.
 
