@@ -1,5 +1,5 @@
 """SCRIPT DE UNA SOLA VEZ — se borra cuando termine de correr, junto con las
-tres funciones de `crud.py` marcadas para eso: `mensajes_sin_idioma`,
+tres funciones de `crud` (en `mensajes_escritura.py`) marcadas para eso: `mensajes_sin_idioma`,
 `contar_mensajes_sin_idioma` y `guardar_idiomas`.
 
 Rellena `language_m` en los mensajes de antes de que la detección se conectara

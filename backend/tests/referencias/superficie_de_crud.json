@@ -674,7 +674,7 @@
     "tipo": "función"
   },
   "reconciliar_mensajes": {
-    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, mensajes: list[tuple[str, datetime.datetime]], rango: tuple[datetime.datetime, datetime.datetime], idioma_de=None, contadores: dict | None = None, forzar: bool = False) -> lib.db_manager.crud.Reconciliacion",
+    "firma": "(session: sqlalchemy.orm.session.Session, id_t: int, mensajes: list[tuple[str, datetime.datetime]], rango: tuple[datetime.datetime, datetime.datetime], idioma_de=None, contadores: dict | None = None, forzar: bool = False) -> lib.db_manager.crud.mensajes_escritura.Reconciliacion",
     "tipo": "función"
   },
   "recover_hung_evaluations": {

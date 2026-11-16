@@ -17,9 +17,9 @@ pytestmark = pytest.mark.db
 def parchear_dentro_de_crud(monkeypatch, nombre, valor):
     """Reemplaza `nombre` para las funciones de `crud` que lo llaman por dentro.
 
-    Parchear `crud.<nombre>` alcanza a quien lo pide desde afuera; una funcion de
-    `crud` usa el nombre que tiene a mano en su propio modulo, asi que se reemplaza
-    en cada modulo de `crud` que lo tenga."""
+    Parchear `crud.<nombre>` alcanza a quien lo pide desde afuera; una función de
+    `crud` usa el nombre que tiene a mano en su propio módulo, así que se reemplaza
+    en cada módulo de `crud` que lo tenga."""
     import sys
 
     for ruta, modulo in list(sys.modules.items()):
