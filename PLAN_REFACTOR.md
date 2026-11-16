@@ -317,7 +317,7 @@ Se trabajó en un worktree, como la fase 1. No agrega pasos de despliegue (ver [
 
 ### Cierre al 2026-11-16
 
-`backend/api/main.py` pasó de 2.711 líneas a 50: crea la app y registra los routers. Los 91 endpoints están en 14 routers (`backend/api/routers/`), y lo que comparten, en cinco módulos: `schemas.py`, `serializadores.py`, `validaciones.py`, `alcance.py` y `dependencias.py`. El router más grande es `cluster.py`, con 553 líneas (seis endpoints largos). La tabla está en `backend/api/README.md`.
+`backend/api/main.py` pasó de 2.711 líneas a 48: crea la app y registra los routers. Los 91 endpoints están en 14 routers (`backend/api/routers/`), y lo que comparten, en cinco módulos: `schemas.py`, `serializadores.py`, `validaciones.py`, `alcance.py` y `dependencias.py`. El router más grande es `cluster.py`, con 553 líneas (seis endpoints largos). La tabla está en `backend/api/README.md`.
 
 Cómo se comprobó:
 
