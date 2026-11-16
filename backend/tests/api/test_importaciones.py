@@ -13,7 +13,7 @@ from datetime import datetime
 
 import pytest
 
-from conftest import PARAMS_LDA, nombre_unico, params_de_dia
+from conftest import PARAMS_LDA, de_la_api, nombre_unico, params_de_dia, parchear_en_la_api
 
 pytestmark = pytest.mark.db
 
@@ -135,7 +135,7 @@ def test_un_id_de_mensaje_invalido_dice_en_que_fila_esta(client, corrida):
 def test_si_guardar_el_csv_falla_no_queda_nada_a_medias(client, corrida, monkeypatch):
     def falla(*args):
         raise RuntimeError("se cortó la base")
-    monkeypatch.setattr("main.crud.guardar_versiones_mensajes", falla)
+    monkeypatch.setattr("lib.db_manager.crud.guardar_versiones_mensajes", falla)
     contenido = f"id_m,mensaje_procesado\n{corrida['ids'][0]},hola\n".encode()
     respuesta = _subir(client, corrida["id_r"], "importar", contenido)
     assert respuesta.status_code == 400 and "Error al importar: se cortó la base" == respuesta.json()["detail"]
@@ -146,7 +146,7 @@ def test_un_http_exception_al_guardar_el_csv_pasa_tal_cual(client, corrida, monk
 
     def falla(*args):
         raise HTTPException(status_code=418, detail="tal cual")
-    monkeypatch.setattr("main.crud.guardar_versiones_mensajes", falla)
+    monkeypatch.setattr("lib.db_manager.crud.guardar_versiones_mensajes", falla)
     contenido = f"id_m,mensaje_procesado\n{corrida['ids'][0]},hola\n".encode()
     assert _subir(client, corrida["id_r"], "importar", contenido).status_code == 418
 
@@ -211,7 +211,7 @@ def test_mensajes_que_no_estan_en_la_base_no_guardan_nada(client, corrida):
 def test_si_guardar_el_resultado_falla_la_tarea_sigue_esperando(client, corrida, monkeypatch):
     def falla(*args, **kwargs):
         raise RuntimeError("se cortó la base")
-    monkeypatch.setattr("main.crud.guardar_resultado_modelo", falla)
+    monkeypatch.setattr("lib.db_manager.crud.guardar_resultado_modelo", falla)
     respuesta = _subir(client, corrida["id_r"], "importar/modelo", _resultado(corrida["id_r"], corrida["ids"]))
     assert respuesta.status_code == 400
     assert respuesta.json()["detail"] == "Error al importar: RuntimeError: se cortó la base"
@@ -236,7 +236,7 @@ def test_una_corrida_que_ya_tiene_topicos_no_recibe_otro_resultado(client, corri
 def modelos_dir(tmp_path, monkeypatch):
     """Donde el orquestador local busca los modelos: acá, una carpeta temporal."""
     carpeta = tmp_path / "modelos"
-    monkeypatch.setattr("main.MODELOS_DIR", carpeta)
+    parchear_en_la_api(monkeypatch, "MODELOS_DIR", carpeta)
     return carpeta
 
 
@@ -403,12 +403,12 @@ def test_el_yaml_de_un_pipeline_con_un_paso_sin_modulo_no_se_exporta(client, pro
 
 def test_el_yaml_de_un_pipeline_que_ya_no_existe_da_404(client, procesado, monkeypatch):
     id_r = _run(client, _pipeline(client), procesado["params"], id_ss=procesado["id_ss"])
-    monkeypatch.setattr("main.crud.obtener_pipeline_con_pasos", lambda *args: None)
+    monkeypatch.setattr("lib.db_manager.crud.obtener_pipeline_con_pasos", lambda *args: None)
     assert client.get(f"/runs/{id_r}/exportar/yaml").status_code == 404
 
 
 def test_la_fecha_de_inicio_del_manifiesto_es_opcional():
-    from main import _inicio_del_manifiesto
+    _inicio_del_manifiesto = de_la_api("_inicio_del_manifiesto")
 
     assert _inicio_del_manifiesto({"inicio": "2026-01-01T10:00:00"}) == datetime(2026, 1, 1, 10)
     assert _inicio_del_manifiesto({}) is None

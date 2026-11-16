@@ -37,6 +37,43 @@ def pytest_configure(config):
         )
 
 
+def modulos_de_la_api() -> list:
+    """Los módulos de `backend/api` ya importados: `main` y lo que `main` incluye.
+
+    Los tests que necesitan algo interno de la API (una constante para reemplazar,
+    un ayudante privado) lo buscan acá en vez de nombrar el archivo donde vive."""
+    import sys
+
+    import main
+
+    raiz = Path(main.__file__).resolve().parent
+    modulos = []
+    for modulo in list(sys.modules.values()):
+        archivo = getattr(modulo, "__file__", None)
+        if not archivo:
+            continue
+        ruta = Path(archivo).resolve()
+        if ruta.is_relative_to(raiz) and "lib" not in ruta.relative_to(raiz).parts:
+            modulos.append(modulo)
+    return modulos
+
+
+def de_la_api(nombre: str):
+    """El objeto `nombre` de la API, viva en el módulo que viva."""
+    for modulo in modulos_de_la_api():
+        if hasattr(modulo, nombre):
+            return getattr(modulo, nombre)
+    raise AttributeError(f"Ningún módulo de la API tiene {nombre!r}")
+
+
+def parchear_en_la_api(monkeypatch, nombre: str, valor) -> None:
+    """Reemplaza `nombre` en cada módulo de la API que lo tenga a mano."""
+    modulos = [m for m in modulos_de_la_api() if hasattr(m, nombre)]
+    assert modulos, f"Ningún módulo de la API tiene {nombre!r}"
+    for modulo in modulos:
+        monkeypatch.setattr(modulo, nombre, valor)
+
+
 def nombre_unico(prefijo: str = "test") -> str:
     """Un nombre que no choca con nada de la base ni con otra corrida."""
     return f"{prefijo}_{uuid.uuid4().hex[:8]}"

@@ -148,7 +148,7 @@ def test_los_mensajes_sin_confianza_van_en_un_tramo_aparte(client, monkeypatch):
     """El snapshot no tiene ninguno: se simula lo que devuelve la base."""
     from lib.db_manager import crud
 
-    monkeypatch.setattr("main.crud.distribucion_probabilidad_idioma", lambda *args: [
+    monkeypatch.setattr("lib.db_manager.crud.distribucion_probabilidad_idioma", lambda *args: [
         SimpleNamespace(tramo=9, cantidad=3), SimpleNamespace(tramo=crud.TRAMO_SIN_PROBABILIDAD, cantidad=1)])
     cuerpo = client.get("/mensajes/estadisticas/distribucion-probabilidad").json()
     ultimo = cuerpo["tramos"][-1]
@@ -186,7 +186,7 @@ def test_un_job_corriendo_o_caido_no_se_borra(client, job, session, estado, moti
 
 
 def test_el_reporte_de_salud_se_sirve_si_hubo_una_parada(client, monkeypatch):
-    monkeypatch.setattr("main.joblog.ultimo_diagnostico", lambda: {"motivo": "colgado"})
+    monkeypatch.setattr("lib.joblog.ultimo_diagnostico", lambda: {"motivo": "colgado"})
     assert client.get("/scheduler/salud").json() == {"motivo": "colgado"}
 
 
@@ -263,7 +263,7 @@ def test_editar_un_pipeline_sin_campos_da_400(client, pipeline_limpieza):
 
 def test_mover_la_ventana_devuelve_lo_que_implica(client, monkeypatch):
     # Sin moverla de verdad: invalidaría las marcas de la base de prueba.
-    monkeypatch.setattr("main.crud.avanzar_ventana", lambda *args, **kwargs: {
+    monkeypatch.setattr("lib.db_manager.crud.avanzar_ventana", lambda *args, **kwargs: {
         "anio": 2027, "cambio": True, "desde": 2026, "forzado": False, "piso_nuevo": None, "mensaje": "Movida"})
     cuerpo = client.put("/collection/config/anio", json={"anio": 2027}).json()
     assert cuerpo == {"anio": 2027, "desde": 2026, "forzado": False, "piso_nuevo": None, "mensaje": "Movida"}
