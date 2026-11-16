@@ -1,10 +1,35 @@
 # Plan de refactor por fases
 
-Rama: `chore/refactor` · Fecha: 2026-11-15
+Rama: `chore/refactor` · Fecha: 2026-11-15 · Revisado: 2026-11-16 (versión 2)
 
 ## Objetivo
 
 Llevar el sistema a una estructura más estable y escalable, y hacerlo más eficiente, **sin cambiar ningún comportamiento**. Sale de una revisión de arquitectura (no de lógica) sobre unas 56.000 líneas en 240 archivos.
+
+## Qué cambió en la versión 2
+
+| Cambio | Dónde quedó |
+|---|---|
+| Se agrega: renombrar "scraping" a "recolección" (español) y "collection" (inglés) | Fase 1, parte A |
+| Se agrega: mover los ejecutores standalone adentro de `cluster/` y renombrarlos | Fase 1, parte B |
+| Se agrega: unificar archivos y orquestadores que nombran lo mismo de formas distintas | Fase 1, parte C |
+| Se quita: A9, el esqueleto común de los orquestadores | Era la fase 8 anterior, pasos 1 y 2 |
+| Se quita: A10, dependencias e infraestructura | Era la fase 8 anterior, pasos 3 y 4 |
+
+Los renombres van primero, así las fases que parten `crud.py` y `main.py` crean sus módulos ya con los nombres definitivos. Por eso las demás fases se corren un número:
+
+| Antes | Ahora | Fase |
+|---|---|---|
+| — | 1 | Nombres y ubicación (nueva) |
+| 1 | 2 | Partir `crud.py` por dominio |
+| 2 | 3 | Partir `api/main.py` en routers |
+| 3 | 4 | Estados y reglas compartidas |
+| 4 | 5 | Un solo alcance de run |
+| 5 | 6 | Errores y transacciones de la API |
+| 6 | 7 | Eficiencia en el backend |
+| 7 | 8 | Frontend: cliente único y capa de datos |
+| 8 | — | Orquestadores e infraestructura (quitada) |
+| 9 | 9 | Opcional |
 
 ## Reglas del trabajo
 
@@ -13,17 +38,22 @@ Llevar el sistema a una estructura más estable y escalable, y hacerlo más efic
 3. **Cada cambio se prueba antes y después.** Se corre la suite antes del cambio, se hace el cambio, se corre de nuevo y se compara. Tiene que dar exactamente lo mismo, incluidos los casos borde.
 4. **Un commit por paso**, chico y reversible. Los movimientos de código van separados de cualquier otro cambio.
 5. **Los contratos externos no cambian**: rutas, parámetros, códigos de estado y cuerpos de la API; nombres y firmas de `crud.*`; formato de los CSV, YAML, zip y fichas; esquema de la base (sin migraciones).
+6. **Única excepción a la regla 5: los renombres de la fase 1.** Cambian nombres (rutas, carpetas, servicios, una función de `crud`), nunca lo que hacen. Cada uno sale de una tabla "nombre viejo → nombre nuevo" validada antes de tocar nada, y fuera de esa tabla no cambia ningún nombre.
 
 ## Cómo se verifica cada cambio
 
-- **Suite de caracterización** (fase 0): fija el comportamiento actual de `crud` y de la API contra una base MariaDB de prueba.
+- **Suite de caracterización** (fase 0, completa): backend 1.173 tests y 4 `xfail`, frontend 475, contra una base MariaDB de prueba.
+- **Referencias** (`backend/tests/referencias/`): el esquema OpenAPI, la superficie de `crud`, la forma de cada respuesta, el SQL del alcance de un run y la línea de base de consultas y tiempos.
 - **Cambios de consultas**: además de la suite, se compara el resultado de la consulta vieja y la nueva sobre los mismos datos (mismas filas, mismo orden donde el orden está definido).
 - **Movimientos de código**: se comprueba que todos los nombres públicos sigan importándose desde el mismo lugar.
-- **Frontend**: no tiene tests de interfaz. Se verifica con una lista de chequeo manual por página y comparando los pedidos que hace a la API antes y después.
+- **Renombres** (fase 1): las referencias se regeneran y su diff tiene que mostrar solo los nombres de la tabla validada.
+- **Rutina**: corrida rápida después de cada paso (`pytest -m "not lento"`) y las dos suites completas al cerrar cada fase.
 
 ---
 
-## Fase 0 — Red de seguridad (validar y completar la suite de tests)
+## Fase 0 — Red de seguridad (validar y completar la suite de tests) — completa
+
+Queda como registro. Los números de fase que nombra son los de la versión 2 del plan.
 
 La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`): unos 600 tests de backend y 376 de frontend, con su propio entorno de Compose (`docker-compose.test.yml`), aislado de la base real. La fase 0 parte de esa suite: la deja corriendo, la valida y le agrega lo que las fases siguientes necesitan.
 
@@ -63,11 +93,11 @@ La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comp
 
 **Contratos completos (0.7), hechos**: 13 referencias en `backend/tests/referencias/` y 38 tests que comparan contra ellas (`backend/tests/api/test_contratos.py`, `backend/tests/unit/test_referencias.py`): el esquema OpenAPI, los conteos y estadísticas del corpus con cada filtro, los catálogos, la forma (claves y tipos) de cada endpoint de lectura y la superficie de `crud` (cada función con su firma). Otro test recorre el backend y comprueba que todo `crud.<nombre>` que se usa exista. Cómo se regeneran: `backend/tests/README.md`, "Referencias". La suite queda en **backend 957 pasan y 4 `xfail`**.
 
-**Caminos de error (0.8), hechos**: 105 tests en `backend/tests/api/test_caminos_de_error.py`. Para 31 endpoints de escritura se fuerza la falla de su llamada a `crud` con tres excepciones (un corte inesperado, un `ValueError` y un `LookupError`) y se fija el código y el detalle de cada una; lo que un endpoint no atrapa también queda fijado. Para las 8 altas, se hace fallar el commit y se comprueba que conteste 400 y que no quede nada escrito. La tabla de casos de ese archivo es el contrato de la fase 5. La suite queda en **backend 1.062 pasan y 4 `xfail`**.
+**Caminos de error (0.8), hechos**: 105 tests en `backend/tests/api/test_caminos_de_error.py`. Para 31 endpoints de escritura se fuerza la falla de su llamada a `crud` con tres excepciones (un corte inesperado, un `ValueError` y un `LookupError`) y se fija el código y el detalle de cada una; lo que un endpoint no atrapa también queda fijado. Para las 8 altas, se hace fallar el commit y se comprueba que conteste 400 y que no quede nada escrito. La tabla de casos de ese archivo es el contrato de la fase 6. La suite queda en **backend 1.062 pasan y 4 `xfail`**.
 
 **Alcance de un run (0.9), hecho**: 98 tests en `backend/tests/db/test_alcance_de_run.py`. Para 17 combinaciones de snapshot, fechas, idioma, confianza y foros comparan contra una consulta escrita a mano (que no usa `crud`) lo que dan `mensajes_para_run`, `mensajes_limpios_para_run`, el CSV que va al cluster, la cobertura, `/mensajes/conteo` y `contar_ids_en_alcance`. Hoy los seis coinciden en todas. El SQL de las cuatro consultas quedó en `backend/tests/referencias/alcance_sql.json`. La suite queda en **backend 1.160 pasan y 4 `xfail`** (5 minutos y medio).
 
-**Medición para la fase 6 (0.10), hecha**: `backend/tests/db/test_mediciones.py` anota cuántas consultas y cuánto tiempo le cuesta a la base cada pedido que se quiere optimizar, sin afirmar nada. La medición de hoy quedó en `backend/tests/referencias/linea_de_base_fase6.json`.
+**Medición para la fase 7 (0.10), hecha**: `backend/tests/db/test_mediciones.py` anota cuántas consultas y cuánto tiempo le cuesta a la base cada pedido que se quiere optimizar, sin afirmar nada. La medición de hoy quedó en `backend/tests/referencias/linea_de_base_fase6.json`.
 
 **Rarezas fijadas (0.11), hecho**: `backend/tests/api/test_rarezas.py` (8 tests, rarezas 2 a 5) y uno en `frontend/tests/test_dashboard.py` (rareza 6). Las demás ya tenían su test o no se pueden observar desde afuera.
 
@@ -82,12 +112,12 @@ No cubre:
 - `GET /runs/{id}/topicos/{id_dt}/mensajes`, `/topicos/relaciones` y `/topicos/por-dia`.
 - Los cuatro endpoints de `/evolucion` y toda `lib/topic_evolution`.
 - Las páginas Comparar y Evolución.
-- Los `except Exception` de 26 endpoints (a propósito, según su README): justo lo que toca la fase 5.
+- Los `except Exception` de 26 endpoints (a propósito, según su README): justo lo que toca la fase 6.
 
 Límites como red de seguridad para un refactor:
 
 - **Comprueba invariantes, no respuestas completas.** Casi todo es "la suma coincide", un código de estado o un fragmento del mensaje. Un campo que cambia de nombre o de tipo en `GET /runs` puede pasar sin que nada falle.
-- **Está acoplada a la estructura actual** en unos 15 puntos: parchea `main.crud.<función>`, `main.MODELOS_DIR`, `main.joblog`, `crud.local_user_name` y `crud.random.sample`; importa `main._inicio_del_manifiesto` y seis funciones privadas de `crud`; y usa una sesión falsa (`SinFilas`) que depende de qué llamadas hace cada función por dentro. Las fases 1, 2 y 6 mueven exactamente eso.
+- **Está acoplada a la estructura actual** en unos 15 puntos: parchea `main.crud.<función>`, `main.MODELOS_DIR`, `main.joblog`, `crud.local_user_name` y `crud.random.sample`; importa `main._inicio_del_manifiesto` y seis funciones privadas de `crud`; y usa una sesión falsa (`SinFilas`) que depende de qué llamadas hace cada función por dentro. Las fases 2, 3 y 7 mueven exactamente eso.
 - **Tiene estado.** Lo que crean los tests queda en la base de prueba, y varios dependen de catálogos fijos (6 redes, 7 métodos, snapshot 7, nombres de módulos).
 - **Depende de la hora.** Los del orquestador de scraping se saltean entre las 21:55 y las 00:35.
 - **Tres aserciones flojas**: `test_conteo_con_foros` (`>= 0`), `test_importar_un_archivo_roto_da_400` (acepta 400 o 409) y `test_cada_pagina_avisa_si_la_api_no_responde` (acepta cualquier texto con "conectar").
@@ -120,19 +150,19 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 
 **0.7 — Contratos completos.**
 
-1. El esquema OpenAPI guardado como archivo de referencia: detecta cualquier ruta, parámetro o código que cambie (fases 2 y 5).
-2. Para cada endpoint de lectura, la respuesta completa guardada sobre datos fijos, con ids y fechas normalizados (fases 2, 3 y 6).
-3. La lista de nombres públicos de `crud` con sus firmas (fase 1).
+1. El esquema OpenAPI guardado como archivo de referencia: detecta cualquier ruta, parámetro o código que cambie (fases 3 y 6).
+2. Para cada endpoint de lectura, la respuesta completa guardada sobre datos fijos, con ids y fechas normalizados (fases 3, 4 y 7).
+3. La lista de nombres públicos de `crud` con sus firmas (fase 2).
 
-**0.8 — Caminos de error (fase 5).** Un test parametrizado por endpoint de escritura que fuerza la falla de su llamada a `crud` y fija el código, el detalle y que no quede nada escrito.
+**0.8 — Caminos de error (fase 6).** Un test parametrizado por endpoint de escritura que fuerza la falla de su llamada a `crud` y fija el código, el detalle y que no quede nada escrito.
 
-**0.9 — Alcance de un run (fase 4).** Para cada combinación de snapshot, fechas, idioma, confianza y foros: que `mensajes_para_run`, `mensajes_limpios_para_run`, el CSV exportado, el conteo y la cobertura den el mismo conjunto de `id_m`. Más el SQL generado por cada función, guardado como referencia.
+**0.9 — Alcance de un run (fase 5).** Para cada combinación de snapshot, fechas, idioma, confianza y foros: que `mensajes_para_run`, `mensajes_limpios_para_run`, el CSV exportado, el conteo y la cobertura den el mismo conjunto de `id_m`. Más el SQL generado por cada función, guardado como referencia.
 
-**0.10 — Medición para la fase 6.** Un contador de consultas por pedido y un cronómetro, que registran sin afirmar nada. Se guarda la medición actual de `GET /runs`, `/model-instances`, `/evolucion/series`, `/runs/{id}/progress`, la cobertura y el preprocesamiento por lotes.
+**0.10 — Medición para la fase 7.** Un contador de consultas por pedido y un cronómetro, que registran sin afirmar nada. Se guarda la medición actual de `GET /runs`, `/model-instances`, `/evolucion/series`, `/runs/{id}/progress`, la cobertura y el preprocesamiento por lotes.
 
 **0.11 — Rarezas fijadas.** Un test por cada rareza de la lista, marcado como "rareza conocida", que documenta el comportamiento actual.
 
-**0.12 — Acoplamiento a la estructura.** No se toca ahora. Queda la lista de los 15 puntos y la regla para las fases 1 y 2: los nombres que los tests parchean o importan tienen que seguir existiendo en el mismo lugar. Donde eso no alcance (por ejemplo, `crud.local_user_name` parcheado para una función que después vive en otro módulo), el test se cambia en un commit previo y se demuestra verde contra el código viejo antes de mover nada.
+**0.12 — Acoplamiento a la estructura.** No se toca ahora. Queda la lista de los 15 puntos y la regla para las fases 2 y 3: los nombres que los tests parchean o importan tienen que seguir existiendo en el mismo lugar. Donde eso no alcance (por ejemplo, `crud.local_user_name` parcheado para una función que después vive en otro módulo), el test se cambia en un commit previo y se demuestra verde contra el código viejo antes de mover nada.
 
 **0.13 — Rutina de trabajo.** Corrida rápida (`-m "not lento"`, sin migraciones) después de cada paso; corrida completa de backend y frontend al cerrar cada fase; procedimiento para volver la base de prueba a cero.
 
@@ -140,7 +170,97 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 
 ---
 
-## Fase 1 — Partir `crud.py` por dominio
+## Fase 1 — Nombres y ubicación
+
+Es la única fase que cambia contratos, y solo en sus nombres. Va primero para que el diff de las referencias sea de nombres y nada más, sobre un código que todavía no se movió.
+
+### Paso 1.1 — Inventario validado
+
+Antes de renombrar nada se arma la tabla completa "nombre viejo → nombre nuevo" (carpetas, archivos, servicios, rutas, funciones, áreas de log, textos de interfaz) y se valida. Lo que sigue es la propuesta de partida, relevada sobre el código actual; el inventario la completa con cada identificador.
+
+### Parte A — De "scraping" a "recolección" / "collection"
+
+Criterio: **collection** en carpetas, servicios, rutas y nombres en inglés; **recolección** en identificadores en español, textos de la interfaz, documentación y nombres de tests. El que recolecta pasa de "scraper" a **collector** / **recolector**. Hoy "scrap" aparece en 94 archivos.
+
+| Qué | Hoy | Propuesto |
+|---|---|---|
+| Orquestador | `backend/orchestrators/scraping/` | `backend/orchestrators/collection/` |
+| Librería | `backend/lib/scrapers/` | `backend/lib/collectors/` |
+| Servicio y contenedor de Compose | `scraping_orchestrator` | `collection_orchestrator` |
+| Rutas de la API (7) | `/scraping/config`, `/scraping/config/anio`, `/scraping/cobertura`, `/scraping/foros`, `/scraping/foros/{id_f}` | `/collection/...` |
+| Función de `crud` y del endpoint | `config_de_scraping` | `config_de_recoleccion` |
+| Área de logs (`joblog`) | `scraping` | `collection` |
+| Página del frontend (y su URL) | `pages/Scraping.py` | `pages/Recoleccion.py` |
+| Tests de backend | `test_scheduler_y_scraping.py`, `test_orquestador_scraping.py`, `test_scrapers_*.py` (6) | `test_scheduler_y_recoleccion.py`, `test_orquestador_recoleccion.py`, `test_recolectores_*.py` |
+| Tests de frontend | `test_formularios_scraping.py` | `test_formularios_recoleccion.py` |
+| Scope de commits (`commitlint.config.js`) | `scrapers` | `collection` |
+| Textos, comentarios y README | "scraping", "scraper" | "recolección", "recolector" |
+
+Tres puntos de esta parte tienen un costo fuera del código:
+
+- **Rutas de la API**: cambian para cualquier cliente externo. El frontend se actualiza en el mismo commit. No se dejan alias de las rutas viejas, salvo que se pida.
+- **Área de logs**: los logs ya escritos están en el volumen `logs`, bajo `scraping/`. Hay que mover esa carpeta a `collection/` al desplegar; si no, el historial de corridas deja de verse en la página.
+- **Clave `anio_inicio_scraping` de la tabla `config`**: es un dato de la base. Renombrarla exige una migración, y la regla 5 dice "sin migraciones". Propuesta: **no renombrarla** y dejarla anotada como la única aparición que queda. Ver "Pendiente de decidir".
+
+Tampoco se tocan las migraciones de Alembic ya aplicadas, que nombran "scraping" en sus comentarios: son historia.
+
+### Parte B — Los ejecutores del cluster adentro de `cluster/`
+
+| Qué | Hoy | Propuesto |
+|---|---|---|
+| Ejecutor de preprocesamiento | `backend/orchestrators/processing_standalone/` | `backend/orchestrators/cluster/cluster_preprocessing/` |
+| Ejecutor de modelos | `backend/orchestrators/modeling_standalone/` | `backend/orchestrators/cluster/cluster_modeling/` |
+| Áreas de logs | `processing_standalone`, `modeling_standalone` | `cluster_preprocessing`, `cluster_modeling` |
+| Tests | `test_processing_standalone.py`, `test_modeling_standalone.py` | `test_cluster_preprocessing.py`, `test_cluster_modeling.py` |
+| En la documentación | "ejecutor standalone" | "ejecutor del cluster" |
+
+**Sobre los nombres**: recomiendo los que propusiste, `cluster_preprocessing` y `cluster_modeling`. La alternativa más corta (`cluster/preprocessing/` y `cluster/modeling/`) repite menos, pero el nombre de la carpeta también es el área de logs y lo que aparece en los mensajes, y `preprocessing` a secas se confunde con `lib/preprocessing` al buscar y al importar. Con el prefijo, el nombre se entiende solo donde sea que aparezca.
+
+Qué hay que ajustar además de mover:
+
+- Los `run.sh` de los dos ejecutores calculan la raíz de `backend/` contando niveles hacia arriba: pasa de dos a tres.
+- `preprocesar.sbatch` y `modelo.sbatch` los llaman por ruta, y sus `run.sh` cargan `correo.sh` y `entorno.sh` por ruta relativa.
+- `.gitignore`, `backend/.coveragerc`, y las fixtures de `backend/tests/conftest.py` y `e2e/test_cluster.py` que los cargan por nombre de carpeta.
+- **Dos mensajes de error de la API** nombran las carpetas (`"la salida de orchestrators/processing_standalone"`, `"resultado de modeling_standalone"`). El texto cambia al nombre nuevo; es el único cambio visible en una respuesta, y va en la tabla del paso 1.1.
+- **En ClusterUY**: el repo se actualiza allá en el mismo momento, sin tareas en curso. Las carpetas `.cache/`, `.venv/` y `logs/` que `run.sh --setup` dejó adentro de `processing_standalone/` no están en git: se mueven a mano o se vuelve a correr el setup.
+
+`lanzar.sh` no cambia de lugar, así que el comando que arma el frontend para el cluster queda igual.
+
+### Parte C — Un solo nombre para cada cosa
+
+Dónde hoy la misma cosa tiene nombres distintos, y qué propongo:
+
+| Concepto | Nombres que conviven hoy | Propuesta |
+|---|---|---|
+| Recolección | `orchestrators/scraping`, `lib/scrapers`, `/scraping/*`, página "Scraping" | Resuelto por la parte A |
+| Preprocesamiento en el cluster | `processing_standalone` (que solo preprocesa), `preprocesar.sbatch`, `lib/preprocessing` | Parte B, más `preprocesar.sbatch` → `preprocessing.sbatch` |
+| Modelos en el cluster | `modeling_standalone`, `modelo.sbatch` | Parte B, más `modelo.sbatch` → `modeling.sbatch` |
+| "processing" | El orquestador local (preprocesa, modela y evalúa) y, hasta hoy, también el ejecutor que solo preprocesa | Después de la parte B queda con un solo significado: el orquestador local. `orchestrators/processing/` no se renombra |
+| Calendario de recolección | Rutas `/scheduler/*`, tabla `schedule`, mezclado con `/scraping/*` en el mismo test y la misma página | No se renombra: nombra otra cosa (cuándo se recolecta, no qué). Queda escrito en el README de la API |
+| Componentes del frontend | Páginas en español (`Tareas.py`, `Comparar.py`) y sus componentes en inglés (`tasks.py`, `comparison.py`, `comparison_guide.py`, `sources.py`, `language.py`) junto a otros en español (`evolucion.py`, `tendencias.py`, `grilla.py`) | A decidir en el inventario: o todos en español como las páginas, o se deja. Ver "Pendiente de decidir" |
+| Modelos de tópicos | `lib/nlp_processor`, `cluster_modeling`, scope de commits `nlp` | **No renombrar `lib/nlp_processor`**: los modelos ya entrenados guardan la ruta de sus clases y dejarían de cargar |
+| Tarea / run | La interfaz dice "tarea"; el código, la base y la API dicen `run` | No se renombra: es el par interfaz/código, parejo en todo el sistema. Se anota en un glosario |
+
+El paso 1.1 puede sumar filas a esta tabla; ninguna se ejecuta sin validar.
+
+### Pasos
+
+1. **1.1** Inventario completo y validación de la tabla.
+2. **1.2** Tests primero: los tests que nombran carpetas, rutas o funciones a renombrar pasan a leer el nombre de una sola constante, y se demuestran verdes contra el código actual.
+3. **1.3** Parte A, un commit por fila de la tabla (`git mv` para conservar la historia; el contenido que cambia va en el mismo commit solo si sin él no importa).
+4. **1.4** Parte B, igual.
+5. **1.5** Parte C, lo que se haya validado.
+6. **1.6** Documentación: los README, `.env.example`, comentarios de Compose y el mapa de carpetas del README raíz.
+7. **1.7** Regenerar las referencias (`openapi.json`, `superficie_de_crud.json`) y revisar el diff. De paso, `linea_de_base_fase6.json` pasa a `linea_de_base_eficiencia.json` y las menciones a números de fase en los tests y su README se ajustan a esta numeración.
+8. **1.8** Búsqueda final: `scrap` y `standalone` no aparecen en el repo fuera de la lista de excepciones (migraciones aplicadas, la clave de `config` si se conserva, y la historia de este plan).
+
+**Verificación**: las dos suites completas; el diff de las referencias muestra solo nombres de la tabla; `docker compose config` y reconstrucción de las imágenes de la API, los dos orquestadores y el frontend; el test de punta a punta del cluster (`e2e/test_cluster.py`) con las carpetas nuevas; la búsqueda del paso 1.8.
+**Al desplegar** (lo hacés vos, no forma parte de los commits): `docker compose up -d --remove-orphans` para sacar el contenedor `scraping_orchestrator` viejo; mover `scraping/` a `collection/` en el volumen `logs`; actualizar el repo en ClusterUY.
+**Riesgo**: medio. No cambia lógica, pero toca muchos archivos y tres cosas que viven fuera del repo (el volumen de logs, el contenedor viejo y la copia del cluster).
+
+---
+
+## Fase 2 — Partir `crud.py` por dominio
 
 `backend/lib/db_manager/crud.py` tiene 4.490 líneas y unas 190 funciones de 20 dominios.
 
@@ -149,29 +269,30 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 1. Convertirlo en un paquete `crud/` con un módulo por dominio: corpus, redes y foros, hilos, mensajes (lectura, estadísticas, escritura), versiones y alcance de run, resultados de modelo, configuración y snapshots, preprocesamiento y pipelines, schedules, usuarios, modelos e instancias, runs, evaluaciones, fichas, resúmenes.
 2. `crud/__init__.py` re-exporta todos los nombres actuales, incluidas constantes y los privados que se usan desde afuera.
 3. Sin tocar una sola línea de las funciones: solo se mueven.
+4. Los tests que parchean `crud.<función>` para una llamada interna de `crud` (por ejemplo `crud.local_user_name`) se adaptan en un commit previo, demostrado verde contra el código viejo.
 
-**Verificación**: suite completa; listado de nombres de `crud` antes y después, idéntico.
+**Verificación**: suite completa; `superficie_de_crud.json` idéntica; el test que comprueba que todo `crud.<nombre>` usado en el backend existe.
 **Riesgo**: bajo.
 
 ---
 
-## Fase 2 — Partir `api/main.py` en routers
+## Fase 3 — Partir `api/main.py` en routers
 
 `backend/api/main.py` tiene 2.711 líneas y unos 95 endpoints.
 
 **Pasos**
 
-1. Un router por recurso: general, modelos, instancias, prompts, mensajes, scheduler, scraping, snapshots, preprocesamiento (hoy partido en dos bloques), runs, evaluaciones, runs importados, tópicos de un run, cluster (exportar e importar).
+1. Un router por recurso: general, modelos, instancias, prompts, mensajes, scheduler, recolección (`collection`), snapshots, preprocesamiento (hoy partido en dos bloques), runs, evaluaciones, runs importados, tópicos de un run, cluster (exportar e importar).
 2. Mover los schemas Pydantic a un módulo de schemas y los serializadores (`_run_a_dict` y similares) a otro.
 3. Un solo `get_db` compartido (hoy está duplicado en `evolucion.py`).
 4. `main.py` queda con la creación de la app y el registro de routers. Se conserva el orden de registro de rutas.
 
-**Verificación**: suite de API; comparación del esquema OpenAPI antes y después (mismas rutas, parámetros y respuestas).
+**Verificación**: suite de API; `openapi.json` idéntico (mismas rutas, parámetros y respuestas).
 **Riesgo**: bajo.
 
 ---
 
-## Fase 3 — Estados y reglas compartidas en un solo lugar
+## Fase 4 — Estados y reglas compartidas en un solo lugar
 
 **Pasos**
 
@@ -186,7 +307,7 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 
 ---
 
-## Fase 4 — Un solo alcance de run
+## Fase 5 — Un solo alcance de run
 
 El alcance (snapshot, fechas, idioma, confianza, foros) está implementado tres veces: `mensajes_para_run`, `mensajes_limpios_para_run` y la combinación que arma la API para el CSV del cluster. La equivalencia hoy se mantiene a mano.
 
@@ -196,78 +317,65 @@ El alcance (snapshot, fechas, idioma, confianza, foros) está implementado tres 
 2. Reemplazar las tres implementaciones por ese objeto, de a una, comparando en cada paso.
 3. Las funciones públicas conservan nombre, firma y lo que devuelven.
 
-**Verificación**: suite, más comparación del SQL generado y de las filas devueltas por cada función, antes y después, para todas las combinaciones de filtros del conjunto de prueba.
+**Verificación**: suite, con los 98 tests de `test_alcance_de_run.py` (17 combinaciones de filtros contra una consulta escrita a mano) y el SQL de `alcance_sql.json`.
 **Riesgo**: medio. Es el punto donde un error cambiaría qué mensajes entran a un run.
 
 ---
 
-## Fase 5 — Errores y transacciones de la API
+## Fase 6 — Errores y transacciones de la API
 
 Hay 31 `except Exception` que devuelven 400 y 49 `rollback` escritos a mano.
 
 **Pasos**
 
-1. Relevar, endpoint por endpoint, qué excepción da qué código (tabla que queda en el PR).
+1. La tabla de qué excepción da qué código en cada endpoint ya existe: es la tabla de casos de `test_caminos_de_error.py`.
 2. Centralizar el patrón commit/rollback en un único ayudante, y la traducción de excepciones a códigos donde sea idéntica.
-3. Los endpoints cuyo manejo es distinto del patrón se dejan como están.
+3. Los endpoints cuyo manejo es distinto del patrón se dejan como están (rareza 12).
 
-**Verificación**: suite de API, con énfasis en los caminos de error.
+**Verificación**: suite de API, con los 105 tests de caminos de error.
 **Riesgo**: medio. Si un caso no encaja exacto en el patrón, no se toca.
 
 ---
 
-## Fase 6 — Eficiencia en el backend
+## Fase 7 — Eficiencia en el backend
 
 Cada punto es un cambio independiente, con su comparación de resultados. Ordenados por impacto.
 
 | # | Qué | Cambio |
 |---|---|---|
-| 6.1 | Preprocesamiento por lotes: cada lote repite la consulta desde el principio y vuelve a recorrer lo ya procesado (costo cuadrático) | Paginar por `id_m > último`; traer solo `id_m` y el texto |
-| 6.2 | `GET /runs`: consultas extra por instancia y dos chequeos de disco por run; se pide cada 3 a 10 segundos | Precargar las relaciones que usa el serializador; un solo listado del directorio de modelos por pedido |
-| 6.3 | `GET /model-instances`: carga todas las runs de cada instancia para saber cuál la entrenó | Traer solo la run de entrenamiento |
-| 6.4 | `/evolucion/series`: trae todas las runs y filtra en Python | Filtrar en la consulta |
-| 6.5 | `/runs/{id}/progress` y `/log`: releen el log entero en cada refresco | Caché por fecha de modificación y tamaño del archivo |
-| 6.6 | Mensajes de un tópico al azar: `ORDER BY RAND()` con cuatro joins y texto | Elegir ids primero y traer el detalle después |
-| 6.7 | Cobertura de preprocesamiento: dos conteos sobre el mismo alcance | Una sola consulta |
-| 6.8 | Chequeos de existencia con `obtener_run` (cuatro joins) | Consulta por clave primaria |
-| 6.9 | `/resumen`: cinco conteos sobre tablas de millones por llamada | Caché corta en la API |
-| 6.10 | `/evolucion/analizar`: recalcula todo y lee cada run dos veces | Leer una vez; caché por runs y parámetros (las runs terminadas no cambian) |
-| 6.11 | Import de CSV: el archivo entero en memoria tres veces | Lectura en flujo |
+| 7.1 | Preprocesamiento por lotes: cada lote repite la consulta desde el principio y vuelve a recorrer lo ya procesado (costo cuadrático) | Paginar por `id_m > último`; traer solo `id_m` y el texto |
+| 7.2 | `GET /runs`: consultas extra por instancia y dos chequeos de disco por run; se pide cada 3 a 10 segundos | Precargar las relaciones que usa el serializador; un solo listado del directorio de modelos por pedido |
+| 7.3 | `GET /model-instances`: carga todas las runs de cada instancia para saber cuál la entrenó | Traer solo la run de entrenamiento |
+| 7.4 | `/evolucion/series`: trae todas las runs y filtra en Python | Filtrar en la consulta |
+| 7.5 | `/runs/{id}/progress` y `/log`: releen el log entero en cada refresco | Caché por fecha de modificación y tamaño del archivo |
+| 7.6 | Mensajes de un tópico al azar: `ORDER BY RAND()` con cuatro joins y texto | Elegir ids primero y traer el detalle después |
+| 7.7 | Cobertura de preprocesamiento: dos conteos sobre el mismo alcance | Una sola consulta |
+| 7.8 | Chequeos de existencia con `obtener_run` (cuatro joins) | Consulta por clave primaria |
+| 7.9 | `/resumen`: cinco conteos sobre tablas de millones por llamada | Caché corta en la API |
+| 7.10 | `/evolucion/analizar`: recalcula todo y lee cada run dos veces | Leer una vez; caché por runs y parámetros (las runs terminadas no cambian) |
+| 7.11 | Import de CSV: el archivo entero en memoria tres veces | Lectura en flujo |
 
-**Verificación**: suite; mismas filas antes y después; consultas y tiempos contra `backend/tests/referencias/linea_de_base_fase6.json`; tiempos medidos además sobre la base real (solo lectura) para 6.1, 6.2, 6.6 y 6.7.
-**Lo que mostró la línea de base** (base de prueba, 235 runs y 191 instancias): `GET /runs` hace 15 consultas, 13 de ellas sobre `run` (el N+1 existe, pero sólo para las tareas de inferencia); `GET /model-instances` hace una sola consulta y tarda 90 ms, así que 6.3 no saca consultas sino filas; `/evolucion/series` hace una consulta; el preprocesamiento por lotes no muestra a esta escala que un lote tarde más que el anterior, y hay que medirlo con el corpus real antes de darlo por cierto.
-**Notas**: 6.6 cambia qué muestra al azar sale, no su distribución. 6.9 y 6.10 introducen un atraso acotado en los datos mostrados; el tiempo de caché se acuerda antes de implementarlos.
+**Verificación**: suite; mismas filas antes y después; consultas y tiempos contra la línea de base (`linea_de_base_eficiencia.json`); tiempos medidos además sobre la base real (solo lectura) para 7.1, 7.2, 7.6 y 7.7.
+**Lo que mostró la línea de base** (base de prueba, 235 runs y 191 instancias): `GET /runs` hace 15 consultas, 13 de ellas sobre `run` (el N+1 existe, pero solo para las tareas de inferencia); `GET /model-instances` hace una sola consulta y tarda 90 ms, así que 7.3 no saca consultas sino filas; `/evolucion/series` hace una consulta; el preprocesamiento por lotes no muestra a esta escala que un lote tarde más que el anterior, y hay que medirlo con el corpus real antes de darlo por cierto.
+**Notas**: 7.6 cambia qué muestra al azar sale, no su distribución. 7.9 y 7.10 introducen un atraso acotado en los datos mostrados; el tiempo de caché se acuerda antes de implementarlos.
 **Riesgo**: bajo a medio según el punto.
 
 ---
 
-## Fase 7 — Frontend: cliente único y capa de datos
+## Fase 8 — Frontend: cliente único y capa de datos
 
 **Pasos**
 
-1. Un solo cliente HTTP en `components/api.py`; se eliminan los propios de `Mensajes.py` y `Pipelines.py` conservando sus tiempos de espera y mensajes de error.
-2. Un módulo de cargadores compartidos para los catálogos (`/runs` se pide en 10 lugares, `/model-instances` en 8, `/snapshots`, `/models` y `/preprocessing/pipelines` en 6).
-3. Caché de catálogos con invalidación al crear, editar o borrar.
-4. En Tareas, los dos paneles que refrescan piden `/runs` una sola vez.
-5. En Tópicos, reemplazar los hasta 20 pedidos seguidos por uno a `/evaluations`.
-6. Quitar los `sys.path.insert` repetidos en 13 archivos.
+1. Antes de tocar nada: sumar tests de formularios a Comparar y Evolución, que hoy solo tienen la cobertura mínima (dibujan y avisan si la API se cae).
+2. Un solo cliente HTTP en `components/api.py`; se eliminan los propios de `Mensajes.py` y `Pipelines.py` conservando sus tiempos de espera y mensajes de error.
+3. Un módulo de cargadores compartidos para los catálogos (`/runs` se pide en 10 lugares, `/model-instances` en 8, `/snapshots`, `/models` y `/preprocessing/pipelines` en 6).
+4. Caché de catálogos con invalidación al crear, editar o borrar.
+5. En Tareas, los dos paneles que refrescan piden `/runs` una sola vez.
+6. En Tópicos, reemplazar los hasta 20 pedidos seguidos por uno a `/evaluations`.
+7. Quitar los `sys.path.insert` repetidos en 13 archivos.
 
-**Verificación**: lista de chequeo manual por página; comparación de los pedidos a la API antes y después.
+**Verificación**: suite de frontend (475 tests más los del paso 1); comparación de los pedidos a la API antes y después.
 **Riesgo**: bajo a medio.
-
----
-
-## Fase 8 — Orquestadores e infraestructura
-
-**Pasos**
-
-1. Extraer el esqueleto común de los dos orquestadores (ciclo, recuperación de corridas colgadas, cierre).
-2. Compartir entre los `standalone` lo que tienen duplicado de lectura de CSV y configuración.
-3. Un archivo de versiones compartidas para los 11 `requirements.txt`, que hoy se mantienen iguales a mano.
-4. Fijar la versión de la imagen de MariaDB a la que está corriendo hoy.
-
-**Verificación**: suite; una corrida de preprocesamiento y una de modelo de punta a punta sobre la base de prueba; reconstrucción de las imágenes.
-**Riesgo**: bajo.
 
 ---
 
@@ -275,8 +383,17 @@ Cada punto es un cambio independiente, con su comparación de resultados. Ordena
 
 Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cuando el resto esté cerrado.
 
-- **Páginas grandes del frontend**: `Topicos.py` (2.046 líneas), `Modelos.py` (1.344), `Comparar.py` (1.292), `Evolucion.py` (1.100). Partir en un módulo por sección. Verificación manual.
+- **Páginas grandes del frontend**: `Topicos.py` (2.046 líneas), `Modelos.py` (1.344), `Comparar.py` (1.292), `Evolucion.py` (1.100). Partir en un módulo por sección.
 - **Modelos de tópicos**: subir a la clase base lo repetido (log nulo definido cuatro veces, validación de ids, guardado y carga). Mover clases puede romper la carga de modelos ya entrenados, así que cada paso se prueba cargando un modelo guardado de cada tipo.
+
+---
+
+## Fuera del plan
+
+Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, pero no se hacen en este refactor:
+
+- **A9 — Esqueleto común de los orquestadores**: extraer el ciclo, la recuperación de corridas colgadas y el cierre que comparten los dos orquestadores, y lo que los dos ejecutores del cluster duplican de lectura de CSV y configuración.
+- **A10 — Dependencias e infraestructura**: un archivo de versiones compartidas para los 11 `requirements.txt`, y fijar la versión de la imagen de MariaDB.
 
 ---
 
@@ -298,7 +415,16 @@ Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cu
 
 ## Pendiente de decidir
 
-- Cómo resolver el conflicto de numpy en la imagen de tests (paso 0.1).
-- Autorizar el export del snapshot 2019 desde la base real (paso 0.2, solo lectura).
-- Tiempos de caché de 6.9 y 6.10.
+Para la fase 1:
+
+- **Clave `anio_inicio_scraping` de la tabla `config`**: dejarla (propuesta) o renombrarla con una migración, como excepción a "sin migraciones".
+- **Rutas `/scraping/*`**: confirmar que pasan a `/collection/*` sin dejar alias de las viejas.
+- **Nombres de los ejecutores del cluster**: `cluster_preprocessing` y `cluster_modeling` (propuesta) o `preprocessing` y `modeling` a secas adentro de `cluster/`.
+- **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `comparison_guide.py`, `sources.py`, `language.py`): pasarlos a español como las páginas, o dejarlos.
+- **Scope de commits**: `scrapers` → `collection`.
+
+Para más adelante:
+
+- Si el aviso de días sin cubrir, que no aparece en las series irregulares de Evolución, es intencional o va a "Rarezas".
+- Tiempos de caché de 7.9 y 7.10.
 - Si la fase 9 entra o queda afuera.
