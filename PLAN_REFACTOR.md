@@ -176,6 +176,8 @@ Es la única fase que cambia contratos, y solo en sus nombres. Va primero para q
 
 ### Paso 1.1 — Inventario validado
 
+**Hecho, a validar**: la tabla completa está en [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md). Donde difiera de las tablas de abajo, vale el inventario.
+
 Antes de renombrar nada se arma la tabla completa "nombre viejo → nombre nuevo" (carpetas, archivos, servicios, rutas, funciones, áreas de log, textos de interfaz) y se valida. Lo que sigue es la propuesta de partida, relevada sobre el código actual; el inventario la completa con cada identificador.
 
 ### Parte A — De "scraping" a "recolección" / "collection"
@@ -200,7 +202,7 @@ Tres puntos de esta parte tienen un costo fuera del código:
 
 - **Rutas de la API**: cambian para cualquier cliente externo. El frontend se actualiza en el mismo commit. No se dejan alias de las rutas viejas, salvo que se pida.
 - **Área de logs**: los logs ya escritos están en el volumen `logs`, bajo `scraping/`. Hay que mover esa carpeta a `collection/` al desplegar; si no, el historial de corridas deja de verse en la página.
-- **Clave `anio_inicio_scraping` de la tabla `config`**: es un dato de la base. Renombrarla exige una migración, y la regla 5 dice "sin migraciones". Propuesta: **no renombrarla** y dejarla anotada como la única aparición que queda. Ver "Pendiente de decidir".
+- **Clave `anio_inicio_scraping` de la tabla `config`**: el inventario mostró que ya no existe (la migración `80687380337a` la borró). No hay nada que renombrar ni que decidir.
 
 Tampoco se tocan las migraciones de Alembic ya aplicadas, que nombran "scraping" en sus comentarios: son historia.
 
@@ -417,7 +419,7 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 
 Para la fase 1:
 
-- **Clave `anio_inicio_scraping` de la tabla `config`**: dejarla (propuesta) o renombrarla con una migración, como excepción a "sin migraciones".
+- Los ocho puntos de "Lo que necesito que valides" de [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md).
 - **Rutas `/scraping/*`**: confirmar que pasan a `/collection/*` sin dejar alias de las viejas.
 - **Nombres de los ejecutores del cluster**: `cluster_preprocessing` y `cluster_modeling` (propuesta) o `preprocessing` y `modeling` a secas adentro de `cluster/`.
 - **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `comparison_guide.py`, `sources.py`, `language.py`): pasarlos a español como las páginas, o dejarlos.
