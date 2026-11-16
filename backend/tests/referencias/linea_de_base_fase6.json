@@ -1,0 +1,198 @@
+{
+  "GET /evaluations": {
+    "consultas": 1,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT evaluation": 1
+    },
+    "ms_en_la_base_mediana": 3.4,
+    "ms_total_mediana": 27.2,
+    "ms_total_minimo": 25.6
+  },
+  "GET /evolucion/series": {
+    "consultas": 1,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 7.1,
+    "ms_total_mediana": 16.8,
+    "ms_total_minimo": 15.5
+  },
+  "GET /model-instances": {
+    "consultas": 1,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT model_instance": 1
+    },
+    "ms_en_la_base_mediana": 4.6,
+    "ms_total_mediana": 90.3,
+    "ms_total_minimo": 86.2
+  },
+  "GET /resumen": {
+    "consultas": 5,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT dynamic_topics": 1,
+      "SELECT forum": 1,
+      "SELECT messages": 2,
+      "SELECT thread": 1
+    },
+    "ms_en_la_base_mediana": 162.2,
+    "ms_total_mediana": 169.0,
+    "ms_total_minimo": 159.2
+  },
+  "GET /runs": {
+    "consultas": 15,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT model": 2,
+      "SELECT run": 13
+    },
+    "ms_en_la_base_mediana": 12.5,
+    "ms_total_mediana": 47.3,
+    "ms_total_minimo": 45.7
+  },
+  "GET /runs/{id}": {
+    "consultas": 2,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT model": 1,
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 1.1,
+    "ms_total_mediana": 6.8,
+    "ms_total_minimo": 6.6
+  },
+  "GET /runs/{id}/cobertura": {
+    "consultas": 3,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT messages": 2,
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 4.2,
+    "ms_total_mediana": 10.5,
+    "ms_total_minimo": 10.2
+  },
+  "GET /runs/{id}/evaluations": {
+    "consultas": 2,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT evaluation": 1,
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 1.2,
+    "ms_total_mediana": 7.9,
+    "ms_total_minimo": 7.6
+  },
+  "GET /runs/{id}/exportar/yaml": {
+    "consultas": 4,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT messages": 2,
+      "SELECT model": 1,
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 4.4,
+    "ms_total_mediana": 11.6,
+    "ms_total_minimo": 11.3
+  },
+  "GET /runs/{id}/log": {
+    "consultas": 0,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {},
+    "lineas_del_log": 20,
+    "ms_en_la_base_mediana": 0,
+    "ms_total_mediana": 3.0,
+    "ms_total_minimo": 2.9
+  },
+  "GET /runs/{id}/progress": {
+    "consultas": 0,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {},
+    "lineas_del_log": 20,
+    "ms_en_la_base_mediana": 0,
+    "ms_total_mediana": 3.4,
+    "ms_total_minimo": 3.0
+  },
+  "GET /runs/{id}/topicos/relaciones": {
+    "consultas": 3,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT dynamic_topics": 1,
+      "SELECT message_dt": 1,
+      "SELECT run": 1
+    },
+    "ms_en_la_base_mediana": 2.8,
+    "ms_total_mediana": 14.0,
+    "ms_total_minimo": 12.8
+  },
+  "GET /runs/{id}/topicos/{id_dt}/mensajes (azar)": {
+    "consultas": 3,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT dynamic_topics": 1,
+      "SELECT message_dt": 2
+    },
+    "ms_en_la_base_mediana": 3.0,
+    "ms_total_mediana": 12.7,
+    "ms_total_minimo": 11.2
+  },
+  "GET /runs/{id}/topicos/{id_dt}/mensajes (probabilidad)": {
+    "consultas": 3,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT dynamic_topics": 1,
+      "SELECT message_dt": 2
+    },
+    "ms_en_la_base_mediana": 2.2,
+    "ms_total_mediana": 11.6,
+    "ms_total_minimo": 10.9
+  },
+  "POST /evolucion/analizar (2 runs)": {
+    "consultas": 12,
+    "consultas_iguales_en_cada_corrida": true,
+    "consultas_por_tabla": {
+      "SELECT dynamic_topics": 2,
+      "SELECT message_dt": 4,
+      "SELECT model": 2,
+      "SELECT run": 4
+    },
+    "ms_en_la_base_mediana": 12.8,
+    "ms_total_mediana": 56.0,
+    "ms_total_minimo": 49.6
+  },
+  "_contexto": {
+    "evaluaciones": 352,
+    "instancias": 191,
+    "instancias_distintas_en_runs": 181,
+    "runs": 235,
+    "runs_con_modelo": 187,
+    "series": 0
+  },
+  "preprocesamiento por lotes": {
+    "consultas": 26,
+    "consultas_por_tabla": {
+      "INSERT message_versions": 7,
+      "SELECT messages": 9,
+      "SELECT pipeline_sequence": 1,
+      "SELECT preprocessing_pipeline": 1,
+      "SELECT run": 8
+    },
+    "lotes": 7,
+    "mensajes": 63,
+    "ms_de_cada_busqueda_de_lote": [
+      4.76,
+      5.13,
+      5.09,
+      5.29,
+      4.32,
+      4.23,
+      4.3,
+      4.7
+    ],
+    "ms_total_mediana": 131.7,
+    "tamano_de_lote": 10
+  }
+}
