@@ -34,7 +34,7 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.8 hechos)
+### Avance al 2026-11-16 (pasos 0.1 a 0.9 hechos)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
@@ -65,7 +65,9 @@ La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comp
 
 **Caminos de error (0.8), hechos**: 105 tests en `backend/tests/api/test_caminos_de_error.py`. Para 31 endpoints de escritura se fuerza la falla de su llamada a `crud` con tres excepciones (un corte inesperado, un `ValueError` y un `LookupError`) y se fija el código y el detalle de cada una; lo que un endpoint no atrapa también queda fijado. Para las 8 altas, se hace fallar el commit y se comprueba que conteste 400 y que no quede nada escrito. La tabla de casos de ese archivo es el contrato de la fase 5. La suite queda en **backend 1.062 pasan y 4 `xfail`**.
 
-Falta: 0.9 en adelante (alcance de un run, medición y rarezas).
+**Alcance de un run (0.9), hecho**: 98 tests en `backend/tests/db/test_alcance_de_run.py`. Para 17 combinaciones de snapshot, fechas, idioma, confianza y foros comparan contra una consulta escrita a mano (que no usa `crud`) lo que dan `mensajes_para_run`, `mensajes_limpios_para_run`, el CSV que va al cluster, la cobertura, `/mensajes/conteo` y `contar_ids_en_alcance`. Hoy los seis coinciden en todas. El SQL de las cuatro consultas quedó en `backend/tests/referencias/alcance_sql.json`. La suite queda en **backend 1.160 pasan y 4 `xfail`** (5 minutos y medio).
+
+Falta: 0.10 en adelante (medición para la fase 6 y rarezas).
 
 ### Qué cubre y qué no
 
@@ -287,6 +289,7 @@ Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cu
 
 10. **BERTopic cargado de disco, con `numpy 1.26.4`**: al inferir con un modelo ya entrenado deja mensajes sin tópico (-1), cuando debería asignar cada uno a su tópico más cercano. Con numpy 2 no pasa. `numpy 1.26.4` es la versión del orquestador de procesamiento, así que afecta a las inferencias reales. Encontrado al correr la suite con esa versión (2026-11-16); fijado con `xfail` en `backend/tests/unit/test_modelos_pesados.py`. No se resuelve en este refactor.
 11. **Orden de las estadísticas con empates**: `/mensajes/estadisticas/por-idioma` ordena por cantidad, y entre idiomas con la misma cantidad el orden cambia de una consulta a la otra (la consulta no tiene desempate). Encontrado al guardar las referencias (2026-11-16); los tests comparan con los empates en un orden fijo.
+12. **Endpoints que no atrapan un error inesperado**: casi todos los de escritura contestan 400 si la base falla, pero `POST /runs-importados`, `DELETE /runs-importados/{id}`, `POST /runs/{id}/interrupt` y `POST /evolucion/analizar` no tienen ese manejo y contestarían 500. Además, un `LookupError` da 404 sólo en 6 endpoints (en el resto sale como 400) y un `ValueError` da 409 en 11 y 400 en los demás. Fijado en `backend/tests/api/test_caminos_de_error.py` (2026-11-16).
 
 ## Pendiente de decidir
 
