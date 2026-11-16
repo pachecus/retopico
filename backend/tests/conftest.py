@@ -271,6 +271,26 @@ def run_terminado(client, orquestador, correr_evaluaciones, snapshot_2019, dia_c
             "metodos": metodos, **dia_chico}
 
 
+@pytest.fixture(autouse=True, scope="session")
+def encoders_de_evaluacion():
+    """Los métodos `topic_embedding_*` embeben con un encoder falso (`dobles.py`).
+
+    Los de verdad bajan un modelo de HuggingFace, y los tests corren sin red
+    (`HF_HUB_OFFLINE=1`): sin esto, esas dos evaluaciones cierran en ERROR. El
+    método guarda un encoder por modelo en `_encoders` y lo reutiliza: se le deja
+    el falso ya puesto, con el nombre de cada modelo.
+    """
+    from dobles import EncoderFalso
+    from lib.evaluation.methods import topic_embedding
+
+    previos = dict(topic_embedding._encoders)
+    for nombre in (topic_embedding.MINILM, topic_embedding.MPNET):
+        topic_embedding._encoders[nombre] = EncoderFalso(nombre=nombre)
+    yield
+    topic_embedding._encoders.clear()
+    topic_embedding._encoders.update(previos)
+
+
 @pytest.fixture(autouse=True)
 def catalogo_de_prompts(tmp_path, monkeypatch):
     """Los prompts del LLM se leen y escriben en una copia del catálogo.
