@@ -2298,8 +2298,9 @@ def guardar_topicos(
 
     `topicos` es la salida de `BaseTopicModel.get_topics()`:
         [{"topic_id": 0, "words": [("palabra", 0.12), ...]}, ...]
-    Un modelo puede sumar dos claves opcionales:
+    Un modelo puede sumar claves opcionales:
         "name":       nombre legible. Por defecto, las palabras unidas por comas.
+        "description": qué abarca el tópico (los LLM la generan). Por defecto, NULL.
         "is_outlier": True para el tópico que agrupa lo que no cayó en ninguno
                       (en BERTopic, el -1). Es una marca informativa: no cambia
                       cómo se guarda ni obliga a nadie a excluirlo después.
@@ -2335,11 +2336,13 @@ def guardar_topicos(
         )
         if len(nombre) > 100:
             nombre = nombre[:97] + "..."
+        descripcion = str(t.get("description") or "").strip() or None
 
         filas.append({
             "id_r": id_r,
             "topic_idx_dt": idx,
             "name_dt": nombre,
+            "description_dt": descripcion,
             "keywords_dt": [[w, peso] for w, peso in palabras],
             "is_outlier_dt": es_outlier,
         })
@@ -2347,6 +2350,7 @@ def guardar_topicos(
     stmt = mysql_insert(DynamicTopic).values(filas)
     stmt = stmt.on_duplicate_key_update(
         name_dt=stmt.inserted.name_dt,
+        description_dt=stmt.inserted.description_dt,
         keywords_dt=stmt.inserted.keywords_dt,
         is_outlier_dt=stmt.inserted.is_outlier_dt,
     )
@@ -3823,6 +3827,146 @@ def topic_counts_by_source(session: Session, id_r: int) -> list[dict]:
     return [{**r._asdict(), "messages": int(r.messages)} for r in rows]
 
 
+def topic_counts_by_day(session: Session, id_r: int) -> list[dict]:
+    """Mensajes por (tópico, día) de un run: el insumo de la pestaña «En el
+    tiempo» de Tópicos.
+
+    Una fila por combinación con al menos un mensaje, `{"id_dt", "dia",
+    "messages"}`, con `dia` en ISO. El día es el de `date_m`, en la hora que
+    guarda la base. Como en `topic_counts_by_source`, cuenta filas de
+    `message_dt`, que guarda sólo el tópico dominante de cada mensaje. Agrupar
+    por semana o por mes queda para quien lo usa: con días alcanza para todo y
+    un run de varios años son unos miles de filas por tópico, no millones.
+    """
+    dia = func.date(Message.date_m).label("dia")
+    rows = (
+        session.query(MessageTopic.id_dt, dia, func.count().label("messages"))
+        .select_from(DynamicTopic)
+        .join(MessageTopic, MessageTopic.id_dt == DynamicTopic.id_dt)
+        .join(Message, Message.id_m == MessageTopic.id_m)
+        .filter(DynamicTopic.id_r == id_r)
+        .group_by(MessageTopic.id_dt, dia)
+        .all()
+    )
+    return [{"id_dt": r.id_dt, "dia": r.dia.isoformat() if hasattr(r.dia, "isoformat") else str(r.dia),
+             "messages": int(r.messages)} for r in rows]
+
+
+def topic_messages(session: Session, id_r: int, id_dt: int, n: int,
+                   orden: str = "probabilidad", desde: date | None = None,
+                   hasta: date | None = None) -> dict:
+    """Los mensajes crudos de un tópico de un run, con su texto preprocesado.
+
+    `orden`: "probabilidad" da los más típicos del tópico (el score más alto
+    de `message_dt`), "azar" una muestra sin sesgo y "recientes" los últimos.
+    Los más típicos solos engañan: muestran el centro del tópico y esconden
+    lo que tiene adentro de verdad, por eso está la muestra al azar.
+
+    `desde` y `hasta` (los dos días incluidos, en la hora que guarda la base)
+    dejan sólo los mensajes de ese rango, y `total` cuenta los del rango: es lo
+    que usa la pestaña «En el tiempo» para ver un tópico en un día, una semana o
+    un mes.
+
+    El texto limpio es el del pipeline del run (`message_versions`), el que
+    vio el modelo; puede faltar si se borró. Devuelve None si el tópico no es
+    del run.
+    """
+    topico = (
+        session.query(DynamicTopic.id_dt, Run.id_pp)
+        .join(Run, Run.id_r == DynamicTopic.id_r)
+        .filter(DynamicTopic.id_dt == id_dt, DynamicTopic.id_r == id_r)
+        .one_or_none()
+    )
+    if topico is None:
+        return None
+    filtros = [MessageTopic.id_dt == id_dt]
+    if desde is not None:
+        filtros.append(Message.date_m >= datetime.combine(desde, time.min))
+    if hasta is not None:
+        # Menor que el día siguiente: entra el último día entero.
+        filtros.append(Message.date_m < datetime.combine(hasta + timedelta(days=1), time.min))
+    total_q = session.query(func.count(MessageTopic.id_m))
+    if desde is not None or hasta is not None:
+        total_q = total_q.join(Message, Message.id_m == MessageTopic.id_m)
+    total = total_q.filter(*filtros).scalar()
+    orden_sql = {
+        "probabilidad": (MessageTopic.probability_mdt.desc(), MessageTopic.id_m),
+        "azar": (func.rand(),),
+        "recientes": (Message.date_m.desc(),),
+    }[orden]
+    rows = (
+        session.query(
+            Message.id_m,
+            Message.date_m.label("fecha"),
+            Message.message_m.label("mensaje"),
+            MessageVersion.clean_message_mv.label("mensaje_limpio"),
+            MessageTopic.probability_mdt.label("probabilidad"),
+            SocialMedia.name_sm.label("red_social"),
+            Forum.name_f.label("foro"),
+            Thread.name_t.label("hilo"),
+        )
+        .select_from(MessageTopic)
+        .join(Message, Message.id_m == MessageTopic.id_m)
+        .join(Thread, Thread.id_t == Message.id_t)
+        .join(Forum, Forum.id_f == Thread.id_f)
+        .join(SocialMedia, SocialMedia.id_sm == Forum.id_sm)
+        .outerjoin(MessageVersion, (MessageVersion.id_m == Message.id_m)
+                   & (MessageVersion.id_pp == topico.id_pp))
+        .filter(*filtros)
+        .order_by(*orden_sql)
+        .limit(n)
+        .all()
+    )
+    return {"total": int(total or 0), "mensajes": [r._asdict() for r in rows]}
+
+
+def topic_shared_threads(session: Session, id_r: int) -> dict:
+    """En cuántos hilos aparece cada tópico de un run y cuántos comparte cada
+    par: dos tópicos comparten un hilo si los dos tienen al menos un mensaje
+    en él.
+
+    Devuelve `{"hilos": {id_dt: n}, "pares": [{"a", "b", "hilos"}]}` con
+    todos los pares que comparten al menos uno, sin recortar. La cuenta es
+    una multiplicación de matrices hilo × tópico: con cientos de tópicos y
+    decenas de miles de hilos, recorrer los pares a mano tarda minutos.
+    """
+    # Acá adentro y no arriba: db_manager no depende de numpy y lo importan
+    # procesos que no lo tienen. La única que llama a esto es la API.
+    import numpy as np
+
+    conteo_sq = _message_counts_by_thread_and_topic(id_r)
+    rows = session.execute(select(conteo_sq.c.id_t, conteo_sq.c.id_dt)).all()
+    topicos = sorted({r.id_dt for r in rows})
+    if not topicos:
+        return {"hilos": {}, "pares": []}
+    columna = {id_dt: i for i, id_dt in enumerate(topicos)}
+
+    por_hilo: dict[int, list[int]] = {}
+    for r in rows:
+        por_hilo.setdefault(r.id_t, []).append(columna[r.id_dt])
+    hilos = np.zeros(len(topicos), dtype=np.int64)
+    for cols in por_hilo.values():
+        hilos[cols] += 1
+
+    # Sólo los hilos con dos tópicos o más suman a algún par.
+    compartidos = [cols for cols in por_hilo.values() if len(cols) > 1]
+    juntos = np.zeros((len(topicos), len(topicos)), dtype=np.float64)
+    lote = 5000
+    for i in range(0, len(compartidos), lote):
+        bloque = compartidos[i:i + lote]
+        m = np.zeros((len(bloque), len(topicos)), dtype=np.float32)
+        for fila, cols in enumerate(bloque):
+            m[fila, cols] = 1.0
+        juntos += m.T @ m
+
+    a_idx, b_idx = np.nonzero(np.triu(juntos, k=1))
+    return {
+        "hilos": {topicos[i]: int(hilos[i]) for i in range(len(topicos))},
+        "pares": [{"a": topicos[a], "b": topicos[b], "hilos": int(juntos[a, b])}
+                  for a, b in zip(a_idx, b_idx)],
+    }
+
+
 # --- Lectura: catálogo y cola ---
 
 def list_evaluation_methods(session: Session):
@@ -4132,6 +4276,7 @@ def run_ficha(session: Session, id_r: int) -> dict:
         ),
         "topics": [
             {"id_dt": t.id_dt, "topic_idx_dt": t.topic_idx_dt, "name_dt": t.name_dt,
+             "description_dt": t.description_dt,
              "keywords_dt": t.keywords_dt, "is_outlier_dt": bool(t.is_outlier_dt)}
             for t in topics
         ],

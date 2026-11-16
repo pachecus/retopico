@@ -13,15 +13,18 @@ método cambia, se actualiza en los dos lados.
 INTRO = """
 Ningún número tiene un umbral absoluto de «bueno»: sirven para **comparar runs
 sobre el mismo corpus** (otro K, otro pipeline, otro modelo), no para aprobar o
-descartar uno solo. Las de calidad miran las **top 10 palabras** de cada tópico.
+descartar uno solo. Las de calidad miran las **top 10 palabras** de cada tópico,
+con las frases separadas en palabras sueltas («frente amplio» cuenta dos).
 
 Se leen de a pares, porque cada una se puede inflar sola:
 
 - **Coherencia con diversidad o similitud.** Un modelo puede sacar buena
   coherencia repitiendo las mismas palabras en todos los tópicos.
-- **Coherencia con lift.** La coherencia mira las palabras del tópico; el lift,
-  si los mensajes asignados las usan. Un tópico puede tener palabras con sentido
-  y juntar mensajes que no las usan.
+- **Coherencia con lift normalizado.** La coherencia mira las palabras del
+  tópico; el lift normalizado, si esas palabras se concentran en los mensajes
+  asignados y no en los de otros tópicos. Un tópico puede tener palabras con
+  sentido y juntar mensajes que no las usan: por eso el lift se lee además con
+  la cobertura cero.
 """
 
 # Campo de cada entrada → título con el que se muestra, en este orden.
@@ -44,6 +47,10 @@ GROUPS = {
         "assignment_coverage",
     ],
     "Descriptivas": ["source_flow"],
+    # No son métricas: ubican los tópicos para el mapa de Comparar runs.
+    "Ubicación de los tópicos: ¿dónde cae cada tema respecto de los de otros runs?": [
+        "topic_embedding_minilm", "topic_embedding_mpnet",
+    ],
 }
 
 # `name_em` → entrada, con un título y los campos de `FIELDS`.
@@ -143,17 +150,31 @@ GUIDE = {
                     "haría un mensaje cualquiera. Mide la asignación, no los tópicos.",
         "how": "La cobertura de un mensaje es la fracción de sus palabras distintas que está entre "
                "las top 10 de su tópico. Se compara contra la base: la cobertura que tendría ese "
-               "tópico con mensajes elegidos al azar. El lift es cobertura / base.",
-        "scale": "De 0 en adelante; 1 es lo mismo que asignar al azar. Más es mejor.",
-        "read": "Trae además dos fracciones por tópico: **cobertura cero** (mensajes que no usan "
-                "ninguna de sus palabras top) y **mejor en otro** (mensajes que las palabras de "
-                "otro tópico cubrirían mejor, candidatos a estar mal asignados). Unos pocos "
-                "tópicos de emojis o fórmulas disparan el promedio: conviene mirar la mediana.",
+               "tópico con mensajes elegidos al azar. El lift es cobertura / base. Su techo es "
+               "mensajes del run / mensajes del tópico (el lift de un tópico cuyas palabras sólo "
+               "aparecen en sus mensajes), y el **lift normalizado** es (lift − 1) / (techo − 1). "
+               "El global es el normalizado de cada tópico pesado por sus mensajes.",
+        "scale": "Lift normalizado: 1 es el techo y 0 el azar. Negativo es peor que el azar, y "
+                 "no tiene piso en -1: un tópico grande puede bajar mucho más (con el 90 % de los "
+                 "mensajes, hasta -9), uno chico apenas baja de 0. Más es mejor. El lift crudo va "
+                 "de 0 en adelante, con 1 = azar.",
+        "read": "Se mira el normalizado: el crudo crece cuanto más chico es el tópico (uno con el "
+                "0,1 % de los mensajes puede llegar a 1000) y no se compara entre tópicos ni entre "
+                "runs con tamaños distintos. El normalizado mide **concentración**: un tópico puede "
+                "dar alto aunque pocos de sus mensajes usen sus palabras, si casi nadie más las "
+                "usa. Por eso va junto con la **cobertura cero** (mensajes que no usan ninguna de "
+                "sus palabras top). Trae además **mejor en otro** (mensajes que las palabras de "
+                "otro tópico cubrirían mejor, candidatos a estar mal asignados). Los **outliers** "
+                "no entran en el global ni en el uso, así que un modelo los puede mejorar "
+                "mandándoles los mensajes difíciles: hay que mirar cuántos quedaron ahí y el uso "
+                "con outliers, que muestra la tarjeta del resumen.",
         "limits": "Es una medida sobre las mismas palabras del modelo, no un juicio externo: dice "
                   "si la asignación es consistente con los tópicos, no si los tópicos tienen "
-                  "sentido. Para eso está la coherencia. El grupo de mensajes sin tópico (el -1 "
-                  "de BERTopic) se mide pero no entra en el valor global ni cuenta como «otro "
-                  "tópico».",
+                  "sentido. Para eso está la coherencia. Los tópicos con muy pocos mensajes dan "
+                  "un normalizado ruidoso (alerta «Marginal»). Los outliers (el -1 de BERTopic, "
+                  "ETM, LDA y GSDMM, o «Otros» en un LLM) se miden pero no entran en el valor "
+                  "global ni cuentan como «otro tópico»; sí entran en la base y en el techo de "
+                  "los demás.",
         "reference": "Medida propia del proyecto.",
     },
     "source_flow": {
@@ -172,3 +193,28 @@ GUIDE = {
         "reference": "Entropía de Shannon, normalizada por la cantidad de redes del run.",
     },
 }
+
+_EMBEDDING = {
+    "measures": "No mide calidad: ubica cada tópico en un espacio de embeddings que comparten "
+                "todos los runs y todos los modelos, para el mapa de tópicos de Comparar runs.",
+    "how": "Cada tópico es el promedio de los embeddings de sus top 10 palabras, ponderado por "
+           "el peso de cada una y normalizado. La página de comparación proyecta juntos los "
+           "tópicos de los runs elegidos a 2D o 3D (PCA).",
+    "scale": "Un vector por tópico ({dim} dimensiones). No hay un valor global que comparar.",
+    "read": "Dos tópicos cerca hablan de lo mismo, aunque sean de modelos distintos. Las "
+            "posiciones dependen de qué runs se proyectan juntos: si cambia la selección, "
+            "cambia el mapa.",
+    "limits": "Las palabras se embeben sueltas, sin contexto: «banco» es el mismo vector en un "
+              "tópico de finanzas y en uno de plazas. Saltea el tópico de mensajes sin tópico.",
+    "reference": "{reference}",
+}
+
+for _key, _title, _dim, _ref in (
+    ("topic_embedding_minilm", "Ubicación de los tópicos (MiniLM)", 384,
+     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, el mismo de BERTopic."),
+    ("topic_embedding_mpnet", "Ubicación de los tópicos (mpnet)", 768,
+     "sentence-transformers/paraphrase-multilingual-mpnet-base-v2: más lento, en general "
+     "separa mejor."),
+):
+    GUIDE[_key] = {"title": _title,
+                   **{field: text.format(dim=_dim, reference=_ref) for field, text in _EMBEDDING.items()}}

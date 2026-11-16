@@ -6,9 +6,11 @@ Es la definición de Dieng et al. (2020): palabras únicas entre las top-N de
 todos los tópicos, sobre el total de palabras consideradas. Va de 1/K (todos
 los tópicos son iguales) a 1 (ningún tópico comparte palabras con otro).
 
-Las palabras se comparan en minúsculas. El grupo de mensajes sin tópico (el
--1 de BERTopic) no es un tema y no entra en la cuenta: en `per_topic` queda
-con cuáles de sus palabras están en el top de algún tópico.
+Las palabras se comparan en minúsculas y sueltas: una frase como "frente
+amplio" cuenta como "frente" y "amplio" (ver `Topic.top_words`). El grupo de
+mensajes sin tópico (el -1 de BERTopic) no es un tema y no entra en la
+cuenta: en `per_topic` queda con cuáles de sus palabras están en el top de
+algún tópico.
 
 Un valor bajo dice que los tópicos se pisan: en los primeros runs de BTM
 "gente", "años" y "mas" aparecen en casi todos. Es barata (sólo necesita las

@@ -12,3 +12,8 @@ PyYAML==6.0.2
 python-multipart==0.0.20
 # jsonschema: valida los parámetros de modelos y model instances
 jsonschema==4.20.0
+# numpy: lo usan crud.topic_shared_threads, que cuenta los hilos que comparten los
+# tópicos para GET /runs/{id_r}/topicos/relaciones, y lib/topic_evolution
+# (evolución de tópicos), que calcula el parecido entre tópicos al responder
+# POST /evolucion/analizar. Misma versión que lib/nlp_processor/requirements.txt.
+numpy==1.26.4

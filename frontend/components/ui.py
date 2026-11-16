@@ -6,6 +6,7 @@ que emite el sidebar).
 Se usan igual en varias páginas, así que se definen una sola vez.
 """
 
+import re
 from datetime import datetime
 from html import escape
 
@@ -286,6 +287,39 @@ def numero(n: int | float) -> str:
     `14832748` → `14.832.748`. Para cantidades; las métricas (0.563) siguen
     con su punto decimal."""
     return f"{n:,}".replace(",", ".")
+
+
+# Lo que marca `resaltar`: ámbar del tema, tenue, sin cambiar el color del texto.
+_MARCA = ('<mark style="background: color-mix(in srgb, var(--rt-ambar) 35%, transparent); '
+          'color: inherit; padding: 0 2px; border-radius: 3px;">')
+
+
+def resaltar(texto: str, palabras: list[str]) -> tuple[str, list[str]]:
+    """El `texto` en HTML escapado, con cada una de `palabras` marcada donde
+    aparece como palabra entera (o frase entera, si tiene espacios), sin
+    distinguir mayúsculas. Devuelve el HTML y las `palabras` que aparecieron,
+    en su orden.
+
+    Pensado para el texto preprocesado de un mensaje y las palabras clave de su
+    tópico, que salen del mismo pipeline: la coincidencia es exacta, sin
+    lematizar ni ignorar tildes.
+    """
+    claves = [p.strip() for p in palabras if p and p.strip()]
+    html_texto = escape(texto)
+    if not claves:
+        return html_texto, []
+    # Las más largas primero: «frente amplio» antes que «frente».
+    escapadas = sorted({escape(p) for p in claves}, key=len, reverse=True)
+    patron = re.compile(r"(?<!\w)(" + "|".join(re.escape(p).replace(r"\ ", r"\s+") for p in escapadas)
+                        + r")(?!\w)", re.IGNORECASE)
+    vistas: set[str] = set()
+
+    def marcar(m: re.Match) -> str:
+        vistas.add(re.sub(r"\s+", " ", m.group(0)).lower())
+        return f"{_MARCA}{m.group(0)}</mark>"
+
+    html_texto = patron.sub(marcar, html_texto)
+    return html_texto, [p for p in claves if escape(p).lower() in vistas]
 
 
 def celda_miles(valor) -> str:

@@ -14,9 +14,20 @@ backend/lib/prompts_llm/
 └── catalogo/        # un <id>.yaml por prompt — NO se versiona en git
 ```
 
-El catálogo arranca vacío en un clon nuevo: los prompts se comparten por fuera del
-repo (Drive). Para sumar uno, se copia su `.yaml` a `catalogo/`. La API y el
-orquestador montan `./backend/lib`, así que lo ven sin reiniciar nada.
+Los prompts se comparten por fuera del repo (Drive). Para sumar uno, se copia su
+`.yaml` a `catalogo/` o se importa desde la página Prompts, que también los baja
+(`GET /prompts/{id}/yaml`). La API y el orquestador montan `./backend/lib`, así
+que lo ven sin reiniciar nada.
+
+| Prompt | Para qué | Corridas de exp1 |
+|---|---|---|
+| `topicgpt-zero-shot-exp1-sin-palabras-clave` | **El recomendado**, con `palabras_clave: log_odds` en la instancia (ver el README de `nlp_processor/models`, sección 5). TopicGPT zero-shot que no le pide palabras clave al LLM. | 420 a 423 (y 424 a 427, copias con c-TF-IDF) |
+| `topicgpt-zero-shot-exp1-palabras-textuales` | Mismas consignas, pero pide palabras clave copiadas de los mensajes en el descubrimiento. | 416 a 419 |
+| `topicgpt-en-espanol` | Los prompts iniciales, few-shot; el LLM escribe 5 a 10 palabras clave al consolidar. Es el que el front preselecciona, por ser el más viejo del catálogo. | 413 a 415 |
+
+En exp1 (Gemma 4 E4B y E2B, en exp1.1 y exp1.2) ganó el primero:
+mejor C_V en las cuatro configuraciones (0,43 a 0,50, contra 0,28 a 0,35 de los
+otros dos), NPMI muy superior y la misma velocidad de asignación.
 
 El cluster no tiene el catálogo: al exportar una corrida, la API manda el prompt
 completo dentro de los parámetros de la instancia, en lugar del id.
@@ -55,7 +66,44 @@ fases:
 |---|---|---|
 | `descubrimiento` | `{topicos}`, `{mensajes}` | Los tópicos encontrados hasta ese lote (`- nombre: descripción`) y los mensajes numerados (`[1] ...`). |
 | `consolidacion` | `{candidatos}`, `{k}` | Los candidatos con en cuántos lotes aparecieron (`- nombre (3): descripción`) y el máximo de tópicos finales. |
-| `asignacion` | `{topicos}`, `{otros}`, `{mensajes}` | Los tópicos finales numerados desde 1, el nombre del tópico de descarte (`Otros`, que es el 0) y los mensajes numerados. |
+| `asignacion` | `{topicos}` (o una alternativa), `{otros}`, `{mensajes}` | Los tópicos finales numerados desde 1, el nombre del tópico de descarte (`Otros`, que es el 0) y los mensajes numerados. |
+
+#### Palabras clave sacadas de los mensajes
+
+Por defecto las palabras clave las escribe el LLM en la consolidación, que no ve
+los mensajes: las inventa. Para que sean palabras que aparecen en el corpus:
+
+1. En el **descubrimiento**, pedir `"keywords"` en cada tópico, copiadas de los
+   mensajes. Se guardan sólo las que aparecen tal cual (sin distinguir
+   mayúsculas, como palabra completa) en el lote que vio el LLM; las demás se
+   descartan y se cuentan en el log (`llm_discovery_keywords`).
+2. En la **consolidación**, pedir `"candidatos": [...]` en cada tópico final, con
+   los nombres de los candidatos que une. Sus palabras clave pasan a ser las de
+   esos candidatos, con en cuántos lotes apareció cada una como peso. Lo que el
+   LLM escriba en `keywords` se ignora.
+
+Si la consolidación no trae `candidatos`, o los candidatos no tienen palabras,
+el tópico se queda con las del LLM (es lo que pasa con los prompts anteriores).
+Qué candidatos unió cada tópico queda en `estado_["fusiones"]` del modelo. En
+`topicgpt_con_refinamiento`, los tópicos refinados heredan las palabras de los
+tópicos que mantienen o reemplazan, y uno nuevo se queda con las suyas que
+aparecen en los mensajes de "Otros" que vio.
+
+#### Qué ve el LLM de cada tópico al asignar
+
+La consigna de `asignacion` elige con qué variable se muestran los tópicos:
+
+| Variable | Cada tópico se ve como |
+|---|---|
+| `{topicos}` | `3. Nombre: descripción` |
+| `{topicos_con_palabras}` | `3. Nombre: descripción (palabras: a, b, c)` |
+| `{topicos_solo_palabras}` | `3. Nombre (palabras: a, b, c)` |
+
+Se muestran hasta 10 palabras por tópico. Un tópico sin palabras clave se ve con
+su descripción. Vale para la fase `asignacion` de todas las estrategias, salvo
+`lista_fija`, cuyos temas no tienen palabras clave. La página Prompts marca
+`{topicos}` como faltante si se usa una alternativa, pero se guarda igual: la
+validación (`ALTERNATIVAS`, en `__init__.py`) las acepta.
 
 ### Variables de cada consigna (estrategia `una_pasada`)
 

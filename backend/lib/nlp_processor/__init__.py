@@ -32,6 +32,7 @@ from .models import (
     ETMModel,
     GSDMMModel,
     LDAModel,
+    LLMDosModelosTopicModel,
     LLMTopicModel,
     ModeloNoRegistrado,
     obtener_clase,
@@ -41,7 +42,7 @@ from .resultado import Asignaciones, normalizar_asignaciones
 __all__ = [
     "Asignaciones", "BaseTopicModel", "BDPModel", "BERTopicModel", "BTMModel", "ConfigCarga", "ConfigEjecucion",
     "ConfigEmbeddings", "ETMModel", "Embeddings",
-    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
+    "ErrorDeEmbeddings", "GSDMMModel", "LDAModel", "LLMDosModelosTopicModel", "LLMTopicModel", "MODELOS", "ModeloNoRegistrado", "ResultadoModelo",
     "SentenceTransformerEncoder", "cargar_embeddings", "ejecutar_modelo",
     "embeddings_para_ids", "generar_embeddings", "normalizar_asignaciones",
     "obtener_clase", "ruta_artefacto", "separar_config",
