@@ -1,4 +1,4 @@
-# lib/scrapers/forobolso
+# lib/collectors/forobolso
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 

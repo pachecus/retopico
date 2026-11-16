@@ -10,12 +10,12 @@ correr lo pesado en ClusterUY.
 
 | Carpeta | Dispara por | Lee | Qué hace |
 |---|---|---|---|
-| [`scraping/`](scraping/README.md) | Reloj | La tabla `schedule` | Lanza el scraper de cada red a su hora. |
+| [`collection/`](collection/README.md) | Reloj | La tabla `schedule` | Lanza el recolector de cada red a su hora. |
 | [`processing/`](processing/README.md) | Demanda | Las tablas `run` y `evaluation` | Preprocesa, corre los modelos de tópicos y evalúa. |
 
 Uno es un scheduler y el otro un consumidor de cola. Van en contenedores
 separados porque una corrida de modelo dura horas y no tiene que arrastrar al
-scraper si se cae, y porque sus dependencias son mucho más pesadas.
+recolector si se cae, y porque sus dependencias son mucho más pesadas.
 
 Ninguno expone puerto ni recibe pedidos. Se coordinan con el resto por la base:
 la API escribe y ellos leen en su próximo ciclo.

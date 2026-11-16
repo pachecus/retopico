@@ -21,8 +21,8 @@ máquina con el `.env` real, no llega a ejecutar ningún test.
 
 | Carpeta | Qué prueba | Necesita la base |
 |---|---|---|
-| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings, los dos ejecutores del cluster (sus módulos y el script entero, con sus códigos de salida y la reanudación) y los adaptadores de scrapers: paginación, ventana, marcas y cortes de cada red. | No |
-| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de scraping entera por cada red con la fuente simulada, y el orquestador de scraping: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el scraper real y la parada al arrancar con una corrida colgada. `test_crud_casos_borde.py` cubre las estadísticas con filtros, la ventana del corpus y las fichas. | Sí |
+| `unit/` | Pasos de preprocesamiento y pipeline, métodos de evaluación, los siete modelos de tópicos (los pesados con dobles, ver abajo), el almacén de embeddings, los dos ejecutores del cluster (sus módulos y el script entero, con sus códigos de salida y la reanudación) y los adaptadores de recolectores: paginación, ventana, marcas y cortes de cada red. | No |
+| `db/` | Que el snapshot esté completo, que los catálogos de la base coincidan con lo que hay en código, una corrida de recolección entera por cada red con la fuente simulada, y el orquestador de recolección: las tres salidas del contrato (FINISHED, INTERRUPTED, ERROR), el ciclo con el recolector real y la parada al arrancar con una corrida colgada. `test_crud_casos_borde.py` cubre las estadísticas con filtros, la ventana del corpus y las fichas. | Sí |
 | `api/` | Todos los endpoints de la API, con el `TestClient` de FastAPI (sin levantar el servidor). `test_importaciones.py` cubre lo que vuelve del cluster, y `test_casos_borde.py`, los rechazos y los 404. | Sí |
 | `migraciones/` | Que las migraciones de Alembic suban desde cero, que cada una baje y vuelva a subir sola, que `models.py` coincida con la última (`alembic check`), y que con datos en todas las tablas se pueda bajar y volver a subir. Corre contra `db_migraciones`, nunca contra la base de prueba. | Sí (la suya) |
 | `e2e/` | Un run entero con el orquestador de procesamiento real (preprocesa, entrena LDA y evalúa), y la misma tarea por el camino del cluster: exportar, correr los dos ejecutores standalone e importar. Compara que los dos caminos den lo mismo. Todo sobre los mensajes de un foro en un día del 2019. | Sí |
@@ -104,7 +104,7 @@ Lo que conviene saber de `AppTest` (Streamlit 1.66):
 - **Un `st.dialog` se vuelve a abrir sólo si se dispara su botón:** el navegador
   reejecuta únicamente el diálogo y `AppTest` corre la página entera. Hay que tocar
   en la misma corrida el botón que lo abre y el de adentro (`_en_dialogo` en
-  `test_formularios_scraping.py`).
+  `test_formularios_recoleccion.py`).
 - **Lo cerrado no se arma:** una pestaña o un expander con `on_change="rerun"`
   dibuja su contenido sólo si está abierto (`.open`), y `AppTest` no tiene cómo
   hacer click en ellos. `abrir_bloque(at, key, valor)` los abre por su key: la
@@ -221,13 +221,13 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
   mismo proceso se pisarían. Coverage también mide esos procesos, por eso
   hace falta el `coverage combine`; con versiones viejas medía sólo el primero
   (ver `requirements.txt`).
-- **Los scrapers se prueban con la fuente simulada** (`fuentes_simuladas.py`): el
+- **Los recolectores se prueban con la fuente simulada** (`fuentes_simuladas.py`): el
   HTML del foro o el JSON de la API armados a mano, reemplazando lo más abajo
-  posible para que el cliente real haga su trabajo. `unit/test_scrapers_texto.py`
-  mira cómo se parsea cada fuente, `unit/test_scrapers_foros.py` y
-  `unit/test_scrapers_apis.py` el recorrido de cada adaptador, y
-  `db/test_scrapers_redes.py` una corrida entera de cada red contra la base.
-  **No se les pide limpiar el texto:** es una decisión que el scraper guarde todo
+  posible para que el cliente real haga su trabajo. `unit/test_collectors_texto.py`
+  mira cómo se parsea cada fuente, `unit/test_collectors_foros.py` y
+  `unit/test_collectors_apis.py` el recorrido de cada adaptador, y
+  `db/test_collectors_redes.py` una corrida entera de cada red contra la base.
+  **No se les pide limpiar el texto:** es una decisión que el recolector guarde todo
   lo que trae la fuente y que lo que no se use se saque en el preprocesamiento.
   Los mensajes que insertan esas corridas se borran al terminar: si quedaran, el
   snapshot 2019 dejaría de coincidir con su conteo. Por eso `preparar_base.sh`
@@ -238,7 +238,7 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
   base vacía, porque MariaDB no deshace un DDL que falla a mitad de camino. Si
   una corrida se corta y la base queda rara, se recrea con
   `docker compose -f docker-compose.test.yml up -d --force-recreate db_migraciones`.
-- **El orquestador de scraping necesita una franja que entre en el día**: sus
+- **El orquestador de recolección necesita una franja que entre en el día**: sus
   tests crean un schedule con la ventana de hace un minuto, así que entre las
   21:55 y las 00:35 se saltean (la franja de dos horas cruzaría la medianoche o
   el reset).

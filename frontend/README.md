@@ -19,7 +19,7 @@ qué se corre, y los datos.
 | Grupo | Página | Para qué |
 | --- | --- | --- |
 | | Inicio | La portada: qué es ReTópico, cuatro números del corpus, los tópicos de la última corrida evaluada (con `source_flow`) como una constelación, y por dónde empezar. |
-| | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, el scraping), qué requiere atención, y cómo van los modelos. |
+| | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, la recolección), qué requiere atención, y cómo van los modelos. |
 | Tareas | Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | Tareas | Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
 | Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), un mapa con todos los tópicos como burbujas unidas por palabras o hilos en común y los mensajes crudos de cada uno, quién lideró, cuánto pesó cada tópico en el tiempo y cuántos mensajes tuvo cada uno (por día, semana o mes), los mensajes de un tópico entre dos fechas (con un clic en una celda del mapa de calor o eligiéndolos), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. Su pestaña «Comparar runs» abre esa página con el run elegido. |
@@ -29,11 +29,11 @@ qué se corre, y los datos.
 | Modelo | Pipelines | Crear, ver y editar pipelines y módulos de preprocesamiento, con el diagrama de cada pipeline y un sandbox para comparar un mensaje antes y después. |
 | Modelo | Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
 | Mensajes | Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
-| Mensajes | Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida; la ventana del corpus, las redes y los foros. |
+| Mensajes | Recolección | Qué se recolecta y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida; la ventana del corpus, las redes y los foros. |
 | Mensajes | Snapshots | Fijar y listar los cortes reproducibles del corpus, con la curva de cómo creció. |
 
-Dos de ellas espejan los dos orquestadores: **Scraping** ↔
-[`orchestrators/scraping`](../backend/orchestrators/scraping/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
+Dos de ellas espejan los dos orquestadores: **Recolección** ↔
+[`orchestrators/collection`](../backend/orchestrators/collection/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
 
 La navegación automática de Streamlit está apagada en `.streamlit/config.toml`
 (`client.showSidebarNavigation`): el único orden que se ve es el del sidebar,
@@ -42,7 +42,7 @@ Dashboard y de la portada usan la misma lista.
 
 Una aclaración de vocabulario, porque las dos páginas hablan de cosas parecidas:
 una **tarea** es una fila de `run` —se encola una vez y se ejecuta una vez—,
-mientras que una **corrida** es cada ejecución de un job de scraping, que se
+mientras que una **corrida** es cada ejecución de un job de recolección, que se
 repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 
 ## La visual
@@ -332,6 +332,6 @@ como `/runs/None/log`, que devuelve 422.
 Meter el `st.selectbox` adentro no pierde la selección: un widget con `key`
 conserva su valor entre reruns.
 
-Por lo mismo, la lista de jobs de Scraping **no** se refresca sola: tiene
+Por lo mismo, la lista de jobs de Recolección **no** se refresca sola: tiene
 formularios de edición adentro, y un fragment reejecutándose los pisaría. Ahí el
 refresco es manual.

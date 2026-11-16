@@ -1,4 +1,4 @@
-# lib/scrapers/reddit
+# lib/collectors/reddit
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 

@@ -10,7 +10,7 @@ trabajo pesado y las librerías que comparten. El frontend vive aparte, en
 |---|---|
 | [`api/`](api/README.md) | La API pública, en FastAPI. Es lo único que consume el frontend y el único puerto del backend hacia afuera. |
 | [`lib/`](lib/README.md) | Las librerías compartidas. Se importan; no son contenedores ni tienen puerto. |
-| [`orchestrators/`](orchestrators/README.md) | Los procesos que ejecutan: dos servicios que corren siempre (scraping y procesamiento) y los ejecutores para el cluster. |
+| [`orchestrators/`](orchestrators/README.md) | Los procesos que ejecutan: dos servicios que corren siempre (recolección y procesamiento) y los ejecutores para el cluster. |
 
 ## Cómo se relacionan
 

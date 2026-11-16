@@ -1,4 +1,4 @@
-# lib/scrapers/montevideoportal
+# lib/collectors/montevideoportal
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 
@@ -54,7 +54,7 @@ Anda con un POST pelado: **sin navegador, sin cookies, sin sesión, sin
 `Referer`**. Son 10 comentarios por página y no hay forma de pedir otra cantidad.
 `order=F` es fecha descendente y es el default; `order=C` ordena por valoración.
 
-Por eso este scraper es de `requests`, como GameOver o ForoBolso.
+Por eso este recolector es de `requests`, como GameOver o ForoBolso.
 
 ## La ficha cuesta un pedido, y se paga una sola vez
 
@@ -87,7 +87,7 @@ acá no se sabe a qué sección pertenece un artículo hasta pedirlo. Contestar 
 hilos de Deportes» obligaría a recorrer los 33.732 ids del año, y hacerlo una vez
 por sección lo multiplicaría por seis.
 
-Por eso el scraper pasa su propio `caminar` a `correr()`, que es para lo que ese
+Por eso el recolector pasa su propio `caminar` a `correr()`, que es para lo que ese
 parámetro existe —Reddit hace lo mismo porque llega como un stream por fecha—.
 Se camina el año una sola vez y cada artículo se guarda en el foro que le toca.
 
@@ -109,7 +109,7 @@ por espacios.
 ### Agregarla a mano desde el front
 
 Se puede, pero **no es lo mismo que en las otras redes**. Ahí el foro es una
-entrada del scraper: sin la fila, ese subreddit no se visita. Acá la caminata
+entrada del recolector: sin la fila, ese subreddit no se visita. Acá la caminata
 recorre el año entero igual y el foro es sólo el cajón donde cae el artículo, así
 que la fila no agrega material: lo que hace es adelantarse a la que se iba a
 crear sola.

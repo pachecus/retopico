@@ -7,8 +7,8 @@ orquestadores las importan en su propio proceso.
 
 | Librería | Qué hace | Quién la importa |
 |---|---|---|
-| [`db_manager/`](db_manager/README.md) | El único acceso a la base: modelos, migraciones y todas las lecturas y escrituras. | La API, los dos orquestadores y `scrapers`. |
-| [`scrapers/`](scrapers/README.md) | Un scraper por red social, sobre una base común. | El orquestador de scraping. |
+| [`db_manager/`](db_manager/README.md) | El único acceso a la base: modelos, migraciones y todas las lecturas y escrituras. | La API, los dos orquestadores y `collectors`. |
+| [`collectors/`](collectors/README.md) | Un recolector por red social, sobre una base común. | El orquestador de recolección. |
 | [`preprocessing/`](preprocessing/README.md) | Los pasos de limpieza de texto que se encadenan en un pipeline. | El orquestador de procesamiento y [`processing_standalone`](../orchestrators/processing_standalone/README.md). |
 | [`nlp_processor/`](nlp_processor/README.md) | Los modelos de tópicos (BTM, BDP, BERTopic, LDA, GSDMM, ETM, LLM) y el cálculo de embeddings. | El orquestador de procesamiento y [`modeling_standalone`](../orchestrators/modeling_standalone/README.md). |
 | [`prompts_llm/`](prompts_llm/README.md) | Los prompts del modelo LLM: un YAML por prompt en `catalogo/`, fuera de git. Los lista, lee, valida, crea y borra. | El modelo LLM de `nlp_processor` y la API, que los sirve al frontend. |
@@ -24,7 +24,7 @@ memoria, y es el orquestador el que lee de `db_manager`, les pasa los datos y
 guarda lo que devuelven. Por eso las mismas librerías sirven en el cluster,
 donde no hay base.
 
-La excepción es `scrapers`, que sí importa `db_manager`: guarda los mensajes y
+La excepción es `collectors`, que sí importa `db_manager`: guarda los mensajes y
 avanza sus marcas en la misma transacción.
 
 `resultado_modelo` y `joblog` usan sólo la librería estándar, y `prompts_llm` además PyYAML. Lo necesitan

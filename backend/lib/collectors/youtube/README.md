@@ -1,4 +1,4 @@
-# lib/scrapers/youtube
+# lib/collectors/youtube
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 
@@ -32,7 +32,7 @@ cuota, pero ese mecanismo no se usa.
 | Una página de respuestas de un hilo, 100 | 1 unidad |
 
 Cuando se agota la cuota, la corrida sale por
-`ScraperInterrumpido` y el job cierra en `INTERRUPTED`, que el reset diario
+`RecolectorInterrumpido` y el job cierra en `INTERRUPTED`, que el reset diario
 devuelve a `READY` sin que nadie lo toque. Al día siguiente sigue donde quedó.
 
 El contador propio arranca en cero cada corrida, pero el de Google es acumulado
@@ -101,7 +101,7 @@ del año más alto entre la ventana y el mensaje más nuevo de YouTube. No depen
 de dónde esté la ventana.
 
 El emparejamiento es por texto y fecha, por cantidad, como en las demás redes
-(ver [`lib/scrapers`](../README.md)):
+(ver [`lib/collectors`](../README.md)):
 
 | En YouTube | En la base |
 |---|---|
@@ -133,7 +133,7 @@ El video inexistente y los comentarios desactivados no pasan por el freno.
 ### Revisar un video frenado
 
 ```bash
-docker compose run --rm scraping_orchestrator python -m lib.scrapers.youtube.revisar <id_t>
+docker compose run --rm collection_orchestrator python -m lib.collectors.youtube.revisar <id_t>
 ```
 
 Relee el video, muestra cuánto insertaría y borraría, con una muestra de los

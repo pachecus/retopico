@@ -1,9 +1,9 @@
-# lib/scrapers
+# lib/collectors
 
 [← Volver al índice](../../../README.md#mapa-de-la-documentación)
 
-Un scraper por red social, sobre una base común. Es una librería, no un
-contenedor: la importa [`orchestrators/scraping`](../../orchestrators/scraping/README.md),
+Un recolector por red social, sobre una base común. Es una librería, no un
+contenedor: la importa [`orchestrators/collection`](../../orchestrators/collection/README.md),
 que es quien decide cuándo corre cada uno. Acá vive el cómo.
 
 | Red | Foro, hilo y mensaje | Fuente | Recorrido |
@@ -22,7 +22,7 @@ así que el resto del sistema no distingue de qué red viene un mensaje.
 
 Cada red expone `ejecutar(session, id_sm, log, plazo)`:
 
-- **`session`** llega con el schedule ya en `RUNNING` y commiteado. El scraper
+- **`session`** llega con el schedule ya en `RUNNING` y commiteado. El recolector
   commitea sus propios lotes.
 - **`id_sm`** sale del schedule, no de una constante.
 - **`plazo`** es cuándo vence la franja del job, o `None`. Se chequea entre
@@ -33,7 +33,7 @@ Cómo termina decide el estado del job:
 | Cómo sale | Cierra en |
 |---|---|
 | Vuelve sin excepción | `FINISHED` |
-| `ScraperInterrumpido` (cuota agotada o franja vencida) | `INTERRUPTED`, que vuelve solo a `READY` en el reset diario |
+| `RecolectorInterrumpido` (cuota agotada o franja vencida) | `INTERRUPTED`, que vuelve solo a `READY` en el reset diario |
 | Cualquier otra excepción | `ERROR`, que es terminal |
 
 Esas tres salidas están escritas una sola vez, en `base.correr()`. Repetidas en
@@ -55,7 +55,7 @@ corrida, y `guardado(hilo)`, argumentos extra para `Corrida.guardar()` del hilo
 recién leído. YouTube usa el segundo para reconciliar sobre todos los años
 recolectados en vez de la ventana.
 
-El nombre es el patrón: un adaptador no scrapea, traduce una fuente a esa
+El nombre es el patrón: un adaptador no recolecta, traduce una fuente a esa
 interfaz. Todo lo demás lo pone `base.py`:
 
 - **La ventana del corpus.** Se lee de `config` al abrir la corrida. El filtro lo
@@ -92,11 +92,11 @@ reconciliación, las marcas y el contrato de las tres salidas.
 
 ## El registro
 
-`registro.py` dice qué scraper corresponde a cada red. La clave es el `name_sm`
+`registro.py` dice qué recolector corresponde a cada red. La clave es el `name_sm`
 de la red, normalizado a minúsculas, y no el `service_s` del schedule: ese se
 escribe a mano en el frontend y es sólo una etiqueta.
 
-Una red sin scraper registrado **lanza**: el job cierra en `ERROR` y se ve, en
+Una red sin recolector registrado **lanza**: el job cierra en `ERROR` y se ve, en
 vez de darse por terminado sin haber corrido.
 
 ## El idioma

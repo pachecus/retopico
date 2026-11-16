@@ -58,7 +58,7 @@ erDiagram
 Se lee en tres grupos:
 
 - **El corpus**: `social_media`, `forum`, `thread` y `messages`, más `schedule`
-  (los jobs que lo recolectan), `config` (la ventana de scraping) y `snapshot`
+  (los jobs que lo recolectan), `config` (la ventana de recolección) y `snapshot`
   (los cortes reproducibles). Lo escribe una sola máquina.
 - **El preprocesamiento**: `preprocessing` es el catálogo de pasos,
   `preprocessing_pipeline` los encadena por medio de `pipeline_sequence`, y
@@ -82,12 +82,12 @@ el autor son opcionales.
 |---|---|
 | `TRANSFERENCIA DEL CORPUS` | Las primitivas de `corpus_io`: upsert por clave primaria, lectura paginada de mensajes y verificación de snapshots. |
 | `SOCIAL MEDIA`, `FORUM`, `THREAD` | El catálogo del corpus: redes, foros e hilos, con su cobertura y sus marcas de agua. |
-| `MESSAGE` | Filtros, muestreo y estadísticas de mensajes, y su inserción desde los scrapers. |
+| `MESSAGE` | Filtros, muestreo y estadísticas de mensajes, y su inserción desde los recolectores. |
 | `MESSAGE VERSION` | Los textos preprocesados de cada pipeline, y qué mensajes le corresponden a un run. |
-| `CONFIG` | La ventana anual de scraping. |
+| `CONFIG` | La ventana anual de recolección. |
 | `SNAPSHOT` | Los cortes reproducibles del corpus. |
 | `PREPROCESSING`, `PREPROCESSING PIPELINE` | El catálogo de pasos y los pipelines que los encadenan. |
-| `SCHEDULE` | Los jobs de scraping: selección, lock, cierre, reset y parada. |
+| `SCHEDULE` | Los jobs de recolección: selección, lock, cierre, reset y parada. |
 | `USER` | El autor de los runs. |
 | `MODEL`, `MODEL INSTANCE` | El catálogo de algoritmos y sus instancias con parámetros. |
 | `RUN` | La cola de procesamiento y el guardado del resultado de un modelo. |
@@ -114,25 +114,25 @@ Un detalle a tener presente si escribís algo parecido: los orquestadores abren
 daemon que mantiene la transacción abierta sigue viendo la foto del momento en
 que arrancó y nunca se entera de las filas nuevas.
 
-## Las funciones de scraping
+## Las funciones de recolección
 
-`crud.py` tiene otra sección para lo que usa [`lib/scrapers`](../scrapers/README.md): la ventana del
+`crud.py` tiene otra sección para lo que usa [`lib/collectors`](../collectors/README.md): la ventana del
 corpus, el orden en que se recorren los foros, el alta de hilos, las marcas de
 agua y la inserción de mensajes.
 
 Dos cosas de esa sección no son detalles de implementación sino reglas:
 
-- **Ninguna commitea.** El scraper agrupa los mensajes de un lote y el avance de
+- **Ninguna commitea.** El recolector agrupa los mensajes de un lote y el avance de
   la marca en una sola transacción. Si la marca avanzara sin los mensajes, la
   corrida siguiente arrancaría desde una marca que miente y esos mensajes no se
   recuperarían nunca — no es corrupción, es pérdida silenciosa.
-- **El filtro de la ventana vive acá y no en cada scraper.** Es *la* regla que
+- **El filtro de la ventana vive acá y no en cada recolector.** Es *la* regla que
   define el corpus, y repartirla entre seis implementaciones es garantizar que
   alguna quede distinta.
 
 Y una que sorprende: `insertar_mensajes` compara **cantidades**, no presencia.
 Seis personas pueden escribir lo mismo en el mismo segundo, y son seis mensajes
-distintos; un conjunto los colapsaría a uno. Como el scraper relee cada hilo
+distintos; un conjunto los colapsaría a uno. Como el recolector relee cada hilo
 entero, lo que hace es agregar la diferencia entre lo que trae la fuente y lo
 que ya está.
 
@@ -181,7 +181,7 @@ python -m lib.db_manager.backup     # backups: generar, restaurar, listar, borra
 python -m lib.db_manager.corpus_io  # pasar el corpus a otra base
 ```
 
-`corpus_io` mueve el corpus entre bases: la máquina que scrapea exporta un
+`corpus_io` mueve el corpus entre bases: la máquina que recolecta exporta un
 `.zip` anclado a un snapshot, y cada quien lo importa en la suya. El import es un
 upsert por clave primaria que no renumera, no borra y no toca las tablas de
 análisis, así que los `run` de quien importa siguen en pie.

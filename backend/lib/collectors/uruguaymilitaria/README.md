@@ -1,4 +1,4 @@
-# lib/scrapers/uruguaymilitaria
+# lib/collectors/uruguaymilitaria
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 

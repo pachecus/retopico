@@ -1,9 +1,9 @@
-# orchestrators/scraping
+# orchestrators/collection
 
 [← Volver al índice](../../../README.md#mapa-de-la-documentación)
 
 El ciclo está entero: selección, lock, plazo, cierre, reset diario, parada y
-logs. El ejecutor despacha a [`lib/scrapers`](../../lib/scrapers/README.md) según la red social del job.
+logs. El ejecutor despacha a [`lib/collectors`](../../lib/collectors/README.md) según la red social del job.
 **Están portados los seis: YouTube, GameOver Uruguay, Reddit,
 UruguayMilitaria, Montevideo Portal y ForoBolso.**
 
@@ -14,9 +14,9 @@ lee en su próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 Va en un contenedor aparte del de procesamiento porque son dos animales
 distintos: éste es un scheduler y el otro un consumidor de cola. Y porque una
-corrida de modelo puede durar horas sin tener que arrastrar al scraper si se cae.
+corrida de modelo puede durar horas sin tener que arrastrar al recolector si se cae.
 
-Importa [`lib/db_manager`](../../lib/db_manager/README.md) y `lib/scrapers`.
+Importa [`lib/db_manager`](../../lib/db_manager/README.md) y `lib/collectors`.
 
 ## Qué se recolecta
 
@@ -77,12 +77,12 @@ El avance de a un año es el camino normal, y sigue siendo el único que la API
 acepta sin que se lo pidan explícito. Pero hay casos que de a un año no se
 resuelven: agregar un foro en 2022 que no existía cuando se recolectó 2020, o
 querer bajar el piso a un año anterior al que arrancó el corpus. Para eso,
-`PUT /scraping/config/anio` acepta `forzar`, que deja saltar la guarda a pedido
+`PUT /collection/config/anio` acepta `forzar`, que deja saltar la guarda a pedido
 en vez de sacarla.
 
 Tres cosas que conviene tener claras antes de usarlo:
 
-- **Volver a un año no sobrescribe nada.** El scraper relee el hilo entero cada
+- **Volver a un año no sobrescribe nada.** El recolector relee el hilo entero cada
   vez y `insertar_mensajes` compara contra lo guardado para insertar sólo la
   diferencia, así que un año ya bajado no se duplica ni se pisa. Los `id_m`
   viejos quedan donde están, que es lo que sostiene la FK de `message_versions`,
@@ -92,7 +92,7 @@ Tres cosas que conviene tener claras antes de usarlo:
   el catálogo se reabre entero. Es deliberado, es lo que hace que un año nuevo
   se recolecte de verdad, y volver para atrás paga exactamente lo mismo.
 - **La ventana es una sola para las seis redes.** Volver a 2020 hace que
-  *todos* los scrapers re-recorran sus foros de 2020, aunque lo que interese sea
+  *todos* los recolectores re-recorran sus foros de 2020, aunque lo que interese sea
   uno solo. No hay backfill por foro: mientras tanto, lo práctico es pausar los
   schedules de las otras redes y volver a habilitarlos después.
 
@@ -129,7 +129,7 @@ READY ──> RUNNING ──┬──> FINISHED     terminó bien
                     └──> ERROR        error no controlado
 ```
 
-`RUNNING` además de informar funciona como **lock**: sin él, un scrape de seis
+`RUNNING` además de informar funciona como **lock**: sin él, una recolección de seis
 horas se volvería a disparar en cada ciclo.
 
 ## El día
@@ -181,7 +181,7 @@ Un `RUNNING` al arrancar significa que el contenedor murió a mitad de una
 corrida. Con un solo worker eso es inequívoco: si el proceso recién arranca, no
 hay nadie ejecutando nada.
 
-Ante eso **se detiene todo**, no sólo el job que se colgó: un scrape cortado pudo
+Ante eso **se detiene todo**, no sólo el job que se colgó: una recolección cortada pudo
 dejar `last_update_f` o `last_update_t` adelantadas sin haber escrito los
 mensajes, y eso no se detecta después. Todos los schedules pasan a `ERROR`, se
 escribe un reporte de salud en `logs/salud/` y el proceso queda vivo sin tomar
@@ -203,7 +203,7 @@ dominio no puede pasar).
 
 Probamos cuatro chequeos contra datos reales y tres daban falsas alarmas — la
 marca de agua adelantada marcaba el 89% de los threads porque compara la fecha
-del scrape contra la del mensaje, que son dos relojes distintos (medido en
+de la recolección contra la del mensaje, que son dos relojes distintos (medido en
 agosto de 2026). Un semáforo
 calculado con reglas que no miden nada es peor que no tenerlo; números concretos
 para comparar contra el reporte anterior sí dicen algo.
@@ -213,39 +213,39 @@ sistema ya detenido, así que no molesta a nadie.
 
 ## El ejecutor
 
-`ejecutar()` busca el scraper en el registro de `lib/scrapers` por el `name_sm`
+`ejecutar()` busca el recolector en el registro de `lib/collectors` por el `name_sm`
 de la red del job y lo llama con `(session, id_sm, log, plazo)`. **Una red sin
-scraper lanza**, no pasa de largo: el job cierra en `ERROR` y se ve, en vez de
+recolector lanza**, no pasa de largo: el job cierra en `ERROR` y se ve, en vez de
 darse por terminado sin haber corrido.
 
 Va por la red y no por `service_s` a propósito. Ese campo se escribe a mano en
 el frontend, así que un schedule puede llamarse como quiera —`yt nocturno`,
 `youtube-catchup`— y sigue despachando bien. Y sobre todo, no puede discrepar
 de `id_sm`: si decidiera el despacho, un schedule con la red de YouTube y el
-nombre de otra correría el scraper equivocado sobre los foros de YouTube, no
+nombre de otra correría el recolector equivocado sobre los foros de YouTube, no
 resolvería ninguno y cerraría en `FINISHED` sin haber hecho nada.
 
-El scraper commitea sus propios lotes sobre la sesión del ciclo. Cómo sale
+El recolector commitea sus propios lotes sobre la sesión del ciclo. Cómo sale
 decide el estado:
 
 | Cómo termina | Cierra en |
 |---|---|
 | Vuelve sin excepción | `FINISHED` |
-| `ScraperInterrumpido` — cuota agotada, franja vencida | `INTERRUPTED` |
+| `RecolectorInterrumpido` — cuota agotada, franja vencida | `INTERRUPTED` |
 | Cualquier otra excepción | `ERROR` |
 
 **`INTERRUPTED` es el caso que hace que esto funcione día a día.** Quedarse sin
 cuota es lo esperable, no una falla, y ese estado vuelve solo a `READY` en el
 reset de las 00:30. Con `ERROR` habría que reactivar a mano todas las mañanas.
 
-Antes de cerrar el job se hace `rollback()`. Si el scraper murió con la
+Antes de cerrar el job se hace `rollback()`. Si el recolector murió con la
 transacción rota, el `UPDATE` del cierre fallaría también y el schedule quedaría
 en `RUNNING` — que al arrancar de nuevo se lee como corrida colgada y dispara la
 parada total, por una causa que no es.
 
 ## El plazo
 
-`window_start_time_s + MAX_EXECUTION_TIME` de hoy. Se le pasa al scraper, que lo
+`window_start_time_s + MAX_EXECUTION_TIME` de hoy. Se le pasa al recolector, que lo
 chequea **entre hilos** y corta limpio: un corte a mitad de un commit dejaría la
 marca de agua sin sus mensajes, que es justo lo que motiva la parada total.
 
@@ -257,35 +257,35 @@ De acá sale la única regla al configurar schedules: **van separados por al men
 dos horas**. Hay un solo worker, así que dos en la misma ventana no pueden
 correr a la vez y el segundo perdería parte de su franja. No se bloquea, pero se
 avisa: `crud.solapamientos` detecta los pares que quedaron demasiado juntos y la
-página de Scraping los muestra.
+página de Recolección los muestra.
 
 ## El idioma
 
-Cada mensaje se clasifica al insertarse. `lib/scrapers/lang_detect.py` detecta
+Cada mensaje se clasifica al insertarse. `lib/collectors/lang_detect.py` detecta
 el idioma con `py3langid` y lo guarda junto con el mensaje, en `language_m` y
 `language_probability_m`. Si el clasificador no está instalado o no resuelve,
 los dos campos quedan en NULL y la corrida sigue: el idioma es metadata
-secundaria y un scrape no se cae por eso.
+secundaria y una recolección no se cae por eso.
 
 `backfill_idioma.py`, en esta carpeta, es un script de una sola vez para los
 mensajes anteriores a esa detección. Es idempotente y reanudable:
 
 ```bash
-docker compose exec scraping_orchestrator python backfill_idioma.py
+docker compose exec collection_orchestrator python backfill_idioma.py
 ```
 
 ## Videos de YouTube frenados
 
-Cuando una lectura de YouTube borraría demasiado de un video, el scraper no lo
+Cuando una lectura de YouTube borraría demasiado de un video, el recolector no lo
 toca y lo registra en el log como `hilo_frenado`, con su `id_t`; el resumen de
 la corrida los cuenta en `hilos_frenados`. Se revisan a mano, en este mismo
 contenedor:
 
 ```bash
-docker compose run --rm scraping_orchestrator python -m lib.scrapers.youtube.revisar <id_t>
+docker compose run --rm collection_orchestrator python -m lib.collectors.youtube.revisar <id_t>
 ```
 
-Qué muestra y cómo decidir está en el [README de YouTube](../../lib/scrapers/youtube/README.md#revisar-un-video-frenado).
+Qué muestra y cómo decidir está en el [README de YouTube](../../lib/collectors/youtube/README.md#revisar-un-video-frenado).
 
 ## Lo que la tabla `schedule` todavía no cubre
 

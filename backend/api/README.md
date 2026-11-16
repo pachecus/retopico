@@ -109,7 +109,7 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   existe: arrancaría con menos fuentes de las elegidas sin que nada lo avise.
   `GET /mensajes/conteo` acepta el mismo filtro (`?foros=3&foros=4`) para que el
   número que se ve al encolar sea el de la corrida. El árbol de redes y foros
-  para elegirlas sale de `GET /scraping/foros`.
+  para elegirlas sale de `GET /collection/foros`.
 - **Una corrida del cluster espera en `INTERRUPTED`.** `POST /runs` con
   `for_cluster` la crea así (con `params_r.cluster = true`), el orquestador local
   no la toma, y lo que la cierra en `FINISHED` es importar su resultado. El

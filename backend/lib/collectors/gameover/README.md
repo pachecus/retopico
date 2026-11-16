@@ -1,4 +1,4 @@
-# lib/scrapers/gameover
+# lib/collectors/gameover
 
 [← Volver al índice](../../../../README.md#mapa-de-la-documentación)
 

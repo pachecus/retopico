@@ -353,7 +353,7 @@ Con `--setup` (sólo en un trabajo interactivo): crea el virtualenv en
 `.venv/`, instala `lib/preprocessing/requirements.txt` más
 `requirements.txt` de esta carpeta (`PyYAML`) y descarga los datos y modelos
 (ver "Setup inicial del cluster"). No instala nada de [`lib/db_manager`](../../lib/db_manager/README.md) ni
-de scraping, ni las dependencias de LLM: este ejecutor sólo preprocesa.
+de recolección, ni las dependencias de LLM: este ejecutor sólo preprocesa.
 
 En una corrida:
 
