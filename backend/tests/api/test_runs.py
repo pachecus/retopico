@@ -158,7 +158,7 @@ def test_importar_un_archivo_roto_da_400(client, run_de_cluster):
 
 def test_metodos_de_evaluacion(client):
     nombres = {m["name_em"] for m in client.get("/evaluation-methods").json()}
-    assert len(nombres) == 7
+    assert len(nombres) == 9
 
 
 def test_no_se_evalua_un_run_sin_terminar(client, run_en_cola):

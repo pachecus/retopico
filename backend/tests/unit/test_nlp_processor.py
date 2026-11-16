@@ -35,8 +35,8 @@ MODELOS_LIVIANOS = {
 }
 
 
-def test_registro_cubre_los_siete_modelos():
-    assert set(MODELOS) == {"btm", "bdp", "llm", "bertopic", "lda", "gsdmm", "etm"}
+def test_registro_cubre_los_ocho_modelos():
+    assert set(MODELOS) == {"btm", "bdp", "llm", "llm_dos_modelos", "bertopic", "lda", "gsdmm", "etm"}
 
 
 def test_obtener_clase_ignora_mayusculas_y_espacios():

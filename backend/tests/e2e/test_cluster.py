@@ -161,7 +161,7 @@ def test_el_modelo_entrenado_queda_en_la_pc(client, recorrido):
 def test_la_tarea_del_cluster_se_evalua_como_una_local(client, recorrido, correr_evaluaciones):
     correr_evaluaciones()
     evaluaciones = client.get(f"/runs/{recorrido['id_r']}/evaluations").json()
-    assert len(evaluaciones) == 7
+    assert len(evaluaciones) == 9
     assert all(e["status_ev"] == "FINISHED" for e in evaluaciones), evaluaciones
 
 

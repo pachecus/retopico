@@ -13,9 +13,9 @@ pytestmark = pytest.mark.db
 
 # ── Modelos ──────────────────────────────────────────────────────────────────
 
-def test_el_catalogo_trae_los_siete_modelos(client):
+def test_el_catalogo_trae_los_ocho_modelos(client):
     nombres = {m["name_mdl"] for m in client.get("/models").json()}
-    assert nombres == {"BTM", "BDP", "BERTopic", "LDA", "GSDMM", "ETM", "LLM"}
+    assert nombres == {"BTM", "BDP", "BERTopic", "LDA", "GSDMM", "ETM", "LLM", "LLM_DOS_MODELOS"}
 
 
 def test_cada_modelo_tiene_un_schema_de_parametros(client):
