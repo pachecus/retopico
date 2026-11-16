@@ -34,7 +34,7 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.6 hechos)
+### Avance al 2026-11-16 (pasos 0.1 a 0.7 hechos)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
@@ -61,7 +61,9 @@ La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre c
 
 La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comparar y Evolución se prueba que dibujen; sus formularios no tienen tests propios como los de las demás páginas.
 
-Falta: 0.7 en adelante (contratos completos, caminos de error, alcance de un run, medición y rarezas).
+**Contratos completos (0.7), hechos**: 13 referencias en `backend/tests/referencias/` y 38 tests que comparan contra ellas (`backend/tests/api/test_contratos.py`, `backend/tests/unit/test_referencias.py`): el esquema OpenAPI, los conteos y estadísticas del corpus con cada filtro, los catálogos, la forma (claves y tipos) de cada endpoint de lectura y la superficie de `crud` (cada función con su firma). Otro test recorre el backend y comprueba que todo `crud.<nombre>` que se usa exista. Cómo se regeneran: `backend/tests/README.md`, "Referencias". La suite queda en **backend 957 pasan y 4 `xfail`**.
+
+Falta: 0.8 en adelante (caminos de error, alcance de un run, medición y rarezas).
 
 ### Qué cubre y qué no
 
@@ -282,6 +284,7 @@ Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cu
 9. **Validación de fechas duplicada** en la exportación de mensajes; uso de `payload.dict()`, obsoleto.
 
 10. **BERTopic cargado de disco, con `numpy 1.26.4`**: al inferir con un modelo ya entrenado deja mensajes sin tópico (-1), cuando debería asignar cada uno a su tópico más cercano. Con numpy 2 no pasa. `numpy 1.26.4` es la versión del orquestador de procesamiento, así que afecta a las inferencias reales. Encontrado al correr la suite con esa versión (2026-11-16); fijado con `xfail` en `backend/tests/unit/test_modelos_pesados.py`. No se resuelve en este refactor.
+11. **Orden de las estadísticas con empates**: `/mensajes/estadisticas/por-idioma` ordena por cantidad, y entre idiomas con la misma cantidad el orden cambia de una consulta a la otra (la consulta no tiene desempate). Encontrado al guardar las referencias (2026-11-16); los tests comparan con los empates en un orden fijo.
 
 ## Pendiente de decidir
 
