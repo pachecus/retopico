@@ -144,7 +144,8 @@ importa. Quedan fuera del reporte las herramientas de consola de `db_manager`
 
 `tests/referencias/` guarda lo que la API y `crud` devolvían en un momento dado, para
 notar un cambio que no se buscaba. Los tests que comparan contra ellas llevan la
-marca `referencias` (`api/test_contratos.py` y `unit/test_referencias.py`).
+marca `referencias` (`api/test_contratos.py`, `unit/test_referencias.py` y el último test de
+`db/test_alcance_de_run.py`).
 
 | Archivo | Qué fija | Cómo se compara |
 |---|---|---|
@@ -153,6 +154,7 @@ marca `referencias` (`api/test_contratos.py` y `unit/test_referencias.py`).
 | `catalogos.json` | Las filas de modelos, métodos y módulos que cargan los README. | Valor exacto, fila por fila |
 | `forma_*.json` | Las claves y los tipos de cada endpoint de lectura que depende de los runs. | Forma |
 | `superficie_de_crud.json` | Cada función de `crud` con su firma y cada constante con su valor. | Valor exacto |
+| `alcance_sql.json` | El SQL de las cuatro consultas que arman el alcance de un run, con cada combinación de filtros. | Valor exacto |
 
 Por **forma** se comparan claves y tipos, sin los valores: un campo que desaparece,
 aparece, cambia de nombre o de tipo falla; un valor distinto, un `null` o una lista
