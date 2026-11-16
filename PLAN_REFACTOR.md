@@ -170,13 +170,13 @@ Ningún test se modifica para que pase sin dejar escrito por qué.
 
 ---
 
-## Fase 1 — Nombres y ubicación — hecha, en la rama `chore/refactor-fase1`
+## Fase 1 — Nombres y ubicación — hecha
 
 ### Cierre al 2026-11-16
 
 Hecha según [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md), en cuatro commits (dos de código, dos de documentación). Después de cada parte corrieron las dos suites completas, con el mismo resultado que la línea de base: **backend 1.173 pasan y 4 `xfail`; frontend 475 pasan**. El diff de las referencias es sólo de nombres: las 7 rutas y `config_de_recoleccion` en la parte A, cinco descripciones en la parte B. La imagen del orquestador de recolección construye e importa `lib.collectors`. Ningún enlace entre README quedó roto.
 
-Se trabajó en un worktree aparte (`.claude/worktrees/fase1`) porque el stack real monta por ruta las carpetas que se renombran: hacerlo en el checkout principal le habría cortado el recolector y la página en vivo. **Los cambios no están en `chore/refactor` hasta que se pasen**, y pasarlos es desplegar (ver "Al desplegar").
+Se trabajó en un worktree aparte (`.claude/worktrees/fase1`) porque el stack real monta por ruta las carpetas que se renombran: hacerlo en el checkout principal le habría cortado el recolector y la página en vivo. La rama se pasó a `chore/refactor` el mismo día, con nada corriendo, y el stack se reinició enseguida. Lo que hay que hacer fuera del código al mergear a `main` está en [ACTUALIZACION.md](ACTUALIZACION.md), que se va completando fase por fase.
 
 Tres desvíos de lo planeado:
 
@@ -184,9 +184,9 @@ Tres desvíos de lo planeado:
 - **Un commit por parte, no por fila.** Las filas de una misma parte no se sostienen solas: mover `lib/scrapers` sin tocar sus imports no corre.
 - **Textos de los ejecutores que no estaban en la tabla.** Además de la documentación, decían "standalone" los correos de inicio y fin, una línea de log, la ayuda de `--help` y varios docstrings. Pasaron a "del cluster".
 
-Queda una aparición de "standalone" a propósito: `cluster_preprocessing/nombres.py:17` lo usa como nombre del archivo de log cuando el pipeline no tiene nombre. Cambiarlo cambia un nombre de archivo que no estaba en la tabla. Ver "Pendiente de decidir".
+Un cambio más, pedido después: `cluster_preprocessing/nombres.py` usaba `"standalone"` como nombre del archivo de log cuando el pipeline no trae nombre; ahora usa `"cluster"`. Los logs ya escritos no se tocan.
 
-Las otras apariciones que quedan son las dos migraciones de Alembic ya aplicadas.
+Las únicas apariciones de "scraping" y "standalone" que quedan son las dos migraciones de Alembic ya aplicadas.
 
 Es la única fase que cambia contratos, y solo en sus nombres. Va primero para que el diff de las referencias sea de nombres y nada más, sobre un código que todavía no se movió.
 
@@ -435,8 +435,7 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 
 De la fase 1:
 
-- **Cuándo pasar la fase 1 a `chore/refactor`**: es desplegar, y hay que reiniciar el stack en el mismo momento.
-- **`"standalone"` como nombre de log por defecto** (`cluster_preprocessing/nombres.py:17`): dejarlo, o pasarlo a `"cluster"`.
+- **Actualizar la copia de ClusterUY** (paso 5 de [ACTUALIZACION.md](ACTUALIZACION.md)): los `run.sh` y `.sbatch` nuevos no se ejecutaron allá todavía.
 - **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `sources.py`, `language.py` y otros): quedaron para la fase 8.
 
 Para más adelante:
