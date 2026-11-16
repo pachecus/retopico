@@ -1,7 +1,7 @@
 """
 Evolución de tópicos en el tiempo.
 
-Dos cosas, en su propio archivo para no agrandar `main.py`, que sólo lo incluye:
+Dos cosas, en su propio archivo, que `main.py` sólo incluye:
 
 - **Series**: una serie es un mismo modelo, con los mismos parámetros, entrenado
   sobre ventanas de `largo` días que avanzan de a `largo - superposicion`. Se
@@ -30,21 +30,14 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
-from lib.db_manager.database import get_session
 from lib.db_manager.models import Model, ModelInstance
+
+from dependencias import get_db as _get_db
 
 router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos"])
 
 MAX_VENTANAS = 60
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-
-
-def _get_db():
-    session = next(get_session())
-    try:
-        yield session
-    finally:
-        session.close()
 
 
 def _faltan_dependencias(e: ImportError) -> HTTPException:
