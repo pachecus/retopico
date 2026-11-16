@@ -176,6 +176,21 @@ git diff --no-index backend/tests/referencias backend/tests/cobertura/referencia
 cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
 ```
 
+## Mediciones y rarezas
+
+- **`db/test_mediciones.py`** (marca `medicion`) anota cuántas consultas y cuánto tiempo
+  cuesta cada pedido que se quiere optimizar. No afirma nada: deja el resultado en
+  `tests/cobertura/mediciones.json`, para compararlo con el de antes de optimizar
+  (`tests/referencias/linea_de_base_fase6.json`). Con `-s` lo muestra en pantalla:
+
+  ```bash
+  docker compose -f docker-compose.test.yml run --rm tests pytest -m medicion -s
+  ```
+
+- **`api/test_rarezas.py`** fija comportamientos que llaman la atención y que no se
+  corrigen por ahora (la lista está en `PLAN_REFACTOR.md`). Si uno falla, el
+  comportamiento cambió: hay que decidir si fue queriendo.
+
 ## Qué tener en cuenta
 
 - **Lo que crean los tests queda en la base de prueba.** Cada test usa nombres

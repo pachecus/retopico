@@ -34,7 +34,7 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.9 hechos)
+### Avance al 2026-11-16 (fase 0 completa)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
@@ -67,7 +67,11 @@ La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comp
 
 **Alcance de un run (0.9), hecho**: 98 tests en `backend/tests/db/test_alcance_de_run.py`. Para 17 combinaciones de snapshot, fechas, idioma, confianza y foros comparan contra una consulta escrita a mano (que no usa `crud`) lo que dan `mensajes_para_run`, `mensajes_limpios_para_run`, el CSV que va al cluster, la cobertura, `/mensajes/conteo` y `contar_ids_en_alcance`. Hoy los seis coinciden en todas. El SQL de las cuatro consultas quedó en `backend/tests/referencias/alcance_sql.json`. La suite queda en **backend 1.160 pasan y 4 `xfail`** (5 minutos y medio).
 
-Falta: 0.10 en adelante (medición para la fase 6 y rarezas).
+**Medición para la fase 6 (0.10), hecha**: `backend/tests/db/test_mediciones.py` anota cuántas consultas y cuánto tiempo le cuesta a la base cada pedido que se quiere optimizar, sin afirmar nada. La medición de hoy quedó en `backend/tests/referencias/linea_de_base_fase6.json`.
+
+**Rarezas fijadas (0.11), hecho**: `backend/tests/api/test_rarezas.py` (8 tests, rarezas 2 a 5) y uno en `frontend/tests/test_dashboard.py` (rareza 6). Las demás ya tenían su test o no se pueden observar desde afuera.
+
+**La fase 0 está completa.** La suite queda en **backend 1.173 pasan y 4 `xfail`** (5 minutos y medio) y **frontend 475 pasan** (5 minutos). Rutina para las fases siguientes: corrida rápida después de cada paso (`pytest -m "not lento"`) y las dos suites completas al cerrar cada fase.
 
 ### Qué cubre y qué no
 
@@ -230,7 +234,8 @@ Cada punto es un cambio independiente, con su comparación de resultados. Ordena
 | 6.10 | `/evolucion/analizar`: recalcula todo y lee cada run dos veces | Leer una vez; caché por runs y parámetros (las runs terminadas no cambian) |
 | 6.11 | Import de CSV: el archivo entero en memoria tres veces | Lectura en flujo |
 
-**Verificación**: suite; mismas filas antes y después; tiempos medidos antes y después sobre la base real (solo lectura) para 6.1, 6.2, 6.6 y 6.7.
+**Verificación**: suite; mismas filas antes y después; consultas y tiempos contra `backend/tests/referencias/linea_de_base_fase6.json`; tiempos medidos además sobre la base real (solo lectura) para 6.1, 6.2, 6.6 y 6.7.
+**Lo que mostró la línea de base** (base de prueba, 235 runs y 191 instancias): `GET /runs` hace 15 consultas, 13 de ellas sobre `run` (el N+1 existe, pero sólo para las tareas de inferencia); `GET /model-instances` hace una sola consulta y tarda 90 ms, así que 6.3 no saca consultas sino filas; `/evolucion/series` hace una consulta; el preprocesamiento por lotes no muestra a esta escala que un lote tarde más que el anterior, y hay que medirlo con el corpus real antes de darlo por cierto.
 **Notas**: 6.6 cambia qué muestra al azar sale, no su distribución. 6.9 y 6.10 introducen un atraso acotado en los datos mostrados; el tiempo de caché se acuerda antes de implementarlos.
 **Riesgo**: bajo a medio según el punto.
 
@@ -279,7 +284,7 @@ Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cu
 
 1. ~~**Sandbox de preprocesamiento**: la fecha de fin se comparaba como medianoche y dejaba afuera casi todo el último día.~~ Corregido por el merge de la suite de tests; ya no aplica.
 2. **`POST /runs`**: el error "la instancia ya posee un entrenamiento" queda atrapado por el manejador genérico y sale con el detalle aplanado.
-3. **Reintentar una run**: la documentación dice que solo acepta ERROR; el código también acepta INTERRUPTED.
+3. **Reintentar una run**: la documentación dice que solo acepta ERROR; el código también acepta INTERRUPTED. Como una tarea del cluster espera su resultado en INTERRUPTED, reintentarla la pasa a READY y el orquestador local la tomaría.
 4. **Zip del modelo entrenado**: exige el manifiesto en la raíz, mientras que el import del resultado lo acepta dentro de una carpeta.
 5. **`PATCH /preprocessing/modules`**: descarta los campos nulos, así que no se puede vaciar un campo; `PATCH /models` sí lo permite.
 6. **Dashboard**: guarda en caché también los errores de la API, por 300 segundos.
