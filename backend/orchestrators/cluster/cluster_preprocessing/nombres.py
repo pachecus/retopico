@@ -14,7 +14,7 @@ def nombre_corrida_cluster(nombre_pipeline: str | None) -> str:
     `^[A-Za-z0-9_-]+$` (ver lib/joblog/jsonl.py) y `pipeline.name` es texto
     libre en el archivo de configuración.
     """
-    base = nombre_pipeline or "standalone"
+    base = nombre_pipeline or "cluster"
     # Primero las tildes a su letra base ("Normalización" -> "Normalizacion"):
     # `str.isalnum()` da True para "ó", "ñ", etc., que el patrón de JobLog no
     # acepta, así que además se exige ASCII.
