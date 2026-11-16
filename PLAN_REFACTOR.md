@@ -34,7 +34,7 @@ La rama ya trae una suite de tests (mergeada desde `feature/suite-de-tests.v2`):
 - **La base de prueba no está preparada** en esta máquina: falta exportar el snapshot 2019 (id 7, 1.143.171 mensajes, unos 136 MB) e importarlo.
 - **El merge trajo cambios de comportamiento en código de producción**, que pasan a ser la línea de base: el sandbox de preprocesamiento ya incluye el último día del rango (era la rareza 1), `summarize_progress` cambió desde cuándo cuenta una fase, tres páginas del frontend muestran sus avisos después del `rerun`, Pipelines ya no manda la secuencia si falló el nombre, y seis migraciones corrigieron su `downgrade`.
 
-### Avance al 2026-11-16 (pasos 0.1 a 0.4 hechos)
+### Avance al 2026-11-16 (pasos 0.1 a 0.6 hechos)
 
 La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre completa: **backend 771 pasan y 4 `xfail`; frontend 470 pasan**. La primera corrida dio 16 fallas, todas clasificadas:
 
@@ -48,7 +48,20 @@ La imagen construye, la base de prueba tiene el snapshot 2019 y la suite corre c
 
 **Estabilidad (0.4), hecha**: tres corridas completas con el mismo resultado, la tercera sobre una base de prueba recreada desde cero. La corrida sobre base limpia mostró que 8 tests de `frontend/tests/test_componentes.py` se salteaban: buscaban un run con exactamente 7 métodos terminados y pasaban solo con datos viejos. Ahora comparan contra el catálogo.
 
-Falta: validación (0.5) y completar la cobertura (0.6 en adelante).
+**Validación (0.5), hecha.**
+
+**Cobertura que faltaba (0.6), hecha**: 148 tests nuevos de backend y 4 de frontend. Las 95 rutas de la API tienen al menos un test.
+
+| Qué | Archivo | Tests |
+|---|---|---|
+| Los tres endpoints de tópicos de un run | `backend/tests/api/test_topicos_de_run.py` | 20 |
+| `lib/topic_evolution` | `backend/tests/unit/test_topic_evolution.py` | 88 |
+| Los cuatro endpoints de `/evolucion` | `backend/tests/api/test_evolucion.py` | 40 |
+| Páginas Comparar y Evolución (dibujan, y avisan si la API se cae) | `frontend/tests/conftest.py` | 4 |
+
+La suite queda en **backend 919 pasan y 4 `xfail`; frontend 474 pasan**. De Comparar y Evolución se prueba que dibujen; sus formularios no tienen tests propios como los de las demás páginas.
+
+Falta: 0.7 en adelante (contratos completos, caminos de error, alcance de un run, medición y rarezas).
 
 ### Qué cubre y qué no
 
