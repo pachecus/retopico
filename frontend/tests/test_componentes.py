@@ -19,12 +19,13 @@ from conftest import leer
 
 @pytest.fixture(scope="module")
 def run_evaluado():
-    """El run más nuevo con los siete métodos terminados: sus resultados y su ficha."""
+    """El run más nuevo con todos los métodos del catálogo terminados: sus resultados y su ficha."""
     por_run = {}
     for ev in leer("/evaluations"):
         if ev["status_ev"] == "FINISHED" and not ev["error"]:
             por_run.setdefault(ev["id_r"], set()).add(ev["name_em"])
-    completos = [id_r for id_r, metodos in por_run.items() if len(metodos) == 7]
+    catalogo = {m["name_em"] for m in leer("/evaluation-methods")}
+    completos = [id_r for id_r, metodos in por_run.items() if metodos == catalogo]
     if not completos:
         pytest.skip("No hay ningún run evaluado: corré antes los tests del backend")
     id_r = max(completos)
