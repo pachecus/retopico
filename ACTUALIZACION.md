@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-16 (fase 2).
+Se va completando fase por fase. Última actualización: 2026-11-16 (fase 3).
 
 ## Resumen
 
@@ -146,6 +146,10 @@ No agrega pasos. `lib/db_manager/crud.py` pasó a ser la carpeta `lib/db_manager
 
 Después del `git pull` puede quedar `backend/lib/db_manager/__pycache__/crud.*.pyc` del archivo viejo. No molesta (Python usa la carpeta), y se puede borrar.
 
+### Fase 3 — Partir `api/main.py` en routers (2026-11-16)
+
+No agrega pasos. La API se sigue arrancando con `uvicorn main:app` y sirve las mismas rutas. Como la API no recarga sola, **sin el reinicio del paso 3 sigue corriendo el código viejo** que tiene en memoria; el reinicio es lo que la pasa al nuevo.
+
 ### Fases siguientes
 
-Las fases 3 a 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.
+Las fases 4 a 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.

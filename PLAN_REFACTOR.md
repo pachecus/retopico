@@ -313,7 +313,30 @@ Se trabajó en un worktree, como la fase 1. No agrega pasos de despliegue (ver [
 
 ---
 
-## Fase 3 — Partir `api/main.py` en routers
+## Fase 3 — Partir `api/main.py` en routers — hecha
+
+### Cierre al 2026-11-16
+
+`backend/api/main.py` pasó de 2.711 líneas a 50: crea la app y registra los routers. Los 91 endpoints están en 14 routers (`backend/api/routers/`), y lo que comparten, en cinco módulos: `schemas.py`, `serializadores.py`, `validaciones.py`, `alcance.py` y `dependencias.py`. El router más grande es `cluster.py`, con 553 líneas (seis endpoints largos). La tabla está en `backend/api/README.md`.
+
+Cómo se comprobó:
+
+- **Mismo código**: las 130 definiciones tienen el mismo texto que antes. En 91, la única diferencia es el decorador (`@app.get` pasa a `@router.get`).
+- **Mismas rutas**: la tabla de rutas de la app tiene las mismas 99 entradas, con el mismo método, función, código de estado y etiquetas.
+- **El orden no importa**: los routers cambian el orden de registro, pero ningún par de rutas puede atrapar el mismo pedido (se revisaron todos los pares con el mismo método), así que el orden no puede cambiar a qué endpoint llega un pedido.
+- **Mismo contrato**: la referencia `openapi.json` no cambió ni una línea.
+- **Sin nombres sueltos**: `pyflakes` no encuentra nombres sin definir ni imports de más en la API.
+- **Suites completas**: backend 1.173 pasan y 4 `xfail`; frontend 475 pasan.
+
+`get_db` quedó en un solo lugar; `evolucion.py` usa el compartido en vez de su copia. Es el único cambio que no es un movimiento, y son siete líneas.
+
+Tres tests llegaban a lo interno de `main` (`main.crud`, `main.joblog`, `main.MODELOS_DIR`, `main._inicio_del_manifiesto`). Se adaptaron en un commit previo, comprobado contra el `main.py` sin partir.
+
+Se quitaron 16 comentarios de título de sección (`# ── Endpoints de X ──`), que con un archivo por recurso ya no separaban nada. Los comentarios que explican algo se conservaron todos.
+
+Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 `backend/api/main.py` tiene 2.711 líneas y unos 95 endpoints.
 

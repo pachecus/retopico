@@ -11,6 +11,36 @@ propio proceso: no hay HTTP entre la API y la base. No
 importa [`lib/nlp_processor`](../lib/nlp_processor/README.md): su imagen no tiene numpy ni torch, y no los necesita. Por eso el build context del Dockerfile es
 `backend/` y no esta carpeta, así la imagen puede copiar `lib/` adentro.
 
+## Cómo está organizado el código
+
+`main.py` crea la app y registra los routers; no tiene endpoints. Se sigue
+arrancando con `uvicorn main:app`.
+
+| Archivo | Qué tiene |
+|---|---|
+| `main.py` | La app, el chequeo de la base al arrancar y el registro de los routers. |
+| `routers/general.py` | `/health`, `/resumen` y `/social-media`. |
+| `routers/modelos.py`, `routers/instancias.py`, `routers/prompts.py` | El catálogo de modelos, sus instancias y los prompts del modelo LLM. |
+| `routers/mensajes.py` | `/mensajes/*`: conteo, muestreo, exportación y estadísticas. |
+| `routers/scheduler.py`, `routers/collection.py` | Los jobs de recolección con sus logs, y la ventana del corpus con sus foros. |
+| `routers/snapshots.py` | `/snapshots`. |
+| `routers/preprocesamiento.py` | `/preprocessing/*`: módulos, pipelines, cobertura y sandbox. |
+| `routers/runs.py` | La cola de tareas, su cobertura, su log y su progreso. |
+| `routers/evaluaciones.py` | El catálogo de métodos y la cola de evaluaciones. |
+| `routers/runs_importados.py` | La ficha de un run y los runs importados de otra base. |
+| `routers/topicos.py` | `/runs/{id}/topicos/*`. |
+| `routers/cluster.py` | Exportar una tarea al cluster (CSV, YAML, textos) e importar su resultado. |
+| `evolucion.py` | `/evolucion/*` (ver abajo). |
+| `schemas.py` | Los schemas Pydantic de los cuerpos de entrada. |
+| `serializadores.py` | Cómo se arma la respuesta de un run, y `MODELOS_DIR`. |
+| `validaciones.py` | Validaciones que comparten varios recursos. |
+| `alcance.py` | Las fechas y la cobertura de un run, y el CSV que exporta sus mensajes. |
+| `dependencias.py` | `get_db`, la sesión que cada endpoint pide por `Depends`. |
+
+Los routers no se importan entre sí: lo que comparten está en los cinco módulos
+de abajo de la tabla. Ninguno tiene prefijo ni etiquetas, así que cada ruta se
+lee entera en su decorador.
+
 | | |
 |---|---|
 | Puerto | 8404 |
@@ -140,7 +170,7 @@ genera FastAPI, el **porqué** no. Dos criterios que conviene mantener al sumar 
   menos un mensaje, para la pestaña «En el tiempo» de Tópicos. Juntar por semana o por
   mes lo hace el frontend: un run de varios años son unos miles de filas por tópico.
 - **`/evolucion/*` tiene su propio archivo.** Vive en `evolucion.py` y
-  `main.py` solo lo incluye. Una *serie* es un mismo modelo entrenado sobre ventanas de
+  `main.py` solo lo incluye, igual que a los routers de `routers/`. Una *serie* es un mismo modelo entrenado sobre ventanas de
   `largo` días que avanzan de a `largo - superposicion`:
   - `POST /evolucion/series/vista-previa` devuelve las ventanas y los mensajes de cada
     una, sin escribir nada.
