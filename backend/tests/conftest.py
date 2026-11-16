@@ -271,6 +271,32 @@ def run_terminado(client, orquestador, correr_evaluaciones, snapshot_2019, dia_c
             "metodos": metodos, **dia_chico}
 
 
+@pytest.fixture(scope="session")
+def otro_run(client, orquestador, correr_evaluaciones, run_terminado, snapshot_2019, id_modelo_lda):
+    """Un segundo run de LDA sobre los mismos mensajes que `run_terminado`, con otra
+    instancia: lo mínimo para tener dos runs con tópicos que analizar."""
+    from lib.db_manager import crud
+    from lib.db_manager.database import SessionLocal
+    from lib.joblog import JobLog, nombre_corrida_run
+
+    id_mi = client.post("/model-instances", json={"id_mdl": id_modelo_lda, "name_mi": nombre_unico("lda_evolucion"),
+                                                  "params_mi": PARAMS_LDA}).json()["id_mi"]
+    id_r = client.post("/runs", json={
+        "id_pp": run_terminado["id_pp"], "id_mi": id_mi, "id_ss": snapshot_2019.id_ss, "is_training_r": True,
+        "desc_r": "Segundo run para analizar la evolución", "params_r": params_de_dia(run_terminado),
+    }).json()["id_r"]
+    with SessionLocal() as sesion:
+        run = crud.obtener_run(sesion, id_r)
+        log = JobLog("processing", nombre_corrida_run(id_r), job=f"run:{id_r}")
+        crud.iniciar_run(sesion, id_r)
+        sesion.commit()
+        orquestador.ejecutar(run, log, sesion)
+        crud.cerrar_run(sesion, id_r, "FINISHED")
+        sesion.commit()
+    correr_evaluaciones()       # cerrar en FINISHED las encola: que no queden para otros tests
+    return id_r
+
+
 @pytest.fixture(autouse=True, scope="session")
 def encoders_de_evaluacion():
     """Los métodos `topic_embedding_*` embeben con un encoder falso (`dobles.py`).
