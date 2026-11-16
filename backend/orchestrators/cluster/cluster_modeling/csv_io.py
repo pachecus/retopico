@@ -2,7 +2,7 @@
 Lectura del CSV de entrada: los textos ya preprocesados, con su `id_m` (y `id_t`
 cuando `unidad == "hilo"`).
 
-El caso normal es la salida de `processing_standalone` o `/runs/{id_r}/exportar/textos`
+El caso normal es la salida de `cluster_preprocessing` o `/runs/{id_r}/exportar/textos`
 (columna `mensaje_procesado`), pero la columna de texto es un argumento. Se lee entero
 en memoria: el modelo necesita el corpus completo, no se puede entrenar por lotes.
 """

@@ -99,7 +99,7 @@ def metadata_run(config_data: dict) -> dict:
 
     Este ejecutor NO usa nada de acá para decidir cómo procesar: solo lo
     pasa a `JobLog` como metadata de la corrida (trazabilidad — para poder
-    ver en el log standalone a qué `run.id_r` de la base corresponde, sin
+    ver en el log del cluster a qué `run.id_r` de la base corresponde, sin
     tener que abrir la base). `pipeline.steps` sigue siendo la única fuente
     de verdad de qué hacer; este bloque es opaco acá a propósito, así el
     endpoint de export lo puede extender (por ejemplo con `id_mi` cuando se

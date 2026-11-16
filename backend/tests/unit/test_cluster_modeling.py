@@ -11,7 +11,7 @@ import yaml
 
 from conftest import PARAMS_LDA, correr_script
 
-CARPETA = "modeling_standalone"
+CARPETA = "cluster_modeling"
 
 FUTBOL = "gol partido cuadro hinchada clásico estadio jugador técnico"
 LLUVIA = "lluvia frío invierno paraguas temporal viento nube pronóstico"
@@ -42,25 +42,25 @@ def escribir_config(ruta, **modelo):
 @pytest.fixture
 def log():
     from lib.joblog import JobLog
-    return JobLog("tests", "modeling_standalone")
+    return JobLog("tests", "cluster_modeling")
 
 
 # ── csv_io.py ────────────────────────────────────────────────────────────────
 
-def test_leer_corpus_saltea_vacios_y_malformados(modeling_standalone, log, tmp_path):
+def test_leer_corpus_saltea_vacios_y_malformados(cluster_modeling, log, tmp_path):
     ruta = escribir_corpus(tmp_path / "c.csv", n=10, filas_extra=[
         "900,,1",            # texto vacío
         "no_es_id,gol,1",    # id_m no entero
         "901,gol,1,de más",  # más campos que el encabezado
     ])
-    corpus = modeling_standalone.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
+    corpus = cluster_modeling.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
     assert corpus.ids == list(range(500, 510))
     assert corpus.filas_leidas == 13 and corpus.omitidos_vacios == 1 and corpus.filas_malformadas == 2
     assert corpus.ids_hilo is None
 
 
-def test_leer_corpus_por_hilo_exige_id_t(modeling_standalone, log, tmp_path):
-    csv_io = modeling_standalone.csv_io
+def test_leer_corpus_por_hilo_exige_id_t(cluster_modeling, log, tmp_path):
+    csv_io = cluster_modeling.csv_io
     corpus = csv_io.leer_corpus(escribir_corpus(tmp_path / "c.csv", n=8), "mensaje_procesado", log, unidad="hilo")
     assert corpus.ids_hilo == [90, 90, 90, 90, 91, 91, 91, 91]
 
@@ -69,25 +69,25 @@ def test_leer_corpus_por_hilo_exige_id_t(modeling_standalone, log, tmp_path):
         csv_io.leer_corpus(sin_hilo, "mensaje_procesado", log, unidad="hilo")
 
 
-def test_leer_corpus_rechaza_ids_repetidos(modeling_standalone, log, tmp_path):
+def test_leer_corpus_rechaza_ids_repetidos(cluster_modeling, log, tmp_path):
     ruta = escribir_corpus(tmp_path / "c.csv", n=4, filas_extra=["500,gol repetido,1"])
-    with pytest.raises(modeling_standalone.csv_io.ErrorDeEsquemaCSV, match="más de una vez"):
-        modeling_standalone.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
+    with pytest.raises(cluster_modeling.csv_io.ErrorDeEsquemaCSV, match="más de una vez"):
+        cluster_modeling.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
 
 
-def test_leer_corpus_sin_ningun_texto_falla(modeling_standalone, log, tmp_path):
+def test_leer_corpus_sin_ningun_texto_falla(cluster_modeling, log, tmp_path):
     ruta = escribir_corpus(tmp_path / "c.csv", n=0, filas_extra=["1,,1"])
-    with pytest.raises(modeling_standalone.csv_io.ErrorDeEsquemaCSV, match="ningún texto"):
-        modeling_standalone.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
+    with pytest.raises(cluster_modeling.csv_io.ErrorDeEsquemaCSV, match="ningún texto"):
+        cluster_modeling.csv_io.leer_corpus(ruta, "mensaje_procesado", log)
 
 
 # ── config.py ────────────────────────────────────────────────────────────────
 
-def test_cargar_config_separa_hiperparametros_y_ejecucion(modeling_standalone, tmp_path):
-    config, datos = modeling_standalone.config.cargar_config(escribir_config(tmp_path / "c.yaml"))
+def test_cargar_config_separa_hiperparametros_y_ejecucion(cluster_modeling, tmp_path):
+    config, datos = cluster_modeling.config.cargar_config(escribir_config(tmp_path / "c.yaml"))
     assert config.nombre == "LDA" and config.id_mi == 3 and config.entrenar
     assert "unidad" not in config.hiperparametros and config.ejecucion.unidad == "mensaje"
-    assert modeling_standalone.config.metadata_run(datos) == {"id_r": 77}
+    assert cluster_modeling.config.metadata_run(datos) == {"id_r": 77}
 
 
 @pytest.mark.parametrize("modelo", [
@@ -99,16 +99,16 @@ def test_cargar_config_separa_hiperparametros_y_ejecucion(modeling_standalone, t
     {"params": {**PARAMS_LDA, "unidad": "parrafo"}},
     {"params": {**PARAMS_LDA, "parametro_que_no_existe": 1}},
 ])
-def test_cargar_config_rechaza_bloques_invalidos(modeling_standalone, tmp_path, modelo):
-    with pytest.raises(modeling_standalone.config.ErrorDeConfiguracion):
-        modeling_standalone.config.cargar_config(escribir_config(tmp_path / "c.yaml", **modelo))
+def test_cargar_config_rechaza_bloques_invalidos(cluster_modeling, tmp_path, modelo):
+    with pytest.raises(cluster_modeling.config.ErrorDeConfiguracion):
+        cluster_modeling.config.cargar_config(escribir_config(tmp_path / "c.yaml", **modelo))
 
 
-def test_cargar_config_sin_bloque_modelo(modeling_standalone, tmp_path):
+def test_cargar_config_sin_bloque_modelo(cluster_modeling, tmp_path):
     ruta = tmp_path / "c.yaml"
     ruta.write_text("pipeline: {}", encoding="utf-8")
-    with pytest.raises(modeling_standalone.config.ErrorDeConfiguracion, match="modelo"):
-        modeling_standalone.config.cargar_config(ruta)
+    with pytest.raises(cluster_modeling.config.ErrorDeConfiguracion, match="modelo"):
+        cluster_modeling.config.cargar_config(ruta)
 
 
 # ── resultado_modelo ─────────────────────────────────────────────────────────
@@ -203,9 +203,9 @@ def test_el_script_no_importa_la_base():
     import subprocess
     import sys
 
-    from conftest import ORQUESTADORES
+    from conftest import EJECUTORES
 
-    codigo = (f"import sys; sys.path.insert(0, {str(ORQUESTADORES / CARPETA)!r}); import main; "
+    codigo = (f"import sys; sys.path.insert(0, {str(EJECUTORES / CARPETA)!r}); import main; "
               "print(sorted(m for m in sys.modules if m.startswith(('lib.db_manager', 'sqlalchemy', 'pymysql'))))")
     salida = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, check=True)
     assert salida.stdout.strip() == "[]"

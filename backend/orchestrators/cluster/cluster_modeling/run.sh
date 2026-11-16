@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Corrida puntual de un modelo de tópicos en el cluster (sin base, API ni
-# frontend). Hermano de orchestrators/processing_standalone/run.sh: la misma
+# frontend). Hermano de orchestrators/cluster/cluster_preprocessing/run.sh: la misma
 # estructura y las mismas reglas del cluster, con otras dependencias y otro
 # ejecutor. Ver README.md de esta carpeta.
 #
@@ -37,7 +37,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
-BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
+BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../../.." &>/dev/null && pwd)"
 
 VENV_DIR="${SCRIPT_DIR}/.venv"
 SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
@@ -47,7 +47,7 @@ LOGS_DIR="${LOGS_DIR:-${SCRIPT_DIR}/logs}"
 # Por defecto al HOME y no al filesystem de la imagen, que es de solo lectura:
 # así el modelo se baja una vez y lo reutilizan todas las corridas.
 HF_HOME="${HF_HOME:-${HOME}/proyect/hf_cache}"
-# .env de la raíz del repo (GEMINI_API_KEY, etc.); ver ../cluster/entorno.sh.
+# .env de la raíz del repo (GEMINI_API_KEY, etc.); ver ../entorno.sh.
 ENV_FILE="${ENV_FILE:-${BACKEND_DIR}/../.env}"
 
 # Singularity monta el HOME, el directorio actual y /tmp. /scratch no, y es donde
@@ -65,10 +65,10 @@ fail() {
     exit 1
 }
 
-# shellcheck source=../cluster/correo.sh
-source "${SCRIPT_DIR}/../cluster/correo.sh"
-# shellcheck source=../cluster/entorno.sh
-source "${SCRIPT_DIR}/../cluster/entorno.sh"
+# shellcheck source=../correo.sh
+source "${SCRIPT_DIR}/../correo.sh"
+# shellcheck source=../entorno.sh
+source "${SCRIPT_DIR}/../entorno.sh"
 
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
@@ -83,7 +83,7 @@ run_python() {
     fi
 }
 
-# Mismas reglas que processing_standalone: instalar solo desde un trabajo
+# Mismas reglas que cluster_preprocessing: instalar solo desde un trabajo
 # interactivo, nunca en el login ni dentro de un job batch.
 require_interactive_job() {
     if [[ -z "${SLURM_JOB_ID:-}" ]]; then
@@ -136,7 +136,7 @@ run_setup() {
 }
 
 # ── Correos de inicio y fin ──────────────────────────────────────────────────
-# Lo genérico está en ../cluster/correo.sh; acá, lo que es de esta corrida.
+# Lo genérico está en ../correo.sh; acá, lo que es de esta corrida.
 
 # Un valor del bloque `modelo:` del YAML, sin Python: las claves van con dos
 # espacios, como las escribe la API.
@@ -223,7 +223,7 @@ correo_inicio() {
     enviar_correo "[modelo] inicio: $(describir_modelo) (job $(id_job))" "${cuerpo}"
 }
 
-# El mismo .zip que arma cluster/modelo.sbatch para importar, con el nombre de la
+# El mismo .zip que arma cluster/modeling.sbatch para importar, con el nombre de la
 # carpeta de salida (run_<ID>_modelo.zip): se importa directo desde el correo.
 adjuntar_resultado() {
     local codigo="$1"
@@ -314,7 +314,7 @@ fi
 [[ -f "${INPUT_CSV}" ]] || fail "no se encontró el CSV de entrada: ${INPUT_CSV}"
 [[ -f "${CONFIG_FILE}" ]] || fail "no se encontró el archivo de configuración: ${CONFIG_FILE}"
 
-# Mismo criterio que processing_standalone: con Singularity, .venv/bin/python3 es
+# Mismo criterio que cluster_preprocessing: con Singularity, .venv/bin/python3 es
 # un symlink que solo resuelve dentro de la imagen.
 [[ -d "${VENV_DIR}" && ( -L "${VENV_DIR}/bin/python3" || -e "${VENV_DIR}/bin/python3" ) ]] \
     || fail "no existe el virtualenv en ${VENV_DIR}. Corré primero el setup dentro de un trabajo interactivo."

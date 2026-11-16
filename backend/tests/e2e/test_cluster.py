@@ -1,8 +1,8 @@
 """El recorrido de una tarea del cluster, sin SLURM: lo mismo que encadena
-`cluster/lanzar.sh`, con los dos ejecutores standalone de verdad.
+`cluster/lanzar.sh`, con los dos ejecutores del cluster de verdad.
 
-    API exporta CSV + YAML → processing_standalone → POST /importar (CSV)
-                           → modeling_standalone   → POST /importar/modelo (zip)
+    API exporta CSV + YAML → cluster_preprocessing → POST /importar (CSV)
+                           → cluster_modeling   → POST /importar/modelo (zip)
                                                    → POST /importar/modelo-entrenado
 
 Y lo que promete el README: el cluster da lo mismo que la corrida local. Se
@@ -25,7 +25,7 @@ pytestmark = [pytest.mark.db, pytest.mark.lento]
 
 
 def _zip(carpeta: Path, *nombres: str) -> bytes:
-    """Como `python -m zipfile -c` en `cluster/modelo.sbatch`."""
+    """Como `python -m zipfile -c` en `cluster/modeling.sbatch`."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
         for nombre in nombres:
@@ -61,7 +61,7 @@ def recorrido(client, tmp_path_factory, snapshot_2019, dia_chico, pipeline_limpi
 
     # 2. Preprocesamiento en el "cluster".
     procesado = carpeta / f"run_{id_r}_procesado.csv"
-    r["preprocesamiento"] = correr_script("processing_standalone", "--input", entrada, "--config", config,
+    r["preprocesamiento"] = correr_script("cluster_preprocessing", "--input", entrada, "--config", config,
                                           "--output", procesado)
     r["procesado"] = _leer_csv(procesado.read_text(encoding="utf-8"))
 
@@ -76,7 +76,7 @@ def recorrido(client, tmp_path_factory, snapshot_2019, dia_chico, pipeline_limpi
 
     # 4. El modelo en el "cluster", sobre el CSV procesado.
     salida = carpeta / f"run_{id_r}_modelo"
-    r["modelado"] = correr_script("modeling_standalone", "--input", procesado, "--config", config,
+    r["modelado"] = correr_script("cluster_modeling", "--input", procesado, "--config", config,
                                   "--salida", salida)
     r["manifiesto"] = json.loads((salida / "manifest.json").read_text(encoding="utf-8"))
 
@@ -102,7 +102,7 @@ def test_el_yaml_lleva_el_pipeline_y_el_modelo(recorrido):
     assert config["modelo"]["params"] == PARAMS_LDA
 
 
-def test_el_preprocesamiento_standalone_procesa_todo_el_csv(recorrido, dia_chico):
+def test_el_preprocesamiento_del_cluster_procesa_todo_el_csv(recorrido, dia_chico):
     proceso = recorrido["preprocesamiento"]
     assert proceso.returncode == 0, proceso.stdout + proceso.stderr
     assert len(recorrido["procesado"]) == dia_chico["cantidad"]
@@ -127,7 +127,7 @@ def test_los_textos_exportados_son_los_que_volvieron_del_cluster(recorrido):
     assert exportados == volvieron
 
 
-def test_el_modelo_standalone_entrena(recorrido):
+def test_el_modelo_del_cluster_entrena(recorrido):
     proceso = recorrido["modelado"]
     assert proceso.returncode == 0, proceso.stdout + proceso.stderr
     assert recorrido["manifiesto"]["run"]["id_r"] == recorrido["id_r"]

@@ -3,7 +3,7 @@ quiere hacer más eficiente. **Mide y anota; no afirma nada**: no hay un número
 correcto, hay un antes contra el cual comparar el después.
 
 El resultado queda en `tests/cobertura/mediciones.json`. La medición tomada antes de
-empezar a optimizar está guardada en `tests/referencias/linea_de_base_fase6.json`:
+empezar a optimizar está guardada en `tests/referencias/linea_de_base_eficiencia.json`:
 después de cada cambio se vuelve a correr esto y se comparan los dos archivos.
 
     docker compose -f docker-compose.test.yml run --rm tests pytest -m medicion -s

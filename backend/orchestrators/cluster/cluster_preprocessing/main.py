@@ -1,10 +1,10 @@
 """
-Ejecutor standalone de preprocesamiento: corre `lib.preprocessing.apply()`
+Ejecutor del cluster de preprocesamiento: corre `lib.preprocessing.apply()`
 sobre un CSV, con un archivo de configuración en vez del catálogo de base de
 datos. Pensado para el cluster contratado para cargas pesadas, donde no hay
 MariaDB, `lib.db_manager`, API ni frontend levantados.
 
-Es el análogo standalone de `orchestrators/processing/main.py`, pero:
+Es el análogo en el cluster de `orchestrators/processing/main.py`, pero:
 
 - No consume la tabla `run` como cola: recibe un CSV de entrada y un archivo
   de configuración por argumentos, corre una sola vez y termina (job, no
@@ -26,7 +26,7 @@ La lógica está separada en tres módulos, cada uno testeable por separado:
   por lotes, con checkpoint para reanudar.
 - `nombres.py`: el nombre de corrida para JobLog.
 
-No son un paquete (`processing_standalone/` no tiene `__init__.py`): `run.sh`
+No son un paquete (`cluster_preprocessing/` no tiene `__init__.py`): `run.sh`
 invoca este archivo directo como script (`python3 main.py ...`), así que los
 tres módulos se importan por nombre a secas — Python agrega el directorio del
 script a `sys.path` automáticamente.
@@ -50,7 +50,7 @@ from config import (
     probar_pasos,
 )
 from csv_io import DemasiadosFallos, ErrorDeEsquemaCSV, ErrorDeReanudacion, procesar_csv
-from nombres import nombre_corrida_standalone
+from nombres import nombre_corrida_cluster
 from lib.joblog import JobLog
 from lib.preprocessing import available
 
@@ -125,7 +125,7 @@ def procesar(
     pasos, config_data = cargar_config(ruta_config)
 
     nombre_pipeline = (config_data.get("pipeline") or {}).get("name")
-    nombre_corrida = nombre_corrida_standalone(nombre_pipeline)
+    nombre_corrida = nombre_corrida_cluster(nombre_pipeline)
     resumen["Pipeline"] = nombre_pipeline or "(sin nombre)"
     resumen["Pasos"] = " -> ".join(modulo for modulo, _ in pasos)
 
@@ -133,7 +133,7 @@ def procesar(
     # `GET /runs/{id_r}/exportar/yaml`); este ejecutor no la interpreta — ver
     # docstring de `config.metadata_run`.
     log = JobLog(
-        "processing_standalone",
+        "cluster_preprocessing",
         nombre_corrida,
         pipeline=nombre_pipeline,
         entrada=str(ruta_entrada),
@@ -189,7 +189,7 @@ def procesar(
 def _parse_args(argv: list[str]) -> Namespace:
     parser = ArgumentParser(
         description=(
-            "Ejecutor standalone de preprocesamiento: aplica un pipeline "
+            "Ejecutor del cluster de preprocesamiento: aplica un pipeline "
             "configurado por archivo sobre un CSV, sin depender de la base de datos."
         )
     )

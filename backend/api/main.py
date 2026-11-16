@@ -1972,7 +1972,7 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
 
     Mismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,
     `foro`, `thread`, `fecha`, `mensaje`): es justamente el contrato de CSV
-    de entrada que espera `orchestrators/processing_standalone`
+    de entrada que espera `orchestrators/cluster/cluster_preprocessing`
     (`COLUMNAS_ENTRADA_REQUERIDAS`).
     """
     run = crud.obtener_run(db, id_r)
@@ -2000,7 +2000,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     `run:` con los IDs que necesita `POST /runs/{id_r}/importar` para volver
     a encontrar esta fila, y (salvo que ya esté todo procesado) un bloque
     `pipeline:` en el mismo formato que ya entiende
-    `orchestrators/processing_standalone` (`from_file_steps`).
+    `orchestrators/cluster/cluster_preprocessing` (`from_file_steps`).
 
     `preprocesamiento_ya_aplicado` sale de `crud.cobertura_preprocesamiento`
     sobre el mismo scope que usa el CSV: si TODOS los mensajes del scope ya
@@ -2013,7 +2013,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     Nota: la lectura real de este flag del lado de un ejecutor de MODELO
     (`lib/nlp_processor`, todavía no existe) queda pendiente de confirmar
     con quien lo esté armando — ver el informe, sección de preguntas
-    abiertas. `orchestrators/processing_standalone` no lo lee (ver su
+    abiertas. `orchestrators/cluster/cluster_preprocessing` no lo lee (ver su
     README, "El bloque run: (opcional)").
     """
     run = crud.obtener_run(db, id_r)
@@ -2035,7 +2035,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
     }
 
     if run.id_mi is not None:
-        # Lo que lee `orchestrators/modeling_standalone`: la instancia tal cual está
+        # Lo que lee `orchestrators/cluster/cluster_modeling`: la instancia tal cual está
         # en la base, con sus params_mi sin tocar (los separa `separar_config`)...
         mi = run.model_instance_1
         params = dict(mi.params_mi or {})
@@ -2111,7 +2111,7 @@ def exportar_run_yaml(id_r: int, db: Session = Depends(get_db)):
 @app.post("/runs/{id_r}/importar")
 async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
-    Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y
+    Guarda en `message_versions` el CSV de `cluster_preprocessing` (`id_m` y
     `mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.
 
     El CSV no dice de qué corrida es, y sus textos se guardan como versiones del
@@ -2153,7 +2153,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             status_code=400,
             detail=(
                 "El CSV tiene que traer las columnas 'id_m' y 'mensaje_procesado' "
-                "(la salida de orchestrators/processing_standalone). "
+                "(la salida de orchestrators/cluster/cluster_preprocessing). "
                 f"Encontradas: {lector.fieldnames}."
             ),
         )
@@ -2231,7 +2231,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 def exportar_run_textos(id_r: int, db: Session = Depends(get_db)):
     """
     CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la
-    entrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.
+    entrada de `cluster_modeling` cuando no hace falta preprocesar en el cluster.
 
     409 si el preprocesamiento está incompleto: el modelo correría sobre una parte
     de los mensajes. Ahí va el CSV crudo y el cluster preprocesa.
@@ -2312,7 +2312,7 @@ def _leer_zip_de_resultado(contenido: bytes, destino: Path) -> None:
                 status_code=400,
                 detail=(
                     f"El zip tiene que traer un solo {NOMBRE_MANIFIESTO} (la carpeta de "
-                    f"resultado de modeling_standalone); trae {len(manifiestos)}."
+                    f"resultado de cluster_modeling); trae {len(manifiestos)}."
                 ),
             )
         prefijo = manifiestos[0][: -len(NOMBRE_MANIFIESTO)]
@@ -2415,7 +2415,7 @@ def importar_modelo_entrenado(id_r: int, archivo: UploadFile = File(...), db: Se
 @app.post("/runs/{id_r}/importar/modelo")
 def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """
-    Recibe la carpeta de resultado de `orchestrators/modeling_standalone`
+    Recibe la carpeta de resultado de `orchestrators/cluster/cluster_modeling`
     comprimida en un .zip, la guarda en `dynamic_topics`, `message_dt` y (si la
     instancia tiene `derivar_hilos`, por defecto sí) `thread_dt`, y cierra la
     corrida en FINISHED.

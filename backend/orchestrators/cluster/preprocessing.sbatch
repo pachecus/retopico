@@ -2,7 +2,7 @@
 # Preprocesa una corrida exportada desde el frontend. Lo lanza lanzar.sh.
 #   Entrada: ~/proyect/input/run_<ID>_mensajes.csv y run_<ID>_config.yaml
 #   Salida:  ~/proyect/output/run_<ID>_procesado.csv
-# Para más recursos, sin editar esto: sbatch --time=48:00:00 preprocesar.sbatch <ID>
+# Para más recursos, sin editar esto: sbatch --time=48:00:00 preprocessing.sbatch <ID>
 #SBATCH --job-name=preproc
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
@@ -15,7 +15,7 @@
 set -euo pipefail
 source /etc/profile.d/modules.sh
 
-ID="${1:?falta el ID de la corrida: sbatch preprocesar.sbatch <ID>}"
+ID="${1:?falta el ID de la corrida: sbatch preprocessing.sbatch <ID>}"
 PROYECTO="${HOME}/proyect"
 # SLURM corre una copia de este archivo: dónde está el repo lo dice lanzar.sh.
 REPO="${REPO_DIR:-${PROYECTO}/uy-social-topic-modeling}"
@@ -29,4 +29,4 @@ export LOGS_DIR="${PROYECTO}/logs"
 export REANUDAR=1
 
 echo "=== corrida ${ID}: preprocesamiento | nodo $(hostname)"
-bash "${REPO}/backend/orchestrators/processing_standalone/run.sh"
+bash "${REPO}/backend/orchestrators/cluster/cluster_preprocessing/run.sh"

@@ -3974,7 +3974,7 @@
     },
     "/runs/{id_r}/exportar/csv": {
       "get": {
-        "description": "CSV con el universo de mensajes que le corresponden a esta corrida —\nscope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y\nlos foros de `run.params_r` — para llevar al cluster junto con\n`GET /runs/{id_r}/exportar/yaml`.\n\nMismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,\n`foro`, `thread`, `fecha`, `mensaje`): es justamente el contrato de CSV\nde entrada que espera `orchestrators/processing_standalone`\n(`COLUMNAS_ENTRADA_REQUERIDAS`).",
+        "description": "CSV con el universo de mensajes que le corresponden a esta corrida —\nscope de `run.id_ss` + el rango de fechas, el filtro de idioma/confianza y\nlos foros de `run.params_r` — para llevar al cluster junto con\n`GET /runs/{id_r}/exportar/yaml`.\n\nMismo formato de columnas que `/mensajes/exportar` (`id_m`, `red_social`,\n`foro`, `thread`, `fecha`, `mensaje`): es justamente el contrato de CSV\nde entrada que espera `orchestrators/cluster/cluster_preprocessing`\n(`COLUMNAS_ENTRADA_REQUERIDAS`).",
         "operationId": "exportar_run_csv_runs__id_r__exportar_csv_get",
         "parameters": [
           {
@@ -4050,7 +4050,7 @@
     },
     "/runs/{id_r}/exportar/textos": {
       "get": {
-        "description": "CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la\nentrada de `modeling_standalone` cuando no hace falta preprocesar en el cluster.\n\n409 si el preprocesamiento está incompleto: el modelo correría sobre una parte\nde los mensajes. Ahí va el CSV crudo y el cluster preprocesa.",
+        "description": "CSV `id_m,mensaje_procesado,id_t` con los textos ya limpios de la corrida: la\nentrada de `cluster_modeling` cuando no hace falta preprocesar en el cluster.\n\n409 si el preprocesamiento está incompleto: el modelo correría sobre una parte\nde los mensajes. Ahí va el CSV crudo y el cluster preprocesa.",
         "operationId": "exportar_run_textos_runs__id_r__exportar_textos_get",
         "parameters": [
           {
@@ -4088,7 +4088,7 @@
     },
     "/runs/{id_r}/exportar/yaml": {
       "get": {
-        "description": "YAML de configuración para correr esta `run` en el cluster: un bloque\n`run:` con los IDs que necesita `POST /runs/{id_r}/importar` para volver\na encontrar esta fila, y (salvo que ya esté todo procesado) un bloque\n`pipeline:` en el mismo formato que ya entiende\n`orchestrators/processing_standalone` (`from_file_steps`).\n\n`preprocesamiento_ya_aplicado` sale de `crud.cobertura_preprocesamiento`\nsobre el mismo scope que usa el CSV: si TODOS los mensajes del scope ya\ntienen `MessageVersion` para `run.id_pp`, no tiene sentido mandar un\n`pipeline:` para que el cluster reprocese — se omite esa clave entera y\nel flag queda en `true`. Con un scope vacío (`total == 0`) el flag queda\nen `false`: no hay nada \"ya aplicado\" sobre cero mensajes, y omitir\n`pipeline:` ahí dejaría un YAML sin ninguna instrucción útil.\n\nNota: la lectura real de este flag del lado de un ejecutor de MODELO\n(`lib/nlp_processor`, todavía no existe) queda pendiente de confirmar\ncon quien lo esté armando — ver el informe, sección de preguntas\nabiertas. `orchestrators/processing_standalone` no lo lee (ver su\nREADME, \"El bloque run: (opcional)\").",
+        "description": "YAML de configuración para correr esta `run` en el cluster: un bloque\n`run:` con los IDs que necesita `POST /runs/{id_r}/importar` para volver\na encontrar esta fila, y (salvo que ya esté todo procesado) un bloque\n`pipeline:` en el mismo formato que ya entiende\n`orchestrators/cluster/cluster_preprocessing` (`from_file_steps`).\n\n`preprocesamiento_ya_aplicado` sale de `crud.cobertura_preprocesamiento`\nsobre el mismo scope que usa el CSV: si TODOS los mensajes del scope ya\ntienen `MessageVersion` para `run.id_pp`, no tiene sentido mandar un\n`pipeline:` para que el cluster reprocese — se omite esa clave entera y\nel flag queda en `true`. Con un scope vacío (`total == 0`) el flag queda\nen `false`: no hay nada \"ya aplicado\" sobre cero mensajes, y omitir\n`pipeline:` ahí dejaría un YAML sin ninguna instrucción útil.\n\nNota: la lectura real de este flag del lado de un ejecutor de MODELO\n(`lib/nlp_processor`, todavía no existe) queda pendiente de confirmar\ncon quien lo esté armando — ver el informe, sección de preguntas\nabiertas. `orchestrators/cluster/cluster_preprocessing` no lo lee (ver su\nREADME, \"El bloque run: (opcional)\").",
         "operationId": "exportar_run_yaml_runs__id_r__exportar_yaml_get",
         "parameters": [
           {
@@ -4126,7 +4126,7 @@
     },
     "/runs/{id_r}/importar": {
       "post": {
-        "description": "Guarda en `message_versions` el CSV de `processing_standalone` (`id_m` y\n`mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.\n\nEl CSV no dice de qué corrida es, y sus textos se guardan como versiones del\npipeline de esta: uno ajeno corrompe datos sin aviso. Antes de escribir se\nrechaza (409) si el nombre es `run_<ID>_...` de otra corrida, o si algún\n`id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).\n\nSolo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el\nimport del .zip, que la exige en INTERRUPTED y con el preprocesamiento\ncompleto: por eso el CSV va primero y acá el estado no se toca. En una con\nmodelo ya terminada también se acepta, para completar una que se cerró sin él.",
+        "description": "Guarda en `message_versions` el CSV de `cluster_preprocessing` (`id_m` y\n`mensaje_procesado`). El resultado de un modelo va por `/importar/modelo`.\n\nEl CSV no dice de qué corrida es, y sus textos se guardan como versiones del\npipeline de esta: uno ajeno corrompe datos sin aviso. Antes de escribir se\nrechaza (409) si el nombre es `run_<ID>_...` de otra corrida, o si algún\n`id_m` cae fuera del alcance de esta (el mismo que arma el CSV de exportación).\n\nSolo cierra en FINISHED una corrida sin modelo. Una con modelo la cierra el\nimport del .zip, que la exige en INTERRUPTED y con el preprocesamiento\ncompleto: por eso el CSV va primero y acá el estado no se toca. En una con\nmodelo ya terminada también se acepta, para completar una que se cerró sin él.",
         "operationId": "importar_run_runs__id_r__importar_post",
         "parameters": [
           {
@@ -4174,7 +4174,7 @@
     },
     "/runs/{id_r}/importar/modelo": {
       "post": {
-        "description": "Recibe la carpeta de resultado de `orchestrators/modeling_standalone`\ncomprimida en un .zip, la guarda en `dynamic_topics`, `message_dt` y (si la\ninstancia tiene `derivar_hilos`, por defecto sí) `thread_dt`, y cierra la\ncorrida en FINISHED.\n\nUsa `crud.guardar_resultado_modelo`, la misma función que usa el orquestador\nlocal: un resultado importado queda igual que uno corrido acá.\n\nSe niega (409) si la corrida no es del cluster (`for_cluster`) o no está en\nINTERRUPTED, que es donde espera una corrida del cluster: una en READY o\nRUNNING la puede estar corriendo el orquestador local, y los dos resultados se\nmezclarían. También si el resultado no es de esta corrida: otro modelo, otro\ntipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida\nque ya tiene tópicos. Y si a la corrida le falta preprocesamiento: cerrarla\nescondería el import del CSV y la dejaría con tópicos pero sin sus textos.\n\nEs `def` y no `async def`: la inserción puede tardar y así corre en el pool de\nhilos, sin bloquear el resto de la API mientras tanto.",
+        "description": "Recibe la carpeta de resultado de `orchestrators/cluster/cluster_modeling`\ncomprimida en un .zip, la guarda en `dynamic_topics`, `message_dt` y (si la\ninstancia tiene `derivar_hilos`, por defecto sí) `thread_dt`, y cierra la\ncorrida en FINISHED.\n\nUsa `crud.guardar_resultado_modelo`, la misma función que usa el orquestador\nlocal: un resultado importado queda igual que uno corrido acá.\n\nSe niega (409) si la corrida no es del cluster (`for_cluster`) o no está en\nINTERRUPTED, que es donde espera una corrida del cluster: una en READY o\nRUNNING la puede estar corriendo el orquestador local, y los dos resultados se\nmezclarían. También si el resultado no es de esta corrida: otro modelo, otro\ntipo (entrenamiento o inferencia), otro `id_r` en el manifiesto, o una corrida\nque ya tiene tópicos. Y si a la corrida le falta preprocesamiento: cerrarla\nescondería el import del CSV y la dejaría con tópicos pero sin sus textos.\n\nEs `def` y no `async def`: la inserción puede tardar y así corre en el pool de\nhilos, sin bloquear el resto de la API mientras tanto.",
         "operationId": "importar_resultado_modelo_runs__id_r__importar_modelo_post",
         "parameters": [
           {

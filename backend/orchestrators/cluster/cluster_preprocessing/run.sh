@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Orquestador de una corrida puntual de preprocesamiento standalone, para el
+# Orquestador de una corrida puntual de preprocesamiento del cluster, para el
 # cluster contratado para cargas pesadas (sin Postgres, sin lib.db_manager,
 # sin API ni frontend levantados). Análogo a lo que hacen main.py + su
 # Dockerfile en orchestrators/processing, pero sin Docker y sin loop de
@@ -33,7 +33,7 @@
 # configuración), con el log de SLURM adjunto y, si terminó OK, el CSV de
 # salida comprimido. Usa `sendmail` del nodo (o `mail`, sin adjuntos, si no
 # hay `sendmail`); si no hay ninguno, se avisa en el log y la corrida sigue
-# igual. El mecanismo es el de ../cluster/correo.sh, compartido con el
+# igual. El mecanismo es el de ../correo.sh, compartido con el
 # ejecutor de modelos.
 #
 # ADJUNTO_MAX_MB (opcional, default 10): tamaño máximo del CSV de salida ya
@@ -78,8 +78,8 @@ set -euo pipefail
 # Todo relativo a la ubicación real del script (no al cwd desde donde se lo
 # invoca), para que "cd algo/raro && ./run.sh" siga funcionando.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
-# backend/ es dos niveles arriba de orchestrators/processing_standalone/.
-BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
+# backend/ es dos niveles arriba de orchestrators/cluster/cluster_preprocessing/.
+BACKEND_DIR="$(cd -- "${SCRIPT_DIR}/../../.." &>/dev/null && pwd)"
 
 VENV_DIR="${SCRIPT_DIR}/.venv"
 SINGULARITY_IMAGE="${SINGULARITY_IMAGE:-}"
@@ -103,8 +103,8 @@ fail() {
     exit 1
 }
 
-# shellcheck source=../cluster/correo.sh
-source "${SCRIPT_DIR}/../cluster/correo.sh"
+# shellcheck source=../correo.sh
+source "${SCRIPT_DIR}/../correo.sh"
 
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     [[ -f "${SINGULARITY_IMAGE}" ]] || fail "SINGULARITY_IMAGE apunta a un archivo que no existe: ${SINGULARITY_IMAGE}"
@@ -185,7 +185,7 @@ run_setup() {
     # Solo lo que necesita lib/preprocessing más lo propio de este ejecutor
     # (PyYAML). Nada de lib/db_manager ni de recolección: el cluster no levanta
     # esa infraestructura.
-    log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
+    log "instalando dependencias (lib/preprocessing + ejecutor del cluster)"
     run_python -m pip install --quiet --upgrade pip
     run_python -m pip install --quiet -r "${BACKEND_DIR}/lib/preprocessing/requirements.txt"
     run_python -m pip install --quiet -r "${SCRIPT_DIR}/requirements.txt"
@@ -208,7 +208,7 @@ run_setup() {
 
 # ── Correos de inicio y fin ──────────────────────────────────────────────────
 # Las funciones genéricas (enviar_correo, bloque_slurm, adjuntar_log_slurm...)
-# están en ../cluster/correo.sh; acá, lo que es de esta corrida.
+# están en ../correo.sh; acá, lo que es de esta corrida.
 
 nombre_pipeline() {
     # Lectura aproximada de `pipeline.name` sin depender de Python: la
@@ -249,7 +249,7 @@ correo_inicio() {
     [[ -n "${NOTIFICAR_A}" ]] || return 0
     local cuerpo="${LOGS_DIR}/correo_inicio_$(id_job).txt"
     {
-        echo "Arrancó la corrida de preprocesamiento standalone."
+        echo "Arrancó la corrida de preprocesamiento del cluster."
         echo
         bloque_slurm
         echo
@@ -289,7 +289,7 @@ correo_fin() {
     adjuntar_salida "${codigo}"
 
     {
-        echo "Terminó la corrida de preprocesamiento standalone."
+        echo "Terminó la corrida de preprocesamiento del cluster."
         echo "Resultado: ${estado} — $(describir_codigo "${codigo}")"
         echo
         echo "== Adjuntos =="
@@ -395,7 +395,7 @@ mkdir -p "${LOGS_DIR}"
 RESUMEN_FILE="${LOGS_DIR}/resumen_$(id_job).txt"
 rm -f "${RESUMEN_FILE}"
 
-log "orquestador standalone de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
+log "orquestador del cluster de preprocesamiento arriba (input=${INPUT_CSV} config=${CONFIG_FILE} output=${OUTPUT_CSV})"
 if [[ -n "${SINGULARITY_IMAGE}" ]]; then
     log "usando Singularity: ${SINGULARITY_IMAGE}"
 fi

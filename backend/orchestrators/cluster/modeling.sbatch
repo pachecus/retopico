@@ -1,9 +1,9 @@
 #!/bin/bash
 # Corre el modelo de una corrida exportada desde el frontend. Lo lanza lanzar.sh.
-#   sbatch modelo.sbatch <ID> [CSV de entrada] [modelo entrenado, si infiere]
+#   sbatch modeling.sbatch <ID> [CSV de entrada] [modelo entrenado, si infiere]
 #   Salida: ~/proyect/output/run_<ID>_modelo.zip, para importar, y si entrena,
 #           run_<ID>_modelo_entrenado.zip, para llevar el modelo a una PC.
-# Para más recursos, sin editar esto: sbatch --time=12:00:00 --mem=32768 modelo.sbatch <ID>
+# Para más recursos, sin editar esto: sbatch --time=12:00:00 --mem=32768 modeling.sbatch <ID>
 #SBATCH --job-name=modelo
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -16,9 +16,9 @@
 set -euo pipefail
 source /etc/profile.d/modules.sh
 
-ID="${1:?falta el ID de la corrida: sbatch modelo.sbatch <ID> [CSV de entrada] [modelo entrenado]}"
+ID="${1:?falta el ID de la corrida: sbatch modeling.sbatch <ID> [CSV de entrada] [modelo entrenado]}"
 PROYECTO="${HOME}/proyect"
-# Ver preprocesar.sbatch.
+# Ver preprocessing.sbatch.
 REPO="${REPO_DIR:-${PROYECTO}/uy-social-topic-modeling}"
 
 ENTRADA="${2:-${PROYECTO}/input/run_${ID}_textos.csv}"
@@ -51,7 +51,7 @@ export LOGS_DIR="${PROYECTO}/logs"
 echo "=== corrida ${ID}: modelo sobre ${ENTRADA} | nodo $(hostname)"
 # --sobrescribir: relanzar rehace el modelo. ${a[@]+"${a[@]}"} porque con set -u
 # el bash 4.2 del cluster falla con un array vacío.
-bash "${REPO}/backend/orchestrators/modeling_standalone/run.sh" \
+bash "${REPO}/backend/orchestrators/cluster/cluster_modeling/run.sh" \
     --input "${ENTRADA}" \
     --config "${PROYECTO}/input/run_${ID}_config.yaml" \
     --salida "${SALIDA}" \

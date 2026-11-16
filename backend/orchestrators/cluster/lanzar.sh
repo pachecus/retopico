@@ -57,7 +57,7 @@ elif [[ ! -f "${TEXTOS}" ]]; then
     fail "el preprocesamiento ya estaba hecho, así que hace falta ${TEXTOS}. Subí el CSV de textos."
 fi
 
-# Los nodos corren sin red (HF_HUB_OFFLINE=1 en modelo.sbatch): los modelos de
+# Los nodos corren sin red (HF_HUB_OFFLINE=1 en modeling.sbatch): los modelos de
 # HuggingFace de la corrida (el LLM, el de embeddings) tienen que estar en el
 # caché antes de lanzar, o el job espera en la cola para fallar al arrancar.
 if [[ ${MODELA} -eq 1 ]]; then
@@ -97,7 +97,7 @@ mkdir -p "${PROYECTO}/output" "${PROYECTO}/logs"
 # --parsable devuelve "id" o "id;cluster".
 lanzar() { sbatch --parsable --output="${PROYECTO}/logs/%x-%j.out" "$@" | cut -d';' -f1; }
 
-# Sólo para el job del modelo: pisan los #SBATCH de modelo.sbatch.
+# Sólo para el job del modelo: pisan los #SBATCH de modeling.sbatch.
 RECURSOS_MODELO=()
 [[ -n "${MEM_MODELO:-}" ]] && RECURSOS_MODELO+=(--mem="${MEM_MODELO}")
 [[ -n "${TIEMPO_MODELO:-}" ]] && RECURSOS_MODELO+=(--time="${TIEMPO_MODELO}")
@@ -119,19 +119,19 @@ dependencia_modelo() {
 }
 
 if [[ ${PREPROCESA} -eq 1 ]]; then
-    PRE="$(lanzar --job-name="preproc-${ID}" "${SCRIPT_DIR}/preprocesar.sbatch" "${ID}")"
+    PRE="$(lanzar --job-name="preproc-${ID}" "${SCRIPT_DIR}/preprocessing.sbatch" "${ID}")"
     echo "Preprocesamiento: job ${PRE} -> ${PROCESADO}"
     if [[ ${MODELA} -eq 1 ]]; then
         MOD="$(lanzar --job-name="modelo-${ID}" ${RECURSOS_MODELO[@]+"${RECURSOS_MODELO[@]}"} \
             $(dependencia_modelo "${PRE}") \
-            "${SCRIPT_DIR}/modelo.sbatch" "${ID}" "${PROCESADO}" "${MODELO_ENTRENADO}")"
+            "${SCRIPT_DIR}/modeling.sbatch" "${ID}" "${PROCESADO}" "${MODELO_ENTRENADO}")"
         echo "Modelo:           job ${MOD}, arranca cuando el ${PRE} termine bien${ESPERA:+ (y el ${DEPENDE_DE})}${CON_MODELO} -> ${ZIP}"
     fi
 else
-    # Sin CSV, modelo.sbatch usa el de textos.
+    # Sin CSV, modeling.sbatch usa el de textos.
     MOD="$(lanzar --job-name="modelo-${ID}" ${RECURSOS_MODELO[@]+"${RECURSOS_MODELO[@]}"} \
         $(dependencia_modelo) \
-        "${SCRIPT_DIR}/modelo.sbatch" "${ID}" "" "${MODELO_ENTRENADO}")"
+        "${SCRIPT_DIR}/modeling.sbatch" "${ID}" "" "${MODELO_ENTRENADO}")"
     echo "Modelo: job ${MOD}${ESPERA}${CON_MODELO} -> ${ZIP}"
 fi
 # Para que otro lanzamiento pueda esperar a este (DEPENDE_DE).

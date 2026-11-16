@@ -29,7 +29,7 @@ backend/orchestrators/processing/modelos/*
 # (ver backend/lib/prompts_llm/README.md).
 backend/lib/prompts_llm/catalogo/
 
-# processing_standalone: modelos que baja `run.sh --setup` y lo que dejan las
+# cluster_preprocessing: modelos que baja `run.sh --setup` y lo que dejan las
 # corridas locales (logs, resúmenes, textos de los correos).
-backend/orchestrators/processing_standalone/.cache/
-backend/orchestrators/processing_standalone/logs/
+backend/orchestrators/cluster/cluster_preprocessing/.cache/
+backend/orchestrators/cluster/cluster_preprocessing/logs/

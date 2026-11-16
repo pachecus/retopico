@@ -123,7 +123,7 @@ class LDAModel(BaseTopicModel):
                 stopwords adicionales para el vectorizador. `None` no aplica
                 filtro adicional (el pipeline de bolsa de palabras ya las quita).
             seed: Semilla aleatoria para reproducibilidad (`None` no fija semilla).
-            log: Instancia de `JobLog` del orquestador o ejecutor standalone.
+            log: Instancia de `JobLog` del orquestador o ejecutor del cluster.
 
         Raises:
             ValueError: Si algún hiperparámetro está fuera de su dominio válido.

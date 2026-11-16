@@ -3,7 +3,7 @@
 fastapi==0.141.1
 uvicorn[standard]==0.52.1
 # PyYAML: arma el YAML de GET /runs/{id_r}/exportar/yaml. Misma versión que
-# usa orchestrators/processing_standalone/requirements.txt, para que ningún
+# usa orchestrators/cluster/cluster_preprocessing/requirements.txt, para que ningún
 # lado del contrato (export acá, lectura allá) dependa de una versión
 # distinta de PyYAML sin que quede documentado por qué.
 PyYAML==6.0.2

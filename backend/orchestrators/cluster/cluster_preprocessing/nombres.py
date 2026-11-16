@@ -7,8 +7,8 @@ import unicodedata
 from datetime import datetime
 
 
-def nombre_corrida_standalone(nombre_pipeline: str | None) -> str:
-    """Análogo standalone de `nombre_corrida_run`: acá no hay `id_r`, así que
+def nombre_corrida_cluster(nombre_pipeline: str | None) -> str:
+    """Análogo en el cluster de `nombre_corrida_run`: acá no hay `id_r`, así que
     el nombre sale del nombre del pipeline (si lo trae la config) y un
     timestamp. Se sanitiza porque `JobLog` valida el nombre contra
     `^[A-Za-z0-9_-]+$` (ver lib/joblog/jsonl.py) y `pipeline.name` es texto

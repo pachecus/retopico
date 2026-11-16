@@ -1,9 +1,9 @@
 """
-Ejecutor standalone de modelos de tópicos: corre un modelo de `lib.nlp_processor`
+Ejecutor del cluster de modelos de tópicos: corre un modelo de `lib.nlp_processor`
 sobre un CSV de textos ya preprocesados, con un archivo de configuración en vez del
 catálogo de la base. Pensado para el cluster, donde no hay base, API ni frontend.
 
-Es el análogo standalone de `_ejecutar_modelo` en `orchestrators/processing`, y usa
+Es el análogo en el cluster de `_ejecutar_modelo` en `orchestrators/processing`, y usa
 la misma función (`ejecutar_modelo`), así que un modelo da lo mismo por los dos
 caminos. Lo que cambia es de dónde salen los textos (un CSV) y adónde va el
 resultado (una carpeta, ver `lib/resultado_modelo/__init__.py`), que después se importa
@@ -113,7 +113,7 @@ def procesar(args: Namespace) -> Path:
     run = metadata_run(config_data)
 
     log = JobLog(
-        "modeling_standalone",
+        "cluster_modeling",
         _nombre_corrida(config.nombre),
         modelo=config.nombre,
         entrada=str(args.input),
@@ -187,7 +187,7 @@ def procesar(args: Namespace) -> Path:
 
 
 def _parse_args(argv: list[str]) -> Namespace:
-    parser = ArgumentParser(description="Ejecutor standalone de modelos de tópicos, sin base de datos.")
+    parser = ArgumentParser(description="Ejecutor del cluster de modelos de tópicos, sin base de datos.")
     parser.add_argument(
         "--input",
         required=True,

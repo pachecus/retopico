@@ -10,8 +10,8 @@ source =
     /backend/api
     /backend/orchestrators/processing
     /backend/orchestrators/collection
-    /backend/orchestrators/processing_standalone
-    /backend/orchestrators/modeling_standalone
+    /backend/orchestrators/cluster/cluster_preprocessing
+    /backend/orchestrators/cluster/cluster_modeling
 # Fuera del reporte, hasta nuevo aviso: las herramientas de consola de db_manager
 # y `backfill_idioma.py`, un script de una sola vez que se borra junto con sus
 # funciones de crud (ver su docstring). Las migraciones se prueban subiéndolas y
@@ -24,7 +24,7 @@ omit =
     /backend/lib/db_manager/backup.py
     /backend/lib/db_manager/corpus_io.py
     /backend/lib/db_manager/menu.py
-# Los ejecutores standalone se prueban corriéndolos en otro proceso, como en el
+# Los ejecutores del cluster se prueban corriéndolos en otro proceso, como en el
 # cluster: sin esto, lo que hacen ahí no se mide.
 patch = subprocess
 # El código está montado en sólo lectura.

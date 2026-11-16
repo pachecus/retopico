@@ -117,7 +117,7 @@ def test_csv_del_cluster_trae_los_mensajes_del_dia(client, run_de_cluster, dia_c
     assert len(filas) == dia_chico["cantidad"]
 
 
-def test_yaml_del_cluster_trae_el_pipeline_para_el_standalone(client, run_de_cluster):
+def test_yaml_del_cluster_trae_el_pipeline_para_el_ejecutor(client, run_de_cluster):
     from lib.preprocessing.pipeline import from_file_steps
 
     respuesta = client.get(f"/runs/{run_de_cluster}/exportar/yaml")
@@ -125,7 +125,7 @@ def test_yaml_del_cluster_trae_el_pipeline_para_el_standalone(client, run_de_clu
     config = yaml.safe_load(respuesta.text)
     assert config["run"]["id_r"] == run_de_cluster
     assert config["run"]["preprocesamiento_ya_aplicado"] is False
-    # El YAML lo tiene que poder leer processing_standalone tal cual.
+    # El YAML lo tiene que poder leer cluster_preprocessing tal cual.
     pasos = from_file_steps(config)
     assert [clave for clave, _ in pasos] == ["clean_noise", "delete_stopwords"]
 

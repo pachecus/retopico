@@ -29,7 +29,7 @@ def _zip(archivos: dict) -> bytes:
 
 
 def _resultado(id_r, ids, prefijo="", manifiesto=None, sin=(), extra=None):
-    """El .zip que arma `cluster/modelo.sbatch`, con un solo tópico para todos."""
+    """El .zip que arma `cluster/modeling.sbatch`, con un solo tópico para todos."""
     from lib.resultado_modelo import COLUMNAS_ASIGNACIONES, FORMATO
 
     base = {"formato": FORMATO, "completo": True, "documentos": len(ids), "topicos": 1, "outliers": 0,
