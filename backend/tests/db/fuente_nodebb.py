@@ -1,5 +1,5 @@
 """La fuente de ForoBolso (API de NodeBB) simulada, y un foro de prueba donde
-guardar lo que traiga. La usan la corrida de scraping y el orquestador.
+guardar lo que traiga. La usan la corrida de recolección y el orquestador.
 
 No es un `conftest.py` porque ya hay uno en `tests/`: con dos del mismo nombre, un
 `from conftest import ...` podría tomar el equivocado. Quien use `foro_de_prueba`
@@ -13,7 +13,7 @@ import pytest
 from conftest import nombre_unico
 from lib.db_manager import crud
 from lib.db_manager.models import Forum, Message, Thread
-from lib.scrapers.forobolso.cliente import ClienteForoBolso
+from lib.collectors.forobolso.cliente import ClienteForoBolso
 
 ID_FOROBOLSO = 1
 

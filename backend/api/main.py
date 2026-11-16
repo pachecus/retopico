@@ -111,7 +111,7 @@ class ForoCreate(BaseModel):
 
     `external_id_f` es con qué se le pregunta a la fuente —un handle, un nombre
     de subreddit, un id de foro—, no cómo se muestra. El nombre visible lo
-    escribe el scraper cuando lo resuelve por primera vez.
+    escribe el recolector cuando lo resuelve por primera vez.
     """
     id_sm: int
     external_id_f: str
@@ -1225,7 +1225,7 @@ def borrar_job(id_schedule: int, db: Session = Depends(get_db)):
 
     409 y no 400 en los estados que lo impiden: no es un payload mal armado,
     es el estado actual del sistema el que no lo permite. Mismo criterio que
-    `DELETE /scraping/foros/{id_f}`.
+    `DELETE /collection/foros/{id_f}`.
     """
     try:
         crud.borrar_schedule(db, id_schedule)
@@ -1388,7 +1388,7 @@ def listar_logs_huerfanos(db: Session = Depends(get_db)):
     vivos = {fila.id_schedule for fila in crud.listar_schedules(db)}
 
     huerfanas: dict[int, list[str]] = {}
-    for nombre in joblog.listar_logs("scraping"):
+    for nombre in joblog.listar_logs("collection"):
         id_schedule = joblog.id_de_schedule(nombre)
         if id_schedule is None or id_schedule in vivos:
             continue
@@ -1404,7 +1404,7 @@ def listar_logs_de_job(id_schedule: int):
 
     No consulta la base: los logs son archivos en el volumen compartido.
     """
-    return joblog.listar_logs("scraping", prefijo=joblog.prefijo_schedule(id_schedule))
+    return joblog.listar_logs("collection", prefijo=joblog.prefijo_schedule(id_schedule))
 
 
 @app.get("/scheduler/jobs/{id_schedule}/logs/{nombre}")
@@ -1417,7 +1417,7 @@ def leer_log_de_job(id_schedule: int, nombre: str):
             detail=f"La corrida '{nombre}' no pertenece al schedule {id_schedule}",
         )
     try:
-        return {"nombre": nombre, "lineas": joblog.leer_log("scraping", nombre)}
+        return {"nombre": nombre, "lineas": joblog.leer_log("collection", nombre)}
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"No hay log para la corrida '{nombre}'")
     except ValueError as e:
@@ -1429,10 +1429,10 @@ def leer_log_de_job(id_schedule: int, nombre: str):
 
 # ── Configuración del corpus ─────────────────────────────────────────────────
 
-@app.get("/scraping/config")
-def config_de_scraping(db: Session = Depends(get_db)):
+@app.get("/collection/config")
+def config_de_recoleccion(db: Session = Depends(get_db)):
     """La ventana vigente del corpus y cuándo se movió por última vez."""
-    cfg = crud.config_de_scraping(db)
+    cfg = crud.config_de_recoleccion(db)
     inicio, fin = cfg["ventana"]
     return {
         "anio": cfg["anio"],
@@ -1443,7 +1443,7 @@ def config_de_scraping(db: Session = Depends(get_db)):
     }
 
 
-@app.put("/scraping/config/anio")
+@app.put("/collection/config/anio")
 def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
     """Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.
 
@@ -1480,7 +1480,7 @@ def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
     }
 
 
-@app.get("/scraping/cobertura")
+@app.get("/collection/cobertura")
 def cobertura(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
     """Cuántos foros faltan para que el año en curso esté cubierto.
 
@@ -1492,13 +1492,13 @@ def cobertura(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
 
 # ── Foros: canales, subreddits, hilos ─────────────────────────────────
 
-@app.get("/scraping/foros")
+@app.get("/collection/foros")
 def foros_con_estado(id_sm: Optional[int] = None, db: Session = Depends(get_db)):
-    """Lo que el scraper recorre, con su estado frente al año en curso."""
+    """Lo que el recolector recorre, con su estado frente al año en curso."""
     return crud.foros_con_estado(db, id_sm)
 
 
-@app.post("/scraping/foros", status_code=201)
+@app.post("/collection/foros", status_code=201)
 def crear_foro(payload: ForoCreate, db: Session = Depends(get_db)):
     """Agrega un canal, subreddit o foro. Entra en la próxima corrida."""
     try:
@@ -1511,9 +1511,9 @@ def crear_foro(payload: ForoCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.patch("/scraping/foros/{id_f}")
+@app.patch("/collection/foros/{id_f}")
 def actualizar_foro(id_f: int, payload: ForoUpdate, db: Session = Depends(get_db)):
-    """Corrige el identificador de un foro. Sin él, el scraper lo saltea."""
+    """Corrige el identificador de un foro. Sin él, el recolector lo saltea."""
     try:
         crud.actualizar_identificador(db, id_f, payload.external_id_f.strip())
         db.commit()
@@ -1525,7 +1525,7 @@ def actualizar_foro(id_f: int, payload: ForoUpdate, db: Session = Depends(get_db
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.delete("/scraping/foros/{id_f}")
+@app.delete("/collection/foros/{id_f}")
 def borrar_foro(id_f: int, db: Session = Depends(get_db)):
     """Saca un foro. Sólo si todavía no bajó nada."""
     try:

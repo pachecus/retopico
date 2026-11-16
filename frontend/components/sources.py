@@ -23,11 +23,11 @@ def cargar_redes():
     """Las redes con sus foros, para armar el selector.
 
     `[{"id_sm", "red", "activa", "foros": [{"id_f", "nombre"}, ...]}, ...]`,
-    en el orden de `/scraping/foros` (por red y por nombre de foro). Incluye
+    en el orden de `/collection/foros` (por red y por nombre de foro). Incluye
     las redes retiradas: ya no se recolectan, pero sus mensajes siguen siendo
     corpus.
     """
-    foros, err = fetch("/scraping/foros")
+    foros, err = fetch("/collection/foros")
     if err or not foros:
         return []
     redes: dict[int, dict] = {}

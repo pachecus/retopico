@@ -42,7 +42,7 @@ API_TIMEOUT = 60
 # Las burbujas de la constelación: más no entran legibles.
 MAX_BUBBLES = 36
 # Las páginas de "Por dónde empezar", del NAV del sidebar.
-START_PAGES = ["pages/Topicos.py", "pages/Tareas.py", "pages/Mensajes.py", "pages/Scraping.py"]
+START_PAGES = ["pages/Topicos.py", "pages/Tareas.py", "pages/Mensajes.py", "pages/Recoleccion.py"]
 
 render_sidebar()
 

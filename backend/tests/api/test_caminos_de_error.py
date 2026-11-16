@@ -55,10 +55,10 @@ CASOS = [
     _caso("patch", "/scheduler/jobs/1", "actualizar_schedule", {"enabled_s": False}),
     _caso("delete", "/scheduler/jobs/1", "borrar_schedule", regla=CONFLICTO, falta=NO_ENCONTRADO),
     _caso("post", "/scheduler/reactivar", "reactivar_todos"),
-    _caso("put", "/scraping/config/anio", "avanzar_ventana", {"anio": 2027}, regla=CONFLICTO),
-    _caso("post", "/scraping/foros", "crear_foro", {"id_sm": 1, "external_id_f": "x"}),
-    _caso("patch", "/scraping/foros/1", "actualizar_identificador", {"external_id_f": "x"}, falta=NO_ENCONTRADO),
-    _caso("delete", "/scraping/foros/1", "borrar_foro", regla=CONFLICTO, falta=NO_ENCONTRADO),
+    _caso("put", "/collection/config/anio", "avanzar_ventana", {"anio": 2027}, regla=CONFLICTO),
+    _caso("post", "/collection/foros", "crear_foro", {"id_sm": 1, "external_id_f": "x"}),
+    _caso("patch", "/collection/foros/1", "actualizar_identificador", {"external_id_f": "x"}, falta=NO_ENCONTRADO),
+    _caso("delete", "/collection/foros/1", "borrar_foro", regla=CONFLICTO, falta=NO_ENCONTRADO),
     _caso("post", "/snapshots", "crear_snapshot", {"name_ss": "x"}),
     _caso("post", "/runs", "crear_run", {"id_pp": 1}),
     _caso("post", "/runs/1/reintentar", "reintentar_run", regla=CONFLICTO),
@@ -187,8 +187,8 @@ ALTAS = [
                  "/preprocessing/modules", "name_p", id="módulo"),
     pytest.param("/preprocessing/pipelines", lambda n, v: {"name_pp": n}, "/preprocessing/pipelines", "name_pp",
                  id="pipeline"),
-    pytest.param("/scraping/foros", lambda n, v: {"id_sm": v["id_sm"], "external_id_f": n},
-                 "/scraping/foros", "external_id_f", id="foro"),
+    pytest.param("/collection/foros", lambda n, v: {"id_sm": v["id_sm"], "external_id_f": n},
+                 "/collection/foros", "external_id_f", id="foro"),
     pytest.param("/snapshots", lambda n, v: {"name_ss": n}, "/snapshots", "name_ss", id="snapshot"),
     pytest.param("/runs", lambda n, v: {"id_pp": v["id_pp"], "desc_r": n}, "/runs", "desc_r", id="run"),
 ]
@@ -220,7 +220,7 @@ def test_si_falla_el_commit_de_un_alta_contesta_400_y_no_queda_nada(
 def _borrar(client, ruta, creado):
     """Saca lo que el test creó, donde la API lo deja. Un snapshot no se puede borrar."""
     clave = {"/models": "id_mdl", "/model-instances": "id_mi", "/scheduler/jobs": "id_schedule",
-             "/preprocessing/modules": "id_p", "/preprocessing/pipelines": "id_pp", "/scraping/foros": "id_f",
+             "/preprocessing/modules": "id_p", "/preprocessing/pipelines": "id_pp", "/collection/foros": "id_f",
              "/runs": "id_r"}.get(ruta)
     if clave is None:
         return

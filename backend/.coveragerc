@@ -9,7 +9,7 @@ source =
     /backend/lib
     /backend/api
     /backend/orchestrators/processing
-    /backend/orchestrators/scraping
+    /backend/orchestrators/collection
     /backend/orchestrators/processing_standalone
     /backend/orchestrators/modeling_standalone
 # Fuera del reporte, hasta nuevo aviso: las herramientas de consola de db_manager
@@ -20,7 +20,7 @@ source =
 omit =
     */alembic/*
     /backend/tests/*
-    /backend/orchestrators/scraping/backfill_idioma.py
+    /backend/orchestrators/collection/backfill_idioma.py
     /backend/lib/db_manager/backup.py
     /backend/lib/db_manager/corpus_io.py
     /backend/lib/db_manager/menu.py

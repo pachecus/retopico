@@ -472,7 +472,7 @@ with tab_nueva:
             if id_ss is None:
                 st.caption(
                     ":orange[:material/warning:] Sin snapshot la tarea no es reproducible: si "
-                    "el scraper trae mensajes nuevos, otra corrida con los mismos filtros no "
+                    "el recolector trae mensajes nuevos, otra corrida con los mismos filtros no "
                     "ve el mismo corpus. Los snapshots se crean en la página Snapshots."
                 )
         with col_b:

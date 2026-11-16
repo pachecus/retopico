@@ -22,7 +22,7 @@ def test_conteo_por_dia_y_red_suma_el_total_del_dia(client, dia_chico):
 
 
 def test_conteo_con_foros(client):
-    foro = client.get("/scraping/foros").json()[0]
+    foro = client.get("/collection/foros").json()[0]
     con_foro = client.get("/mensajes/conteo", params={"foros": [foro["id_f"]]})
     assert con_foro.status_code == 200
     assert con_foro.json()["cantidad"] >= 0

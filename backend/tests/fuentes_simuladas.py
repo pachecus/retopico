@@ -1,4 +1,4 @@
-"""Lo que comparten los tests de los scrapers: una sesión HTTP que responde lo que
+"""Lo que comparten los tests de los recolectores: una sesión HTTP que responde lo que
 se le arma y una corrida sin base.
 
 Se reemplaza lo más abajo posible (el `get` de la sesión), para que el cliente
@@ -58,10 +58,10 @@ def sin_esperas(monkeypatch):
 def corrida():
     """Una `base.Corrida` sin base, para los adaptadores que sólo leen."""
     from lib.joblog import JobLog
-    from lib.scrapers import base
+    from lib.collectors import base
 
     def armar(plazo=None, ventana=VENTANA):
-        return base.Corrida(session=None, log=JobLog("tests", "scrapers"), ventana=ventana,
+        return base.Corrida(session=None, log=JobLog("tests", "collectors"), ventana=ventana,
                             ventana_cambiada=datetime(2018, 1, 1), plazo=plazo)
     return armar
 

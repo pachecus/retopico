@@ -157,7 +157,7 @@ def dia_chico(client, snapshot_2019):
     """
     fecha = "2019-03-01"
     dia = {"fecha_inicio": fecha, "fecha_fin": fecha, "id_ss": snapshot_2019.id_ss}
-    for foro in client.get("/scraping/foros").json():
+    for foro in client.get("/collection/foros").json():
         cantidad = client.get("/mensajes/conteo", params={**dia, "foros": [foro["id_f"]]}).json()["cantidad"]
         if 50 <= cantidad <= 600:
             return {

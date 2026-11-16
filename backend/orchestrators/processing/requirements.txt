@@ -3,4 +3,4 @@
 #
 # Las de nlp_processor (BTM, BERTopic, embeddings) también se instalan aparte, desde
 # sus propios requirements. Son pesadas, y es parte de por qué este orquestador
-# vive en su propia imagen y no comparte la del scraper.
+# vive en su propia imagen y no comparte la del recolector.

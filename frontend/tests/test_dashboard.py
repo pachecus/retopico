@@ -1,6 +1,6 @@
 """La página Dashboard: qué está pasando, qué requiere atención y cómo van los
 modelos. Todo se simula: cada caso depende de cómo estén la cola, los jobs y el
-corpus, y la base de prueba no tiene corridas ni scraping en curso.
+corpus, y la base de prueba no tiene corridas ni recolección en curso.
 """
 
 import pytest
@@ -35,7 +35,7 @@ def pagina(abrir, api):
     def armar(runs=(), evaluaciones=(), jobs=(), resumen=RESUMEN, foros=(), snapshots=SNAPSHOTS, cobertura=()):
         for ruta, cuerpo in {"/runs": list(runs), "/evaluations": list(evaluaciones),
                              "/scheduler/jobs": list(jobs), "/resumen": resumen,
-                             "/scraping/foros": list(foros), "/snapshots": list(snapshots),
+                             "/collection/foros": list(foros), "/snapshots": list(snapshots),
                              "/preprocessing/coverage": list(cobertura)}.items():
             api.respuestas.setdefault(("GET", ruta), (200, cuerpo))
         return abrir(PAGINA)
@@ -74,15 +74,15 @@ def test_lo_que_corre_se_muestra_con_su_progreso(pagina, api):
 def test_sin_nada_corriendo_lo_dice(pagina):
     leyendas = [c.value for c in pagina().caption]
     assert "No hay ninguna tarea corriendo." in leyendas
-    assert ":material/travel_explore: Scraping sin nada corriendo en este momento." in leyendas
+    assert ":material/travel_explore: Recolección sin nada corriendo en este momento." in leyendas
 
 
 @pytest.mark.parametrize("jobs, texto", [
     ([_job("RUNNING", "Reddit"), _job("RUNNING", "Youtube")],
-     ":orange-badge[:material/travel_explore: scraping corriendo] Reddit, Youtube"),
-    ([_job("ERROR")], ":red-badge[:material/travel_explore: scraping detenido]"),
+     ":orange-badge[:material/travel_explore: recolección corriendo] Reddit, Youtube"),
+    ([_job("ERROR")], ":red-badge[:material/travel_explore: recolección detenida]"),
 ])
-def test_el_estado_del_scraping(pagina, jobs, texto):
+def test_el_estado_de_la_recoleccion(pagina, jobs, texto):
     assert texto in textos(pagina(jobs=jobs))
 
 
@@ -114,12 +114,12 @@ def test_cada_aviso_lleva_a_donde_se_resuelve(pagina):
     # Nombra las tres primeras y cuenta el resto.
     assert "5 tarea(s) con error: Tarea 1, Tarea 2, Tarea 3 y 2 más." in avisos
     assert "1 evaluación(es) con error." in avisos
-    assert any(a.startswith("Scraping detenido: 1 schedule(s) en ERROR.") for a in avisos)
-    assert "1 foro(s) sin identificador: el scraper los saltea." in avisos
+    assert any(a.startswith("Recolección detenida: 1 schedule(s) en ERROR.") for a in avisos)
+    assert "1 foro(s) sin identificador: el recolector los saltea." in avisos
     assert any(a.startswith("2.500 mensaje(s) sin idioma detectado") for a in avisos)
     # Contra el snapshot más nuevo (el de id más alto), no contra el más grande.
     assert any(a.startswith("500 mensaje(s) nuevos desde el snapshot «2019»") for a in avisos)
-    for link in ("Ir a Tareas", "Ir a Tópicos", "Ir a Scraping", "Ir a Mensajes", "Ir a Snapshots"):
+    for link in ("Ir a Tareas", "Ir a Tópicos", "Ir a Recolección", "Ir a Mensajes", "Ir a Snapshots"):
         assert link in _links(at)
     assert "Nada pendiente." not in [s.value for s in at.success]
 

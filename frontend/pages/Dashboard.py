@@ -3,7 +3,7 @@ Página: Dashboard. El estado de ReTópico de un vistazo (la entrada de la app
 es la portada, `app.py`). Responde, en este orden:
 
 1. ¿Qué está pasando ahora? La tarea que corre (con su barra), la cola y el
-   scraping. Se refresca sola.
+   recolección. Se refresca sola.
 2. ¿Qué requiere atención? Avisos que sólo aparecen cuando hay algo, cada uno
    con el link a la página donde se resuelve.
 3. ¿Cómo van los modelos? El último run de modelo, la comparación de métricas
@@ -51,7 +51,7 @@ def load_summary():
 
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
 def load_forums():
-    return fetch("/scraping/foros")
+    return fetch("/collection/foros")
 
 
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
@@ -126,15 +126,15 @@ def panel_now():
     # entrar con su animación; si no, el refresco no la toca.
     metric_row([(*card, helps.get(card[2])) for card in cards], "tarjeta_ahora_", with_value=True)
 
-    scraping_now = [j for j in jobs if j["status_s"] == "RUNNING"]
-    if scraping_now:
-        redes = ", ".join(j["red_social"] for j in scraping_now)
-        st.markdown(f":orange-badge[:material/travel_explore: scraping corriendo] {redes}")
+    collecting_now = [j for j in jobs if j["status_s"] == "RUNNING"]
+    if collecting_now:
+        redes = ", ".join(j["red_social"] for j in collecting_now)
+        st.markdown(f":orange-badge[:material/travel_explore: recolección corriendo] {redes}")
     elif any(j["status_s"] == "ERROR" for j in jobs):
-        st.markdown(":red-badge[:material/travel_explore: scraping detenido] "
+        st.markdown(":red-badge[:material/travel_explore: recolección detenida] "
                     "hay una parada activa (ver los avisos de abajo).")
     else:
-        st.caption(":material/travel_explore: Scraping sin nada corriendo en este momento.")
+        st.caption(":material/travel_explore: Recolección sin nada corriendo en este momento.")
 
 
 panel_now()
@@ -170,14 +170,14 @@ if evals_error:
 
 jobs_error = [j for j in jobs if j["status_s"] == "ERROR"]
 if jobs_error:
-    notices.append((f"Scraping detenido: {len(jobs_error)} schedule(s) en ERROR. "
+    notices.append((f"Recolección detenida: {len(jobs_error)} schedule(s) en ERROR. "
                     "No arranca nada hasta reactivarlos.",
-                    "pages/Scraping.py", "Ir a Scraping"))
+                    "pages/Recoleccion.py", "Ir a Recolección"))
 
 forums_no_id = [f for f in forums if f.get("estado") == "sin_identificador"]
 if forums_no_id:
-    notices.append((f"{len(forums_no_id)} foro(s) sin identificador: el scraper los saltea.",
-                    "pages/Scraping.py", "Ir a Scraping"))
+    notices.append((f"{len(forums_no_id)} foro(s) sin identificador: el recolector los saltea.",
+                    "pages/Recoleccion.py", "Ir a Recolección"))
 
 without_language = summary.get("messages_without_language") or 0
 if without_language:

@@ -421,7 +421,7 @@ def render_log(lineas: list[dict], vacio: str = "Todavía no hay líneas.") -> N
             for k, v in linea.items()
             if k not in ("ts", "level", "event")
         )
-        # `extras` arrastra texto del corpus: el scraper loguea el título del
+        # `extras` arrastra texto del corpus: el recolector loguea el título del
         # hilo y el nombre del foro.
         filas.append(
             f"<div class='log-linea'>"

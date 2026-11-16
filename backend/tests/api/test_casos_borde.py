@@ -192,9 +192,9 @@ def test_el_reporte_de_salud_se_sirve_si_hubo_una_parada(client, monkeypatch):
 
 @pytest.fixture
 def logs(tmp_path, monkeypatch):
-    """Los logs de scraping en una carpeta temporal: `crear("nombre", {...})`."""
+    """Los logs de recolección en una carpeta temporal: `crear("nombre", {...})`."""
     monkeypatch.setattr("lib.joblog.jsonl.LOGS_DIR", tmp_path)
-    carpeta = tmp_path / "scraping"
+    carpeta = tmp_path / "collection"
     carpeta.mkdir()
 
     def crear(nombre, *lineas):
@@ -230,7 +230,7 @@ def test_un_log_que_no_se_puede_leer(client, logs, nombre, codigo):
 # ── Foros, evaluaciones, fichas, pipelines ───────────────────────────────────
 
 def test_editar_un_foro_inexistente_da_404(client):
-    assert client.patch("/scraping/foros/999999", json={"external_id_f": "x"}).status_code == 404
+    assert client.patch("/collection/foros/999999", json={"external_id_f": "x"}).status_code == 404
 
 
 def test_evaluar_un_run_inexistente_da_404(client):
@@ -265,7 +265,7 @@ def test_mover_la_ventana_devuelve_lo_que_implica(client, monkeypatch):
     # Sin moverla de verdad: invalidaría las marcas de la base de prueba.
     monkeypatch.setattr("main.crud.avanzar_ventana", lambda *args, **kwargs: {
         "anio": 2027, "cambio": True, "desde": 2026, "forzado": False, "piso_nuevo": None, "mensaje": "Movida"})
-    cuerpo = client.put("/scraping/config/anio", json={"anio": 2027}).json()
+    cuerpo = client.put("/collection/config/anio", json={"anio": 2027}).json()
     assert cuerpo == {"anio": 2027, "desde": 2026, "forzado": False, "piso_nuevo": None, "mensaje": "Movida"}
 
 

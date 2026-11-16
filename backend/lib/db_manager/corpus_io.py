@@ -11,7 +11,7 @@ leer el código.
 
 El contrato, que es de donde sale cada decisión de acá abajo:
 
-    El corpus tiene un único escritor —la máquina que scrapea—, así que sus ids
+    El corpus tiene un único escritor —la máquina que recolecta—, así que sus ids
     son autoritativos y no hay nada que renumerar. El import es un upsert por
     clave primaria: inserta lo nuevo, refresca los campos mutables de lo que ya
     está, y NO renumera, NO borra, y NO toca ninguna tabla de análisis.

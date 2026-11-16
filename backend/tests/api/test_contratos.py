@@ -52,7 +52,7 @@ def foros(client):
     """Los dos foros con más mensajes en marzo, como `(id_f, id_sm)`: sale del corpus,
     así que son siempre los mismos."""
     en_marzo = {(f["id_f"], f["id_sm"]): _get(client, "/mensajes/conteo", **MARZO, foros=[f["id_f"]])["cantidad"]
-                for f in _get(client, "/scraping/foros")}
+                for f in _get(client, "/collection/foros")}
     return sorted(en_marzo, key=lambda foro: (-en_marzo[foro], foro))[:2]
 
 
@@ -128,7 +128,7 @@ def test_el_corpus_cargado_no_cambio(client, snapshot_2019):
         "redes": _get(client, "/social-media"),
         "snapshot_2019": snapshot,
         "foros": [{k: f[k] for k in ("id_f", "id_sm", "red", "nombre", "external_id_f")}
-                  for f in sorted(_get(client, "/scraping/foros"), key=lambda f: f["id_f"])],
+                  for f in sorted(_get(client, "/collection/foros"), key=lambda f: f["id_f"])],
     })
 
 
@@ -276,8 +276,8 @@ def test_la_forma_de_modelos_y_pipelines(client, run_terminado):
     }, opacos=LIBRES)
 
 
-def test_la_forma_del_scraping_y_del_corpus(client, snapshot_2019, job):
-    comparar_forma("forma_scraping_y_corpus", {
+def test_la_forma_de_la_recoleccion_y_del_corpus(client, snapshot_2019, job):
+    comparar_forma("forma_recoleccion_y_corpus", {
         "salud": _get(client, "/health"),
         "resumen": _get(client, "/resumen"),
         "redes": _get(client, "/social-media"),
@@ -287,9 +287,9 @@ def test_la_forma_del_scraping_y_del_corpus(client, snapshot_2019, job):
         "logs_del_job": _get(client, f"/scheduler/jobs/{job}/logs"),
         "solapamientos": _get(client, "/scheduler/solapamientos"),
         "logs_huerfanos": _get(client, "/scheduler/logs/huerfanos"),
-        "config": _get(client, "/scraping/config"),
-        "cobertura": _get(client, "/scraping/cobertura"),
-        "foros": _get(client, "/scraping/foros"),
+        "config": _get(client, "/collection/config"),
+        "cobertura": _get(client, "/collection/cobertura"),
+        "foros": _get(client, "/collection/foros"),
         "muestreo": _get(client, "/mensajes/muestreo", id_ss=snapshot_2019.id_ss, cantidad=5),
         "idiomas": _get(client, "/mensajes/idiomas"),
         "distribucion": _get(client, "/mensajes/estadisticas/distribucion-probabilidad",

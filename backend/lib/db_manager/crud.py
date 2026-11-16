@@ -278,7 +278,7 @@ def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
     En cero pendientes, el año está cubierto: es el momento de congelar un
     snapshot y avanzar al siguiente.
 
-    **Los foros sin identificador quedan fuera de la cuenta.** El scraper los
+    **Los foros sin identificador quedan fuera de la cuenta.** El recolector los
     saltea, así que nunca pueden quedar cubiertos: incluirlos dejaría
     `pendientes` clavado por encima de cero para siempre, y la señal de "el año
     cerró" no se encendería nunca. Se siguen viendo en `foros_con_estado`, que
@@ -309,9 +309,9 @@ def cobertura_de_la_ventana(session: Session, id_sm: int | None = None) -> dict:
 
 def crear_foro(session: Session, id_sm: int, external_id_f: str,
                name_f: str | None = None) -> Forum:
-    """Alta de un canal, subreddit o foro. El scraper lo toma en su próxima corrida.
+    """Alta de un canal, subreddit o foro. El recolector lo toma en su próxima corrida.
 
-    `name_f` es provisorio: el scraper lo reemplaza por el que devuelva la fuente
+    `name_f` es provisorio: el recolector lo reemplaza por el que devuelva la fuente
     la primera vez que lo resuelva.
     """
     nuevo = Forum(id_sm=id_sm, external_id_f=external_id_f,
@@ -403,7 +403,7 @@ def listar_threads_de_foro(session: Session, id_f: int):
 def hilos_del_foro(session: Session, id_f: int) -> dict[str, tuple]:
     """`{external_id_t: (id_t, last_update_t, external_rev_t)}` de un foro.
 
-    Una consulta por foro y no una por hilo: el scraper decide en memoria
+    Una consulta por foro y no una por hilo: el recolector decide en memoria
     cuáles saltear, y son miles.
     """
     filas = (
@@ -500,8 +500,8 @@ def crear_hilo(session: Session, id_f: int, external_id_t: str,
 
 # --- Modificación ---
 
-# Usadas por lib/scrapers para marcar avance. Ninguna commitea acá: el
-# scraper agrupa el avance de la marca junto con sus mensajes en la
+# Usadas por lib/collectors para marcar avance. Ninguna commitea acá: el
+# recolector agrupa el avance de la marca junto con sus mensajes en la
 # misma transacción, porque si la marca avanza sin los mensajes esos
 # mensajes no se recuperan nunca.
 
@@ -1568,7 +1568,7 @@ def limpiar_mensaje(texto: str) -> tuple[str, bool, bool]:
     Cambia cada imagen incrustada por `[imagen]`: no es texto, y una sola de un
     post de 69.000 caracteres tumbó una corrida entera al no entrar en la columna.
     Si igual se pasa del tope, se recorta: el recorte es una red de seguridad
-    para que un mensaje no vuelva a matar un scrape, no un criterio de limpieza.
+    para que un mensaje no vuelva a matar una recolección, no un criterio de limpieza.
     """
     con_imagen = False
     if ";base64," in texto:  # chequeo barato: esto corre con cada mensaje que se relee
@@ -1636,11 +1636,11 @@ def insertar_mensajes(session: Session, id_t: int,
     huérfanas, y los snapshots —que cortan por orden de inserción— perderían
     retroactivamente mensajes que ya contenían.
 
-    El filtro de la ventana se aplica acá y no en cada scraper: es *la* regla
+    El filtro de la ventana se aplica acá y no en cada recolector: es *la* regla
     que define el corpus.
 
     `idioma_de` es `texto -> (idioma, probabilidad)`, inyectada y no importada:
-    el detector vive en `lib.scrapers`, que ya importa `crud`, así que el import
+    el detector vive en `lib.collectors`, que ya importa `crud`, así que el import
     al revés sería un ciclo. Se detecta sólo sobre lo que se inserta, después de
     restar lo que ya está; sin detector, o si no resuelve, `language_m` queda en
     NULL.
@@ -1781,7 +1781,7 @@ def borrar_mensajes(session: Session, ids: list[int], lote: int = 1_000) -> int:
     return len(ids)
 
 
-# ── Sólo para backend/orchestrators/scraping/backfill_idioma.py ─────────────
+# ── Sólo para backend/orchestrators/collection/backfill_idioma.py ─────────────
 # Script de una sola vez. Se borran junto con él: desde que `Corrida.guardar()`
 # clasifica al insertar, un mensaje nace con idioma y esto no vuelve a hacer falta.
 
@@ -2539,7 +2539,7 @@ def contar_topicos_de_run(session: Session, id_r: int) -> int:
 
 
 # ============================================================
-# CONFIG — ventana de scraping
+# CONFIG — ventana de recolección
 # ============================================================
 
 # Uruguay no tiene horario de verano desde 2015, así que el offset fijo es
@@ -2585,7 +2585,7 @@ def ventana_cambiada_en(session: Session) -> datetime:
     return datetime.fromisoformat(_valor_config(session, "ventana_cambiada_en"))
 
 
-def config_de_scraping(session: Session) -> dict:
+def config_de_recoleccion(session: Session) -> dict:
     """El estado del corpus: desde dónde arrancó, qué año va y qué cubre."""
     inicio, fin = ventana_del_corpus(session)
     return {
@@ -2621,7 +2621,7 @@ def _mensaje_de_ventana(desde: int, hasta: int, piso_nuevo: int | None) -> str:
                   f"conviene anotarlo en algún lado. ")
     else:
         cuerpo = (f"Ventana vuelta de {desde} a {hasta}, un año que ya se había "
-                  f"dado por cerrado. No se sobrescribe nada: el scraper relee y "
+                  f"dado por cerrado. No se sobrescribe nada: el recolector relee y "
                   f"suma sólo lo que falta. Lo que cambia es que cualquier "
                   f"snapshot tomado sobre {hasta} deja de representar el año "
                   f"completo, porque lo que entre ahora queda por encima de su "
@@ -3246,7 +3246,7 @@ def actualizar_schedule(
 
 
 def detener_todo(session: Session) -> int:
-    """Todos los schedules a ERROR: un scrape cortado pudo dejar marcas de
+    """Todos los schedules a ERROR: una recolección cortada pudo dejar marcas de
     actualización adelantadas, y eso no se detecta después.
 
     No toca `last_run_s`: la parada no es una corrida.
@@ -3299,7 +3299,7 @@ def resetear_schedules(session: Session, hora_reset: time) -> int:
 
 
 def iniciar_schedule(session: Session, id_schedule: int) -> None:
-    """RUNNING es además el lock: sin él un scrape largo se redispararía."""
+    """RUNNING es además el lock: sin él una recolección larga se redispararía."""
     (
         session.query(Schedule)
         .filter(Schedule.id_schedule == id_schedule)

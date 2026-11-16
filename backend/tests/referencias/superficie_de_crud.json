@@ -285,7 +285,7 @@
     "firma": "(session: sqlalchemy.orm.session.Session, id_pp: int, id_ss: int | None = None, fecha_inicio=None, fecha_fin=None, idiomas: list[str] | None = None, prob_min: float | None = None, prob_max: float | None = None, foros: list[int] | None = None) -> dict",
     "tipo": "función"
   },
-  "config_de_scraping": {
+  "config_de_recoleccion": {
     "firma": "(session: sqlalchemy.orm.session.Session) -> dict",
     "tipo": "función"
   },

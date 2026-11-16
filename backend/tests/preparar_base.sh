@@ -87,7 +87,7 @@ else
 fi
 
 echo "── 5. Ids nuevos por encima del corte"
-# Como en la base real: un mensaje que inserte un test (los de scraping) tiene que
+# Como en la base real: un mensaje que inserte un test (los de recolección) tiene que
 # quedar fuera del snapshot. Sin esto el autoincremento sigue desde el último
 # mensaje importado, que está por debajo de `max_id_m_ss`, y el snapshot 2019
 # "ganaría" mensajes.

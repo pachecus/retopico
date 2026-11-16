@@ -311,7 +311,7 @@ def render_nueva() -> None:
         )
         if id_ss is None:
             st.caption(
-                ":orange[:material/warning:] Sin snapshot, si el scraper trae mensajes nuevos "
+                ":orange[:material/warning:] Sin snapshot, si el recolector trae mensajes nuevos "
                 "las tareas de la grilla dejan de comparar sobre el mismo corpus."
             )
     with col_b:

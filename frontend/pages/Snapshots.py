@@ -74,7 +74,7 @@ def crecimiento(snaps: list[dict]) -> go.Figure:
 st.title("Snapshots")
 st.caption(
     "Un corte reproducible del corpus, para que dos corridas del modelo sean "
-    "comparables entre sí aunque el scraper siga trayendo mensajes nuevos."
+    "comparables entre sí aunque el recolector siga trayendo mensajes nuevos."
 )
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -309,7 +309,7 @@ elif resumen:
         ("blue", "topic", "Threads", f"{numero(resumen.get('thread', 0))}", None),
         ("blue", "folder", "Foros", f"{numero(resumen.get('forum', 0))}", None),
         ("blue", "lan", "Redes activas", f"{activas} / {len(redes_sociales)}",
-         "Redes sociales habilitadas para scrapear, sobre las registradas."),
+         "Redes sociales habilitadas para recolectar, sobre las registradas."),
         ("orange", "new_releases", "Últimos 7 días", f"{numero(ultimos)}" if ultimos is not None else "—",
          "Mensajes con fecha dentro de la última semana, hoy incluido."),
         ("green", "translate", "Con idioma detectado", texto_porcentaje,

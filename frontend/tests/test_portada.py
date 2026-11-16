@@ -123,5 +123,5 @@ def test_si_los_topicos_no_cargan_lo_dice(portada, api):
 def test_por_donde_empezar_lleva_a_cuatro_paginas(portada):
     at = portada(evaluaciones=[])
     assert [p.value for p in at.get("page_link") if p.value.startswith("Ir a ")] == [
-        "Ir a Tópicos", "Ir a Tareas", "Ir a Mensajes", "Ir a Scraping"]
+        "Ir a Tópicos", "Ir a Tareas", "Ir a Mensajes", "Ir a Recolección"]
     assert "De qué se habla en las redes uruguayas" in textos(at)

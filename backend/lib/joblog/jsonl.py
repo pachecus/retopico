@@ -97,7 +97,7 @@ def ultimo_diagnostico() -> dict | None:
 
 
 def nombre_corrida_schedule(id_schedule: int, momento: datetime | None = None) -> str:
-    """`schedule_1_20260824_030000` — un job de scraping no tiene id de corrida."""
+    """`schedule_1_20260824_030000` — un job de recolección no tiene id de corrida."""
     momento = momento or datetime.now()
     return f"schedule_{id_schedule}_{momento:%Y%m%d_%H%M%S}"
 

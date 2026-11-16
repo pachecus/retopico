@@ -172,7 +172,7 @@
         "type": "object"
       },
       "ForoCreate": {
-        "description": "Payload para agregar un canal, subreddit o foro.\n\n`external_id_f` es con qué se le pregunta a la fuente —un handle, un nombre\nde subreddit, un id de foro—, no cómo se muestra. El nombre visible lo\nescribe el scraper cuando lo resuelve por primera vez.",
+        "description": "Payload para agregar un canal, subreddit o foro.\n\n`external_id_f` es con qué se le pregunta a la fuente —un handle, un nombre\nde subreddit, un id de foro—, no cómo se muestra. El nombre visible lo\nescribe el recolector cuando lo resuelve por primera vez.",
         "properties": {
           "external_id_f": {
             "title": "External Id F",
@@ -1010,6 +1010,269 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/collection/cobertura": {
+      "get": {
+        "description": "Cuántos foros faltan para que el año en curso esté cubierto.\n\nEn cero, el año cerró: es el momento de congelar un snapshot y avanzar al\nsiguiente.",
+        "operationId": "cobertura_collection_cobertura_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cobertura"
+      }
+    },
+    "/collection/config": {
+      "get": {
+        "description": "La ventana vigente del corpus y cuándo se movió por última vez.",
+        "operationId": "config_de_recoleccion_collection_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Config De Recoleccion"
+      }
+    },
+    "/collection/config/anio": {
+      "put": {
+        "description": "Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.\n\nEndpoint propio y no un PATCH genérico porque **son escrituras que tienen\nque ir juntas**: el año, la marca que invalida las pasadas hechas sobre el\naño anterior y —si el año forzado baja del piso— el piso mismo. Separadas,\nmover la ventana no recolectaría nada nuevo y no habría forma de darse\ncuenta.\n\n409 y no 422 al rechazar un salto sin `forzar`: el payload está bien armado,\nlo que no admite el movimiento es el estado actual de la ventana.\n\nEl texto del resultado lo arma `crud`: cambia según la dirección, y lo que\nhay que decir sobre saltear, volver o rehacer es dominio y no presentación.",
+        "operationId": "avanzar_ventana_collection_config_anio_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnioUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Avanzar Ventana"
+      }
+    },
+    "/collection/foros": {
+      "get": {
+        "description": "Lo que el recolector recorre, con su estado frente al año en curso.",
+        "operationId": "foros_con_estado_collection_foros_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id_sm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Sm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Foros Con Estado"
+      },
+      "post": {
+        "description": "Agrega un canal, subreddit o foro. Entra en la próxima corrida.",
+        "operationId": "crear_foro_collection_foros_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Crear Foro"
+      }
+    },
+    "/collection/foros/{id_f}": {
+      "delete": {
+        "description": "Saca un foro. Sólo si todavía no bajó nada.",
+        "operationId": "borrar_foro_collection_foros__id_f__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_f",
+            "required": true,
+            "schema": {
+              "title": "Id F",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrar Foro"
+      },
+      "patch": {
+        "description": "Corrige el identificador de un foro. Sin él, el recolector lo saltea.",
+        "operationId": "actualizar_foro_collection_foros__id_f__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_f",
+            "required": true,
+            "schema": {
+              "title": "Id F",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForoUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actualizar Foro"
+      }
+    },
     "/evaluation-methods": {
       "get": {
         "description": "Catálogo de métodos de evaluación.",
@@ -4399,7 +4662,7 @@
     },
     "/scheduler/jobs/{id_schedule}": {
       "delete": {
-        "description": "Saca un schedule. Sus corridas quedan en el volumen de logs.\n\n409 y no 400 en los estados que lo impiden: no es un payload mal armado,\nes el estado actual del sistema el que no lo permite. Mismo criterio que\n`DELETE /scraping/foros/{id_f}`.",
+        "description": "Saca un schedule. Sus corridas quedan en el volumen de logs.\n\n409 y no 400 en los estados que lo impiden: no es un payload mal armado,\nes el estado actual del sistema el que no lo permite. Mismo criterio que\n`DELETE /collection/foros/{id_f}`.",
         "operationId": "borrar_job_scheduler_jobs__id_schedule__delete",
         "parameters": [
           {
@@ -4668,269 +4931,6 @@
           }
         },
         "summary": "Listar Solapamientos"
-      }
-    },
-    "/scraping/cobertura": {
-      "get": {
-        "description": "Cuántos foros faltan para que el año en curso esté cubierto.\n\nEn cero, el año cerró: es el momento de congelar un snapshot y avanzar al\nsiguiente.",
-        "operationId": "cobertura_scraping_cobertura_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "id_sm",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Id Sm"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cobertura"
-      }
-    },
-    "/scraping/config": {
-      "get": {
-        "description": "La ventana vigente del corpus y cuándo se movió por última vez.",
-        "operationId": "config_de_scraping_scraping_config_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Config De Scraping"
-      }
-    },
-    "/scraping/config/anio": {
-      "put": {
-        "description": "Mueve la ventana del corpus. Sin `forzar`, sólo al año siguiente.\n\nEndpoint propio y no un PATCH genérico porque **son escrituras que tienen\nque ir juntas**: el año, la marca que invalida las pasadas hechas sobre el\naño anterior y —si el año forzado baja del piso— el piso mismo. Separadas,\nmover la ventana no recolectaría nada nuevo y no habría forma de darse\ncuenta.\n\n409 y no 422 al rechazar un salto sin `forzar`: el payload está bien armado,\nlo que no admite el movimiento es el estado actual de la ventana.\n\nEl texto del resultado lo arma `crud`: cambia según la dirección, y lo que\nhay que decir sobre saltear, volver o rehacer es dominio y no presentación.",
-        "operationId": "avanzar_ventana_scraping_config_anio_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnioUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Avanzar Ventana"
-      }
-    },
-    "/scraping/foros": {
-      "get": {
-        "description": "Lo que el scraper recorre, con su estado frente al año en curso.",
-        "operationId": "foros_con_estado_scraping_foros_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "id_sm",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Id Sm"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Foros Con Estado"
-      },
-      "post": {
-        "description": "Agrega un canal, subreddit o foro. Entra en la próxima corrida.",
-        "operationId": "crear_foro_scraping_foros_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ForoCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Crear Foro"
-      }
-    },
-    "/scraping/foros/{id_f}": {
-      "delete": {
-        "description": "Saca un foro. Sólo si todavía no bajó nada.",
-        "operationId": "borrar_foro_scraping_foros__id_f__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id_f",
-            "required": true,
-            "schema": {
-              "title": "Id F",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Borrar Foro"
-      },
-      "patch": {
-        "description": "Corrige el identificador de un foro. Sin él, el scraper lo saltea.",
-        "operationId": "actualizar_foro_scraping_foros__id_f__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id_f",
-            "required": true,
-            "schema": {
-              "title": "Id F",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ForoUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Actualizar Foro"
       }
     },
     "/snapshots": {

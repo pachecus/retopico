@@ -23,7 +23,7 @@ from lib.preprocessing import apply, from_db_steps
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-# Más corto que el de scraping: acá alguien encoló algo y está esperando verlo
+# Más corto que el de recolección: acá alguien encoló algo y está esperando verlo
 # arrancar, no es un job nocturno.
 INTERVALO_SEGUNDOS = 15
 

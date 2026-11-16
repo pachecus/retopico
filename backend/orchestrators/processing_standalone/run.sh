@@ -183,7 +183,7 @@ run_setup() {
     run_python --version
 
     # Solo lo que necesita lib/preprocessing más lo propio de este ejecutor
-    # (PyYAML). Nada de lib/db_manager ni de scraping: el cluster no levanta
+    # (PyYAML). Nada de lib/db_manager ni de recolección: el cluster no levanta
     # esa infraestructura.
     log "instalando dependencias (lib/preprocessing + ejecutor standalone)"
     run_python -m pip install --quiet --upgrade pip

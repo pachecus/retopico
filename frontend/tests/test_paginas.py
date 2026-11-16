@@ -58,9 +58,9 @@ def test_tareas_cuenta_la_cola(abrir):
     assert metricas["En espera"] == str(sum(r["status_r"] == "READY" for r in runs))
 
 
-def test_scraping_muestra_el_anio_de_la_ventana(abrir):
-    metricas = {m.label: m.value for m in abrir("pages/Scraping.py").metric}
-    assert metricas["Año"] == str(leer("/scraping/config")["anio"])
+def test_recoleccion_muestra_el_anio_de_la_ventana(abrir):
+    metricas = {m.label: m.value for m in abrir("pages/Recoleccion.py").metric}
+    assert metricas["Año"] == str(leer("/collection/config")["anio"])
 
 
 def test_topicos_muestra_la_calidad_del_run(abrir):
