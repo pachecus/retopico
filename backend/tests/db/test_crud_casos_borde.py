@@ -14,6 +14,19 @@ from lib.db_manager.models import Config, DynamicTopic, Evaluation, Run
 pytestmark = pytest.mark.db
 
 
+def parchear_dentro_de_crud(monkeypatch, nombre, valor):
+    """Reemplaza `nombre` para las funciones de `crud` que lo llaman por dentro.
+
+    Parchear `crud.<nombre>` alcanza a quien lo pide desde afuera; una funcion de
+    `crud` usa el nombre que tiene a mano en su propio modulo, asi que se reemplaza
+    en cada modulo de `crud` que lo tenga."""
+    import sys
+
+    for ruta, modulo in list(sys.modules.items()):
+        if (ruta == crud.__name__ or ruta.startswith(crud.__name__ + ".")) and hasattr(modulo, nombre):
+            monkeypatch.setattr(modulo, nombre, valor)
+
+
 class SinFilas:
     """Una sesión sobre una tabla vacía: lo que devuelve el `MAX` sin filas."""
 
@@ -213,7 +226,7 @@ def test_la_ficha_de_un_run_sin_fecha_no_se_exporta(session, run_en_finished):
 def test_la_ficha_de_un_run_sin_autor_necesita_el_usuario_del_env(session, run_en_finished, monkeypatch):
     run_en_finished.user_1 = None
     session.flush()
-    monkeypatch.setattr(crud, "local_user_name", lambda: None)
+    parchear_dentro_de_crud(monkeypatch, "local_user_name", lambda: None)
     with pytest.raises(ValueError, match="no tiene autor"):
         crud.run_ficha(session, run_en_finished.id_r)
 
