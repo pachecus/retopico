@@ -11,6 +11,7 @@ from ...dominio import params_run
 from ..models import (
     Forum, Message, MessageVersion, PreprocessingPipeline, Run, SocialMedia, Thread,
 )
+from .alcance import AlcanceDeRun
 from .mensajes_lectura import (
     CANDIDATOS_POR_MENSAJE, _filtrar_por_foros, _filtrar_por_idioma,
     _filtrar_por_probabilidad, _query_mensajes_filtrados,
@@ -112,22 +113,7 @@ def mensajes_para_run(session: Session, run: Run):
         .filter(MessageVersion.id_m.is_(None))
     )
 
-    if run.id_ss is not None:
-        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
-
-    params = params_run.params_de(run)
-    if params_run.fecha_inicio(params):
-        # Fuerza la hora a 00:00:00, mismo criterio que _query_mensajes_filtrados.
-        inicio_dia = datetime.combine(date.fromisoformat(params_run.fecha_inicio(params)), time.min)
-        query = query.filter(Message.date_m >= inicio_dia)
-    if params_run.fecha_fin(params):
-        # Fuerza la hora a 23:59:59.999999: si no, un date_m con hora >00:00
-        # ese día queda afuera al comparar contra la fecha "pelada".
-        fin_dia = datetime.combine(date.fromisoformat(params_run.fecha_fin(params)), time.max)
-        query = query.filter(Message.date_m <= fin_dia)
-
-    query = _filter_by_run_language(query, run)
-    query = _filter_by_run_forums(query, run)
+    query = AlcanceDeRun(run).aplicar(query)
 
     # order_by determinístico: no es solo prolijidad, hace que paginar con
     # LIMIT (ver `_ejecutar_preprocesamiento` en main.py) resuelva por el
