@@ -26,6 +26,7 @@ from lib.resultado_modelo import (
 from alcance import _cobertura_de_run, _fechas_de_run, _generar_csv_mensajes
 from dependencias import get_db
 from serializadores import MODELOS_DIR
+from lib.dominio.ejecucion import deriva_hilos
 from lib.dominio.estados import FINISHED, INTERRUPTED
 
 router = APIRouter()
@@ -569,11 +570,10 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         raise HTTPException(status_code=409, detail="No corresponde a esta corrida: " + "; ".join(problemas) + ".")
 
     # `derivar_hilos` se lee de la instancia en la base, que es la fuente de verdad,
-    # con las reglas de `separar_config`: verdadero salvo que diga false, y siempre
-    # verdadero con `unidad = "hilo"`. Se replican porque la API no importa
-    # `lib.nlp_processor` (su imagen no tiene numpy).
+    # con la misma regla que usa `separar_config` (la API no importa
+    # `lib.nlp_processor`, así que la regla vive en `lib.dominio`).
     params = mi.params_mi or {}
-    derivar_hilos = params.get("unidad") == "hilo" or params.get("derivar_hilos", True) is not False
+    derivar_hilos = deriva_hilos(params.get("unidad"), params.get("derivar_hilos", True))
     try:
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
