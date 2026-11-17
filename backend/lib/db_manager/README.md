@@ -86,6 +86,7 @@ que siempre, `crud.<función>`: `crud/__init__.py` re-exporta todos los nombres.
 | `mensajes_lectura.py` | Búsqueda, filtros, conteo, muestreo y exportación de mensajes. |
 | `mensajes_estadisticas.py` | Estadísticas de mensajes por año, red, foro, idioma y confianza. |
 | `mensajes_escritura.py` | La inserción de mensajes desde los recolectores, la reconciliación y el borrado. |
+| `alcance.py` | `AlcanceDeRun`: los filtros que deciden qué mensajes entran en un run (snapshot, fechas, idiomas, confianza y foros). |
 | `versiones.py` | Los textos preprocesados de cada pipeline, y qué mensajes le corresponden a un run. |
 | `resultados.py` | El guardado del resultado de un modelo: tópicos y asignaciones. |
 | `config.py` | La ventana anual de recolección. |
@@ -101,12 +102,16 @@ que siempre, `crud.<función>`: `crud/__init__.py` re-exporta todos los nombres.
 | `resumenes.py` | Resúmenes que cruzan varias tablas, como el reporte de salud. |
 
 Un módulo sólo importa de otro en un sentido (no hay ciclos): `foros` e `hilos` usan
-`config`; `versiones` y `mensajes_estadisticas` usan `mensajes_lectura`; `runs` usa
+`config`; `alcance`, `versiones` y `mensajes_estadisticas` usan `mensajes_lectura`; `versiones` usa `alcance`; `runs` usa
 `evaluaciones` y `usuarios`; `fichas` usa `runs`, `evaluaciones`, `pipelines`,
 `usuarios` y `versiones`; `resumenes` usa `mensajes_escritura`.
 
 Los estados (`READY`, `FINISHED`...) y las claves de `params_r` no se escriben como texto: salen de
 [`lib/dominio`](../dominio/README.md).
+
+El alcance de un run se lee en un solo lugar, `AlcanceDeRun`. El orquestador local lo aplica a su
+consulta (`aplicar`) y la API lo pide como filtros (`filtros`) para el CSV del cluster y los conteos:
+un filtro nuevo se agrega ahí y llega a los dos.
 
 `crud.topic_shared_threads` es un alias: la función vive en `hilos_compartidos.py`, al lado de
 `crud/`, porque es un cálculo con numpy y no una consulta.

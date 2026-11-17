@@ -34,7 +34,7 @@ arrancando con `uvicorn main:app`.
 | `schemas.py` | Los schemas Pydantic de los cuerpos de entrada. |
 | `serializadores.py` | Cómo se arma la respuesta de un run, y `MODELOS_DIR`. |
 | `validaciones.py` | Validaciones que comparten varios recursos. |
-| `alcance.py` | Las fechas y la cobertura de un run, y el CSV que exporta sus mensajes. |
+| `alcance.py` | La cobertura de un run y el CSV que exporta sus mensajes. Qué mensajes le tocan lo dice `crud.AlcanceDeRun`. |
 | `dependencias.py` | `get_db`, la sesión que cada endpoint pide por `Depends`. |
 
 Los routers no se importan entre sí: lo que comparten está en los cinco módulos

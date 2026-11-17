@@ -391,7 +391,33 @@ Se trabajó en un worktree. Agrega una nota al paso del cluster (ver [ACTUALIZAC
 
 ---
 
-## Fase 5 — Un solo alcance de run
+## Fase 5 — Un solo alcance de run — hecha
+
+### Cierre al 2026-11-17
+
+`crud.AlcanceDeRun` (`backend/lib/db_manager/crud/alcance.py`) es el único lugar que lee del run sus cinco filtros. Se usa de dos maneras: `aplicar(query)`, sobre una consulta que ya parte de `messages`, y `filtros()`, que los devuelve como argumentos con nombre. Un commit por reemplazo:
+
+1. `mensajes_para_run` y `mensajes_limpios_para_run` reemplazan su bloque copiado de snapshot, fechas, idioma y foros por `AlcanceDeRun(run).aplicar(query)`.
+2. `run_language_filters` y `run_forum_filter` leen del objeto. Conservan nombre, firma y lo que devuelven.
+3. La API pide `AlcanceDeRun(run).filtros()` en los tres lugares donde armaba el alcance por su cuenta: la cobertura, el CSV del cluster y el control de los `id_m` que vuelven del cluster. `_fechas_de_run` desaparece.
+
+Cómo se comprobó:
+
+- **Mismo SQL**: se volcó el SQL de `mensajes_para_run`, de `mensajes_limpios_para_run` y de la consulta de conteo para 2.162 combinaciones de filtros (fechas, idiomas, confianza, foros, snapshot, incluidos los valores vacíos) antes de tocar nada, y de nuevo después de cada reemplazo. Dio idéntico las cinco veces.
+- **Mismos mensajes sobre el corpus real**: un script de solo lectura (transacción `READ ONLY`, sin objetos en la sesión) calculó, con el código viejo y con el nuevo, los textos que ve el modelo, los pendientes de preprocesar, el CSV del cluster y la cobertura para 46 alcances: los 10 distintos que tienen los runs reales y 36 variantes con foros, confianza, idiomas y snapshots. Las dos salidas son iguales byte a byte.
+- **Referencias**: `alcance_sql.json` no cambió ni un carácter. `superficie_de_crud.json` solo suma `AlcanceDeRun`. Las demás no cambian.
+- **Suites completas**: backend 1.173 pasan y 4 `xfail` (en la corrida completa falló uno solo, el de la superficie de `crud`, por el nombre nuevo; pasa con la referencia regenerada); frontend 475 pasan.
+
+Lo que quedó como estaba, a propósito:
+
+- **Las dos formas del filtro de snapshot.** `aplicar` compara contra el valor ya leído (`run.snapshot_1.max_id_m_ss`) y las funciones que reciben `id_ss` usan una subconsulta. Dan los mismos mensajes, pero unificarlas cambiaría el SQL.
+- **El orden de las condiciones** en cada consulta, por lo mismo.
+- **`_filter_by_run_language` y `_filter_by_run_forums`**: ya no los usa nadie adentro de `crud`, pero son parte de su superficie y se conservan.
+- **`cobertura_preprocesamiento`, `contar_ids_en_alcance` y `exportar_mensajes_filtrados`** siguen recibiendo los filtros sueltos, con la misma firma: los usan también endpoints que no parten de un run.
+
+No apareció ninguna diferencia entre las tres implementaciones. Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 El alcance (snapshot, fechas, idioma, confianza, foros) está implementado tres veces: `mensajes_para_run`, `mensajes_limpios_para_run` y la combinación que arma la API para el CSV del cluster. La equivalencia hoy se mantiene a mano.
 

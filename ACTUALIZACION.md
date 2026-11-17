@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-17 (fase 4).
+Se va completando fase por fase. Última actualización: 2026-11-17 (fase 5).
 
 ## Resumen
 
@@ -156,6 +156,10 @@ No agrega pasos, pero hace **obligatorio el paso 5 antes de lanzar un modelo en 
 
 En el stack local alcanza con el reinicio del paso 3, que es lo que carga el código nuevo en la API y en los dos orquestadores.
 
+### Fase 5 — Un solo alcance de run (2026-11-17)
+
+No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en la API y en el orquestador de procesamiento. En el cluster no hay nada que hacer: sus ejecutores no usan estas consultas, trabajan con el CSV.
+
 ### Fases siguientes
 
-Las fases 5 y 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.
+La fase 6 mueve código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.
