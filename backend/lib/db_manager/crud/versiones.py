@@ -7,7 +7,6 @@ from sqlalchemy import func
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session
 
-from ...dominio import params_run
 from ..models import (
     Forum, Message, MessageVersion, PreprocessingPipeline, Run, SocialMedia, Thread,
 )
@@ -37,11 +36,11 @@ def run_language_filters(run: Run) -> dict:
     Devuelve `{'idiomas', 'prob_min', 'prob_max'}` con None en lo que no esté,
     listo para pasar por nombre a `_query_mensajes_filtrados` y compañía.
     """
-    params = params_run.params_de(run)
+    alcance = AlcanceDeRun(run)
     return {
-        "idiomas": params_run.idiomas(params) or None,
-        "prob_min": params_run.prob_min(params),
-        "prob_max": params_run.prob_max(params),
+        "idiomas": alcance.idiomas,
+        "prob_min": alcance.prob_min,
+        "prob_max": alcance.prob_max,
     }
 
 
@@ -62,7 +61,7 @@ def run_forum_filter(run: Run) -> dict:
     Devuelve `{'foros': ...}` y no la lista suelta para pasarlo por nombre
     junto a `run_language_filters`.
     """
-    return {"foros": params_run.foros(params_run.params_de(run))}
+    return {"foros": AlcanceDeRun(run).foros}
 
 
 def _filter_by_run_forums(query, run: Run):
