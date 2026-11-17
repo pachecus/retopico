@@ -162,21 +162,7 @@ def mensajes_limpios_para_run(session: Session, run: Run):
         )
     )
 
-    if run.id_ss is not None:
-        query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
-
-    params = params_run.params_de(run)
-    if params_run.fecha_inicio(params):
-        # Fuerza la hora a 00:00:00, mismo criterio que mensajes_para_run.
-        inicio_dia = datetime.combine(date.fromisoformat(params_run.fecha_inicio(params)), time.min)
-        query = query.filter(Message.date_m >= inicio_dia)
-    if params_run.fecha_fin(params):
-        # Fuerza la hora a 23:59:59.999999.
-        fin_dia = datetime.combine(date.fromisoformat(params_run.fecha_fin(params)), time.max)
-        query = query.filter(Message.date_m <= fin_dia)
-
-    query = _filter_by_run_language(query, run)
-    query = _filter_by_run_forums(query, run)
+    query = AlcanceDeRun(run).aplicar(query)
 
     # ORDER BY determinístico: garantiza que zip(ids, texts) y zip(ids, p_zd)
     # sean consistentes si la query se ejecuta dos veces en el mismo run.
