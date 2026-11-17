@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import EvaluationCreate
 from lib.dominio.estados import FINISHED
 
@@ -77,13 +78,7 @@ def enqueue_evaluation(id_r: int, payload: EvaluationCreate, db: Session = Depen
             status_code=400,
             detail="Sólo se pueden evaluar runs de modelo en estado FINISHED",
         )
-    try:
+    with errores_http(db, {ValueError: 409}):
         crud.enqueue_evaluation(db, id_r, payload.id_em, force=payload.force)
         db.commit()
         return {"id_r": id_r, "id_em": payload.id_em, "mensaje": "Evaluación encolada correctamente"}
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import ModelInstanceCreate, ModelInstanceUpdate
 from serializadores import _archivo_modelo_en_pc, _modelo_en_pc
 from validaciones import _validar_prompt_de_instancia
@@ -71,7 +72,7 @@ def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
 @router.post("/model-instances", status_code=201)
 def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
     """Crea una instancia de un modelo con sus parámetros."""
-    try:
+    with errores_http(db, pasa_http=True):
         modelo = crud.obtener_modelo(db, payload.id_mdl)
         if not modelo:
             raise HTTPException(status_code=404, detail="Modelo base no encontrado")
@@ -91,18 +92,12 @@ def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get
         )
         db.commit()
         return {"id_mi": nuevo.id_mi, "mensaje": "Instancia creada correctamente"}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/model-instances/{id_mi}")
 def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Session = Depends(get_db)):
     """Actualiza una instancia de modelo existente."""
-    try:
+    with errores_http(db, pasa_http=True):
         if payload.params_mi is not None:
             instancia = crud.obtener_model_instance(db, id_mi)
             if not instancia:
@@ -126,29 +121,14 @@ def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Sessi
             raise HTTPException(status_code=404, detail="Instancia no encontrada")
         db.commit()
         return {"mensaje": "Instancia actualizada correctamente"}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/model-instances/{id_mi}")
 def borrar_model_instance(id_mi: int, db: Session = Depends(get_db)):
     """Borra una instancia si no está en uso."""
-    try:
+    with errores_http(db, {ValueError: 400}, pasa_http=True):
         borrado = crud.borrar_model_instance(db, id_mi)
         if not borrado:
             raise HTTPException(status_code=404, detail="Instancia no encontrada")
         db.commit()
         return {"mensaje": "Instancia eliminada correctamente"}
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))

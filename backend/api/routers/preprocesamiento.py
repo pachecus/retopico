@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import (
     ModuloPreprocesamientoCreate, ModuloPreprocesamientoUpdate, PipelineCreate, PipelineUpdate,
     SecuenciaPipeline,
@@ -105,7 +106,7 @@ def detalle_pipeline(id_pp: int, db: Session = Depends(get_db)):
 @router.post("/preprocessing/modules", status_code=201)
 def crear_modulo(payload: ModuloPreprocesamientoCreate, db: Session = Depends(get_db)):
     """Da de alta un módulo nuevo en el catálogo de preprocesamiento."""
-    try:
+    with errores_http(db):
         nuevo = crud.crear_modulo_preprocesamiento(
             db,
             name_p=payload.name_p,
@@ -116,9 +117,6 @@ def crear_modulo(payload: ModuloPreprocesamientoCreate, db: Session = Depends(ge
         )
         db.commit()
         return {"id_p": nuevo.id_p, "mensaje": "Módulo creado correctamente"}
-    except Exception as e:
-            db.rollback()
-            raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/preprocessing/modules/{id_p}")
@@ -127,49 +125,33 @@ def actualizar_modulo(id_p: int, payload: ModuloPreprocesamientoUpdate, db: Sess
     campos = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not campos:
         raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
-    try:
+    with errores_http(db, pasa_http=True):
         actualizado = crud.actualizar_modulo_preprocesamiento(db, id_p, **campos)
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Módulo {id_p} no encontrado")
         db.commit()
         return {"id_p": actualizado.id_p, "mensaje": "Módulo actualizado correctamente"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/preprocessing/modules/{id_p}")
 def eliminar_modulo(id_p: int, db: Session = Depends(get_db)):
     """Borra un módulo del catálogo. Falla con 409 si está en uso en algún pipeline."""
-    try:
+    with errores_http(db, {ValueError: 409}, pasa_http=True):
         borrado = crud.eliminar_modulo_preprocesamiento(db, id_p)
         if borrado is None:
             raise HTTPException(status_code=404, detail=f"Módulo {id_p} no encontrado")
         db.commit()
         return {"mensaje": f"Módulo {id_p} eliminado correctamente"}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/preprocessing/pipelines", status_code=201)
 def crear_pipeline(payload: PipelineCreate, db: Session = Depends(get_db)):
     """Crea un pipeline nuevo, sin pasos. Los pasos se cargan aparte con
     PUT /preprocessing/pipelines/{id_pp}/sequence."""
-    try:
+    with errores_http(db):
         nuevo = crud.crear_pipeline(db, name_pp=payload.name_pp, desc_pp=payload.desc_pp)
         db.commit()
         return {"id_pp": nuevo.id_pp, "mensaje": "Pipeline creado correctamente"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/preprocessing/pipelines/{id_pp}")
@@ -178,37 +160,24 @@ def actualizar_pipeline(id_pp: int, payload: PipelineUpdate, db: Session = Depen
     campos = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not campos:
         raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
-    try:
+    with errores_http(db, pasa_http=True):
         actualizado = crud.actualizar_pipeline(db, id_pp, **campos)
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
         db.commit()
         return {"id_pp": actualizado.id_pp, "mensaje": "Pipeline actualizado correctamente"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/preprocessing/pipelines/{id_pp}")
 def eliminar_pipeline(id_pp: int, db: Session = Depends(get_db)):
     """Borra un pipeline y su secuencia. Falla con 409 si ya tiene mensajes
     procesados o runs asociados."""
-    try:
+    with errores_http(db, {ValueError: 409}, pasa_http=True):
         borrado = crud.eliminar_pipeline(db, id_pp)
         if borrado is None:
             raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
         db.commit()
         return {"mensaje": f"Pipeline {id_pp} eliminado correctamente"}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.put("/preprocessing/pipelines/{id_pp}/sequence")
@@ -219,20 +188,12 @@ def reemplazar_secuencia(id_pp: int, payload: SecuenciaPipeline, db: Session = D
     lista). Crear la secuencia inicial, agregar un paso, quitar uno o
     reordenarlos son todos casos de este mismo endpoint.
     """
-    try:
+    with errores_http(db, {ValueError: 400}, pasa_http=True):
         actualizado = crud.reemplazar_secuencia_pipeline(db, id_pp, payload.secuencia)
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Pipeline {id_pp} no encontrado")
         db.commit()
         return {"id_pp": actualizado.id_pp, "mensaje": "Secuencia actualizada correctamente"}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/preprocessing/sandbox/conteo")

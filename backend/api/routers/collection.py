@@ -2,12 +2,13 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import AnioUpdate, ForoCreate, ForoUpdate
 
 router = APIRouter()
@@ -43,15 +44,9 @@ def avanzar_ventana(payload: AnioUpdate, db: Session = Depends(get_db)):
     El texto del resultado lo arma `crud`: cambia según la dirección, y lo que
     hay que decir sobre saltear, volver o rehacer es dominio y no presentación.
     """
-    try:
+    with errores_http(db, {ValueError: 409}):
         r = crud.avanzar_ventana(db, payload.anio, forzar=payload.forzar)
         db.commit()
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
     if not r["cambio"]:
         return {"anio": r["anio"], "mensaje": "La ventana ya estaba en ese año"}
@@ -83,42 +78,26 @@ def foros_con_estado(id_sm: Optional[int] = None, db: Session = Depends(get_db))
 @router.post("/collection/foros", status_code=201)
 def crear_foro(payload: ForoCreate, db: Session = Depends(get_db)):
     """Agrega un canal, subreddit o foro. Entra en la próxima corrida."""
-    try:
+    with errores_http(db):
         nuevo = crud.crear_foro(db, payload.id_sm, payload.external_id_f,
                                       payload.name_f)
         db.commit()
         return {"id_f": nuevo.id_f, "mensaje": "Foro agregado"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/collection/foros/{id_f}")
 def actualizar_foro(id_f: int, payload: ForoUpdate, db: Session = Depends(get_db)):
     """Corrige el identificador de un foro. Sin él, el recolector lo saltea."""
-    try:
+    with errores_http(db, {LookupError: 404}):
         crud.actualizar_identificador(db, id_f, payload.external_id_f.strip())
         db.commit()
         return {"mensaje": "Identificador actualizado"}
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/collection/foros/{id_f}")
 def borrar_foro(id_f: int, db: Session = Depends(get_db)):
     """Saca un foro. Sólo si todavía no bajó nada."""
-    try:
+    with errores_http(db, {LookupError: 404, ValueError: 409}):
         crud.borrar_foro(db, id_f)
         db.commit()
         return {"mensaje": "Foro eliminado"}
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))

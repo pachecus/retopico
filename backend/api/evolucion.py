@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db as _get_db
+from errores import errores_http
 from lib.dominio import params_run
 from lib.dominio.estados import FINISHED
 
@@ -196,7 +197,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
     instancias = {i.name_mi: i for i in crud.model_instances_por_nombre(db, f"serie-{slug}-v%")}
     pedidas = ventanas[:1] if payload.solo_primera else ventanas
     resultado = []
-    try:
+    with errores_http(db, pasa_http=True):
         for n, (desde, hasta) in enumerate(pedidas, start=1):
             if n in existentes:
                 resultado.append({"ventana": n, "id_r": existentes[n].id_r, "estado": "ya existía"})
@@ -233,12 +234,6 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             )
             resultado.append({"ventana": n, "id_r": run.id_r, "estado": "creada"})
         db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
     return {
         "nombre": payload.nombre,
         "ventanas": len(ventanas),

@@ -9,6 +9,7 @@ from lib.dominio import params_run
 
 from alcance import _cobertura_de_run
 from dependencias import get_db
+from errores import errores_http
 from schemas import RunCreate
 from serializadores import _run_a_dict
 from validaciones import _validar_filtros_mensajes, _validar_foros_de_run
@@ -34,12 +35,12 @@ def detalle_run(id_r: int, db: Session = Depends(get_db)):
 @router.post("/runs", status_code=201)
 def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     """Encola una corrida. La API no espera a que termine."""
-    # Afuera del try: el `except Exception` de abajo convertiría el 400 en
+    # Afuera del bloque: `errores_http`, sin `pasa_http`, convertiría el 400 en
     # otro 400 con el detalle aplanado a string.
     params = payload.params_r or {}
     _validar_filtros_mensajes(None, None, params_run.prob_min(params), params_run.prob_max(params))
     _validar_foros_de_run(db, params)
-    try:
+    with errores_http(db):
         if payload.is_training_r and payload.id_mi is not None:
             instancia = crud.obtener_model_instance(db, payload.id_mi)
             if instancia and instancia.training_run_1:
@@ -58,29 +59,18 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
         )
         db.commit()
         return {"id_r": nuevo.id_r, "mensaje": "Run encolado correctamente"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/runs/{id_r}/reintentar")
 def reintentar_run(id_r: int, db: Session = Depends(get_db)):
     """Reencola un run que terminó en ERROR: lo vuelve a READY para que el
     orquestador lo retome en su próximo ciclo."""
-    try:
+    with errores_http(db, {ValueError: 409}, pasa_http=True):
         actualizado = crud.reintentar_run(db, id_r)
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
         db.commit()
         return {"id_r": actualizado.id_r, "mensaje": "Run reencolado correctamente"}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/runs/{id_r}/interrupt")
@@ -101,18 +91,10 @@ def interrupt_run(id_r: int, db: Session = Depends(get_db)):
 @router.delete("/runs/{id_r}")
 def delete_run(id_r: int, db: Session = Depends(get_db)):
     """Borra un run en INTERRUPTED o ERROR que no tenga resultados."""
-    try:
+    with errores_http(db, {LookupError: 404, ValueError: 409}):
         crud.delete_run(db, id_r)
         db.commit()
         return {"id_r": id_r, "mensaje": "Run borrado"}
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/runs/{id_r}/cobertura")

@@ -1,11 +1,12 @@
 """Snapshots del corpus."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import SnapshotCreate
 
 router = APIRouter()
@@ -20,7 +21,7 @@ def listar_snapshots(db: Session = Depends(get_db)):
 @router.post("/snapshots", status_code=201)
 def crear_snapshot(payload: SnapshotCreate, db: Session = Depends(get_db)):
     """Fija un corte del corpus. Tarda unos segundos: cuenta los mensajes."""
-    try:
+    with errores_http(db):
         nuevo = crud.crear_snapshot(db, name_ss=payload.name_ss, desc_ss=payload.desc_ss)
         db.commit()
         return {
@@ -29,6 +30,3 @@ def crear_snapshot(payload: SnapshotCreate, db: Session = Depends(get_db)):
             "msg_qtty_ss": nuevo.msg_qtty_ss,
             "mensaje": "Snapshot creado correctamente",
         }
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))

@@ -25,6 +25,7 @@ from lib.resultado_modelo import (
 
 from alcance import _cobertura_de_run, _generar_csv_mensajes
 from dependencias import get_db
+from errores import errores_http
 from serializadores import MODELOS_DIR
 from lib.dominio.ejecucion import deriva_hilos
 from lib.dominio.estados import FINISHED, INTERRUPTED
@@ -257,7 +258,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         )
 
     importados = 0
-    try:
+    with errores_http(db, pasa_http=True, detalle=lambda e: f"Error al importar: {e}"):
         for i in range(0, len(filas), TAMANO_LOTE):
             lote = filas[i:i + TAMANO_LOTE]
             crud.guardar_versiones_mensajes(db, run.id_pp, lote)
@@ -270,12 +271,6 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             crud.registrar_ejecucion_cluster(db, id_r)
             crud.cerrar_run(db, id_r, FINISHED)
         db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
 
     if con_modelo and estado == INTERRUPTED:
         mensaje = (
@@ -566,19 +561,13 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
     # `lib.nlp_processor`, así que la regla vive en `lib.dominio`).
     params = mi.params_mi or {}
     derivar_hilos = deriva_hilos(params.get("unidad"), params.get("derivar_hilos", True))
-    try:
+    with errores_http(db, {ValueError: 400}, detalle=lambda e: f"Error al importar: {type(e).__name__}: {e}"):
         guardados = crud.guardar_resultado_modelo(
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
         )
         crud.registrar_ejecucion_cluster(db, id_r, _inicio_del_manifiesto(manifiesto))
         crud.cerrar_run(db, id_r, FINISHED)
         db.commit()
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"Error al importar: {type(e).__name__}: {e}")
 
     return {
         "id_r": id_r,

@@ -7,6 +7,7 @@ from lib import joblog
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import ScheduleCreate, ScheduleUpdate
 
 router = APIRouter()
@@ -57,7 +58,7 @@ def detalle_job(id_schedule: int, db: Session = Depends(get_db)):
 @router.post("/scheduler/jobs", status_code=201)
 def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
     """Crea un schedule nuevo. Una red social puede tener varios."""
-    try:
+    with errores_http(db):
         nuevo = crud.crear_schedule(
             db,
             id_sm=payload.id_sm,
@@ -69,9 +70,6 @@ def crear_job(payload: ScheduleCreate, db: Session = Depends(get_db)):
         return {"id_schedule": nuevo.id_schedule,
                 "mensaje": "Schedule creado correctamente",
                 "advertencias": _avisos_de(db, nuevo.id_schedule)}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/scheduler/jobs/{id_schedule}")
@@ -80,7 +78,7 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
     campos = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not campos:
         raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar")
-    try:
+    with errores_http(db, pasa_http=True):
         actualizado = crud.actualizar_schedule(db, id_schedule, **campos)
         if actualizado is None:
             raise HTTPException(status_code=404, detail=f"Schedule {id_schedule} no encontrado")
@@ -88,11 +86,6 @@ def actualizar_job(id_schedule: int, payload: ScheduleUpdate, db: Session = Depe
         return {"id_schedule": actualizado.id_schedule,
                 "mensaje": "Schedule actualizado correctamente",
                 "advertencias": _avisos_de(db, actualizado.id_schedule)}
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/scheduler/jobs/{id_schedule}")
@@ -103,18 +96,10 @@ def borrar_job(id_schedule: int, db: Session = Depends(get_db)):
     es el estado actual del sistema el que no lo permite. Mismo criterio que
     `DELETE /collection/foros/{id_f}`.
     """
-    try:
+    with errores_http(db, {LookupError: 404, ValueError: 409}):
         crud.borrar_schedule(db, id_schedule)
         db.commit()
         return {"mensaje": "Schedule eliminado"}
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/scheduler/salud")
@@ -136,13 +121,10 @@ def reactivar_schedules(db: Session = Depends(get_db)):
 
     Endpoint propio y no un campo del PATCH porque es una acción.
     """
-    try:
+    with errores_http(db):
         cantidad = crud.reactivar_todos(db)
         db.commit()
         return {"reactivados": cantidad, "mensaje": "Schedules reactivados"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/scheduler/logs/huerfanos")

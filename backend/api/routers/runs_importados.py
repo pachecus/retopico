@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db
+from errores import errores_http
 from lib.dominio.estados import FINISHED
 
 router = APIRouter()
@@ -69,15 +70,9 @@ async def import_run_ficha(response: Response, archivo: UploadFile = File(...),
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         raise HTTPException(status_code=400, detail=f"El archivo no es un JSON válido: {e}")
 
-    try:
+    with errores_http(db, {crud.FichaConflict: 409, ValueError: 400}, otros=None):
         row, created, avisos = crud.import_run_ficha(db, ficha)
         db.commit()
-    except crud.FichaConflict as e:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(e))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
     if not created:
         response.status_code = 200
@@ -116,9 +111,7 @@ def list_imported_run_evaluations(id_ir: int, db: Session = Depends(get_db)):
 @router.delete("/runs-importados/{id_ir}")
 def delete_imported_run(id_ir: int, db: Session = Depends(get_db)):
     """Borra un run importado. Es una copia: se puede volver a importar."""
-    try:
+    with errores_http(db, {LookupError: 404}, otros=None):
         crud.delete_imported_run(db, id_ir)
         db.commit()
         return {"id_ir": id_ir, "mensaje": "Run importado borrado"}
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))

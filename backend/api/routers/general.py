@@ -1,6 +1,6 @@
 """Salud de la API, resumen del corpus y redes sociales."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -8,6 +8,7 @@ from lib.db_manager import crud
 from lib.db_manager.database import engine
 
 from dependencias import get_db
+from errores import errores_http
 from schemas import SocialMediaUpdate
 
 router = APIRouter()
@@ -60,14 +61,9 @@ def cambiar_estado_red(id_sm: int, payload: SocialMediaUpdate,
     jobs y que sus foros salen de la cuenta de cobertura — sin eso quedarían
     pendientes para siempre y el año no cerraría nunca.
     """
-    try:
+    with errores_http(db, {LookupError: 404}):
         fila = crud.cambiar_estado_social_media(db, id_sm, payload.enabled_sm)
         db.commit()
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
 
     return {
         "id_sm": fila.id_sm,
