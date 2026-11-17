@@ -432,7 +432,38 @@ El alcance (snapshot, fechas, idioma, confianza, foros) está implementado tres 
 
 ---
 
-## Fase 6 — Errores y transacciones de la API
+## Fase 6 — Errores y transacciones de la API — hecha
+
+### Cierre al 2026-11-17
+
+`errores_http` (`backend/api/errores.py`) reemplaza a los 32 bloques `try` que manejaban la transacción a mano. El endpoint hace su `commit` adentro del bloque, como antes, y le pasa la tabla de sus errores:
+
+```python
+with errores_http(db, {LookupError: 404, ValueError: 409}):
+    crud.borrar_foro(db, id_f)
+    db.commit()
+    return {"mensaje": "Foro eliminado"}
+```
+
+Los 32 bloques tenían 13 formas distintas y todas entran en el ayudante con cuatro parámetros: la tabla de códigos, `pasa_http` (si un `HTTPException` de adentro sale tal cual), `otros` (el código de lo que no está en la tabla, 400, o None para que siga de largo) y `detalle`. Los routers quedaron con unas 170 líneas menos.
+
+**Variante elegida: la amplia** (decisión del 2026-11-17). Es la única excepción deliberada a la regla de no cambiar comportamiento: `errores_http` hace `rollback` siempre, también en las ramas que antes no lo hacían. Son las de `LookupError` (6 endpoints), las de `HTTPException` (7 endpoints) y las excepciones que los dos endpoints de runs importados no atrapaban. No cambia ninguna respuesta ni ningún dato: la sesión de cada pedido se cierra al terminar, y cerrarla ya deshacía lo que no se había confirmado. Lo único distinto es el momento. Con esto la rareza 7 deja de existir.
+
+Cómo se comprobó:
+
+- **Conversión mecánica**: cada archivo es el anterior con cada `try` reemplazado por su `with`. Se comparó el árbol sintáctico del archivo viejo, ya transformado, contra el nuevo: iguales en los 32 bloques. El cuerpo de cada bloque no se tocó.
+- **Caminos de error**: los 105 tests de `test_caminos_de_error.py` pasan sin cambios.
+- **Referencias**: ninguna cambió, incluida `openapi.json`.
+- **Suites completas**: backend 1.173 pasan y 4 `xfail`; frontend 475 pasan.
+
+Lo que se conserva tal cual:
+
+- **Rareza 2**: `POST /runs` sigue sin `pasa_http`, así que un `HTTPException` de adentro sale como 400 con el detalle aplanado.
+- **Rareza 12**: los cuatro endpoints que no atrapan un error inesperado siguen contestando 500 (dos usan `otros=None`; los otros dos no tenían `try`). Y qué da 404 o 409 sigue dependiendo del endpoint: la tabla de cada uno es la que tenía.
+
+Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 Hay 31 `except Exception` que devuelven 400 y 49 `rollback` escritos a mano.
 
@@ -515,7 +546,7 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 4. **Zip del modelo entrenado**: exige el manifiesto en la raíz, mientras que el import del resultado lo acepta dentro de una carpeta.
 5. **`PATCH /preprocessing/modules`**: descarta los campos nulos, así que no se puede vaciar un campo; `PATCH /models` sí lo permite.
 6. **Dashboard**: guarda en caché también los errores de la API, por 300 segundos.
-7. **Errores sin rollback** en algunos caminos (borrar run, cambiar estado de red). Parece inofensivo.
+7. ~~**Errores sin rollback** en algunos caminos (borrar run, cambiar estado de red). Parece inofensivo.~~ Dejó de existir en la fase 6: se eligió que `errores_http` haga `rollback` siempre (ver su cierre).
 8. **Documentación vieja**: `get_session` habla de Flask; `exportar_run_yaml` dice que `nlp_processor` todavía no existe.
 9. **Validación de fechas duplicada** en la exportación de mensajes; uso de `payload.dict()`, obsoleto.
 

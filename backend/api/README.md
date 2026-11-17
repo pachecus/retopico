@@ -36,8 +36,9 @@ arrancando con `uvicorn main:app`.
 | `validaciones.py` | Validaciones que comparten varios recursos. |
 | `alcance.py` | La cobertura de un run y el CSV que exporta sus mensajes. Qué mensajes le tocan lo dice `crud.AlcanceDeRun`. |
 | `dependencias.py` | `get_db`, la sesión que cada endpoint pide por `Depends`. |
+| `errores.py` | `errores_http`: deshace la transacción y traduce la excepción a un código HTTP. |
 
-Los routers no se importan entre sí: lo que comparten está en los cinco módulos
+Los routers no se importan entre sí: lo que comparten está en los seis módulos
 de abajo de la tabla. Ninguno tiene prefijo ni etiquetas, así que cada ruta se
 lee entera en su decorador.
 

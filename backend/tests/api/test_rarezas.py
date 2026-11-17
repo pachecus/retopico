@@ -6,7 +6,7 @@ comportamiento cambió: o fue sin querer (y hay que volver atrás), o alguien de
 corregir la rareza (y entonces se cambia el test y se tacha de la lista).
 
 El número de cada una es el de esa lista. Las que no están acá no se pueden
-observar desde afuera (la 7, los errores sin rollback), no son de comportamiento
+observar desde afuera (la 7, los errores sin rollback, que ya no existe), no son de comportamiento
 (la 8 y la 9, documentación y código duplicado) o ya tienen su test: la 10 en
 `unit/test_modelos_pesados.py`, la 11 en `api/test_contratos.py` y la 12 en
 `api/test_caminos_de_error.py`.
