@@ -90,7 +90,9 @@ def test_las_diferencias_de_valor_dicen_donde():
 # ── La superficie de crud ────────────────────────────────────────────────────
 
 def _es_de_crud(objeto) -> bool:
-    return getattr(objeto, "__module__", "").startswith("lib.db_manager.crud")
+    # `hilos_compartidos` cuenta: `crud.topic_shared_threads` es un alias de su función.
+    return getattr(objeto, "__module__", "").startswith(
+        ("lib.db_manager.crud", "lib.db_manager.hilos_compartidos"))
 
 
 def _superficie():

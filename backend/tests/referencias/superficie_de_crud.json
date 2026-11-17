@@ -621,6 +621,10 @@
     "firma": "(session: sqlalchemy.orm.session.Session, limite: int, desde_id: int = 0)",
     "tipo": "función"
   },
+  "model_instances_por_nombre": {
+    "firma": "(session: sqlalchemy.orm.session.Session, patron: str)",
+    "tipo": "función"
+  },
   "modificar_model_instance": {
     "firma": "(session: sqlalchemy.orm.session.Session, id_mi: int, name_mi: str | None = None, params_mi: dict | None = None)",
     "tipo": "función"
@@ -635,6 +639,14 @@
   },
   "next_evaluation": {
     "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "obtener_model_instance": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mi: int)",
+    "tipo": "función"
+  },
+  "obtener_modelo": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_mdl: int)",
     "tipo": "función"
   },
   "obtener_modulo_preprocesamiento": {
