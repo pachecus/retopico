@@ -18,6 +18,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from ..dominio import params_run
 from .tipos import TopicoVentana, Ventana
 
 # Lo que agrega `crud.guardar_topicos` cuando las palabras no entran en el nombre.
@@ -58,8 +59,8 @@ def palabras_de(name_dt: str | None, keywords_dt: list | None) -> dict[str, floa
 
 
 def _etiqueta(run: Any) -> str:
-    params = run.params_r or {}
-    desde, hasta = params.get("fecha_inicio"), params.get("fecha_fin")
+    params = params_run.params_de(run)
+    desde, hasta = params_run.fecha_inicio(params), params_run.fecha_fin(params)
     if desde and hasta:
         return desde if desde == hasta else f"{desde} a {hasta}"
     return f"run {run.id_r}"
@@ -95,11 +96,11 @@ def leer_ventana(session, id_r: int, con_mensajes: bool = True) -> Ventana:
         )
         for fila in filas
     ]
-    params = run.params_r or {}
+    params = params_run.params_de(run)
     instancia = run.model_instance_1
     meta = {
-        "desde": params.get("fecha_inicio"),
-        "hasta": params.get("fecha_fin"),
+        "desde": params_run.fecha_inicio(params),
+        "hasta": params_run.fecha_fin(params),
         "instancia": instancia.name_mi if instancia else None,
         "id_mi": run.id_mi,
         "modelo": instancia.model_1.name_mdl if instancia and instancia.model_1 else None,
@@ -118,7 +119,7 @@ def leer_serie(session, ids_r: Sequence[int], con_mensajes: bool = True) -> list
     from lib.db_manager import crud
 
     ventanas = [leer_ventana(session, id_r, con_mensajes) for id_r in ids_r]
-    inicios = [(crud.obtener_run(session, v.id_r).params_r or {}).get("fecha_inicio") for v in ventanas]
+    inicios = [params_run.fecha_inicio(params_run.params_de(crud.obtener_run(session, v.id_r))) for v in ventanas]
     if all(inicios):
         ventanas = [v for _, _, v in sorted(zip(inicios, range(len(ventanas)), ventanas), key=lambda x: x[:2])]
     return ventanas

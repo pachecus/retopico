@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from lib import joblog
 from lib.db_manager import crud
+from lib.dominio import params_run
 from lib.db_manager.models import ModelInstance
 
 from alcance import _cobertura_de_run
@@ -37,7 +38,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     # Afuera del try: el `except Exception` de abajo convertiría el 400 en
     # otro 400 con el detalle aplanado a string.
     params = payload.params_r or {}
-    _validar_filtros_mensajes(None, None, params.get("prob_min"), params.get("prob_max"))
+    _validar_filtros_mensajes(None, None, params_run.prob_min(params), params_run.prob_max(params))
     _validar_foros_de_run(db, params)
     try:
         if payload.is_training_r and payload.id_mi is not None:

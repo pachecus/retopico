@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session
 
+from ...dominio import params_run
 from ..models import (
     Forum, Message, MessageVersion, PreprocessingPipeline, Run, SocialMedia, Thread,
 )
@@ -35,11 +36,11 @@ def run_language_filters(run: Run) -> dict:
     Devuelve `{'idiomas', 'prob_min', 'prob_max'}` con None en lo que no esté,
     listo para pasar por nombre a `_query_mensajes_filtrados` y compañía.
     """
-    params = run.params_r or {}
+    params = params_run.params_de(run)
     return {
-        "idiomas": params.get("idiomas") or None,
-        "prob_min": params.get("prob_min"),
-        "prob_max": params.get("prob_max"),
+        "idiomas": params_run.idiomas(params) or None,
+        "prob_min": params_run.prob_min(params),
+        "prob_max": params_run.prob_max(params),
     }
 
 
@@ -60,7 +61,7 @@ def run_forum_filter(run: Run) -> dict:
     Devuelve `{'foros': ...}` y no la lista suelta para pasarlo por nombre
     junto a `run_language_filters`.
     """
-    return {"foros": (run.params_r or {}).get("foros")}
+    return {"foros": params_run.foros(params_run.params_de(run))}
 
 
 def _filter_by_run_forums(query, run: Run):
@@ -114,15 +115,15 @@ def mensajes_para_run(session: Session, run: Run):
     if run.id_ss is not None:
         query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
 
-    params = run.params_r or {}
-    if params.get("fecha_inicio"):
+    params = params_run.params_de(run)
+    if params_run.fecha_inicio(params):
         # Fuerza la hora a 00:00:00, mismo criterio que _query_mensajes_filtrados.
-        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        inicio_dia = datetime.combine(date.fromisoformat(params_run.fecha_inicio(params)), time.min)
         query = query.filter(Message.date_m >= inicio_dia)
-    if params.get("fecha_fin"):
+    if params_run.fecha_fin(params):
         # Fuerza la hora a 23:59:59.999999: si no, un date_m con hora >00:00
         # ese día queda afuera al comparar contra la fecha "pelada".
-        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        fin_dia = datetime.combine(date.fromisoformat(params_run.fecha_fin(params)), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
     query = _filter_by_run_language(query, run)
@@ -178,14 +179,14 @@ def mensajes_limpios_para_run(session: Session, run: Run):
     if run.id_ss is not None:
         query = query.filter(Message.id_m <= run.snapshot_1.max_id_m_ss)
 
-    params = run.params_r or {}
-    if params.get("fecha_inicio"):
+    params = params_run.params_de(run)
+    if params_run.fecha_inicio(params):
         # Fuerza la hora a 00:00:00, mismo criterio que mensajes_para_run.
-        inicio_dia = datetime.combine(date.fromisoformat(params["fecha_inicio"]), time.min)
+        inicio_dia = datetime.combine(date.fromisoformat(params_run.fecha_inicio(params)), time.min)
         query = query.filter(Message.date_m >= inicio_dia)
-    if params.get("fecha_fin"):
+    if params_run.fecha_fin(params):
         # Fuerza la hora a 23:59:59.999999.
-        fin_dia = datetime.combine(date.fromisoformat(params["fecha_fin"]), time.max)
+        fin_dia = datetime.combine(date.fromisoformat(params_run.fecha_fin(params)), time.max)
         query = query.filter(Message.date_m <= fin_dia)
 
     query = _filter_by_run_language(query, run)

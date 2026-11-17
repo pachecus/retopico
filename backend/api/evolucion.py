@@ -33,6 +33,7 @@ from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
 
 from dependencias import get_db as _get_db
+from lib.dominio import params_run
 from lib.dominio.estados import FINISHED
 
 router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos"])
@@ -156,7 +157,7 @@ def _config_de_serie(payload: SerieIn) -> dict[str, Any]:
 
 
 def _runs_de_series(db: Session) -> list:
-    return [r for r in crud.listar_runs(db) if isinstance((r.params_r or {}).get("serie"), dict)]
+    return [r for r in crud.listar_runs(db) if isinstance(params_run.serie(params_run.params_de(r)), dict)]
 
 
 @router.post("/series", status_code=201)
@@ -182,7 +183,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
 
     existentes: dict[int, Any] = {}
     for run in _runs_de_series(db):
-        serie = run.params_r["serie"]
+        serie = params_run.serie(run.params_r)
         if _slug(str(serie.get("nombre", ""))) != slug:
             continue
         if serie.get("config") != config:
@@ -211,15 +212,15 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
                     detail=f"La instancia {nombre_mi} ya tiene un entrenamiento que no es de esta serie.",
                 )
             params_r: dict[str, Any] = {
-                "fecha_inicio": desde.isoformat(),
-                "fecha_fin": hasta.isoformat(),
-                "serie": {
+                params_run.FECHA_INICIO: desde.isoformat(),
+                params_run.FECHA_FIN: hasta.isoformat(),
+                params_run.SERIE: {
                     "nombre": payload.nombre, "ventana": n, "ventanas": len(ventanas),
                     "largo": payload.largo, "superposicion": payload.superposicion, "config": config,
                 },
             }
             if payload.idiomas:
-                params_r["idiomas"] = list(payload.idiomas)
+                params_r[params_run.IDIOMAS] = list(payload.idiomas)
             run = crud.crear_run(
                 db,
                 id_pp=payload.id_pp,
@@ -253,7 +254,7 @@ def listar_series(db: Session = Depends(_get_db)):
     """Las series creadas desde la pestaña, con sus tareas y el estado de cada una."""
     series: dict[str, dict[str, Any]] = {}
     for run in _runs_de_series(db):
-        serie = run.params_r["serie"]
+        serie = params_run.serie(run.params_r)
         nombre = str(serie.get("nombre"))
         datos = series.setdefault(nombre, {
             "nombre": nombre,
@@ -270,8 +271,8 @@ def listar_series(db: Session = Depends(_get_db)):
         datos["tareas"].append({
             "ventana": serie.get("ventana"),
             "id_r": run.id_r,
-            "desde": run.params_r.get("fecha_inicio"),
-            "hasta": run.params_r.get("fecha_fin"),
+            "desde": params_run.fecha_inicio(run.params_r),
+            "hasta": params_run.fecha_fin(run.params_r),
             "status_r": run.status_r,
             "topic_qtty_r": run.topic_qtty_r,
             "cluster": crud.es_run_de_cluster(run),

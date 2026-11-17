@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from lib import prompts_llm
 from lib.db_manager import crud
+from lib.dominio import params_run
 
 
 def _validar_prompt_de_instancia(params_mi: dict | None) -> None:
@@ -53,9 +54,9 @@ def _validar_foros_de_run(db: Session, params: dict) -> None:
     la lista vacía es un run sin mensajes, y un `id_f` que no existe es uno que
     arranca con menos fuentes de las elegidas sin que nada lo avise.
     """
-    if "foros" not in params:
+    if not params_run.tiene_foros(params):
         return
-    foros = params["foros"]
+    foros = params_run.foros(params)
     # `bool` es subclase de `int`: sin excluirlo, `[true]` pasaría como el foro 1.
     if not isinstance(foros, list) or not all(
         isinstance(f, int) and not isinstance(f, bool) for f in foros

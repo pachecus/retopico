@@ -8,6 +8,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
+from lib.dominio import params_run
 from lib.db_manager.database import get_session
 
 
@@ -82,9 +83,10 @@ def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
     """Rango de fechas de un run, leído de `params_r` con las mismas claves
     que ya entiende `crud.mensajes_para_run` ('fecha_inicio' / 'fecha_fin',
     string ISO 'YYYY-MM-DD'). Ninguna de las dos es obligatoria."""
-    params = run.params_r or {}
-    fecha_inicio = date.fromisoformat(params["fecha_inicio"]) if params.get("fecha_inicio") else None
-    fecha_fin = date.fromisoformat(params["fecha_fin"]) if params.get("fecha_fin") else None
+    params = params_run.params_de(run)
+    inicio, fin = params_run.fecha_inicio(params), params_run.fecha_fin(params)
+    fecha_inicio = date.fromisoformat(inicio) if inicio else None
+    fecha_fin = date.fromisoformat(fin) if fin else None
     return fecha_inicio, fecha_fin
 
 

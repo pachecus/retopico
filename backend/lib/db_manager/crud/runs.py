@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..models import Run
 from .usuarios import get_or_create_user, local_user_name
 from .evaluaciones import enqueue_run_evaluations
+from ...dominio import params_run
 from ...dominio.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 
 
@@ -42,7 +43,7 @@ def obtener_run(session: Session, id_r: int):
 def es_run_de_cluster(run: Run) -> bool:
     """Si el run se ejecuta en el cluster y no en el orquestador local: lo marca
     `crear_run(..., for_cluster=True)` con `params_r["cluster"]`."""
-    return bool((run.params_r or {}).get("cluster"))
+    return params_run.es_de_cluster(params_run.params_de(run))
 
 
 def proximo_run(session: Session):
@@ -83,7 +84,7 @@ def crear_run(
     if id_u is None and (name_u := local_user_name()):
         id_u = get_or_create_user(session, name_u).id_u
     if for_cluster:
-        params_r = {**(params_r or {}), "cluster": True}
+        params_r = {**(params_r or {}), params_run.CLUSTER: True}
     nuevo = Run(
         id_pp=id_pp,
         id_mi=id_mi,
