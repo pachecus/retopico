@@ -1,4 +1,11 @@
 {
+  "AlcanceDeRun": {
+    "bases": [
+      "object"
+    ],
+    "campos": [],
+    "tipo": "clase"
+  },
   "BINS_PROBABILIDAD": {
     "tipo": "constante",
     "valor": "10"
