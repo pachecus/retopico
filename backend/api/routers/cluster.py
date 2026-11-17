@@ -23,7 +23,7 @@ from lib.resultado_modelo import (
     ErrorDeSalida, NOMBRE_ASIGNACIONES, NOMBRE_MANIFIESTO, NOMBRE_TOPICOS, leer_salida,
 )
 
-from alcance import _cobertura_de_run, _fechas_de_run, _generar_csv_mensajes
+from alcance import _cobertura_de_run, _generar_csv_mensajes
 from dependencias import get_db
 from serializadores import MODELOS_DIR
 from lib.dominio.ejecucion import deriva_hilos
@@ -49,15 +49,11 @@ def exportar_run_csv(id_r: int, db: Session = Depends(get_db)):
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
 
-    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    filtros = crud.AlcanceDeRun(run).filtros()
 
     nombre_archivo = f"run_{id_r}_mensajes.csv"
     return StreamingResponse(
-        _generar_csv_mensajes(
-            fecha_inicio, fecha_fin, id_sm=None, id_ss=run.id_ss,
-            **crud.run_language_filters(run),
-            **crud.run_forum_filter(run),
-        ),
+        _generar_csv_mensajes(id_sm=None, **filtros),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )
@@ -244,13 +240,9 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
 
     TAMANO_LOTE = 2000
     ids = sorted({id_m for id_m, _ in filas})
-    fecha_inicio, fecha_fin = _fechas_de_run(run)
+    filtros = crud.AlcanceDeRun(run).filtros()
     en_alcance = sum(
-        crud.contar_ids_en_alcance(
-            db, ids[i:i + TAMANO_LOTE], run.id_ss, fecha_inicio, fecha_fin,
-            **crud.run_language_filters(run),
-            **crud.run_forum_filter(run),
-        )
+        crud.contar_ids_en_alcance(db, ids[i:i + TAMANO_LOTE], **filtros)
         for i in range(0, len(ids), TAMANO_LOTE)
     )
     if en_alcance < len(ids):

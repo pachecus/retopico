@@ -1,14 +1,11 @@
-"""Qué mensajes le tocan a un run: sus fechas, su cobertura y el CSV que los exporta."""
+"""Qué mensajes le tocan a un run: su cobertura y el CSV que los exporta."""
 
 import csv
 import io
-from datetime import date
-from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
-from lib.dominio import params_run
 from lib.db_manager.database import get_session
 
 
@@ -79,26 +76,10 @@ def _generar_csv_mensajes(
         session.close()
 
 
-def _fechas_de_run(run) -> tuple[Optional[date], Optional[date]]:
-    """Rango de fechas de un run, leído de `params_r` con las mismas claves
-    que ya entiende `crud.mensajes_para_run` ('fecha_inicio' / 'fecha_fin',
-    string ISO 'YYYY-MM-DD'). Ninguna de las dos es obligatoria."""
-    params = params_run.params_de(run)
-    inicio, fin = params_run.fecha_inicio(params), params_run.fecha_fin(params)
-    fecha_inicio = date.fromisoformat(inicio) if inicio else None
-    fecha_fin = date.fromisoformat(fin) if fin else None
-    return fecha_inicio, fecha_fin
-
-
 def _cobertura_de_run(db: Session, run) -> dict:
     """Cuántos mensajes de la corrida ya están preprocesados con su pipeline.
     `completo` exige al menos uno: si no, iría al cluster un modelo sin textos."""
-    fecha_inicio, fecha_fin = _fechas_de_run(run)
-    cobertura = crud.cobertura_preprocesamiento(
-        db, run.id_pp, run.id_ss, fecha_inicio, fecha_fin,
-        **crud.run_language_filters(run),
-        **crud.run_forum_filter(run),
-    )
+    cobertura = crud.cobertura_preprocesamiento(db, run.id_pp, **crud.AlcanceDeRun(run).filtros())
     total, ya_procesados = cobertura["total"], cobertura["ya_procesados"]
     return {
         "total": total,

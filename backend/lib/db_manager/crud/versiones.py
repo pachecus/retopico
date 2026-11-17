@@ -1,7 +1,7 @@
 """Textos preprocesados (`message_version`) y el alcance de un run: qué mensajes le tocan."""
 
 import random
-from datetime import date, datetime, time
+from datetime import datetime, time
 
 from sqlalchemy import func
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -73,6 +73,9 @@ def _filter_by_run_forums(query, run: Run):
 
 def mensajes_para_run(session: Session, run: Run):
     """Mensajes que le corresponden a un run de preprocesamiento.
+
+    El alcance lo aplica `AlcanceDeRun`, el mismo objeto que usan
+    `mensajes_limpios_para_run` y la API; lo que sigue es qué significa.
 
     Dos filtros independientes, como documenta el README del orquestador:
     el snapshot (`run.id_ss`) dice qué había cargado y corta por `id_m`
