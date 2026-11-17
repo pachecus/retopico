@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-16 (fase 3).
+Se va completando fase por fase. Última actualización: 2026-11-17 (fase 4).
 
 ## Resumen
 
@@ -150,6 +150,12 @@ Después del `git pull` puede quedar `backend/lib/db_manager/__pycache__/crud.*.
 
 No agrega pasos. La API se sigue arrancando con `uvicorn main:app` y sirve las mismas rutas. Como la API no recarga sola, **sin el reinicio del paso 3 sigue corriendo el código viejo** que tiene en memoria; el reinicio es lo que la pasa al nuevo.
 
+### Fase 4 — Estados y reglas compartidas (2026-11-17)
+
+No agrega pasos, pero hace **obligatorio el paso 5 antes de lanzar un modelo en el cluster**: `lib/nlp_processor` importa ahora `lib/dominio`, una carpeta nueva. Con `git pull` llega sola. Si la copia del cluster se actualiza copiando carpetas a mano, hay que llevar también `backend/lib/dominio/`; sin ella, `cluster_modeling` falla al arrancar con `ModuleNotFoundError: No module named 'lib.dominio'`. No hay que reinstalar nada: el paquete solo usa la librería estándar.
+
+En el stack local alcanza con el reinicio del paso 3, que es lo que carga el código nuevo en la API y en los dos orquestadores.
+
 ### Fases siguientes
 
-Las fases 4 a 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.
+Las fases 5 y 6 mueven código sin cambiar nombres ni contratos: en principio no agregan pasos, más allá de reconstruir (paso 3). Se anota acá lo que aparezca.

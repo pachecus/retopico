@@ -24,6 +24,7 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
     - [`prompts_llm/`](backend/lib/prompts_llm/README.md) — los prompts del modelo LLM, que se crean y eligen desde el front.
     - [`evaluation/`](backend/lib/evaluation/README.md) — las métricas de calidad de un run.
     - [`joblog/`](backend/lib/joblog/README.md) — el log de las corridas.
+    - [`dominio/`](backend/lib/dominio/README.md) — los estados de una tarea y las reglas que comparten todos los procesos.
     - [`resultado_modelo/`](backend/lib/resultado_modelo/README.md) — el formato del resultado de un modelo del cluster.
   - **[`orchestrators/`](backend/orchestrators/README.md)** — los procesos que ejecutan.
     - [`collection/`](backend/orchestrators/collection/README.md) — el scheduler de los recolectores.
@@ -50,6 +51,7 @@ backend/
 │   ├── prompts_llm/       # Prompts del modelo LLM: un YAML por prompt, fuera de git
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
+│   ├── dominio/           # Estados de una tarea y reglas que comparten todos los procesos
 │   ├── collectors/        # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública

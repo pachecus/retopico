@@ -352,7 +352,31 @@ Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md
 
 ---
 
-## Fase 4 — Estados y reglas compartidas en un solo lugar
+## Fase 4 — Estados y reglas compartidas en un solo lugar — hecha
+
+### Cierre al 2026-11-17
+
+Hay un paquete nuevo, `backend/lib/dominio/`, que solo usa la librería estándar, con tres módulos: `estados.py`, `params_run.py` y `ejecucion.py`. Un commit por paso:
+
+1. **Estados**: las 68 apariciones de `"READY"`, `"RUNNING"`, `"FINISHED"`, `"INTERRUPTED"` y `"ERROR"` en 12 archivos del backend pasan a ser las constantes. `ESTADOS_JOB` se define ahí y `models` lo importa. Comprobado comparando el árbol sintáctico de cada archivo antes y después: son iguales una vez que se vuelve a poner el texto en lugar de la constante.
+2. **`params_r`**: las ocho claves se leen y se escriben con `params_run` en la API, `crud` y `topic_evolution`.
+3. **`derivar_hilos`**: `deriva_hilos(unidad, derivar_hilos)` reemplaza a la copia de la API y a las dos líneas de `separar_config`. Se comprobó que da lo mismo que cada versión anterior para todas las combinaciones de valores.
+4. **Modelos por `crud`**: los cinco accesos directos de la API a `Model` y `ModelInstance` pasan por tres funciones nuevas, `crud.obtener_modelo`, `crud.obtener_model_instance` y `crud.model_instances_por_nombre`, con la misma consulta.
+5. **`topic_shared_threads`**: vive en `backend/lib/db_manager/hilos_compartidos.py`; `crud.topic_shared_threads` es la misma función.
+
+Verificación: `pyflakes` sin nombres sueltos; la referencia `superficie_de_crud.json` solo suma las tres funciones nuevas y el resto de las referencias no cambia; backend 1.173 pasan y 4 `xfail`; frontend 475 pasan. La corrida completa del backend fue pasada la medianoche y salteó 6 tests del orquestador de recolección (1.167 pasan y 6 salteados); esos 6 se corrieron después, aparte, y pasan.
+
+Lo que quedó distinto del plan, o afuera:
+
+- **El frontend no se tocó.** Tiene los mismos estados escritos como texto en 12 archivos, pero corre en otro contenedor y no puede importar `lib/`. Queda para la fase 8.
+- **`schemas.py` conserva un `Literal["READY"]`**: es una anotación de tipo, y con una constante adentro deja de ser válida para un verificador de tipos.
+- **Los "17 archivos" del plan eran 12** en el backend (sin contar las migraciones, que no se tocan, ni el nivel `"ERROR"` de `joblog`, que es un nivel de log y no un estado).
+- **`topic_shared_threads` sigue importando numpy adentro de la función**, y ahora también su consulta: como `crud` importa el módulo para dejar el alias, un import arriba rompería a los orquestadores (sin numpy) o cerraría un ciclo. Es la única línea que cambió en la función.
+- **El test de la superficie de `crud`** ahora cuenta también lo que viene de `hilos_compartidos`, para que el alias siga vigilado.
+
+Se trabajó en un worktree. Agrega una nota al paso del cluster (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 **Pasos**
 
@@ -472,12 +496,15 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 10. **BERTopic cargado de disco, con `numpy 1.26.4`**: al inferir con un modelo ya entrenado deja mensajes sin tópico (-1), cuando debería asignar cada uno a su tópico más cercano. Con numpy 2 no pasa. `numpy 1.26.4` es la versión del orquestador de procesamiento, así que afecta a las inferencias reales. Encontrado al correr la suite con esa versión (2026-11-16); fijado con `xfail` en `backend/tests/unit/test_modelos_pesados.py`. No se resuelve en este refactor.
 11. **Orden de las estadísticas con empates**: `/mensajes/estadisticas/por-idioma` ordena por cantidad, y entre idiomas con la misma cantidad el orden cambia de una consulta a la otra (la consulta no tiene desempate). Encontrado al guardar las referencias (2026-11-16); los tests comparan con los empates en un orden fijo.
 12. **Endpoints que no atrapan un error inesperado**: casi todos los de escritura contestan 400 si la base falla, pero `POST /runs-importados`, `DELETE /runs-importados/{id}`, `POST /runs/{id}/interrupt` y `POST /evolucion/analizar` no tienen ese manejo y contestarían 500. Además, un `LookupError` da 404 sólo en 6 endpoints (en el resto sale como 400) y un `ValueError` da 409 en 11 y 400 en los demás. Fijado en `backend/tests/api/test_caminos_de_error.py` (2026-11-16).
+13. **Documentación que dice que la API no tiene numpy**: lo dicen `backend/api/README.md`, `backend/lib/README.md` y decía un comentario de `routers/cluster.py`. Su `requirements.txt` fija `numpy==1.26.4`, que usan `topic_shared_threads` y `/evolucion/analizar`. Lo que la API no tiene es torch ni el resto de `nlp_processor`. Encontrado en la fase 4 (2026-11-17).
+14. **Tests que dependen de la hora**: 6 tests de `backend/tests/db/test_orquestador_collection.py` se saltean si se corren entre las 21:55 y las 00:35, porque arman una franja de dos horas que ya empezó. La suite da entonces 1.167 y 6 salteados en vez de 1.173. Encontrado en la fase 4 (2026-11-17).
 
 ## Pendiente de decidir
 
 De la fase 1:
 
 - **Actualizar la copia de ClusterUY** (paso 5 de [ACTUALIZACION.md](ACTUALIZACION.md)): los `run.sh` y `.sbatch` nuevos no se ejecutaron allá todavía.
+- **Estados escritos como texto en el frontend** (12 archivos): quedaron para la fase 8, porque el frontend no puede importar `lib/dominio`.
 - **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `sources.py`, `language.py` y otros): quedaron para la fase 8.
 
 Para más adelante:

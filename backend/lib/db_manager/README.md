@@ -105,6 +105,12 @@ Un módulo sólo importa de otro en un sentido (no hay ciclos): `foros` e `hilos
 `evaluaciones` y `usuarios`; `fichas` usa `runs`, `evaluaciones`, `pipelines`,
 `usuarios` y `versiones`; `resumenes` usa `mensajes_escritura`.
 
+Los estados (`READY`, `FINISHED`...) y las claves de `params_r` no se escriben como texto: salen de
+[`lib/dominio`](../dominio/README.md).
+
+`crud.topic_shared_threads` es un alias: la función vive en `hilos_compartidos.py`, al lado de
+`crud/`, porque es un cálculo con numpy y no una consulta.
+
 Las dos partes que tienen reglas propias se detallan abajo.
 
 ## Las funciones de orquestación
