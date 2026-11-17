@@ -132,8 +132,9 @@ from .runs import (
 from .topicos import (
     topics_of_run, topic_assignments, _message_counts_by_thread_and_topic,
     topic_counts_by_source, topic_counts_by_day, topic_messages,
-    topic_shared_threads,
 )
+# El cálculo vive afuera de `crud` (usa numpy); acá queda el nombre de siempre.
+from ..hilos_compartidos import topic_shared_threads
 from .evaluaciones import (
     list_evaluation_methods, get_evaluation_method, list_evaluations,
     list_all_evaluations, next_evaluation, enqueue_evaluation,
