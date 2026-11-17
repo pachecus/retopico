@@ -30,7 +30,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
-from lib.db_manager.models import Model, ModelInstance
 
 from dependencias import get_db as _get_db
 from lib.dominio import params_run
@@ -168,7 +167,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
     crear primero sólo la primera (`solo_primera`) y después el resto con la misma
     llamada. Si ya hay una serie con ese nombre y otra configuración, contesta 409.
     """
-    modelo = db.get(Model, payload.id_mdl)
+    modelo = crud.obtener_modelo(db, payload.id_mdl)
     if modelo is None:
         raise HTTPException(status_code=404, detail=f"Modelo {payload.id_mdl} no encontrado")
     if modelo.params_mdl:
@@ -194,7 +193,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             )
         existentes[int(serie["ventana"])] = run
 
-    instancias = {i.name_mi: i for i in db.query(ModelInstance).filter(ModelInstance.name_mi.like(f"serie-{slug}-v%"))}
+    instancias = {i.name_mi: i for i in crud.model_instances_por_nombre(db, f"serie-{slug}-v%")}
     pedidas = ventanas[:1] if payload.solo_primera else ventanas
     resultado = []
     try:

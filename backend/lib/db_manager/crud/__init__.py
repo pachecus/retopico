@@ -119,10 +119,10 @@ from .schedules import (
     borrar_schedule,
 )
 from .usuarios import local_user_name, get_or_create_user
-from .modelos import listar_modelos, crear_modelo, actualizar_modelo, eliminar_modelo
+from .modelos import listar_modelos, obtener_modelo, crear_modelo, actualizar_modelo, eliminar_modelo
 from .instancias import (
-    listar_model_instances, crear_model_instance, modificar_model_instance,
-    borrar_model_instance,
+    listar_model_instances, obtener_model_instance, model_instances_por_nombre,
+    crear_model_instance, modificar_model_instance, borrar_model_instance,
 )
 from .runs import (
     _run_con_nombres, listar_runs, obtener_run, es_run_de_cluster, proximo_run,

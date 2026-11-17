@@ -23,6 +23,16 @@ def listar_model_instances(session: Session):
         .all()
     )
 
+
+def obtener_model_instance(session: Session, id_mi: int):
+    """La instancia con ese id, o None."""
+    return session.get(ModelInstance, id_mi)
+
+
+def model_instances_por_nombre(session: Session, patron: str):
+    """Las instancias cuyo nombre cumple el patrón de `LIKE` (`%` y `_` son comodines)."""
+    return session.query(ModelInstance).filter(ModelInstance.name_mi.like(patron)).all()
+
 # --- Creación ---
 
 def crear_model_instance(

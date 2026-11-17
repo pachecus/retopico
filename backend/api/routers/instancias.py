@@ -9,7 +9,6 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
-from lib.db_manager.models import Model, ModelInstance
 
 from dependencias import get_db
 from schemas import ModelInstanceCreate, ModelInstanceUpdate
@@ -46,7 +45,7 @@ def listar_model_instances(db: Session = Depends(get_db)):
 def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
     """El modelo entrenado de la instancia, para inferir con él en el cluster. La
     carpeta (BERTopic, ETM) va comprimida."""
-    if db.get(ModelInstance, id_mi) is None:
+    if crud.obtener_model_instance(db, id_mi) is None:
         raise HTTPException(status_code=404, detail=f"Instancia {id_mi} no encontrada")
     ruta = _modelo_en_pc(id_mi)
     if ruta is None:
@@ -73,7 +72,7 @@ def descargar_modelo_entrenado(id_mi: int, db: Session = Depends(get_db)):
 def crear_model_instance(payload: ModelInstanceCreate, db: Session = Depends(get_db)):
     """Crea una instancia de un modelo con sus parámetros."""
     try:
-        modelo = db.get(Model, payload.id_mdl)
+        modelo = crud.obtener_modelo(db, payload.id_mdl)
         if not modelo:
             raise HTTPException(status_code=404, detail="Modelo base no encontrado")
             
@@ -105,7 +104,7 @@ def modificar_model_instance(id_mi: int, payload: ModelInstanceUpdate, db: Sessi
     """Actualiza una instancia de modelo existente."""
     try:
         if payload.params_mi is not None:
-            instancia = db.get(ModelInstance, id_mi)
+            instancia = crud.obtener_model_instance(db, id_mi)
             if not instancia:
                 raise HTTPException(status_code=404, detail="Instancia no encontrada")
                 

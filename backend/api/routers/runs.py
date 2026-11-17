@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 from lib import joblog
 from lib.db_manager import crud
 from lib.dominio import params_run
-from lib.db_manager.models import ModelInstance
 
 from alcance import _cobertura_de_run
 from dependencias import get_db
@@ -42,7 +41,7 @@ def crear_run(payload: RunCreate, db: Session = Depends(get_db)):
     _validar_foros_de_run(db, params)
     try:
         if payload.is_training_r and payload.id_mi is not None:
-            instancia = db.get(ModelInstance, payload.id_mi)
+            instancia = crud.obtener_model_instance(db, payload.id_mi)
             if instancia and instancia.training_run_1:
                 raise HTTPException(status_code=400, detail="La instancia de modelo ya posee un entrenamiento previo. Solo se permiten corridas de inferencia.")
 

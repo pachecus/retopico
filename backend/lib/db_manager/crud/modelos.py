@@ -15,6 +15,11 @@ def listar_modelos(session: Session):
     """Modelos de tópicos disponibles."""
     return session.query(Model).order_by(Model.id_mdl).all()
 
+
+def obtener_modelo(session: Session, id_mdl: int):
+    """El modelo con ese id, o None."""
+    return session.get(Model, id_mdl)
+
 # --- Creación ---
 
 def crear_modelo(
