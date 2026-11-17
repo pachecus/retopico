@@ -83,6 +83,7 @@ from .mensajes_escritura import (
     borrar_mensajes, mensajes_sin_idioma, contar_mensajes_sin_idioma,
     _FILAS_POR_UPDATE, guardar_idiomas,
 )
+from .alcance import AlcanceDeRun
 from .versiones import (
     run_language_filters, _filter_by_run_language, run_forum_filter,
     _filter_by_run_forums, mensajes_para_run, mensajes_limpios_para_run,
