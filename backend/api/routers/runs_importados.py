@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from lib.db_manager import crud
 
 from dependencias import get_db
+from lib.dominio.estados import FINISHED
 
 router = APIRouter()
 
@@ -105,7 +106,7 @@ def list_imported_run_evaluations(id_ir: int, db: Session = Depends(get_db)):
         {
             "id_em": ids.get(ev["name_em"]),
             "name_em": ev["name_em"],
-            "status_ev": "FINISHED",
+            "status_ev": FINISHED,
             "results_ev": ev["results_ev"],
         }
         for ev in row.ficha_ir["evaluations"]

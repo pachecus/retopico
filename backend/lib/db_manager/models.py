@@ -18,16 +18,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import relationship, declarative_base
 from sqlalchemy.dialects.mysql import BIGINT as MYSQL_BIGINT
+from ..dominio.estados import ESTADOS_JOB, READY
 
 # BIGINT con autoincrement explícito: en MariaDB/MySQL funciona igual con
 # BigInteger normal, pero algunos dialectos (ej. SQLite, usado en tests)
 # necesitan esta variante para autoincrementar BIGINT correctamente.
 BigIntPK = MYSQL_BIGINT().with_variant(Integer, "sqlite")
 
-# Estados compartidos por `schedule`, `run` y `evaluation`. El orden importa:
-# MariaDB guarda el ENUM como índice, así que un ORDER BY usa este orden.
-# ERROR es terminal; FINISHED e INTERRUPTED vuelven solos a READY.
-ESTADOS_JOB = ("READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR")
+# Estados compartidos por `schedule`, `run` y `evaluation`: `ESTADOS_JOB`, que
+# viene de `lib.dominio.estados`. Ahí está por qué importa su orden.
 
 Base = declarative_base()
 
@@ -69,7 +68,7 @@ class Schedule(Base):
     last_run_s = Column(TIMESTAMP, nullable=True)
     # NOT NULL: el orquestador selecciona por `status_s = 'READY'`, y una fila en
     # NULL quedaría afuera de esa comparación para siempre.
-    status_s = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
+    status_s = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default=READY)
 
     red_social_1 = relationship("SocialMedia", back_populates="schedule_n")
 
@@ -335,7 +334,7 @@ class Run(Base):
     topic_qtty_r = Column(Integer)
     # Incluye el rango de fechas de mensajes a usar.
     params_r = Column(JSON(), nullable=True)
-    status_r = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
+    status_r = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default=READY)
 
     preprocessing_pipeline_1 = relationship("PreprocessingPipeline", back_populates="run_n")
     model_instance_1 = relationship("ModelInstance", back_populates="runs_n")
@@ -424,7 +423,7 @@ class Evaluation(Base):
 
     id_r = Column(Integer, ForeignKey("run.id_r"), primary_key=True)
     id_em = Column(Integer, ForeignKey("evaluation_method.id_em"), primary_key=True)
-    status_ev = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default="READY")
+    status_ev = Column(mysql.ENUM(*ESTADOS_JOB), nullable=False, server_default=READY)
     results_ev = Column(JSON(), nullable=True)
 
     run_1 = relationship("Run", back_populates="evaluation_n")

@@ -26,6 +26,7 @@ from lib.resultado_modelo import (
 from alcance import _cobertura_de_run, _fechas_de_run, _generar_csv_mensajes
 from dependencias import get_db
 from serializadores import MODELOS_DIR
+from lib.dominio.estados import FINISHED, INTERRUPTED
 
 router = APIRouter()
 
@@ -270,11 +271,11 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
             importados += len(lote)
 
         con_modelo = run.id_mi is not None
-        estado = run.status_r if con_modelo else "FINISHED"
+        estado = run.status_r if con_modelo else FINISHED
         if not con_modelo:
             # El CSV no dice cuándo corrió: queda la hora del import.
             crud.registrar_ejecucion_cluster(db, id_r)
-            crud.cerrar_run(db, id_r, "FINISHED")
+            crud.cerrar_run(db, id_r, FINISHED)
         db.commit()
     except HTTPException:
         db.rollback()
@@ -283,7 +284,7 @@ async def importar_run(id_r: int, archivo: UploadFile = File(...), db: Session =
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Error al importar: {e}")
 
-    if con_modelo and estado == "INTERRUPTED":
+    if con_modelo and estado == INTERRUPTED:
         mensaje = (
             f"Se importaron {importados} versiones de mensajes. Ahora importá el .zip "
             "del modelo: cierra la corrida."
@@ -518,7 +519,7 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
                 "local. Para importar un resultado, encolá la tarea con 'Ejecutar en el cluster'."
             ),
         )
-    if run.status_r != "INTERRUPTED":
+    if run.status_r != INTERRUPTED:
         raise HTTPException(
             status_code=409,
             detail=(
@@ -578,7 +579,7 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
             db, id_r, salida.topicos, salida.asignaciones, derivar_hilos=derivar_hilos,
         )
         crud.registrar_ejecucion_cluster(db, id_r, _inicio_del_manifiesto(manifiesto))
-        crud.cerrar_run(db, id_r, "FINISHED")
+        crud.cerrar_run(db, id_r, FINISHED)
         db.commit()
     except ValueError as e:
         db.rollback()
@@ -591,7 +592,7 @@ def importar_resultado_modelo(id_r: int, archivo: UploadFile = File(...), db: Se
         "id_r": id_r,
         **guardados,
         "outliers": manifiesto.get("outliers"),
-        "status_r": "FINISHED",
+        "status_r": FINISHED,
         "mensaje": (
             f"Se importaron {guardados['topicos']} tópicos y {guardados['asig_mensajes']} "
             f"asignaciones de mensajes ({guardados['asig_hilos']} de hilos); la corrida quedó FINISHED."

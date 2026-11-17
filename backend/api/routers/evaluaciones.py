@@ -7,6 +7,7 @@ from lib.db_manager import crud
 
 from dependencias import get_db
 from schemas import EvaluationCreate
+from lib.dominio.estados import FINISHED
 
 router = APIRouter()
 
@@ -71,7 +72,7 @@ def enqueue_evaluation(id_r: int, payload: EvaluationCreate, db: Session = Depen
         raise HTTPException(status_code=404, detail=f"Run {id_r} no encontrado")
     if crud.get_evaluation_method(db, payload.id_em) is None:
         raise HTTPException(status_code=404, detail=f"Método de evaluación {payload.id_em} no encontrado")
-    if run.id_mi is None or run.status_r != "FINISHED":
+    if run.id_mi is None or run.status_r != FINISHED:
         raise HTTPException(
             status_code=400,
             detail="Sólo se pueden evaluar runs de modelo en estado FINISHED",

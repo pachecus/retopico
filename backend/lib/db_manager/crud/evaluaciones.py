@@ -3,6 +3,7 @@
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import DynamicTopic, Evaluation, EvaluationMethod
+from ...dominio.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 
 
 # --- Lectura: catálogo y cola ---
@@ -50,7 +51,7 @@ def next_evaluation(session: Session):
     return (
         session.query(Evaluation)
         .options(joinedload(Evaluation.evaluation_method_1))
-        .filter(Evaluation.status_ev == "READY")
+        .filter(Evaluation.status_ev == READY)
         .order_by(Evaluation.id_r, Evaluation.id_em)
         .first()
     )
@@ -74,17 +75,17 @@ def enqueue_evaluation(session: Session, id_r: int, id_em: int,
     """
     existing = session.get(Evaluation, (id_r, id_em))
     if existing is None:
-        nueva = Evaluation(id_r=id_r, id_em=id_em, status_ev="READY")
+        nueva = Evaluation(id_r=id_r, id_em=id_em, status_ev=READY)
         session.add(nueva)
         session.flush()
         return nueva
-    retryable = ("ERROR", "INTERRUPTED", "FINISHED") if force else ("ERROR", "INTERRUPTED")
+    retryable = (ERROR, INTERRUPTED, FINISHED) if force else (ERROR, INTERRUPTED)
     if existing.status_ev not in retryable:
         raise ValueError(
             f"El método ya está aplicado a este run (estado '{existing.status_ev}'); "
             "sólo se puede reintentar uno en ERROR o INTERRUPTED, o recalcular uno FINISHED"
         )
-    existing.status_ev = "READY"
+    existing.status_ev = READY
     existing.results_ev = None
     session.flush()
     return existing
@@ -123,8 +124,8 @@ def recover_hung_evaluations(session: Session) -> int:
     """RUNNING -> INTERRUPTED. Mismo criterio que `recuperar_runs_colgados`."""
     return (
         session.query(Evaluation)
-        .filter(Evaluation.status_ev == "RUNNING")
-        .update({Evaluation.status_ev: "INTERRUPTED"}, synchronize_session=False)
+        .filter(Evaluation.status_ev == RUNNING)
+        .update({Evaluation.status_ev: INTERRUPTED}, synchronize_session=False)
     )
 
 
@@ -133,7 +134,7 @@ def start_evaluation(session: Session, id_r: int, id_em: int) -> None:
     (
         session.query(Evaluation)
         .filter(Evaluation.id_r == id_r, Evaluation.id_em == id_em)
-        .update({Evaluation.status_ev: "RUNNING"}, synchronize_session=False)
+        .update({Evaluation.status_ev: RUNNING}, synchronize_session=False)
     )
 
 

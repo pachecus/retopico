@@ -33,6 +33,7 @@ from lib.db_manager import crud
 from lib.db_manager.models import Model, ModelInstance
 
 from dependencias import get_db as _get_db
+from lib.dominio.estados import FINISHED
 
 router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos"])
 
@@ -282,7 +283,7 @@ def listar_series(db: Session = Depends(_get_db)):
         for t in datos["tareas"]:
             estados[t["status_r"]] = estados.get(t["status_r"], 0) + 1
         datos["estados"] = estados
-        datos["terminadas"] = estados.get("FINISHED", 0)
+        datos["terminadas"] = estados.get(FINISHED, 0)
         salida.append(datos)
     salida.sort(key=lambda s: -max(t["id_r"] for t in s["tareas"]))
     return salida

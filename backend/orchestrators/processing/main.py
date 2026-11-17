@@ -20,6 +20,7 @@ from lib.joblog import JobLog, nombre_corrida_run
 from lib.nlp_processor import ejecutar_modelo, ruta_artefacto, separar_config
 from lib.nlp_processor.models import obtener_clase
 from lib.preprocessing import apply, from_db_steps
+from lib.dominio.estados import ERROR, FINISHED
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -249,14 +250,14 @@ def _evaluation_cycle(ev, session) -> None:
         error = f"{type(e).__name__}: {e}"
         log.error("fail", error=error, secs=log.segundos)
         session.rollback()
-        crud.close_evaluation(session, id_r, id_em, "ERROR", error_result(key, error))
+        crud.close_evaluation(session, id_r, id_em, ERROR, error_result(key, error))
         session.commit()
-        log.info("end", status="ERROR", secs=log.segundos)
+        log.info("end", status=ERROR, secs=log.segundos)
         return
 
-    crud.close_evaluation(session, id_r, id_em, "FINISHED", results)
+    crud.close_evaluation(session, id_r, id_em, FINISHED, results)
     session.commit()
-    log.info("end", status="FINISHED", resultado=results["global"], secs=log.segundos)
+    log.info("end", status=FINISHED, resultado=results["global"], secs=log.segundos)
 
 
 def ciclo() -> None:
@@ -300,14 +301,14 @@ def ciclo() -> None:
         except Exception as e:
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
             session.rollback()
-            crud.cerrar_run(session, id_r, "ERROR")
+            crud.cerrar_run(session, id_r, ERROR)
             session.commit()
-            log.info("end", status="ERROR", secs=log.segundos)
+            log.info("end", status=ERROR, secs=log.segundos)
             return
 
-        crud.cerrar_run(session, id_r, "FINISHED")
+        crud.cerrar_run(session, id_r, FINISHED)
         session.commit()
-        log.info("end", status="FINISHED", secs=log.segundos)
+        log.info("end", status=FINISHED, secs=log.segundos)
 
 
 def main() -> None:

@@ -16,6 +16,7 @@ from lib.db_manager.database import SessionLocal, check_connection
 # puede importar un orquestador.
 from lib.db_manager.crud import HORA_RESET, MAX_EXECUTION_TIME
 from lib.joblog import JobLog, escribir_diagnostico, nombre_corrida_schedule
+from lib.dominio.estados import ERROR, FINISHED, INTERRUPTED
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -82,15 +83,15 @@ def ciclo() -> None:
             # así que no hay que reactivarlo a mano todos los días.
             log.warning("interrupted", motivo=f"{type(e).__name__}: {e}",
                         secs=log.segundos)
-            _cerrar(session, job.id_schedule, "INTERRUPTED", log)
+            _cerrar(session, job.id_schedule, INTERRUPTED, log)
             return
         except Exception as e:
             # ERROR es terminal: no se rearma solo. El motivo queda en el log.
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
-            _cerrar(session, job.id_schedule, "ERROR", log)
+            _cerrar(session, job.id_schedule, ERROR, log)
             return
 
-        _cerrar(session, job.id_schedule, "FINISHED", log)
+        _cerrar(session, job.id_schedule, FINISHED, log)
 
 
 def _cerrar(session, id_schedule: int, estado: str, log: JobLog) -> None:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..models import Run
 from .usuarios import get_or_create_user, local_user_name
 from .evaluaciones import enqueue_run_evaluations
+from ...dominio.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 
 
 # ============================================================
@@ -49,7 +50,7 @@ def proximo_run(session: Session):
     solo uso y se atiende por orden de llegada."""
     return (
         session.query(Run)
-        .filter(Run.status_r == "READY")
+        .filter(Run.status_r == READY)
         .order_by(Run.id_r)
         .first()
     )
@@ -93,7 +94,7 @@ def crear_run(
         is_training_r=is_training_r,
     )
     if for_cluster:
-        nuevo.status_r = "INTERRUPTED"
+        nuevo.status_r = INTERRUPTED
     session.add(nuevo)
     session.flush()  # id_r queda disponible sin commit
     return nuevo
@@ -104,8 +105,8 @@ def recuperar_runs_colgados(session: Session) -> int:
     """RUNNING -> INTERRUPTED. Mismo criterio que en schedules."""
     return (
         session.query(Run)
-        .filter(Run.status_r == "RUNNING")
-        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+        .filter(Run.status_r == RUNNING)
+        .update({Run.status_r: INTERRUPTED}, synchronize_session=False)
     )
 
 
@@ -114,7 +115,7 @@ def iniciar_run(session: Session, id_r: int) -> None:
     (
         session.query(Run)
         .filter(Run.id_r == id_r)
-        .update({Run.status_r: "RUNNING", Run.date_r: func.now()},
+        .update({Run.status_r: RUNNING, Run.date_r: func.now()},
                 synchronize_session=False)
     )
 
@@ -140,12 +141,12 @@ def reintentar_run(session: Session, id_r: int) -> Run | None:
     run = session.query(Run).filter(Run.id_r == id_r).one_or_none()
     if run is None:
         return None
-    if run.status_r not in ("ERROR", "INTERRUPTED"):
+    if run.status_r not in (ERROR, INTERRUPTED):
         raise ValueError(
             f"El run {id_r} está en estado '{run.status_r}'; sólo se puede "
             "reintentar uno en ERROR o INTERRUPTED"
         )
-    run.status_r = "READY"
+    run.status_r = READY
     session.flush()
     return run
 
@@ -160,8 +161,8 @@ def interrupt_run(session: Session, id_r: int) -> bool:
     """
     return bool(
         session.query(Run)
-        .filter(Run.id_r == id_r, Run.status_r == "READY")
-        .update({Run.status_r: "INTERRUPTED"}, synchronize_session=False)
+        .filter(Run.id_r == id_r, Run.status_r == READY)
+        .update({Run.status_r: INTERRUPTED}, synchronize_session=False)
     )
 
 
@@ -181,7 +182,7 @@ def delete_run(session: Session, id_r: int) -> None:
     run = session.get(Run, id_r)
     if run is None:
         raise LookupError(f"Run {id_r} no encontrado")
-    if run.status_r not in ("INTERRUPTED", "ERROR"):
+    if run.status_r not in (INTERRUPTED, ERROR):
         raise ValueError(
             f"El run {id_r} está en '{run.status_r}'; sólo se borra uno en "
             "INTERRUPTED o ERROR"
@@ -207,5 +208,5 @@ def cerrar_run(session: Session, id_r: int, estado: str) -> None:
         .filter(Run.id_r == id_r)
         .update({Run.status_r: estado}, synchronize_session=False)
     )
-    if estado == "FINISHED":
+    if estado == FINISHED:
         enqueue_run_evaluations(session, id_r)

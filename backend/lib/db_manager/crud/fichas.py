@@ -11,6 +11,7 @@ from .pipelines import obtener_pipeline_con_pasos
 from .usuarios import local_user_name
 from .runs import obtener_run
 from .evaluaciones import list_evaluation_methods, list_evaluations
+from ...dominio.estados import FINISHED
 
 
 # ============================================================
@@ -126,7 +127,7 @@ def run_ficha(session: Session, id_r: int) -> dict:
     run = obtener_run(session, id_r)
     if run is None:
         raise LookupError(f"Run {id_r} no encontrado")
-    if run.id_mi is None or run.status_r != "FINISHED":
+    if run.id_mi is None or run.status_r != FINISHED:
         raise ValueError("Sólo se exporta la ficha de un run de modelo en estado FINISHED")
     if run.date_r is None:
         raise ValueError(f"El run {id_r} no tiene fecha (`date_r`), que es parte de su identidad al importarlo")
@@ -141,7 +142,7 @@ def run_ficha(session: Session, id_r: int) -> dict:
     evaluations, skipped = [], []
     for ev in list_evaluations(session, id_r):
         name_em = ev.evaluation_method_1.name_em
-        if ev.status_ev == "FINISHED" and ev.results_ev and "error" not in ev.results_ev:
+        if ev.status_ev == FINISHED and ev.results_ev and "error" not in ev.results_ev:
             evaluations.append({"name_em": name_em, "results_ev": ev.results_ev})
         else:
             skipped.append({"name_em": name_em, "status_ev": ev.status_ev})

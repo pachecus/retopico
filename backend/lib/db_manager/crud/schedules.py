@@ -6,6 +6,7 @@ from sqlalchemy import case, func, or_, text
 from sqlalchemy.orm import Session
 
 from ..models import Schedule, SocialMedia
+from ...dominio.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 
 
 # ============================================================
@@ -139,7 +140,7 @@ def schedules_colgados(session: Session) -> list[str]:
     """
     filas = (
         session.query(Schedule.id_schedule, Schedule.service_s)
-        .filter(Schedule.status_s == "RUNNING")
+        .filter(Schedule.status_s == RUNNING)
         .order_by(Schedule.id_schedule)
         .all()
     )
@@ -150,7 +151,7 @@ def hay_schedules_en_error(session: Session) -> bool:
     """Si queda alguno en ERROR, la parada sigue vigente."""
     return (
         session.query(Schedule.id_schedule)
-        .filter(Schedule.status_s == "ERROR")
+        .filter(Schedule.status_s == ERROR)
         .first()
     ) is not None
 
@@ -173,7 +174,7 @@ def proximo_schedule(session: Session, max_execution: timedelta):
             # de que alguien se acuerde de pausar todos sus jobs.
             SocialMedia.enabled_sm.is_(True),
             Schedule.enabled_s.is_(True),
-            Schedule.status_s == "READY",
+            Schedule.status_s == READY,
             func.curtime() >= Schedule.window_start_time_s,
             func.curtime() < limite,
         )
@@ -291,7 +292,7 @@ def detener_todo(session: Session) -> int:
     """
     return (
         session.query(Schedule)
-        .update({Schedule.status_s: "ERROR"}, synchronize_session=False)
+        .update({Schedule.status_s: ERROR}, synchronize_session=False)
     )
 
 
@@ -299,7 +300,7 @@ def reactivar_todos(session: Session) -> int:
     """Todos a READY. Los que ya vencieron su franja no arrancan igual."""
     return (
         session.query(Schedule)
-        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+        .update({Schedule.status_s: READY}, synchronize_session=False)
     )
 
 
@@ -326,13 +327,13 @@ def resetear_schedules(session: Session, hora_reset: time) -> int:
     return (
         session.query(Schedule)
         .filter(
-            Schedule.status_s.in_(("FINISHED", "INTERRUPTED")),
+            Schedule.status_s.in_((FINISHED, INTERRUPTED)),
             or_(
                 Schedule.last_run_s.is_(None),
                 Schedule.last_run_s < _ultimo_borde(hora_reset),
             ),
         )
-        .update({Schedule.status_s: "READY"}, synchronize_session=False)
+        .update({Schedule.status_s: READY}, synchronize_session=False)
     )
 
 
@@ -341,7 +342,7 @@ def iniciar_schedule(session: Session, id_schedule: int) -> None:
     (
         session.query(Schedule)
         .filter(Schedule.id_schedule == id_schedule)
-        .update({Schedule.status_s: "RUNNING"}, synchronize_session=False)
+        .update({Schedule.status_s: RUNNING}, synchronize_session=False)
     )
 
 
@@ -372,13 +373,13 @@ def borrar_schedule(session: Session, id_schedule: int) -> None:
     if fila is None:
         raise LookupError(f"No existe el schedule {id_schedule}")
 
-    if fila.status_s == "RUNNING":
+    if fila.status_s == RUNNING:
         raise ValueError(
             f"El schedule {id_schedule} está corriendo ahora mismo. Borrarlo "
             f"dejaría la corrida sin dónde cerrar. Esperá a que termine."
         )
 
-    if fila.status_s == "ERROR":
+    if fila.status_s == ERROR:
         raise ValueError(
             f"El schedule {id_schedule} está en ERROR, que es lo que mantiene "
             f"detenido al orquestador hasta que alguien revise qué pasó. "
