@@ -1,4 +1,4 @@
-"""Los CSV para la evaluación humana de los tópicos. Cinco subcomandos; los
+"""Los CSV para la evaluación humana de los tópicos. Seis subcomandos; los
 tres primeros se usan en este orden:
 
 1. `muestra`: sortea N mensajes de un corpus con una semilla. Deja un CSV con
@@ -10,6 +10,7 @@ tres primeros se usan en este orden:
    diversidad y similitud, y el promedio.
 4. `topicos`: los tópicos de unos runs, con nombre, descripción y palabras.
 5. `lift`: el lift de cada par (mensaje, run) de un CSV.
+6. `metricas_topico`: las métricas guardadas del tópico de cada par.
 
 Las métricas de `metricas` salen de `evaluation.results_ev`: no recalcula
 nada. `lift` sí calcula, porque el lift de un mensaje no se guarda. Corre dentro
@@ -114,6 +115,23 @@ cobertura y base, pero sin lift.
 
 La base necesita todos los mensajes del run, así que carga cada run entero
 una vez, aunque se pidan pocos mensajes de él.
+
+metricas_topico
+---------------
+
+    python evaluacion_humana.py metricas_topico --entrada muestras/<muestra>.csv --runs 420 434
+
+La misma entrada que `lift`. Por cada par (mensaje, run), el tópico que el run
+le asignó al mensaje y las métricas de ese tópico tal como están guardadas en
+el `per_topic` de cada evaluación, sin recalcular nada: `cv` y `npmi`
+(`coherence_cv`, `coherence_npmi`); `lift`, `lift_max`, `lift_normalizado`,
+`cobertura`, `base`, `cobertura_cero` y `mejor_en_otro` (`assignment_coverage`,
+del tópico, no del mensaje); `palabras_exclusivas` (`topic_diversity`: cuántas
+de sus palabras no están en otro tópico) y `similitud` (`topic_similarity`: el
+coseno con el tópico que más se le parece). Antes van `id_dt`, `nombre`,
+`palabras`, `es_outlier` y `n_mensajes`. El grupo sin tópico sale con las
+métricas vacías, y una métrica sin evaluación terminada también: lo avisa al
+empezar.
 """
 
 import argparse
@@ -540,6 +558,93 @@ def lift(args) -> int:
     return 0
 
 
+# --- 6. metricas_topico ---
+
+# Columna del CSV -> (método, campo de `per_topic`). Todo lo guardado en
+# `evaluation.results_ev`: no se recalcula nada.
+METRICAS_TOPICO = {
+    "cv": ("coherence_cv", "value"),
+    "npmi": ("coherence_npmi", "value"),
+    "lift": ("assignment_coverage", "lift"),
+    "lift_max": ("assignment_coverage", "lift_max"),
+    "lift_normalizado": ("assignment_coverage", "lift_normalized"),
+    "cobertura": ("assignment_coverage", "coverage"),
+    "base": ("assignment_coverage", "baseline"),
+    "cobertura_cero": ("assignment_coverage", "zero_coverage"),
+    "mejor_en_otro": ("assignment_coverage", "better_elsewhere"),
+    "palabras_exclusivas": ("topic_diversity", "exclusive_words"),
+    "similitud": ("topic_similarity", "value"),
+}
+
+
+def metricas_topico(args) -> int:
+    entrada = Path(args.entrada)
+    pares = leer_pares(entrada, args.runs)
+    ids_r = list(dict.fromkeys(id_r for _, id_r in pares))
+    ids_m = list(dict.fromkeys(id_m for id_m, _ in pares))
+    print(f"{len(pares)} par(es) en {len(ids_r)} run(s)")
+
+    metodos = sorted({metodo for metodo, _ in METRICAS_TOPICO.values()})
+    with SessionLocal() as session:
+        por_run, autores = {}, set()
+        for id_r in ids_r:
+            run, datos = datos_del_run(session, id_r)
+            if run is None:
+                por_run[id_r] = {"aviso": datos}
+                print(f"Aviso: run {id_r}: {datos}")
+            else:
+                por_run[id_r] = {k: datos[k] for k in ("firma", "modelo", "corpus")}
+                autores.add(datos["autor"])
+        validos = [id_r for id_r in ids_r if "aviso" not in por_run[id_r]]
+        asignados = {(t.id_r, t.id_m): t.id_dt
+                     for t in crud.topicos_de_mensajes_en_runs(session, validos, ids_m)}
+        topicos_db = {t.id_dt: t for t in crud.topicos_de_runs(session, validos)}
+        resultados = crud.resultados_de_evaluaciones(session, validos, metodos)
+
+    for id_r in validos:
+        faltan = [m for m in metodos if (id_r, m) not in resultados]
+        if faltan:
+            print(f"Aviso: run {id_r}: sin evaluación terminada de {', '.join(faltan)}")
+
+    filas = []
+    for id_m, id_r in pares:
+        fila = {"id_m": id_m, "id_r": id_r, **por_run[id_r]}
+        id_dt = asignados.get((id_r, id_m))
+        if "aviso" in fila:
+            pass
+        elif id_dt is None:
+            fila["aviso"] = "el run no le asignó tópico (o no está en su corpus)"
+        else:
+            t = topicos_db[id_dt]
+            topico = build_topic(t.name_dt, t.keywords_dt, t.is_outlier_dt)
+            fila.update({
+                "id_dt": id_dt,
+                "nombre": t.name_dt,
+                "palabras": ", ".join(topico.words[:args.top]),
+                "es_outlier": int(topico.is_outlier),
+                "n_mensajes": t.mensajes,
+            })
+            if topico.is_outlier:
+                # El grupo sin tópico no es un tema: sus números están en
+                # `per_topic`, pero no son métricas de un tópico.
+                fila["aviso"] = "grupo sin tópico: no es un tema, sin métricas"
+            else:
+                for nombre, (metodo, campo) in METRICAS_TOPICO.items():
+                    per_topic = (resultados.get((id_r, metodo)) or {}).get("per_topic") or {}
+                    fila[nombre] = (per_topic.get(str(id_dt)) or {}).get(campo)
+        filas.append(fila)
+
+    con_topico = sum(1 for f in filas if f.get("id_dt") is not None)
+    print(f"{con_topico} de {len(filas)} par(es) con tópico")
+    columnas = ["id_m", "id_r", "firma", "modelo", "corpus", "id_dt", "nombre", "palabras",
+                "es_outlier", "n_mensajes", *METRICAS_TOPICO, "aviso"]
+    runs = f"_{'-'.join(map(str, ids_r))}" if args.runs else ""
+    ruta = Path(args.salida) if args.salida else entrada.with_name(
+        f"{entrada.stem}_metricas_topico{runs}_{nombre_de_archivo(autores)}.csv")
+    escribir_csv(ruta, columnas, filas)
+    return 0
+
+
 # --- Línea de comandos ---
 
 def main() -> int:
@@ -584,6 +689,16 @@ def main() -> int:
                    help="palabras del tópico que cuentan (10, como la evaluación)")
     p.add_argument("--salida", help="ruta del CSV")
     p.set_defaults(funcion=lift)
+
+    p = sub.add_parser("metricas_topico",
+                       help="métricas guardadas del tópico de cada par (mensaje, run)")
+    p.add_argument("--entrada", required=True,
+                   help="CSV con id_m e id_r, o sólo id_m si se pasa --runs")
+    p.add_argument("--runs", type=int, nargs="+",
+                   help="id_r de los runs: cada mensaje del CSV en cada uno")
+    p.add_argument("--top", type=int, default=10, help="palabras clave por tópico (10)")
+    p.add_argument("--salida", help="ruta del CSV")
+    p.set_defaults(funcion=metricas_topico)
 
     args = parser.parse_args()
     if getattr(args, "n", 1) <= 0:
