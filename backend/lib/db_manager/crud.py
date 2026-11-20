@@ -3902,6 +3902,34 @@ def topicos_de_mensajes_en_runs(session: Session, ids_r: list[int], ids_m: list[
     )
 
 
+def topicos_de_runs(session: Session, ids_r: list[int]):
+    """Filas `(id_r, id_dt, name_dt, description_dt, keywords_dt,
+    is_outlier_dt, mensajes)` de los tópicos de esos runs, por run y en el
+    orden en que se guardaron. `mensajes` cuenta los que tiene asignados (0 si
+    ninguno)."""
+    if not ids_r:
+        return []
+    # El conteo va en una subconsulta para no agrupar por las columnas de
+    # texto y JSON.
+    conteos = (
+        session.query(MessageTopic.id_dt, func.count().label("cnt"))
+        .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
+        .filter(DynamicTopic.id_r.in_(ids_r))
+        .group_by(MessageTopic.id_dt)
+        .subquery()
+    )
+    return (
+        session.query(DynamicTopic.id_r, DynamicTopic.id_dt, DynamicTopic.name_dt,
+                      DynamicTopic.description_dt, DynamicTopic.keywords_dt,
+                      DynamicTopic.is_outlier_dt,
+                      func.coalesce(conteos.c.cnt, 0).label("mensajes"))
+        .outerjoin(conteos, conteos.c.id_dt == DynamicTopic.id_dt)
+        .filter(DynamicTopic.id_r.in_(ids_r))
+        .order_by(DynamicTopic.id_r, DynamicTopic.id_dt)
+        .all()
+    )
+
+
 def resultados_de_evaluaciones(session: Session, ids_r: list[int],
                                nombres_em: list[str]) -> dict[tuple[int, str], dict]:
     """`{(id_r, name_em): results_ev}` de las evaluaciones terminadas de esos

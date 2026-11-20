@@ -1,5 +1,5 @@
-"""Los CSV para la evaluación humana de los tópicos. Tres subcomandos, que se
-usan en este orden:
+"""Los CSV para la evaluación humana de los tópicos. Cinco subcomandos; los
+tres primeros se usan en este orden:
 
 1. `muestra`: sortea N mensajes de un corpus con una semilla. Deja un CSV con
    una sola columna, `id_m`.
@@ -8,8 +8,11 @@ usan en este orden:
 3. `metricas`: junta los runs de un mismo modelo con los mismos
    hiperparámetros en los distintos corpus, con su C_V, NPMI, lift,
    diversidad y similitud, y el promedio.
+4. `topicos`: los tópicos de unos runs, con nombre, descripción y palabras.
+5. `lift`: el lift de cada par (mensaje, run) de un CSV.
 
-No recalcula nada: las métricas salen de `evaluation.results_ev`. Corre dentro
+Las métricas de `metricas` salen de `evaluation.results_ev`: no recalcula
+nada. `lift` sí calcula, porque el lift de un mensaje no se guarda. Corre dentro
 del contenedor del orquestador de procesamiento, que ya tiene `lib/` y la
 conexión a la base:
 
@@ -73,6 +76,40 @@ claves ordenadas). Una fila por configuración:
 `--corpus` elige los corpus y su orden (por defecto, todos los que tengan
 runs). `--modelo` deja sólo esos modelos (`name_mdl`). Si una configuración
 tiene más de un run en el mismo corpus, usa el más nuevo y avisa.
+
+topicos
+-------
+
+    python evaluacion_humana.py topicos --runs 413 420
+
+Una fila por tópico, en el orden de `--runs` y, dentro de cada run, en el que
+los guardó el modelo: `autor`, `firma`, `modelo`, `corpus` y `run` (como en
+`metricas`), `id_dt`, `nombre`, `descripcion` (sólo la escriben los LLM),
+`palabras` (las primeras `--top`, por defecto 10, como las dio el modelo),
+`mensajes` (cuántos tiene asignados) y `es_outlier` (1 para el grupo sin
+tópico, que sale igual para que se vea cuántos mensajes tiene). Los `id_r`
+cambian de una base a otra: se sacan de las columnas `run_<corpus>` del CSV
+de `metricas` de cada uno, y `firma` sirve para cruzar los archivos.
+
+lift
+----
+
+    python evaluacion_humana.py lift --entrada muestras/<pedido>.csv
+
+La entrada tiene las columnas `id_m` e `id_r`, una fila por par. Devuelve las
+mismas filas, en el mismo orden, con `firma`, `topico` (el nombre del tópico
+asignado), `es_outlier`, `cobertura` (qué parte de los tokens distintos del
+mensaje limpio está entre las top `--top` palabras de su tópico), `base` (la
+cobertura media de ese tópico sobre todos los mensajes del run), `lift`
+(cobertura / base), `lift_max` y `lift_normalizado`, que son los del método
+`assignment_coverage` pero para un solo mensaje: promediados sobre los
+mensajes de un tópico dan el lift y el normalizado de ese tópico. `aviso`
+explica las filas vacías (run que no existe, mensaje sin tópico o sin texto
+limpio en ese run). El grupo sin tópico no es un tema: sus mensajes salen con
+cobertura y base, pero sin lift.
+
+La base necesita todos los mensajes del run, así que carga cada run entero
+una vez, aunque se pidan pocos mensajes de él.
 """
 
 import argparse
@@ -81,6 +118,7 @@ import hashlib
 import json
 import random
 import sys
+import time
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -92,7 +130,8 @@ if not (_CARPETA / "lib").is_dir():
     sys.path.insert(0, str(_CARPETA.parents[1]))
 from lib.db_manager import crud  # noqa: E402
 from lib.db_manager.database import SessionLocal  # noqa: E402
-from lib.evaluation import build_topic  # noqa: E402
+from lib.evaluation import EvaluationInput, build_topic  # noqa: E402
+from lib.evaluation.methods.assignment_coverage import message_lifts  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -314,12 +353,174 @@ def metricas(args) -> int:
     incompletas = sum(1 for f in filas if f["corpus_con_run"] < len(corpus))
     if incompletas:
         print(f"{incompletas} configuración(es) no tienen run en todos los corpus.")
-    # El archivo lleva el nombre del autor para que no se pisen los de los tres
-    # en el Drive. Si los runs no tienen autor (o hay varios), el del .env.
-    todos = set().union(*autores.values()) - {""}
-    nombre_autor = (next(iter(todos)) if len(todos) == 1 else None) \
+    nombre = nombre_de_archivo(set().union(*autores.values()))
+    ruta = Path(args.salida) if args.salida else CARPETA_SALIDA / f"metricas_{nombre}.csv"
+    escribir_csv(ruta, columnas, filas)
+    return 0
+
+
+def nombre_de_archivo(autores: set[str]) -> str:
+    """El autor que va en el nombre del CSV, para que no se pisen los de los
+    tres en el Drive. Si los runs no tienen autor (o hay varios), el del
+    .env."""
+    autores = set(autores) - {""}
+    return (next(iter(autores)) if len(autores) == 1 else None) \
         or crud.local_user_name() or "sin_usuario"
-    ruta = Path(args.salida) if args.salida else CARPETA_SALIDA / f"metricas_{nombre_autor}.csv"
+
+
+def datos_del_run(session, id_r: int):
+    """`(run, fila de configuración)` de un run de modelo, o `(None, motivo)`
+    si no existe o no tiene modelo."""
+    run = crud.obtener_run(session, id_r)
+    if run is None:
+        return None, "el run no existe en esta base"
+    if run.id_mi is None:
+        return None, "el run es de preprocesamiento, no tiene modelo"
+    clave = configuracion(run)
+    return run, {
+        "autor": autor(run),
+        "firma": firma(clave),
+        "modelo": clave[0],
+        "corpus": etiqueta_corpus(run),
+    }
+
+
+# --- 4. topicos ---
+
+def topicos(args) -> int:
+    ids_r = list(dict.fromkeys(args.runs))
+    with SessionLocal() as session:
+        info = {}
+        for id_r in ids_r:
+            run, datos = datos_del_run(session, id_r)
+            if run is None:
+                print(f"Aviso: run {id_r}: {datos}")
+            else:
+                info[id_r] = datos
+        filas_db = crud.topicos_de_runs(session, list(info))
+
+    por_run = defaultdict(list)
+    for t in filas_db:
+        por_run[t.id_r].append(t)
+
+    filas = []
+    for id_r in info:
+        if not por_run[id_r]:
+            print(f"Aviso: run {id_r}: no tiene tópicos guardados")
+        for t in por_run[id_r]:
+            topico = build_topic(t.name_dt, t.keywords_dt, t.is_outlier_dt)
+            filas.append({
+                **info[id_r],
+                "run": id_r,
+                "id_dt": t.id_dt,
+                "nombre": t.name_dt,
+                "descripcion": t.description_dt,
+                "palabras": ", ".join(topico.words[:args.top]),
+                "mensajes": t.mensajes,
+                "es_outlier": int(topico.is_outlier),
+            })
+        print(f"Run {id_r}: {len(por_run[id_r])} tópico(s)")
+
+    columnas = ["autor", "firma", "modelo", "corpus", "run", "id_dt", "nombre",
+                "descripcion", "palabras", "mensajes", "es_outlier"]
+    nombre = nombre_de_archivo({d["autor"] for d in info.values()})
+    ruta = Path(args.salida) if args.salida else CARPETA_SALIDA / (
+        f"topicos_{nombre}_{'-'.join(map(str, info)) or 'sin_runs'}.csv")
+    escribir_csv(ruta, columnas, filas)
+    return 0 if info else 1
+
+
+# --- 5. lift ---
+
+def leer_pares(ruta: Path) -> list[tuple[int, int]]:
+    """Los pares `(id_m, id_r)` del CSV, sin repetidos y en su orden."""
+    with ruta.open(encoding="utf-8-sig", newline="") as archivo:
+        lector = csv.DictReader(archivo)
+        faltan = {"id_m", "id_r"} - set(lector.fieldnames or [])
+        if faltan:
+            raise SystemExit(f"{ruta} no tiene la(s) columna(s) {', '.join(sorted(faltan))}")
+        pares = [(int(fila["id_m"]), int(fila["id_r"])) for fila in lector
+                 if (fila["id_m"] or "").strip() and (fila["id_r"] or "").strip()]
+    return list(dict.fromkeys(pares))
+
+
+def entrada_del_run(session, run) -> EvaluationInput:
+    """Lo mismo que carga el orquestador para `assignment_coverage`: tópicos,
+    asignaciones y textos limpios con el pipeline del run."""
+    return EvaluationInput(
+        id_r=run.id_r,
+        topics={t.id_dt: build_topic(t.name_dt, t.keywords_dt, t.is_outlier_dt)
+                for t in crud.topics_of_run(session, run.id_r)},
+        assignments=crud.topic_assignments(session, run.id_r),
+        texts={r.id_m: r.clean_message_mv
+               for r in crud.mensajes_limpios_para_run(session, run).all()},
+    )
+
+
+def motivo_sin_lift(data: EvaluationInput, id_m: int) -> str:
+    """Por qué un mensaje pedido no quedó en la cuenta del lift."""
+    if id_m not in data.assignments:
+        return "el run no le asignó tópico (o no está en su corpus)"
+    if not (data.texts.get(id_m) or "").split():
+        return "no tiene texto limpio en el pipeline del run"
+    return "su tópico no está entre los del run"
+
+
+def lift(args) -> int:
+    entrada = Path(args.entrada)
+    pares = leer_pares(entrada)
+    pedidos = defaultdict(set)
+    for id_m, id_r in pares:
+        pedidos[id_r].add(id_m)
+    print(f"{len(pares)} par(es) en {len(pedidos)} run(s)")
+
+    # {(id_m, id_r): fila}, y lo común a cada run.
+    resultados: dict[tuple[int, int], dict] = {}
+    por_run: dict[int, dict] = {}
+    autores = set()
+    for id_r, ids_m in pedidos.items():
+        inicio = time.monotonic()
+        with SessionLocal() as session:
+            run, datos = datos_del_run(session, id_r)
+            if run is None:
+                por_run[id_r] = {"aviso": datos}
+                print(f"Aviso: run {id_r}: {datos}")
+                continue
+            data = entrada_del_run(session, run)
+        autores.add(datos["autor"])
+        por_run[id_r] = {"firma": datos["firma"]}
+        try:
+            lifts = message_lifts(data, args.top, ids_m)
+        except ValueError as e:
+            por_run[id_r]["aviso"] = str(e)
+            print(f"Aviso: run {id_r}: {e}")
+            continue
+        for id_m in ids_m:
+            valores = lifts.get(id_m)
+            if valores is None:
+                resultados[(id_m, id_r)] = {"aviso": motivo_sin_lift(data, id_m)}
+                continue
+            resultados[(id_m, id_r)] = {
+                "topico": data.topics[valores["id_dt"]].name,
+                "es_outlier": int(valores["is_outlier"]),
+                "cobertura": valores["coverage"],
+                "base": valores["baseline"],
+                "lift": valores["lift"],
+                "lift_max": valores["lift_max"],
+                "lift_normalizado": valores["lift_normalized"],
+                "aviso": "grupo sin tópico: no es un tema, no tiene lift"
+                         if valores["is_outlier"] else None,
+            }
+        print(f"Run {id_r}: {len(lifts)} de {len(ids_m)} mensaje(s) con lift"
+              f" · {len(data.assignments)} mensaje(s) en el run"
+              f" · {time.monotonic() - inicio:.1f} s")
+
+    filas = [{"id_m": id_m, "id_r": id_r, **por_run[id_r], **resultados.get((id_m, id_r), {})}
+             for id_m, id_r in pares]
+    columnas = ["id_m", "id_r", "firma", "topico", "es_outlier", "cobertura", "base",
+                "lift", "lift_max", "lift_normalizado", "aviso"]
+    ruta = Path(args.salida) if args.salida else entrada.with_name(
+        f"{entrada.stem}_lift_{nombre_de_archivo(autores)}.csv")
     escribir_csv(ruta, columnas, filas)
     return 0
 
@@ -352,6 +553,19 @@ def main() -> int:
     p.add_argument("--modelo", nargs="+", help="sólo estos modelos (name_mdl)")
     p.add_argument("--salida", help="ruta del CSV")
     p.set_defaults(funcion=metricas)
+
+    p = sub.add_parser("topicos", help="nombre, descripción y palabras de los tópicos")
+    p.add_argument("--runs", type=int, nargs="+", required=True, help="id_r de los runs")
+    p.add_argument("--top", type=int, default=10, help="palabras clave por tópico (10)")
+    p.add_argument("--salida", help="ruta del CSV")
+    p.set_defaults(funcion=topicos)
+
+    p = sub.add_parser("lift", help="lift de cada par (mensaje, run) de un CSV")
+    p.add_argument("--entrada", required=True, help="CSV con las columnas id_m e id_r")
+    p.add_argument("--top", type=int, default=10,
+                   help="palabras del tópico que cuentan (10, como la evaluación)")
+    p.add_argument("--salida", help="ruta del CSV")
+    p.set_defaults(funcion=lift)
 
     args = parser.parse_args()
     if getattr(args, "n", 1) <= 0:

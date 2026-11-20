@@ -66,9 +66,22 @@ grupo no tenga palabras (ETM, LDA y GSDMM lo guardan así).
 Es una medida sobre las mismas palabras del modelo, no un juicio externo:
 dice si la asignación es consistente con los tópicos, no si los tópicos
 tienen sentido. Para eso, `coherence_npmi`.
+
+Lift de un mensaje
+------------------
+
+`message_lifts` da lo mismo para cada mensaje con su tópico:
+
+    lift(m) = cobertura(m) / base(k)
+
+con la misma base y el mismo techo del tópico. Promediado sobre los mensajes
+de un tópico da exactamente el lift del tópico, y lo mismo el normalizado,
+porque los dos son lineales en la cobertura. No es un método de evaluación:
+no se guarda en `results_ev`, lo usa `evaluacion_humana.py lift`.
 """
 
 from collections import defaultdict
+from dataclasses import dataclass
 
 from ..input import EvaluationInput, tokenize
 from . import method
@@ -99,10 +112,20 @@ def _normalized(lift: float | None, lift_max: float | None) -> float | None:
     return round((lift - 1) / (lift_max - 1), 4) + 0.0
 
 
-@method("assignment_coverage", requires={"topics", "assignments", "texts"},
-        params={"top_n": 10})
-def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
-    top_n = params["top_n"]
+@dataclass
+class _Prepared:
+    """Lo que comparten el método y `message_lifts`: las palabras de cada
+    tópico y los mensajes que entran en la cuenta."""
+    tops: dict[int, set[str]]
+    outliers: set[int]
+    real_ids: list[int]
+    # (id_m, id_dt, tokens distintos), en el orden de `data.assignments`.
+    messages: list[tuple[int, int, set[str]]]
+    without_text: int
+    without_topic: int
+
+
+def _prepare(data: EvaluationInput, top_n: int) -> _Prepared:
     # El grupo sin tópico se reconoce por su marca, no por sus palabras: ETM,
     # LDA y GSDMM lo guardan sin ninguna.
     outliers = {id_dt for id_dt, topic in data.topics.items() if topic.is_outlier}
@@ -119,7 +142,7 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
 
     # Sólo los mensajes que tienen asignación, texto y un tópico conocido. El
     # resto se cuenta para que se note si se pierden muchos.
-    messages: list[tuple[int, set[str]]] = []
+    messages: list[tuple[int, int, set[str]]] = []
     without_text = without_topic = 0
     for id_m, id_dt in data.assignments.items():
         tokens = set(tokenize(data.texts.get(id_m)))
@@ -128,9 +151,24 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
         elif id_dt not in tops:
             without_topic += 1
         else:
-            messages.append((id_dt, tokens))
+            messages.append((id_m, id_dt, tokens))
     if not messages:
         raise ValueError(f"El run {data.id_r} no tiene mensajes asignados con texto")
+    return _Prepared(tops, outliers, real_ids, messages, without_text, without_topic)
+
+
+def _coverage(tokens: set[str], tops: dict[int, set[str]]) -> dict[int, float]:
+    """La cobertura de un mensaje con cada tópico."""
+    return {k: len(tokens & words) / len(tokens) for k, words in tops.items()}
+
+
+@method("assignment_coverage", requires={"topics", "assignments", "texts"},
+        params={"top_n": 10})
+def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
+    prepared = _prepare(data, params["top_n"])
+    tops, outliers, real_ids = prepared.tops, prepared.outliers, prepared.real_ids
+    messages = prepared.messages
+    without_text, without_topic = prepared.without_text, prepared.without_topic
 
     topic_ids = list(tops)
     own: dict[int, list[float]] = defaultdict(list)
@@ -140,8 +178,8 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
 
     # Una pasada por mensaje contra todos los tópicos: con decenas de miles de
     # mensajes y decenas de tópicos son intersecciones de sets chicos.
-    for id_dt, tokens in messages:
-        coverage = {k: len(tokens & tops[k]) / len(tokens) for k in topic_ids}
+    for _, id_dt, tokens in messages:
+        coverage = _coverage(tokens, tops)
         mine = coverage[id_dt]
         own[id_dt].append(mine)
         for k in topic_ids:
@@ -222,3 +260,54 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
             "outliers": sorted(outliers),
         },
     }
+
+
+def message_lifts(data: EvaluationInput, top_n: int = 10,
+                  ids_m: set[int] | None = None) -> dict[int, dict]:
+    """El lift de cada mensaje con su tópico: `{id_m: {...}}`.
+
+    La base y el techo son los del tópico, calculados sobre todos los mensajes
+    del run, así que hay que pasarle el run entero aunque interesen pocos:
+    `ids_m` sólo elige cuáles devolver (todos si es None). Los que no entran en
+    la cuenta (sin asignación, sin texto o con un tópico desconocido) no
+    aparecen.
+
+    Cada valor tiene `id_dt`, `is_outlier`, `coverage`, `baseline`, `lift`,
+    `lift_max` y `lift_normalized`, con el mismo criterio que el `per_topic`
+    del método: base 0 da lift 1 (nadie usa las palabras del tópico, tampoco
+    este mensaje). Un mensaje del grupo sin tópico lleva su cobertura y su
+    base, pero sin lift: el grupo no es un tema.
+    """
+    prepared = _prepare(data, top_n)
+    tops = prepared.tops
+    n = len(prepared.messages)
+
+    base_sum: dict[int, float] = dict.fromkeys(tops, 0.0)
+    sizes: dict[int, int] = defaultdict(int)
+    own: dict[int, tuple[int, float]] = {}
+    for id_m, id_dt, tokens in prepared.messages:
+        coverage = _coverage(tokens, tops)
+        for k in tops:
+            base_sum[k] += coverage[k]
+        sizes[id_dt] += 1
+        if ids_m is None or id_m in ids_m:
+            own[id_m] = (id_dt, coverage[id_dt])
+
+    result = {}
+    for id_m, (id_dt, coverage) in own.items():
+        base = base_sum[id_dt] / n
+        is_outlier = id_dt in prepared.outliers
+        lift = lift_max = None
+        if not is_outlier:
+            lift = coverage / base if base > 0 else 1.0
+            lift_max = n / sizes[id_dt]
+        result[id_m] = {
+            "id_dt": id_dt,
+            "is_outlier": is_outlier,
+            "coverage": round(coverage, 4),
+            "baseline": round(base, 4),
+            "lift": _round(lift),
+            "lift_max": _round(lift_max),
+            "lift_normalized": _normalized(lift, lift_max),
+        }
+    return result
