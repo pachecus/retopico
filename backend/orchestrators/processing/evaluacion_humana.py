@@ -94,10 +94,14 @@ de `metricas` de cada uno, y `firma` sirve para cruzar los archivos.
 lift
 ----
 
+    python evaluacion_humana.py lift --entrada muestras/<muestra>.csv --runs 420 434
     python evaluacion_humana.py lift --entrada muestras/<pedido>.csv
 
-La entrada tiene las columnas `id_m` e `id_r`, una fila por par. Devuelve las
-mismas filas, en el mismo orden, con `firma`, `topico` (el nombre del tópico
+Sólo carga los runs pedidos. Con `--runs`, mide cada mensaje del CSV (basta la
+columna `id_m`, como la de `muestra`) en cada uno de esos runs: una fila por
+par, por mensaje y en el orden de `--runs`. Sin `--runs`, la entrada tiene
+las columnas `id_m` e `id_r`, una fila por par, para cuando cada mensaje va
+con runs distintos. Devuelve una fila por par, en ese orden, con `firma`, `topico` (el nombre del tópico
 asignado), `es_outlier`, `cobertura` (qué parte de los tokens distintos del
 mensaje limpio está entre las top `--top` palabras de su tópico), `base` (la
 cobertura media de ese tópico sobre todos los mensajes del run), `lift`
@@ -432,13 +436,23 @@ def topicos(args) -> int:
 
 # --- 5. lift ---
 
-def leer_pares(ruta: Path) -> list[tuple[int, int]]:
-    """Los pares `(id_m, id_r)` del CSV, sin repetidos y en su orden."""
+def leer_pares(ruta: Path, ids_r: list[int] | None = None) -> list[tuple[int, int]]:
+    """Los pares `(id_m, id_r)` a medir, sin repetidos y en el orden del CSV.
+
+    Con `ids_r`, cada mensaje del CSV con cada uno de esos runs, en ese orden:
+    alcanza con la columna `id_m` (la de una muestra) y, si el CSV trae
+    `id_r`, se ignora. Sin `ids_r`, los pares salen de las columnas `id_m` e
+    `id_r`.
+    """
+    if ids_r:
+        ids_r = list(dict.fromkeys(ids_r))
+        return [(id_m, id_r) for id_m in leer_ids(ruta) for id_r in ids_r]
     with ruta.open(encoding="utf-8-sig", newline="") as archivo:
         lector = csv.DictReader(archivo)
         faltan = {"id_m", "id_r"} - set(lector.fieldnames or [])
         if faltan:
-            raise SystemExit(f"{ruta} no tiene la(s) columna(s) {', '.join(sorted(faltan))}")
+            raise SystemExit(f"{ruta} no tiene la(s) columna(s) {', '.join(sorted(faltan))}"
+                             " (con sólo id_m, pasá los runs con --runs)")
         pares = [(int(fila["id_m"]), int(fila["id_r"])) for fila in lector
                  if (fila["id_m"] or "").strip() and (fila["id_r"] or "").strip()]
     return list(dict.fromkeys(pares))
@@ -468,7 +482,7 @@ def motivo_sin_lift(data: EvaluationInput, id_m: int) -> str:
 
 def lift(args) -> int:
     entrada = Path(args.entrada)
-    pares = leer_pares(entrada)
+    pares = leer_pares(entrada, args.runs)
     pedidos = defaultdict(set)
     for id_m, id_r in pares:
         pedidos[id_r].add(id_m)
@@ -519,8 +533,9 @@ def lift(args) -> int:
              for id_m, id_r in pares]
     columnas = ["id_m", "id_r", "firma", "topico", "es_outlier", "cobertura", "base",
                 "lift", "lift_max", "lift_normalizado", "aviso"]
+    runs = f"_{'-'.join(map(str, dict.fromkeys(args.runs)))}" if args.runs else ""
     ruta = Path(args.salida) if args.salida else entrada.with_name(
-        f"{entrada.stem}_lift_{nombre_de_archivo(autores)}.csv")
+        f"{entrada.stem}_lift{runs}_{nombre_de_archivo(autores)}.csv")
     escribir_csv(ruta, columnas, filas)
     return 0
 
@@ -561,7 +576,10 @@ def main() -> int:
     p.set_defaults(funcion=topicos)
 
     p = sub.add_parser("lift", help="lift de cada par (mensaje, run) de un CSV")
-    p.add_argument("--entrada", required=True, help="CSV con las columnas id_m e id_r")
+    p.add_argument("--entrada", required=True,
+                   help="CSV con id_m e id_r, o sólo id_m si se pasa --runs")
+    p.add_argument("--runs", type=int, nargs="+",
+                   help="id_r de los runs: mide cada mensaje del CSV en cada uno")
     p.add_argument("--top", type=int, default=10,
                    help="palabras del tópico que cuentan (10, como la evaluación)")
     p.add_argument("--salida", help="ruta del CSV")
