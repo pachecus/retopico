@@ -29,17 +29,7 @@ def list_all_evaluations(db: Session = Depends(get_db)):
     """Las evaluaciones de todos los runs, con el resultado global y no el
     detalle: `source_flow` guarda conteos por tópico y por foro, y la vista
     de conjunto no los necesita. El detalle sigue en `/runs/{id_r}/evaluations`."""
-    return [
-        {
-            "id_r": ev.id_r,
-            "id_em": ev.id_em,
-            "name_em": ev.evaluation_method_1.name_em,
-            "status_ev": ev.status_ev,
-            "global": (ev.results_ev or {}).get("global"),
-            "error": (ev.results_ev or {}).get("error"),
-        }
-        for ev in crud.list_all_evaluations(db)
-    ]
+    return crud.list_all_evaluations_global(db)
 
 
 @router.get("/runs/{id_r}/evaluations")

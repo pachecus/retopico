@@ -1,5 +1,8 @@
 """Evaluaciones: el catálogo de métodos y la cola."""
 
+import json
+
+from sqlalchemy import Text, func
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import DynamicTopic, Evaluation, EvaluationMethod
@@ -39,6 +42,39 @@ def list_all_evaluations(session: Session):
         .order_by(Evaluation.id_r, Evaluation.id_em)
         .all()
     )
+
+
+def list_all_evaluations_global(session: Session) -> list[dict]:
+    """Lo mismo que `list_all_evaluations`, pero de cada resultado sólo trae
+    `global` y `error`: `{id_r, id_em, name_em, status_ev, global, error}`, en el
+    mismo orden.
+
+    Los recorta la base (`JSON_EXTRACT`) y no Python: el resultado entero de
+    `source_flow` guarda conteos por tópico y por foro, y traer y leer todos
+    (19 MB con 2.086 evaluaciones, en noviembre de 2026) era casi todo el costo
+    de la vista de conjunto, que los descarta. Lo que no está en el resultado, o
+    un resultado NULL, queda en None, igual que con `.get`.
+    """
+    def parte(ruta):
+        return func.json_extract(Evaluation.results_ev, ruta, type_=Text)
+
+    filas = (
+        session.query(
+            Evaluation.id_r, Evaluation.id_em, EvaluationMethod.name_em, Evaluation.status_ev,
+            parte("$.global").label("global_"), parte("$.error").label("error"),
+        )
+        .outerjoin(EvaluationMethod, EvaluationMethod.id_em == Evaluation.id_em)
+        .order_by(Evaluation.id_r, Evaluation.id_em)
+        .all()
+    )
+    return [
+        {
+            "id_r": f.id_r, "id_em": f.id_em, "name_em": f.name_em, "status_ev": f.status_ev,
+            "global": json.loads(f.global_) if f.global_ is not None else None,
+            "error": json.loads(f.error) if f.error is not None else None,
+        }
+        for f in filas
+    ]
 
 
 def next_evaluation(session: Session):

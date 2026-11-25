@@ -186,6 +186,25 @@ def test_evaluaciones_de_todos_los_runs(client, run_terminado):
     assert {e["name_em"] for e in propias} == set(run_terminado["metodos"])
 
 
+@pytest.mark.lento
+def test_la_vista_de_conjunto_recorta_cada_resultado_igual_que_leyendolo_entero(client, run_terminado):
+    """`/evaluations` recorta en la base `global` y `error` de cada resultado: tiene
+    que dar lo mismo que leer el resultado entero y sacarlos con `.get`, también
+    para los resultados NULL o sin esas claves."""
+    from lib.db_manager import crud
+    from lib.db_manager.database import SessionLocal
+
+    with SessionLocal() as sesion:
+        enteros = [
+            {"id_r": ev.id_r, "id_em": ev.id_em, "name_em": ev.evaluation_method_1.name_em,
+             "status_ev": ev.status_ev, "global": (ev.results_ev or {}).get("global"),
+             "error": (ev.results_ev or {}).get("error")}
+            for ev in crud.list_all_evaluations(sesion)
+        ]
+    assert enteros
+    assert client.get("/evaluations").json() == json.loads(json.dumps(enteros))
+
+
 # ── Ficha y runs importados ──────────────────────────────────────────────────
 
 @pytest.fixture
