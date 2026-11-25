@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Collection
 
-from .lectura import cargar_stopwords, leer_serie
+from .lectura import _leer_serie_y_claves, cargar_stopwords, fuentes_de_run
 from .tipos import TopicoVentana, Ventana
 from .ventanas import geometria
 from .vinculos import Analisis, analizar, comparar_modos, comparar_sin_superposicion
@@ -239,9 +239,7 @@ def armar_reporte(
         LookupError: Si algún run no existe o no tiene tópicos guardados.
         ValueError: Si hay menos de dos runs o un parámetro es inválido.
     """
-    from lib.db_manager import crud
-
-    ventanas = leer_serie(session, ids_r)
+    ventanas, claves = _leer_serie_y_claves(session, ids_r)
     avisos: list[str] = []
     stopwords: set[str] = set()
     if filtrar_ruido:
@@ -258,5 +256,5 @@ def armar_reporte(
     )
     comparacion = comparar_sin_superposicion(analisis, salto_max)
     avisos = avisos_de_serie(ventanas) + analisis.advertencias + avisos
-    fuentes = {v.id_r: crud.topic_counts_by_source(session, v.id_r) for v in ventanas} if con_fuentes else {}
+    fuentes = {v.id_r: fuentes_de_run(session, v.id_r, claves[v.id_r]) for v in ventanas} if con_fuentes else {}
     return construir_reporte(analisis, fuentes, avisos, stopwords, comparacion)

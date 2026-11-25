@@ -8,6 +8,9 @@ escribe nada.
 
 Es lo único de esta librería que conoce la base: el resto trabaja sobre tipos en
 memoria. Por eso `crud` se importa acá adentro y no al tope del paquete.
+
+Lo leído de un run terminado queda en memoria para el análisis siguiente: ver
+`cache`.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from ..dominio import params_run
+from . import cache
 from .tipos import TopicoVentana, Ventana
 
 # Lo que agrega `crud.guardar_topicos` cuando las palabras no entran en el nombre.
@@ -72,11 +76,29 @@ def leer_ventana(session, id_r: int, con_mensajes: bool = True) -> Ventana:
     Raises:
         LookupError: Si el run no existe o no tiene tópicos guardados.
     """
+    return _leer_ventana_y_clave(session, id_r, con_mensajes)[0]
+
+
+def _leer_ventana_y_clave(session, id_r: int, con_mensajes: bool):
+    """`leer_ventana`, y la clave con la que quedó guardada (None si no se guarda)."""
     from lib.db_manager import crud
 
     run = crud.obtener_run(session, id_r)
     if run is None:
         raise LookupError(f"El run {id_r} no existe.")
+    clave = cache.clave_de(session, run, con_mensajes)
+    if clave is not None and (guardada := cache.VENTANAS.tomar(clave)) is not None:
+        return cache.copia_de_ventana(guardada), clave
+    ventana = _armar_ventana(session, run, con_mensajes)
+    if clave is not None:
+        cache.VENTANAS.poner(clave, cache.copia_de_ventana(ventana))
+    return ventana, clave
+
+
+def _armar_ventana(session, run, con_mensajes: bool) -> Ventana:
+    from lib.db_manager import crud
+
+    id_r = run.id_r
     filas = crud.topics_of_run(session, id_r)
     if not filas:
         raise LookupError(f"El run {id_r} no tiene tópicos guardados: no terminó o no es de un modelo.")
@@ -116,13 +138,32 @@ def leer_serie(session, ids_r: Sequence[int], con_mensajes: bool = True) -> list
     El orden sale de la fecha de inicio de cada run; si alguno no la tiene, se
     respeta el orden en que se pasaron.
     """
+    return _leer_serie_y_claves(session, ids_r, con_mensajes)[0]
+
+
+def _leer_serie_y_claves(session, ids_r: Sequence[int], con_mensajes: bool = True):
+    """`leer_serie`, y la clave de cada run (`{id_r: clave}`) para lo que se lea después."""
     from lib.db_manager import crud
 
-    ventanas = [leer_ventana(session, id_r, con_mensajes) for id_r in ids_r]
+    leidas = [_leer_ventana_y_clave(session, id_r, con_mensajes) for id_r in ids_r]
+    ventanas = [v for v, _ in leidas]
+    claves = {v.id_r: clave for v, clave in leidas}
     inicios = [params_run.fecha_inicio(params_run.params_de(crud.obtener_run(session, v.id_r))) for v in ventanas]
     if all(inicios):
         ventanas = [v for _, _, v in sorted(zip(inicios, range(len(ventanas)), ventanas), key=lambda x: x[:2])]
-    return ventanas
+    return ventanas, claves
+
+
+def fuentes_de_run(session, id_r: int, clave) -> list[dict]:
+    """`crud.topic_counts_by_source` del run, guardado con la misma clave que su ventana."""
+    from lib.db_manager import crud
+
+    if clave is not None and (guardadas := cache.FUENTES.tomar(clave)) is not None:
+        return cache.copia_de_fuentes(guardadas)
+    filas = crud.topic_counts_by_source(session, id_r)
+    if clave is not None:
+        cache.FUENTES.poner(clave, cache.copia_de_fuentes(filas))
+    return filas
 
 
 def con_centroides(ventana: Ventana, ids: np.ndarray, matriz: np.ndarray) -> Ventana:

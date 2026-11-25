@@ -301,6 +301,77 @@ def test_analizar_dos_runs_devuelve_el_reporte(client, run_terminado, otro_run):
         assert sum(serie[w] for serie in reporte["totales"]["foros"].values()) == ventana["total"]
 
 
+# ── Lo leído de cada run queda en memoria ───────────────────────────────────
+
+@pytest.fixture
+def lecturas(monkeypatch):
+    """Cuántas veces se leyeron de la base las asignaciones de un run. Arranca con
+    la caché vacía."""
+    from lib.db_manager import crud
+    from lib.topic_evolution import cache
+
+    cache.vaciar()
+    leidas = []
+    original = crud.topic_assignments
+    monkeypatch.setattr(crud, "topic_assignments", lambda s, id_r: (leidas.append(id_r), original(s, id_r))[1])
+    yield leidas
+    cache.vaciar()
+
+
+def _analizar(client, ids, **parametros):
+    respuesta = client.post("/evolucion/analizar", json={"runs": ids, **parametros})
+    assert respuesta.status_code == 200, respuesta.text
+    return respuesta.json()
+
+
+def test_analizar_de_nuevo_no_vuelve_a_leer_los_runs_y_da_lo_mismo(client, run_terminado, otro_run, lecturas):
+    ids = [run_terminado["id_r"], otro_run]
+    primero = _analizar(client, ids)
+    assert sorted(lecturas) == sorted(ids)
+    otro_umbral = _analizar(client, ids, umbral=0.5)
+    segundo = _analizar(client, ids)
+    assert sorted(lecturas) == sorted(ids)          # ni el de otro umbral ni este leyeron la base
+    assert segundo == primero
+    from lib.topic_evolution import cache
+    cache.vaciar()
+    assert _analizar(client, ids, umbral=0.5) == otro_umbral
+
+
+def test_lo_marcado_en_un_analisis_no_pasa_al_siguiente(client, run_terminado, otro_run, lecturas):
+    """Con el filtro de ruido, el análisis marca tópicos en el lugar: el siguiente,
+    sin el filtro, tiene que salir como si fuera el primero."""
+    from lib.topic_evolution import cache
+
+    ids = [run_terminado["id_r"], otro_run]
+    sin_filtro_desde_cero = _analizar(client, ids, filtrar_ruido=False)
+    cache.vaciar()
+    _analizar(client, ids, filtrar_ruido=True)
+    assert _analizar(client, ids, filtrar_ruido=False) == sin_filtro_desde_cero
+
+
+def test_si_un_run_pierde_asignaciones_se_vuelve_a_leer(client, run_terminado, otro_run, lecturas, monkeypatch):
+    """La recolección puede borrar mensajes de un run terminado, y con ellos sus
+    asignaciones: lo guardado deja de servir."""
+    from lib.db_manager import crud
+
+    ids = [run_terminado["id_r"], otro_run]
+    _analizar(client, ids)
+    contar = crud.contar_asignaciones
+    monkeypatch.setattr(crud, "contar_asignaciones",
+                        lambda s, id_r: contar(s, id_r) - (id_r == otro_run))
+    _analizar(client, ids)
+    assert sorted(lecturas) == sorted(ids + [otro_run])
+
+
+def test_un_run_que_no_termino_no_se_guarda():
+    from types import SimpleNamespace
+
+    from lib.topic_evolution import cache
+
+    for estado in ("READY", "RUNNING", "INTERRUPTED", "ERROR"):
+        assert cache.clave_de(None, SimpleNamespace(status_r=estado), True) is None
+
+
 @pytest.mark.lento
 def test_analizar_respeta_los_parametros_pedidos(client, run_terminado, otro_run):
     ids = [run_terminado["id_r"], otro_run]
