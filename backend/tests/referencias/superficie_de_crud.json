@@ -296,6 +296,10 @@
     "firma": "(session: sqlalchemy.orm.session.Session) -> dict",
     "tipo": "función"
   },
+  "contar_asignaciones": {
+    "firma": "(session: sqlalchemy.orm.session.Session, id_r: int) -> int",
+    "tipo": "función"
+  },
   "contar_hilos_a_refrescar": {
     "firma": "(session: sqlalchemy.orm.session.Session, id_sm: int, antes_de: datetime.datetime) -> int",
     "tipo": "función"
@@ -522,6 +526,10 @@
   },
   "list_all_evaluations": {
     "firma": "(session: sqlalchemy.orm.session.Session)",
+    "tipo": "función"
+  },
+  "list_all_evaluations_global": {
+    "firma": "(session: sqlalchemy.orm.session.Session) -> list[dict]",
     "tipo": "función"
   },
   "list_evaluation_methods": {
