@@ -131,7 +131,7 @@ from .runs import (
     reintentar_run, interrupt_run, delete_run, cerrar_run,
 )
 from .topicos import (
-    topics_of_run, topic_assignments, _message_counts_by_thread_and_topic,
+    topics_of_run, topic_assignments, contar_asignaciones, _message_counts_by_thread_and_topic,
     topic_counts_by_source, topic_counts_by_day, topic_messages,
 )
 # El cálculo vive afuera de `crud` (usa numpy); acá queda el nombre de siempre.

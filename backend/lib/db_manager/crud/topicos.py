@@ -45,6 +45,18 @@ def topic_assignments(session: Session, id_r: int) -> dict[int, int]:
     return {r.id_m: r.id_dt for r in rows}
 
 
+def contar_asignaciones(session: Session, id_r: int) -> int:
+    """Cuántas entradas de `message_dt` tiene un run: lo mismo que `len` de
+    `topic_assignments`, sin traerlas."""
+    return (
+        session.query(func.count())
+        .select_from(MessageTopic)
+        .join(DynamicTopic, DynamicTopic.id_dt == MessageTopic.id_dt)
+        .filter(DynamicTopic.id_r == id_r)
+        .scalar()
+    )
+
+
 def _message_counts_by_thread_and_topic(id_r: int):
     """Subquery `(id_t, id_dt, cnt)`: los mensajes del run agrupados por hilo
     y tópico ANTES de tocar thread/forum.
