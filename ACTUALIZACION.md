@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-17 (fase 6).
+Se va completando fase por fase. Última actualización: 2026-11-25 (fase 7).
 
 ## Resumen
 
@@ -163,6 +163,12 @@ No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo 
 ### Fase 6 — Errores y transacciones de la API (2026-11-17)
 
 No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en la API. Las respuestas de error son las mismas.
+
+### Fase 7 — Eficiencia en el backend (2026-11-25)
+
+No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en la API y en el orquestador de procesamiento.
+
+Para tener en cuenta: el análisis de evolución guarda en memoria lo leído de cada run, hasta 60. Con la caché llena, la API ocupa unos 300 MB más que antes. Se vacía al reiniciar la API.
 
 ### Fases siguientes
 

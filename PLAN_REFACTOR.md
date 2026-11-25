@@ -478,7 +478,30 @@ Hay 31 `except Exception` que devuelven 400 y 49 `rollback` escritos a mano.
 
 ---
 
-## Fase 7 — Eficiencia en el backend
+## Fase 7 — Eficiencia en el backend — hecha en parte
+
+### Cierre al 2026-11-25
+
+Antes de tocar nada se midió cada punto sobre la base real (14,8 millones de mensajes, 300 runs, 2.086 evaluaciones), con todas las conexiones en solo lectura. La medición cambió el plan: se hicieron tres puntos y el resto quedó afuera. Uso que lo decide: runs de una semana, y series de muchas de ellas para ver la evolución en meses.
+
+**Hechos** (un commit por punto, con su test):
+
+- **7.1 Lotes del preprocesamiento.** Desde el segundo lote, la búsqueda filtra `id_m > último`. El costo cuadrático del plan existe pero es chico (en una semana con snapshot, el último lote tarda unos 100 ms más que el primero). Lo que pesaba era otra cosa: **sin snapshot**, la base recorre la tabla desde el primer mensaje en cada lote, de 3 s (una semana de 2020) a 18,6 s (una de 2025). Con el cambio, desde el segundo lote, 40 a 70 ms. Una serie de 52 semanas de 2024 sin snapshot pasa de unas 9,5 horas buscando lotes a unos 16 minutos. Con snapshot no cambia nada visible. Trae los mismos mensajes: el lote eran los primeros pendientes en orden y quedan todos guardados. Lo fija un test nuevo, que pasa con el bucle viejo y con el nuevo: la secuencia de lotes, también con versiones ya guardadas en el medio.
+- **7.10 Análisis de evolución, solo la caché por run.** Lo leído de cada run en FINISHED (tópicos, asignaciones, conteo por fuente) queda en memoria (`lib/topic_evolution/cache.py`). Sobre la base real, el reporte es igual byte a byte al de la API anterior en 10 pedidos (series de 16 y 52 ventanas, con otros umbrales, sin filtro de ruido y con el método combinado). El re-análisis de 52 ventanas baja de 23 a 25 s a 3 a 5 s; el primero no cambia. No necesita tiempo de vencimiento: la clave incluye cuántas asignaciones tiene el run (`crud.contar_asignaciones`, nueva), porque la recolección puede borrar mensajes de un run terminado. Costo: hasta unos 300 MB más en la API con 60 runs guardados. La otra mitad del punto ("leer cada run una vez") no se hizo: la segunda lectura tarda 1,5 ms.
+- **7.12 `/evaluations`** (punto nuevo). Tardaba de 0,5 a 1 s y el frontend lo pide cada 5 s (Comparar) y cada 10 s (Dashboard). Casi todo era traer y leer el resultado entero de las 2.086 evaluaciones (19 MB) para quedarse con `global` y `error`. Ahora los recorta la base con `JSON_EXTRACT` (`crud.list_all_evaluations_global`, nueva). Sobre la base real la respuesta es igual byte a byte y baja de unos 480 ms a unos 230 ms.
+
+**No hechos**, con lo que se midió:
+
+- **7.9 `/resumen`** (1,3 s): el frontend ya lo guarda entre 300 y 600 s en todas las páginas que lo usan. Una caché en la API no cambiaría lo que se ve.
+- **7.11 Import de CSV**: necesita unas 10 veces el tamaño del archivo (101 MB para los 10,8 MB de una semana). Con runs de una semana no hace falta; un run de un año rondaría los 3,4 GB y probablemente tiraría la API. Queda anotado.
+- **7.2 `/runs`** (5 consultas en la base real, no 15; 130 a 190 ms), **7.3 `/model-instances`** (180 a 250 ms), **7.6 mensajes al azar** (1,9 s en frío, 51 ms después), **7.7 cobertura** (100 ms para una semana): ganancias de décimas de segundo.
+- **7.4 series, 7.5 log y progreso, 7.8 existencia**: tardan de 1 a 11 ms.
+
+Verificación: los tests nuevos de cada punto; en las referencias, `superficie_de_crud.json` solo suma las dos funciones nuevas y las demás (incluida `openapi.json`) no cambian; backend 1.179 pasan (los 1.173 de antes y 6 nuevos) y 4 `xfail`; frontend 475 pasan.
+
+Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 Cada punto es un cambio independiente, con su comparación de resultados. Ordenados por impacto.
 
@@ -555,6 +578,7 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 12. **Endpoints que no atrapan un error inesperado**: casi todos los de escritura contestan 400 si la base falla, pero `POST /runs-importados`, `DELETE /runs-importados/{id}`, `POST /runs/{id}/interrupt` y `POST /evolucion/analizar` no tienen ese manejo y contestarían 500. Además, un `LookupError` da 404 sólo en 6 endpoints (en el resto sale como 400) y un `ValueError` da 409 en 11 y 400 en los demás. Fijado en `backend/tests/api/test_caminos_de_error.py` (2026-11-16).
 13. **Documentación que dice que la API no tiene numpy**: lo dicen `backend/api/README.md`, `backend/lib/README.md` y decía un comentario de `routers/cluster.py`. Su `requirements.txt` fija `numpy==1.26.4`, que usan `topic_shared_threads` y `/evolucion/analizar`. Lo que la API no tiene es torch ni el resto de `nlp_processor`. Encontrado en la fase 4 (2026-11-17).
 14. **Tests que dependen de la hora**: 6 tests de `backend/tests/db/test_orquestador_collection.py` se saltean si se corren entre las 21:55 y las 00:35, porque arman una franja de dos horas que ya empezó. La suite da entonces 1.167 y 6 salteados en vez de 1.173. Encontrado en la fase 4 (2026-11-17).
+15. **Series y grillas sin snapshot por defecto**: en las dos, la primera opción del selector es «Corpus completo (sin snapshot)». Sin snapshot, el preprocesamiento local tardaba de 3 a 18 s por lote para una semana; desde la fase 7 eso queda solo en el primer lote de cada run, y la serie sigue sin ser reproducible. Encontrado en la fase 7 (2026-11-25).
 
 ## Pendiente de decidir
 
@@ -567,5 +591,4 @@ De la fase 1:
 Para más adelante:
 
 - Si el aviso de días sin cubrir, que no aparece en las series irregulares de Evolución, es intencional o va a "Rarezas".
-- Tiempos de caché de 7.9 y 7.10.
 - Si la fase 9 entra o queda afuera.
