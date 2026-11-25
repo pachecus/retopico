@@ -98,6 +98,45 @@ def test_un_run_de_preprocesamiento_termina_en_finished(orquestador, cola, run, 
     assert _linea(id_r, "preprocesamiento_completo")["procesados"] == _linea(id_r, "preprocessing_start")["pending"]
 
 
+def test_los_lotes_son_los_pendientes_en_orden_de_a_tramos(orquestador, client, snapshot_2019, dia_chico,
+                                                          monkeypatch):
+    """Cada lote son los próximos pendientes en orden de `id_m`, sin saltear ni repetir
+    ninguno, también cuando el run se retoma con mensajes ya guardados en el medio."""
+    from lib.db_manager.models import Run
+    from lib.joblog import JobLog
+
+    modulos = {m["name_p"]: m["id_p"] for m in client.get("/preprocessing/modules").json()}
+    id_pp = _crear(client, "/preprocessing/pipelines", {"name_pp": nombre_unico("lotes")}, "id_pp")
+    client.put(f"/preprocessing/pipelines/{id_pp}/sequence", json={"secuencia": [modulos["Identidad"]]})
+    id_r = _crear(client, "/runs", {
+        "id_pp": id_pp, "id_ss": snapshot_2019.id_ss, "for_cluster": True, "desc_r": "Lotes",
+        "params_r": params_de_dia(dia_chico)}, "id_r")
+    try:
+        with SessionLocal() as sesion:
+            run = crud.obtener_run(sesion, id_r)
+            todos = [m.id_m for m in crud.mensajes_para_run(sesion, run)]
+            # Un run que se retoma: uno de cada tres ya tiene su versión.
+            ya = todos[1::3]
+            crud.guardar_versiones_mensajes(sesion, id_pp, [(i, "previa") for i in ya])
+            sesion.commit()
+        pendientes = [i for i in todos if i not in set(ya)]
+        assert len(pendientes) > 20
+
+        lotes = []
+        guardar = crud.guardar_versiones_mensajes
+        monkeypatch.setattr(crud, "guardar_versiones_mensajes",
+                            lambda s, pp, versiones: (lotes.append([i for i, _ in versiones]), guardar(s, pp, versiones)))
+        monkeypatch.setattr(orquestador, "TAMAÑO_LOTE", 7)
+        with SessionLocal() as sesion:
+            orquestador._ejecutar_preprocesamiento(sesion.get(Run, id_r), JobLog("processing", nombre_corrida_run(id_r)),
+                                                   sesion)
+
+        assert lotes == [pendientes[i:i + 7] for i in range(0, len(pendientes), 7)]
+        assert client.get(f"/runs/{id_r}/cobertura").json()["completo"] is True
+    finally:
+        assert client.delete(f"/runs/{id_r}").status_code == 200
+
+
 def test_una_excepcion_cierra_el_run_en_error_con_el_motivo(orquestador, cola, run, monkeypatch):
     id_r = run()
     cola(id_r=id_r)
