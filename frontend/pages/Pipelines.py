@@ -30,14 +30,12 @@ import os
 import sys
 
 import pandas as pd
-import requests
 import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from components.api import pedir
 from components.sidebar import render_sidebar
 from components.ui import flujo, metric_row, numero, param_chips
-
-API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
 st.set_page_config(
     page_title="Pipelines · ReTópico",
@@ -47,40 +45,6 @@ st.set_page_config(
 )
 
 render_sidebar()
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# Helpers de red
-# ══════════════════════════════════════════════════════════════════════════
-def api(method: str, endpoint: str, timeout: int = 15, **kwargs):
-    """
-    Llamada genérica a la API (GET/POST/PATCH/PUT/DELETE).
-    Devuelve (data, error_msg). En 2xx sin body, data queda como {}.
-    """
-    try:
-        r = requests.request(method, f"{API_BASE}{endpoint}", timeout=timeout, **kwargs)
-        r.raise_for_status()
-        try:
-            return r.json(), None
-        except ValueError:
-            return {}, None
-    except requests.exceptions.ConnectionError:
-        return None, f"No se puede conectar a la API en `{API_BASE}`."
-    except requests.exceptions.Timeout:
-        return None, f"La API tardó más de {timeout}s en responder (timeout)."
-    except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
-    except requests.exceptions.RequestException as e:
-        return None, f"Error de red al consultar la API: {e}"
-
-
-def fetch(endpoint: str, params: dict | None = None, timeout: int = 15):
-    """GET a la API. Devuelve (data, error_msg)."""
-    return api("GET", endpoint, timeout=timeout, params=params)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -165,7 +129,7 @@ def selector_secuencia(modulos: list[dict], pasos_iniciales: list[dict], key_pre
 # Helpers de renderizado — Sandbox
 # ══════════════════════════════════════════════════════════════════════════
 def cargar_redes_sociales():
-    data, err = fetch("/social-media")
+    data, err = pedir("GET", "/social-media")
     if err or not data:
         return []
     return data
@@ -218,7 +182,7 @@ with tab_pipelines:
     # ── Sub-tab: Ver ─────────────────────────────────────────────────────
     with tab_ver:
         with st.spinner("Cargando pipelines…"):
-            pipelines, err = fetch("/preprocessing/pipelines")
+            pipelines, err = pedir("GET", "/preprocessing/pipelines")
 
         if err:
             st.error(err)
@@ -242,7 +206,7 @@ with tab_pipelines:
             id_pp = nombres[seleccion]
 
             with st.spinner("Cargando detalle del pipeline…"):
-                detalle, err_det = fetch(f"/preprocessing/pipelines/{id_pp}")
+                detalle, err_det = pedir("GET", f"/preprocessing/pipelines/{id_pp}")
 
             if err_det:
                 st.error(err_det)
@@ -271,7 +235,7 @@ with tab_pipelines:
         )
 
         with st.spinner("Cargando pipelines…"):
-            pipelines_sb, err_pp_sb = fetch("/preprocessing/pipelines")
+            pipelines_sb, err_pp_sb = pedir("GET", "/preprocessing/pipelines")
         redes_sociales_sb = cargar_redes_sociales()
 
         if err_pp_sb:
@@ -307,7 +271,7 @@ with tab_pipelines:
 
             # Detalle del pipeline elegido (para la pista central de pasos)
             with st.spinner("Cargando pasos del pipeline…"):
-                detalle_pp_sb, err_detalle_sb = fetch(f"/preprocessing/pipelines/{id_pp_sb}")
+                detalle_pp_sb, err_detalle_sb = pedir("GET", f"/preprocessing/pipelines/{id_pp_sb}")
 
             if err_detalle_sb:
                 st.error(err_detalle_sb)
@@ -326,7 +290,7 @@ with tab_pipelines:
                         params_conteo["id_sm"] = id_sm
 
                     with st.spinner("Calculando mensajes procesados disponibles…", show_time=True):
-                        conteo, err_conteo = fetch("/preprocessing/sandbox/conteo", params=params_conteo, timeout=30)
+                        conteo, err_conteo = pedir("GET", "/preprocessing/sandbox/conteo", params=params_conteo, timeout=30)
 
                     if err_conteo:
                         st.warning(f"No se pudo calcular cuántos mensajes hay disponibles: {err_conteo}")
@@ -360,7 +324,7 @@ with tab_pipelines:
                         params = dict(params_conteo)
                         params["cantidad"] = cantidad
                         with st.spinner("Muestreando mensajes…", show_time=True):
-                            resultados, err = fetch("/preprocessing/sandbox/muestreo", params=params, timeout=45)
+                            resultados, err = pedir("GET", "/preprocessing/sandbox/muestreo", params=params, timeout=45)
 
                         if err:
                             st.error(err)
@@ -426,7 +390,7 @@ with tab_pipelines:
     with tab_crear:
         st.subheader(":orange[:material/add:] Nuevo pipeline")
 
-        modulos_crear, err_mod = fetch("/preprocessing/modules")
+        modulos_crear, err_mod = pedir("GET", "/preprocessing/modules")
         if err_mod:
             st.error(err_mod)
             modulos_crear = []
@@ -442,7 +406,7 @@ with tab_pipelines:
             if not name_pp.strip():
                 st.error("El nombre del pipeline es obligatorio.")
             else:
-                data, err_crear = api(
+                data, err_crear = pedir(
                     "POST",
                     "/preprocessing/pipelines",
                     json={"name_pp": name_pp.strip(), "desc_pp": desc_pp.strip() or None},
@@ -452,7 +416,7 @@ with tab_pipelines:
                 else:
                     id_pp_nuevo = data["id_pp"]
                     if secuencia:
-                        _, err_seq = api(
+                        _, err_seq = pedir(
                             "PUT",
                             f"/preprocessing/pipelines/{id_pp_nuevo}/sequence",
                             json={"secuencia": secuencia},
@@ -475,7 +439,7 @@ with tab_pipelines:
         if aviso_pipeline:
             st.success(aviso_pipeline, icon=":material/check_circle:")
 
-        pipelines_editar, err_pe = fetch("/preprocessing/pipelines")
+        pipelines_editar, err_pe = pedir("GET", "/preprocessing/pipelines")
         if err_pe:
             st.error(err_pe)
             pipelines_editar = []
@@ -487,8 +451,8 @@ with tab_pipelines:
             seleccion_e = st.selectbox("Pipeline a editar", list(nombres_e.keys()), key="editar_select")
             id_pp_e = nombres_e[seleccion_e]
 
-            detalle_e, err_det_e = fetch(f"/preprocessing/pipelines/{id_pp_e}")
-            modulos_e, err_mod_e = fetch("/preprocessing/modules")
+            detalle_e, err_det_e = pedir("GET", f"/preprocessing/pipelines/{id_pp_e}")
+            modulos_e, err_mod_e = pedir("GET", "/preprocessing/modules")
 
             if err_det_e:
                 st.error(err_det_e)
@@ -506,7 +470,7 @@ with tab_pipelines:
                     if not name_pp_e.strip():
                         st.error("El nombre del pipeline es obligatorio.")
                     else:
-                        _, err_upd = api(
+                        _, err_upd = pedir(
                             "PATCH",
                             f"/preprocessing/pipelines/{id_pp_e}",
                             json={"name_pp": name_pp_e.strip(), "desc_pp": desc_pp_e.strip() or None},
@@ -516,7 +480,7 @@ with tab_pipelines:
                         if err_upd:
                             st.error(err_upd)
                         else:
-                            _, err_seq = api(
+                            _, err_seq = pedir(
                                 "PUT",
                                 f"/preprocessing/pipelines/{id_pp_e}/sequence",
                                 json={"secuencia": secuencia_e},
@@ -532,7 +496,7 @@ with tab_pipelines:
                 confirmar = st.checkbox(f"Confirmo que quiero borrar el pipeline «{seleccion_e}»", key=f"conf_del_{id_pp_e}")
                 if st.button("Borrar pipeline", icon=":material/delete:", disabled=not confirmar,
                              key=f"btn_del_{id_pp_e}"):
-                    _, err_del = api("DELETE", f"/preprocessing/pipelines/{id_pp_e}")
+                    _, err_del = pedir("DELETE", f"/preprocessing/pipelines/{id_pp_e}")
                     if err_del:
                         st.error(err_del)
                     else:
@@ -553,7 +517,7 @@ with tab_modulos:
     # ── Sub-tab: Ver (tarjetas) ──────────────────────────────────────────
     with sub_ver:
         with st.spinner("Cargando módulos…"):
-            modulos_mod, err_mod_top = fetch("/preprocessing/modules")
+            modulos_mod, err_mod_top = pedir("GET", "/preprocessing/modules")
 
         if err_mod_top:
             st.error(err_mod_top)
@@ -587,7 +551,7 @@ with tab_modulos:
                     if st.button("Ver parámetros", icon=":material/tune:", key=f"btn_card_{m['id_p']}",
                                  width="stretch"):
                         with st.spinner("Cargando detalle…"):
-                            detalle, err_det = fetch(f"/preprocessing/modules/{m['id_p']}")
+                            detalle, err_det = pedir("GET", f"/preprocessing/modules/{m['id_p']}")
                         if err_det:
                             st.error(err_det)
                         else:
@@ -619,7 +583,7 @@ with tab_modulos:
             if st.button("Ver parámetros", icon=":material/tune:", key="btn_params_tabla"):
                 id_p = nombres_t[seleccion_t]
                 with st.spinner("Cargando detalle…"):
-                    detalle, err_det = fetch(f"/preprocessing/modules/{id_p}")
+                    detalle, err_det = pedir("GET", f"/preprocessing/modules/{id_p}")
                 if err_det:
                     st.error(err_det)
                 else:
@@ -651,7 +615,7 @@ with tab_modulos:
                     except json.JSONDecodeError as e:
                         st.error(f"El JSON de parámetros no es válido: {e}")
                         st.stop()
-                data_m, err_m = api(
+                data_m, err_m = pedir(
                     "POST",
                     "/preprocessing/modules",
                     json={
@@ -682,7 +646,7 @@ with tab_modulos:
             seleccion_m = st.selectbox("Módulo", list(nombres_m.keys()), key="modulo_editar_select")
             id_p_m = nombres_m[seleccion_m]
 
-            detalle_m, err_dm = fetch(f"/preprocessing/modules/{id_p_m}")
+            detalle_m, err_dm = pedir("GET", f"/preprocessing/modules/{id_p_m}")
             if err_dm:
                 st.error(err_dm)
             else:
@@ -708,7 +672,7 @@ with tab_modulos:
                             except json.JSONDecodeError as e:
                                 st.error(f"El JSON de parámetros no es válido: {e}")
                                 st.stop()
-                        _, err_upd_m = api(
+                        _, err_upd_m = pedir(
                             "PATCH",
                             f"/preprocessing/modules/{id_p_m}",
                             json={
@@ -732,7 +696,7 @@ with tab_modulos:
                 )
                 if st.button("Borrar módulo", icon=":material/delete:", disabled=not confirmar_m,
                              key=f"btn_del_mod_{id_p_m}"):
-                    _, err_del_m = api("DELETE", f"/preprocessing/modules/{id_p_m}")
+                    _, err_del_m = pedir("DELETE", f"/preprocessing/modules/{id_p_m}")
                     if err_del_m:
                         st.error(err_del_m)
                     else:
