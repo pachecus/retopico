@@ -12,14 +12,10 @@ es la portada, `app.py`). Responde, en este orden:
 El resumen del corpus vive en Mensajes: acá sólo entra lo que pide una acción.
 """
 
-import os
-import sys
 
 import pandas as pd
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch
 from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress

@@ -5,8 +5,6 @@ Nada es sincrónico: encolar devuelve enseguida y el orquestador levanta la tare
 después. Por eso la vista se refresca sola con `st.fragment`.
 """
 
-import os
-import sys
 import time
 
 from datetime import date
@@ -15,8 +13,6 @@ import streamlit as st
 
 from urllib.parse import urlencode
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
 from components.cluster import (
     ESTADO_EN_CLUSTER,

@@ -5,14 +5,10 @@ dado, en vez de duplicar el corpus en otra base.
 Corta por orden de inserción, no por fecha del mensaje.
 """
 
-import os
-import sys
 
 import plotly.graph_objects as go
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import TIMEOUT_LARGO, fetch
 from components.colores import chart_colors
 from components.sidebar import render_sidebar

@@ -24,17 +24,13 @@ mensajes, verde y rojo lo que nace y lo que muere.
 """
 
 import json
-import os
 import re
-import sys
 import time
 from datetime import date
 
 import pandas as pd
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import evolucion as ev
 from components import tendencias
 from components.api import fetch

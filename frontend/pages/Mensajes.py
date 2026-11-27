@@ -13,8 +13,6 @@ Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`,
 `/snapshots`).
 """
 
-import os
-import sys
 from datetime import date, timedelta
 from html import escape
 
@@ -23,8 +21,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch_binario, leer
 from components.language import (
     RANGO_PROB_COMPLETO,

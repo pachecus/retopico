@@ -10,8 +10,6 @@ Nada se calcula acá: todo sale de la ficha de cada run y de sus `results_ev`
 (ver `components/comparison.py`).
 """
 
-import os
-import sys
 from html import escape
 
 import pandas as pd
@@ -19,8 +17,6 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import comparison as cmp
 from components.api import fetch
 from components.colores import chart_colors, color_tema, tema

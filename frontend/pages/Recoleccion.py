@@ -8,14 +8,10 @@ La pestaña de corpus maneja la ventana anual —qué año se está recolectando
 todas las redes— y qué foros se recorren.
 """
 
-import os
-import sys
 from datetime import datetime, time
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
 from components.sidebar import render_sidebar
 from components.ui import (

@@ -41,11 +41,8 @@ se realiza desde la sección de 'Tareas', por lo que esta página se
 limita estrictamente a la definición paramétrica (el catálogo de opciones).
 """
 
-import os
-import sys
 import streamlit as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.sidebar import render_sidebar
 from components.api import fetch
 from components.ui import guardar_toast, mostrar_toast_guardado, param_chips, value_text

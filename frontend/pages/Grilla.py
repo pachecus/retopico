@@ -10,8 +10,6 @@ Cada tarea sigue teniendo su tarjeta en Tareas, por si hay que correr una suelta
 """
 
 import io
-import os
-import sys
 import tarfile
 import time
 
@@ -19,8 +17,6 @@ from urllib.parse import urlencode
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import grilla
 from components.api import API_PUBLICA, fetch, fetch_binario, subir_archivo
 from components.colores import color_tema

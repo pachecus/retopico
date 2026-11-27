@@ -26,13 +26,10 @@ Los datos se leen y escriben a través de la API REST (`/preprocessing/*`,
 """
 
 import json
-import os
-import sys
 
 import pandas as pd
 import streamlit as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import pedir
 from components.sidebar import render_sidebar
 from components.ui import flujo, metric_row, numero, param_chips

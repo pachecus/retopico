@@ -39,8 +39,6 @@ Evaluar no es sincrónico: la API encola y el orquestador de procesamiento
 levanta la evaluación en su próximo ciclo. Por eso el panel se refresca solo.
 """
 
-import os
-import sys
 import time
 from datetime import date
 
@@ -49,8 +47,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import topic_map
 from components.api import TIMEOUT_LARGO, fetch, fetch_binario, subir_archivo
 from components.colores import TOPIC_COLOR, color_red, color_tema

@@ -12,14 +12,10 @@ números y su CSS van con `st.markdown(unsafe_allow_html=True)` y no con
 """
 
 import math
-import os
-import sys
 from html import escape
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path
-sys.path.insert(0, os.path.dirname(__file__))
 from components.api import fetch
 from components.colores import TOPIC_COLOR, color_red, tema
 from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
