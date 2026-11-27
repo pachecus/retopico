@@ -15,6 +15,7 @@ descartarlos solos.
 
 import statistics
 
+from .estados import FINISHED
 from .sankey import TOPIC_COLOR, topic_numbers
 
 # ── Umbrales de las alertas ───────────────────────────────────────────────────
@@ -105,7 +106,7 @@ def finished_results(evaluations: list[dict]) -> dict[str, dict]:
     return {
         ev["name_em"]: ev["results_ev"]
         for ev in evaluations
-        if ev.get("status_ev") == "FINISHED"
+        if ev.get("status_ev") == FINISHED
         and ev.get("results_ev")
         and "error" not in ev["results_ev"]
     }

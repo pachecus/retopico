@@ -17,6 +17,7 @@ snapshot y el pipeline sólo por nombre.
 import json
 import math
 
+from .estados import FINISHED, READY, RUNNING
 from .topic_quality import ALERTS, SIMILARITY_OVERLAP, topic_rows
 
 OWN = "propio"
@@ -188,7 +189,7 @@ def own_run(run: dict, ficha: dict | None = None, evaluations: list[dict] | None
         "label": f"#{run['id_r']} · {model_name or '—'} · {instance_name or run.get('desc_r') or '—'}",
         "short": f"#{run['id_r']}",
         "imported": False,
-        "evaluable": run.get("id_mi") is not None and run.get("status_r") == "FINISHED",
+        "evaluable": run.get("id_mi") is not None and run.get("status_r") == FINISHED,
         "has_ficha": bool(ficha),
         "model": model_name,
         "instance": instance_name,
@@ -229,7 +230,7 @@ def imported_run(row: dict) -> dict:
         "hyperparams": hyperparams(mi.get("params_mi"), model.get("params_mdl")),
         "corpus": _corpus(ficha, None, None, None, None),
         "results": results,
-        "status": dict.fromkeys(results, "FINISHED"),
+        "status": dict.fromkeys(results, FINISHED),
         "topics": ficha.get("topics"),
     }
 
@@ -695,8 +696,8 @@ def setup_rows(runs: list[dict]) -> list[dict]:
 # ── Evaluaciones que faltan ───────────────────────────────────────────────────
 # Los estados de una evaluación que no hace falta volver a encolar: terminada,
 # o en camino. ERROR e INTERRUPTED sí, y la API los acepta como reintento.
-PENDING = ("READY", "RUNNING")
-SETTLED = ("FINISHED", *PENDING)
+PENDING = (READY, RUNNING)
+SETTLED = (FINISHED, *PENDING)
 
 
 def missing_evaluations(runs: list[dict], methods: list[str]) -> list[tuple]:

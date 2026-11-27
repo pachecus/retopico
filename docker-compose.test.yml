@@ -76,6 +76,9 @@ services:
       - ./backend:/backend:ro
       # Lo único escribible: donde queda el reporte de coverage.
       - ./backend/tests/cobertura:/backend/tests/cobertura
+      # La copia de los estados del frontend, para comparar con lib/dominio
+      # (tests/unit/test_estados_del_frontend.py).
+      - ./frontend/components/estados.py:/frontend/components/estados.py:ro
     working_dir: /backend
     environment:
       DB_USER: tests

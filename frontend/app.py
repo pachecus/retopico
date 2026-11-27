@@ -18,6 +18,7 @@ import streamlit as st
 
 from components.api import fetch
 from components.colores import TOPIC_COLOR, color_red, tema
+from components.estados import FINISHED
 from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
 from components.topic_quality import finished_results, topic_rows
 from components.ui import numero
@@ -73,7 +74,7 @@ def load_numbers():
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
 def _latest_flow_cached():
     done = [ev["id_r"] for ev in _pedir("/evaluations")
-            if ev["name_em"] == "source_flow" and ev["status_ev"] == "FINISHED"]
+            if ev["name_em"] == "source_flow" and ev["status_ev"] == FINISHED]
     if not done:
         return None
     id_r = max(done)

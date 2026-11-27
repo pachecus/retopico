@@ -28,6 +28,7 @@ from components.cluster import (
     usuario_cluster,
 )
 from components.comparison import PRESELECT, preselection
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -520,7 +521,7 @@ def render_grillas() -> None:
 
     tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
     pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
-    terminadas = sum(1 for r in tareas if r["status_r"] == "FINISHED")
+    terminadas = sum(1 for r in tareas if r["status_r"] == FINISHED)
 
     cards = [
         ("blue", "grid_view", "Tareas", len(tareas)),
@@ -541,7 +542,7 @@ def render_grillas() -> None:
     topicos = {
         ev["id_r"]: ev["global"].get("topics")
         for ev in evaluaciones or []
-        if ev["name_em"] == "topic_diversity" and ev["status_ev"] == "FINISHED" and ev.get("global")
+        if ev["name_em"] == "topic_diversity" and ev["status_ev"] == FINISHED and ev.get("global")
     }
 
     # El estado como píldora de color, con los mismos textos y colores que las
@@ -581,7 +582,7 @@ def render_grillas() -> None:
         st.switch_page("pages/Comparar.py")
 
     # Las que la API deja borrar: sin resultado. Una FINISHED tiene tópicos.
-    borrables = [r for r in tareas if r["status_r"] in ("INTERRUPTED", "ERROR")]
+    borrables = [r for r in tareas if r["status_r"] in (INTERRUPTED, ERROR)]
     with st.popover("Borrar la grilla", icon=":material/delete:", disabled=not borrables,
                     help="Pide confirmación."):
         st.error(
@@ -609,7 +610,7 @@ def render_grillas() -> None:
     if not pendientes:
         es_grilla_local = not any((r.get("params_r") or {}).get("cluster") for r in tareas)
         if es_grilla_local:
-            activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", "READY", "RUNNING"))
+            activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", READY, RUNNING))
             if activas:
                 st.info(
                     f"Esta grilla se configuró para ejecutarse localmente en tu PC. Hay **{activas}** "

@@ -13,6 +13,7 @@ from datetime import datetime, time
 import streamlit as st
 
 from components.api import fetch, fetch_silencioso
+from components.estados import ERROR, READY, RUNNING
 from components.sidebar import render_sidebar
 from components.ui import (
     ESTADOS_REACTIVABLES,
@@ -28,8 +29,8 @@ from components.ui import (
 # El backend rechaza estos dos igual; acá se usan para deshabilitar el botón
 # con el motivo a la vista, en vez de ofrecerlo y que falle.
 ESTADOS_SIN_BORRADO = {
-    "RUNNING": "Está corriendo ahora mismo: borrarlo dejaría la corrida sin dónde cerrar.",
-    "ERROR": "Está en ERROR, que es lo que mantiene detenido al orquestador. Reactivalo primero.",
+    RUNNING: "Está corriendo ahora mismo: borrarlo dejaría la corrida sin dónde cerrar.",
+    ERROR: "Está en ERROR, que es lo que mantiene detenido al orquestador. Reactivalo primero.",
 }
 
 st.set_page_config(
@@ -224,7 +225,7 @@ jobs, err = fetch("/scheduler/jobs")
 # El reporte existe desde la primera parada y no se borra: queda como historial.
 # Lo que dice si la parada sigue vigente es que haya schedules en ERROR, así que
 # el banner mira las dos cosas.
-hay_error = any(j.get("status_s") == "ERROR" for j in (jobs or []))
+hay_error = any(j.get("status_s") == ERROR for j in (jobs or []))
 salud, _ = fetch_silencioso("/scheduler/salud")
 
 if hay_error and salud:
@@ -379,7 +380,7 @@ with tab_jobs:
                     # armado, esperando su hora.
                     estado = job.get("status_s")
                     c_state.container(key=f"estado_job_{job['id_schedule']}_{estado}", width="content").markdown(
-                        ":blue-badge[en espera]" if estado == "READY" else badge_md(estado))
+                        ":blue-badge[en espera]" if estado == READY else badge_md(estado))
                     st.markdown(f":gray[servicio] `{job['service_s']}` · :gray[último run] {last_run}")
 
                 with c_actions:
@@ -415,7 +416,7 @@ with tab_jobs:
                             _, react_err = fetch(
                                 f"/scheduler/jobs/{job['id_schedule']}",
                                 method="PATCH",
-                                payload={"status_s": "READY"},
+                                payload={"status_s": READY},
                             )
                             if react_err:
                                 st.error(react_err)

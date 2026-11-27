@@ -51,6 +51,7 @@ from components import topic_map
 from components.api import TIMEOUT_LARGO, fetch, fetch_binario, subir_archivo
 from components.colores import TOPIC_COLOR, color_red, color_tema
 from components.comparison import IMPORTED, OWN, PRESELECT, is_embedding, preselection
+from components.estados import FINISHED, READY, RUNNING
 from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
 from components import tendencias
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey, topic_label, topic_numbers
@@ -200,7 +201,7 @@ def _latest_evaluated(run_ids: tuple[int, ...]) -> int | None:
     alguna evaluación terminada. Mira los primeros LATEST_SCAN."""
     for id_r in run_ids[:LATEST_SCAN]:
         evaluations, err = fetch(f"/runs/{id_r}/evaluations")
-        if not err and any(ev["status_ev"] == "FINISHED" for ev in evaluations or []):
+        if not err and any(ev["status_ev"] == FINISHED for ev in evaluations or []):
             return id_r
     return None
 
@@ -312,7 +313,7 @@ imported_runs, err_imported = fetch("/runs-importados")
 if err_imported:
     st.warning(f"No se pudieron leer los runs importados: {err_imported}")
 
-model_runs = [r for r in (runs or []) if r["tipo"] == "modelo" and r["status_r"] == "FINISHED"]
+model_runs = [r for r in (runs or []) if r["tipo"] == "modelo" and r["status_r"] == FINISHED]
 # La selección es `(importado, id)`: un `id_r` propio y un `id_ir` importado
 # pueden coincidir.
 run_labels = {(False, r["id_r"]): _run_label(r) for r in model_runs}
@@ -556,7 +557,7 @@ def evaluations_panel():
         # (recalcular: cuando cambió el método, el resultado guardado queda
         # viejo). Nunca sobre un run importado: sus mensajes no están en esta
         # base.
-        recalculate = status == "FINISHED"
+        recalculate = status == FINISHED
         if not imported and (status is None or status in ESTADOS_REACTIVABLES or recalculate):
             label = ("Calcular" if status is None
                      else "Recalcular" if recalculate else "Reintentar")
@@ -571,14 +572,14 @@ def evaluations_panel():
                 else:
                     st.rerun(scope="fragment")
 
-        if ev and ev.get("results_ev") and status == "FINISHED":
+        if ev and ev.get("results_ev") and status == FINISHED:
             with st.expander(f"Detalle de {m['name_em']}"):
                 st.json(ev["results_ev"], expanded=False)
 
     # Cuando termina algo que estaba pendiente, lo que está fuera del fragment
     # (el resumen de arriba y las otras pestañas) tiene que enterarse: se
     # reejecuta la página entera.
-    pending = {ev["id_em"] for ev in evaluations if ev["status_ev"] in ("READY", "RUNNING")}
+    pending = {ev["id_em"] for ev in evaluations if ev["status_ev"] in (READY, RUNNING)}
     key_pending = f"_pending_{current}"
     before = st.session_state.get(key_pending, set())
     st.session_state[key_pending] = pending
@@ -598,7 +599,7 @@ def _finished_toast(name_em: str, ev: dict | None) -> tuple[str, str]:
     desapareció (la borraron)."""
     if ev is None:
         return f"**{name_em}** ya no está en la cola.", ":material/info:"
-    if ev["status_ev"] != "FINISHED":
+    if ev["status_ev"] != FINISHED:
         return f"**{name_em}** terminó con error.", ":material/error:"
     summary = (ev.get("results_ev") or {}).get("global", {})
     if (headline := _headline(name_em, summary)) is not None:
@@ -715,7 +716,7 @@ def flow_section(evaluations: list[dict], rows: list[dict], run_key: str):
     st.subheader(":green[:material/account_tree:] Flujo de redes y foros a tópicos")
 
     flow = next((ev for ev in evaluations if ev["name_em"] == SANKEY_METHOD), None)
-    if flow is None or flow["status_ev"] != "FINISHED" or not flow.get("results_ev"):
+    if flow is None or flow["status_ev"] != FINISHED or not flow.get("results_ev"):
         st.info(
             f"El gráfico sale de la evaluación **{SANKEY_METHOD}**. "
             "Calculala en la pestaña Calidad y aparece acá cuando termine.",
@@ -1925,7 +1926,7 @@ def setup_section(ficha: dict | None, err_ficha: str | None, run: dict | None,
         return
     table = pd.DataFrame([{
             "Método": ev["name_em"],
-            "Estado": {"FINISHED": "terminada"}.get(ev["status_ev"], ev["status_ev"].lower()),
+            "Estado": {FINISHED: "terminada"}.get(ev["status_ev"], ev["status_ev"].lower()),
             "Versión": ev["results_ev"].get("version"),
             "Parámetros": _params_text(ev["results_ev"].get("params")),
             "Calculada": _moment(ev["results_ev"].get("date")),

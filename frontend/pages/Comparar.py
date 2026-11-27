@@ -22,6 +22,7 @@ from components.api import fetch
 from components.colores import chart_colors, color_tema, tema
 from components.comparison_guide import EXPANDER as GUIDE_EXPANDER
 from components.comparison_guide import GUIDES as READING_GUIDES
+from components.estados import ERROR, FINISHED, READY, RUNNING
 from components.grilla import agrupar, slug
 from components.metric_guide import GROUPS, GUIDE
 from components.sidebar import render_sidebar
@@ -133,7 +134,7 @@ if err_imported:
 imported_rows = imported_rows or []
 
 model_runs = [r for r in runs or [] if r["tipo"] == "modelo"]
-finished = {r["id_r"]: r for r in model_runs if r["status_r"] == "FINISHED"}
+finished = {r["id_r"]: r for r in model_runs if r["status_r"] == FINISHED}
 grids = agrupar(model_runs)
 
 # La selección son claves `(origen, id)`: un `id_r` propio y un `id_ir`
@@ -338,7 +339,7 @@ def status_panel(tracked_runs: list[dict], methods: list[str]) -> None:
     evaluations_now = fetch("/evaluations")[0] or []
     statuses = {(ev["id_r"], ev["name_em"]): ev["status_ev"] for ev in evaluations_now}
     counts = cmp.status_counts(tracked_runs, methods, statuses)
-    ready, running = counts.get("READY", 0), counts.get("RUNNING", 0)
+    ready, running = counts.get(READY, 0), counts.get(RUNNING, 0)
     if ready or running:
         st.info(f"**{ready}** en cola · **{running}** corriendo. La tabla se actualiza "
                 "sola cuando terminen.", icon=":material/hourglass_empty:")
@@ -379,9 +380,9 @@ if missing or outdated:
 if missing_imported := cmp.missing_imported(compared, chosen):
     st.caption(f"A los runs importados les faltan {missing_imported} evaluación(es). "
                "Solo las puede calcular su autor, en su base.")
-if counts.get("READY") or counts.get("RUNNING"):
+if counts.get(READY) or counts.get(RUNNING):
     status_panel([run for run in compared if not run["imported"]], tracked)
-if errored := counts.get("ERROR"):
+if errored := counts.get(ERROR):
     st.caption(f"{errored} evaluación(es) terminaron con error. El motivo está en la "
                "pestaña Calidad de Tópicos; «Evaluar lo que falta» las reintenta.")
 

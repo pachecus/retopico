@@ -36,6 +36,7 @@ from components import tendencias
 from components.api import fetch
 from components.cluster import ESTADO_EN_CLUSTER
 from components.colores import color_tema
+from components.estados import ERROR, FINISHED, INTERRUPTED
 from components.language import cargar_idiomas
 from components.sidebar import render_sidebar
 from components.ui import ESTADO_LEGIBLE, con_miles, numero
@@ -157,7 +158,7 @@ def _etiqueta_run(run: dict) -> str:
 
 
 def _terminadas_de(serie: dict) -> list[int]:
-    return [t["id_r"] for t in serie["tareas"] if t["status_r"] == "FINISHED"]
+    return [t["id_r"] for t in serie["tareas"] if t["status_r"] == FINISHED]
 
 
 def _cargar_serie_en_analisis(nombre: str) -> None:
@@ -200,7 +201,7 @@ def _fila_de_tarjetas(prefijo: str, tarjetas: list[tuple]) -> None:
 
 def _estado(tarea: dict) -> str:
     """El estado legible, con el «en el cluster» de Tareas y Grid search."""
-    clave = ESTADO_EN_CLUSTER if tarea.get("cluster") and tarea["status_r"] == "INTERRUPTED" else tarea["status_r"]
+    clave = ESTADO_EN_CLUSTER if tarea.get("cluster") and tarea["status_r"] == INTERRUPTED else tarea["status_r"]
     return ESTADO_LEGIBLE.get(clave, (tarea["status_r"].lower(), "gray"))[0]
 
 
@@ -219,7 +220,7 @@ def _ventanas_recien_cambiadas(tareas: list[dict]) -> set[int]:
     ahora = time.time()
     for t in tareas:
         antes = previos.get(t["id_r"])
-        if antes is not None and antes != t["status_r"] and t["status_r"] in ("FINISHED", "ERROR"):
+        if antes is not None and antes != t["status_r"] and t["status_r"] in (FINISHED, ERROR):
             cuando[t["id_r"]] = ahora
         previos[t["id_r"]] = t["status_r"]
     return {id_r for id_r, momento in cuando.items() if ahora - momento < RECIEN_SEGUNDOS}
@@ -242,7 +243,7 @@ def _series() -> None:
     topicos = {
         e["id_r"]: e["global"].get("topics")
         for e in evaluaciones or []
-        if e["name_em"] == "topic_diversity" and e["status_ev"] == "FINISHED" and e.get("global")
+        if e["name_em"] == "topic_diversity" and e["status_ev"] == FINISHED and e.get("global")
     }
     legibles = list(ESTADO_LEGIBLE.values())
     recien = _ventanas_recien_cambiadas([t for serie in actuales for t in serie["tareas"]])
@@ -262,14 +263,14 @@ def _series() -> None:
             _fila_de_tarjetas(f"serie_{clave}", [
                 ("green", "check_circle", "Terminadas", f"{terminadas} de {total}", None, None),
                 ("blue", "calendar_view_week", "Creadas", f"{creadas} de {total}", None, None),
-                ("red", "error", "Con error", serie["estados"].get("ERROR", 0), None, None),
+                ("red", "error", "Con error", serie["estados"].get(ERROR, 0), None, None),
             ])
             st.progress(terminadas / total if total else 0.0, text=f"{terminadas} de {total} ventanas terminadas")
 
             # Una badge por ventana, con los colores de estado de Tareas.
             with st.container(horizontal=True, gap="small", key=f"ventanas_serie_{clave}"):
                 for t in serie["tareas"]:
-                    estado = (ESTADO_EN_CLUSTER if t.get("cluster") and t["status_r"] == "INTERRUPTED"
+                    estado = (ESTADO_EN_CLUSTER if t.get("cluster") and t["status_r"] == INTERRUPTED
                               else t["status_r"])
                     texto, color = ESTADO_LEGIBLE.get(estado, (t["status_r"].lower(), "gray"))
                     key = f"estado_{clave}_{t['id_r']}_{t['status_r']}" + ("_recien" if t["id_r"] in recien else "")
@@ -502,7 +503,7 @@ with tab_nueva:
 # ══════════════════════════════════════════════════════════════════════════════
 def _analizar() -> None:
     terminadas = sorted(
-        (r for r in runs if r["tipo"] == "modelo" and r["status_r"] == "FINISHED" and _inicio(r)),
+        (r for r in runs if r["tipo"] == "modelo" and r["status_r"] == FINISHED and _inicio(r)),
         key=lambda r: (_inicio(r), r["id_r"]),
     )
     if len(terminadas) < 2:

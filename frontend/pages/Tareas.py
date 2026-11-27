@@ -24,6 +24,7 @@ from components.cluster import (
     render_rescate_preprocesamiento,
     render_traer_modelo,
 )
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 from components.language import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
@@ -60,7 +61,7 @@ JUST_CHANGED_SECS = 8
 
 # Estados que todavía requieren atención. Lo que no esté acá se considera
 # "terminado" (completado, cancelado, etc.) y se puede ocultar de la cola.
-ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
+ESTADOS_ACTIVOS = {RUNNING, READY, ERROR, INTERRUPTED}
 
 
 def _duplicate(run: dict, params: dict) -> None:
@@ -87,7 +88,7 @@ def run_actions(run: dict, params: dict) -> None:
     state = run["status_r"]
     cols = iter(st.columns(4))
 
-    if state == "READY":
+    if state == READY:
         if next(cols).button(
             "Interrumpir", icon=":material/pause:", key=f"interrupt_{id_r}", width="stretch",
             help="La saca de la cola (pasa a INTERRUPTED). Vuelve con 'Reintentar'.",
@@ -100,7 +101,7 @@ def run_actions(run: dict, params: dict) -> None:
 
     # En una del cluster, INTERRUPTED es "esperando el resultado": reintentarla la
     # mandaría a correr en local.
-    if state in ("ERROR", "INTERRUPTED") and not params.get("cluster"):
+    if state in (ERROR, INTERRUPTED) and not params.get("cluster"):
         if next(cols).button(
             "Reintentar", icon=":material/replay:", key=f"retry_{id_r}", width="stretch",
             help="Vuelve a poner la tarea en la cola para que el orquestador la retome.",
@@ -111,7 +112,7 @@ def run_actions(run: dict, params: dict) -> None:
             else:
                 st.rerun()
 
-    if state in ("ERROR", "INTERRUPTED"):
+    if state in (ERROR, INTERRUPTED):
         if next(cols).button(
             "Borrar", icon=":material/delete:", key=f"delete_{id_r}", width="stretch",
             help="Sólo si no tiene tópicos ni evaluaciones. Los mensajes ya preprocesados quedan.",
@@ -179,7 +180,7 @@ def run_card(run: dict, redes: list[dict], recent: bool = False) -> None:
             detail.append(":violet-badge[:material/dns: cluster]")
         st.markdown(" · ".join(detail))
         st.caption(f"Fuentes: {sources}")
-        if run["status_r"] == "RUNNING":
+        if run["status_r"] == RUNNING:
             render_progress(run["id_r"])
         run_actions(run, params)
 
@@ -294,11 +295,11 @@ with tab_cola:
 
         en_cluster_n = sum(1 for r in runs if espera_en_cluster(r))
         cards = [
-            ("blue", "hourglass_empty", "En espera", sum(1 for r in runs if r["status_r"] == "READY")),
-            ("orange", "play_circle", "Ejecutando", sum(1 for r in runs if r["status_r"] == "RUNNING")),
+            ("blue", "hourglass_empty", "En espera", sum(1 for r in runs if r["status_r"] == READY)),
+            ("orange", "play_circle", "Ejecutando", sum(1 for r in runs if r["status_r"] == RUNNING)),
             ("violet", "dns", "En el cluster", en_cluster_n),
             ("red", "error", "Con error o cortadas",
-             sum(1 for r in runs if r["status_r"] in ("ERROR", "INTERRUPTED")) - en_cluster_n),
+             sum(1 for r in runs if r["status_r"] in (ERROR, INTERRUPTED)) - en_cluster_n),
             ("green", "check_circle", "Terminadas",
              sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS)),
         ]
@@ -319,10 +320,10 @@ with tab_cola:
         changed = st.session_state.setdefault("_cola_recien", {})
         for r in runs:
             before = previous.get(r["id_r"])
-            if before in ("READY", "RUNNING") and r["status_r"] in ("FINISHED", "ERROR"):
+            if before in (READY, RUNNING) and r["status_r"] in (FINISHED, ERROR):
                 changed[r["id_r"]] = now
                 title = r.get("desc_r") or f"Tarea {r['id_r']}"
-                if r["status_r"] == "FINISHED":
+                if r["status_r"] == FINISHED:
                     st.toast(f"**#{r['id_r']}** terminó: {title}", icon=":material/check_circle:")
                 else:
                     st.toast(f"**#{r['id_r']}** falló: {title}", icon=":material/error:")

@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from components.api import fetch
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 from components.sidebar import NAV, render_sidebar
 from components.tasks import render_progress
 from components.ui import con_miles, metric_card, metric_row, numero
@@ -95,7 +96,7 @@ def panel_now():
     evaluations = fetch("/evaluations")[0] or []
     jobs = fetch("/scheduler/jobs")[0] or []
 
-    running = [r for r in runs if r["status_r"] == "RUNNING"]
+    running = [r for r in runs if r["status_r"] == RUNNING]
     if running:
         for run in running:
             instancia = run.get("instancia") or "sin modelo"
@@ -108,25 +109,25 @@ def panel_now():
     def is_cluster(run):
         return bool((run.get("params_r") or {}).get("cluster"))
 
-    interrupted = [r for r in runs if r["status_r"] == "INTERRUPTED"]
+    interrupted = [r for r in runs if r["status_r"] == INTERRUPTED]
     cards = [
-        ("blue", "hourglass_empty", "En espera", sum(r["status_r"] == "READY" for r in runs)),
+        ("blue", "hourglass_empty", "En espera", sum(r["status_r"] == READY for r in runs)),
         ("violet", "dns", "En el cluster", sum(is_cluster(r) for r in interrupted)),
         ("orange", "pause_circle", "Interrumpidas", sum(not is_cluster(r) for r in interrupted)),
-        ("red", "error", "Con error", sum(r["status_r"] == "ERROR" for r in runs)),
+        ("red", "error", "Con error", sum(r["status_r"] == ERROR for r in runs)),
         ("blue", "fact_check", "Por evaluar",
-         sum(ev["status_ev"] in ("READY", "RUNNING") for ev in evaluations)),
+         sum(ev["status_ev"] in (READY, RUNNING) for ev in evaluations)),
     ]
     helps = {"Por evaluar": "Evaluaciones en cola o corriendo, de todos los runs."}
     # El valor va en la key: si el número cambia, la tarjeta es nueva y vuelve a
     # entrar con su animación; si no, el refresco no la toca.
     metric_row([(*card, helps.get(card[2])) for card in cards], "tarjeta_ahora_", with_value=True)
 
-    collecting_now = [j for j in jobs if j["status_s"] == "RUNNING"]
+    collecting_now = [j for j in jobs if j["status_s"] == RUNNING]
     if collecting_now:
         redes = ", ".join(j["red_social"] for j in collecting_now)
         st.markdown(f":orange-badge[:material/travel_explore: recolección corriendo] {redes}")
-    elif any(j["status_s"] == "ERROR" for j in jobs):
+    elif any(j["status_s"] == ERROR for j in jobs):
         st.markdown(":red-badge[:material/travel_explore: recolección detenida] "
                     "hay una parada activa (ver los avisos de abajo).")
     else:
@@ -152,19 +153,19 @@ snapshots = load_snapshots()[0] or []
 # (mensaje, página donde se resuelve, etiqueta del link)
 notices = []
 
-runs_error = [r for r in runs if r["status_r"] == "ERROR"]
+runs_error = [r for r in runs if r["status_r"] == ERROR]
 if runs_error:
     nombres = ", ".join(_run_title(r) for r in runs_error[:3])
     extra = f" y {len(runs_error) - 3} más" if len(runs_error) > 3 else ""
     notices.append((f"{len(runs_error)} tarea(s) con error: {nombres}{extra}.",
                     "pages/Tareas.py", "Ir a Tareas"))
 
-evals_error = [ev for ev in evaluations if ev["status_ev"] == "ERROR"]
+evals_error = [ev for ev in evaluations if ev["status_ev"] == ERROR]
 if evals_error:
     notices.append((f"{len(evals_error)} evaluación(es) con error.",
                     "pages/Topicos.py", "Ir a Tópicos"))
 
-jobs_error = [j for j in jobs if j["status_s"] == "ERROR"]
+jobs_error = [j for j in jobs if j["status_s"] == ERROR]
 if jobs_error:
     notices.append((f"Recolección detenida: {len(jobs_error)} schedule(s) en ERROR. "
                     "No arranca nada hasta reactivarlos.",
@@ -214,10 +215,10 @@ st.subheader(":violet[:material/model_training:] Modelos")
 # Resultado global de cada método, por run: {id_r: {name_em: global}}.
 results_by_run: dict[int, dict] = {}
 for ev in evaluations:
-    if ev["status_ev"] == "FINISHED" and ev.get("global"):
+    if ev["status_ev"] == FINISHED and ev.get("global"):
         results_by_run.setdefault(ev["id_r"], {})[ev["name_em"]] = ev["global"]
 
-model_runs = [r for r in runs if r.get("id_mi") is not None and r["status_r"] == "FINISHED"]
+model_runs = [r for r in runs if r.get("id_mi") is not None and r["status_r"] == FINISHED]
 if not model_runs:
     st.caption("Todavía no terminó ningún run de modelo.")
 else:

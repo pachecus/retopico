@@ -12,11 +12,10 @@ from html import escape
 
 import streamlit as st
 
-# Mismo orden que el ENUM de la base.
-ESTADOS = ["READY", "RUNNING", "FINISHED", "INTERRUPTED", "ERROR"]
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 
 # ERROR es terminal; INTERRUPTED se rearma solo, pero poder adelantarlo sirve.
-ESTADOS_REACTIVABLES = {"ERROR", "INTERRUPTED"}
+ESTADOS_REACTIVABLES = {ERROR, INTERRUPTED}
 
 # Los niveles del log, en las variables del tema (ver MOVIMIENTO_CSS).
 _COLOR_NIVEL = {
@@ -230,11 +229,11 @@ CARGANDO_HTML = """
 
 # El estado como lo lee una persona, y el color de su badge.
 ESTADO_LEGIBLE = {
-    "READY":       ("en cola", "blue"),
-    "RUNNING":     ("corriendo", "orange"),
-    "FINISHED":    ("terminada", "green"),
-    "INTERRUPTED": ("interrumpida", "orange"),
-    "ERROR":       ("error", "red"),
+    READY:       ("en cola", "blue"),
+    RUNNING:     ("corriendo", "orange"),
+    FINISHED:    ("terminada", "green"),
+    INTERRUPTED: ("interrumpida", "orange"),
+    ERROR:       ("error", "red"),
     # No es un estado de la base: ver ESTADO_EN_CLUSTER en components/cluster.py.
     "EN EL CLUSTER": ("en el cluster", "violet"),
 }
