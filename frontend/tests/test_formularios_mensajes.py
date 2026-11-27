@@ -146,6 +146,22 @@ def test_la_descarga_completa_respeta_todos_los_filtros(pagina, api):
     assert at.session_state["exportacion_csv"] == b"id_m,mensaje"
 
 
+def test_la_descarga_espera_cinco_minutos_y_llega_en_streaming(pagina, api, monkeypatch):
+    import requests
+
+    pedidos, get = [], requests.get
+
+    def espiar(url, **kwargs):
+        if url.endswith(EXPORTAR):
+            pedidos.append({k: kwargs.get(k) for k in ("timeout", "stream")})
+        return get(url, **kwargs)
+    monkeypatch.setattr(requests, "get", espiar)
+    api.responder("GET", MUESTREO, MUESTRA)
+    api.responder("GET", EXPORTAR, "id_m,mensaje")
+    _preparar_descarga(_muestrear(pagina()))
+    assert pedidos == [{"timeout": 300, "stream": True}]
+
+
 def test_si_la_descarga_falla_se_muestra_y_descarta_la_anterior(pagina, api):
     api.responder("GET", MUESTREO, MUESTRA)
     api.responder("GET", EXPORTAR, "id_m,mensaje")
