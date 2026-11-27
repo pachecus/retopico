@@ -6,7 +6,7 @@ importado, de `/runs-importados` y su `ficha_ir`. Acá se llevan los dos a una
 misma forma (`own_run`, `imported_run`) y sobre ella se calcula lo que la página
 de comparación necesita: los hiperparámetros que cambian, qué hace que dos runs
 no sean comparables y cuál es el mejor en cada métrica. Funciones puras, sin
-Streamlit ni API, igual que `topic_quality.py`: sólo leen, no modifican ningún
+Streamlit ni API, igual que `calidad_topicos.py`: sólo leen, no modifican ningún
 run.
 
 Un run propio sin ninguna evaluación terminada no tiene ficha (la API la
@@ -18,7 +18,7 @@ import json
 import math
 
 from .estados import FINISHED, READY, RUNNING
-from .topic_quality import ALERTS, SIMILARITY_OVERLAP, topic_rows
+from .calidad_topicos import ALERTS, SIMILARITY_OVERLAP, topic_rows
 
 OWN = "propio"
 IMPORTED = "importado"
@@ -172,7 +172,7 @@ def own_run(run: dict, ficha: dict | None = None, evaluations: list[dict] | None
       acá), para saber el estado de cada método aunque no haya terminado.
     - `instance`: la fila de `/model-instances` de su instancia. Sólo hace
       falta sin ficha, para los hiperparámetros.
-    - `sources`: lo que arma `sources.fuentes_de_params` con su `params_r`.
+    - `sources`: lo que arma `fuentes.fuentes_de_params` con su `params_r`.
       Sólo hace falta sin ficha.
     """
     status = {ev["name_em"]: ev["status_ev"] for ev in evaluations or []
@@ -396,7 +396,7 @@ RANDOM_PER_TOPIC = {"npmi": 0.0, "npmi_weighted": 0.0, "lift_normalized": 0.0}
 
 
 def run_topics(run: dict) -> list[dict]:
-    """Las filas de `topic_quality.topic_rows` de un run, con el grupo sin
+    """Las filas de `calidad_topicos.topic_rows` de un run, con el grupo sin
     tópico incluido (`is_outlier`): son las mismas que muestra Tópicos."""
     return topic_rows(run["results"], run["topics"])
 
@@ -404,7 +404,7 @@ def run_topics(run: dict) -> list[dict]:
 def _alert_possible(results: dict, alert: str) -> bool:
     """Si el run tiene las evaluaciones que hacen falta para que la alerta se
     dispare. Sin ellas no es que no la tenga: no se puede saber. El criterio de
-    cada una está en `topic_quality.topic_alerts`."""
+    cada una está en `calidad_topicos.topic_alerts`."""
     has = results.__contains__
     return {
         "random": has("assignment_coverage"),

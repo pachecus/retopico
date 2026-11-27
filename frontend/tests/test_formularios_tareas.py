@@ -9,7 +9,7 @@ from datetime import date
 
 import pytest
 
-from components import tasks
+from components import tareas
 from conftest import abrir_bloque, boton, leer, textos
 
 pytestmark = pytest.mark.api
@@ -308,7 +308,7 @@ def test_si_la_cola_no_carga_se_muestra_el_error(abrir, api):
 
 @pytest.mark.parametrize("segundos, texto", [(42, "42 s"), (120, "2 min"), (3 * 3600 + 600, "3 h 10 min")])
 def test_duracion_legible(segundos, texto):
-    assert tasks._duration(segundos) == texto
+    assert tareas._duration(segundos) == texto
 
 
 def _progreso(at):

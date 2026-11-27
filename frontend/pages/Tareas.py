@@ -25,20 +25,20 @@ from components.cluster import (
     render_traer_modelo,
 )
 from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
-from components.language import (
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.sources import (
+from components.fuentes import (
     cargar_redes,
     fuentes_de_params,
     selector_fuentes,
     texto_fuentes,
 )
-from components.tasks import prefill_task, render_progress
+from components.tareas import prefill_task, render_progress
 from components.ui import badge_md, metric_row, numero, render_log
 
 st.set_page_config(
@@ -266,7 +266,7 @@ st.caption(
 TAB_COLA, TAB_NUEVA = "Cola", "Encolar tarea"
 
 # Desde otra página (Modelos, Mensajes) se pide saltar al formulario con
-# `_jump_to_encolar` (ver `components/tasks.prefill_task`): la pestaña se elige
+# `_jump_to_encolar` (ver `components/tareas.prefill_task`): la pestaña se elige
 # por su key antes de dibujarla. Con la key, las pestañas guardan cuál está
 # abierta y switchear reejecuta la página.
 if st.session_state.pop("_jump_to_encolar", False):

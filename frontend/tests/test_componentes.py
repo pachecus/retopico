@@ -11,7 +11,7 @@ import tarfile
 import pytest
 import requests
 
-from components import api, cluster, colores, grilla, language, sankey, sources, topic_quality, ui
+from components import api, calidad_topicos, cluster, colores, fuentes, grilla, idioma, sankey, ui
 from conftest import leer
 
 
@@ -29,14 +29,14 @@ def run_evaluado():
     if not completos:
         pytest.skip("No hay ningún run evaluado: corré antes los tests del backend")
     id_r = max(completos)
-    resultados = topic_quality.finished_results(leer(f"/runs/{id_r}/evaluations"))
+    resultados = calidad_topicos.finished_results(leer(f"/runs/{id_r}/evaluations"))
     return {"id_r": id_r, "resultados": resultados, "ficha": leer(f"/runs/{id_r}/exportar/ficha")}
 
 
 @pytest.mark.api
 def test_una_fila_por_topico_con_todas_las_metricas(run_evaluado):
     resultados = run_evaluado["resultados"]
-    filas = topic_quality.topic_rows(resultados, run_evaluado["ficha"]["topics"])
+    filas = calidad_topicos.topic_rows(resultados, run_evaluado["ficha"]["topics"])
 
     ids_flow = set(resultados["source_flow"]["per_topic"])
     assert {f["id_dt"] for f in filas} == ids_flow
@@ -50,7 +50,7 @@ def test_una_fila_por_topico_con_todas_las_metricas(run_evaluado):
 
 @pytest.mark.api
 def test_el_grupo_sin_topico_no_dispara_alertas(run_evaluado):
-    filas = topic_quality.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
+    filas = calidad_topicos.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
     for fila in filas:
         if fila["is_outlier"]:
             assert fila["alerts"] == []
@@ -58,24 +58,24 @@ def test_el_grupo_sin_topico_no_dispara_alertas(run_evaluado):
 
 @pytest.mark.api
 def test_resumen_y_colores_de_una_metrica(run_evaluado):
-    filas = topic_quality.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
-    resumen = topic_quality.metric_summary(filas, "npmi")
+    filas = calidad_topicos.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
+    resumen = calidad_topicos.metric_summary(filas, "npmi")
     valores = [f["npmi"] for f in filas if f["npmi"] is not None]
     assert resumen["topics"] == len(valores)
     assert min(valores) <= resumen["median"] <= max(valores)
 
-    colores = topic_quality.metric_colors(filas, "npmi")
+    colores = calidad_topicos.metric_colors(filas, "npmi")
     assert set(colores) == {f["id_dt"] for f in filas}
     assert all(c.startswith("#") and len(c) == 7 for c in colores.values())
-    leyenda = topic_quality.metric_legend(filas, "npmi")
+    leyenda = calidad_topicos.metric_legend(filas, "npmi")
     assert leyenda["values"] == (min(valores), max(valores))
 
 
 @pytest.mark.api
 def test_pares_parecidos_son_de_tópicos_del_run(run_evaluado):
-    filas = topic_quality.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
+    filas = calidad_topicos.topic_rows(run_evaluado["resultados"], run_evaluado["ficha"]["topics"])
     ids = {f["id_dt"] for f in filas}
-    for par in topic_quality.similar_pairs(run_evaluado["resultados"], filas):
+    for par in calidad_topicos.similar_pairs(run_evaluado["resultados"], filas):
         assert par["a"]["id_dt"] in ids and par["b"]["id_dt"] in ids and 0 <= par["value"] <= 1
 
 
@@ -121,12 +121,12 @@ def _fila(**valores):
     ({"share": 0.2}, "marginal"),
 ])
 def test_cada_alerta_salta_con_su_umbral(valores, alerta):
-    assert topic_quality.topic_alerts(_fila(**valores)) == [alerta]
+    assert calidad_topicos.topic_alerts(_fila(**valores)) == [alerta]
 
 
 def test_un_topico_sano_no_tiene_alertas_y_las_metricas_faltantes_no_disparan():
-    assert topic_quality.topic_alerts(_fila()) == []
-    assert topic_quality.topic_alerts({k: None for k in _fila()}) == []
+    assert calidad_topicos.topic_alerts(_fila()) == []
+    assert calidad_topicos.topic_alerts({k: None for k in _fila()}) == []
 
 
 def test_finished_results_deja_afuera_lo_que_no_termino():
@@ -136,7 +136,7 @@ def test_finished_results_deja_afuera_lo_que_no_termino():
         {"name_em": "c", "status_ev": "FINISHED", "results_ev": {"error": "x"}},
         {"name_em": "d", "status_ev": "READY", "results_ev": None},
     ]
-    assert list(topic_quality.finished_results(evaluaciones)) == ["a"]
+    assert list(calidad_topicos.finished_results(evaluaciones)) == ["a"]
 
 
 # ── Grid search ──────────────────────────────────────────────────────────────
@@ -258,23 +258,23 @@ REDES = [{"red": "Reddit", "foros": [{"id_f": 1, "nombre": "r/uruguay"}, {"id_f"
 
 
 def test_fuentes_de_un_run():
-    assert sources.fuentes_de_params({}, REDES) is None
-    assert sources.texto_fuentes(None) == "todas"
-    fuentes = sources.fuentes_de_params({"foros": [1, 99]}, REDES)
-    assert fuentes == [{"name_sm": "Reddit", "forums": ["r/uruguay"], "total": 2},
+    assert fuentes.fuentes_de_params({}, REDES) is None
+    assert fuentes.texto_fuentes(None) == "todas"
+    armadas = fuentes.fuentes_de_params({"foros": [1, 99]}, REDES)
+    assert armadas == [{"name_sm": "Reddit", "forums": ["r/uruguay"], "total": 2},
                        {"name_sm": "Youtube", "forums": [], "total": 1}]
-    texto = sources.texto_fuentes(fuentes)
-    assert "Reddit" in texto and "1 de 2" in texto and sources.SIMBOLO[sources.NINGUNO] in texto
+    texto = fuentes.texto_fuentes(armadas)
+    assert "Reddit" in texto and "1 de 2" in texto and fuentes.SIMBOLO[fuentes.NINGUNO] in texto
 
 
 @pytest.mark.parametrize("incluidos, total, estado", [(0, 3, "ninguno"), (3, 3, "todos"), (1, 3, "algunos")])
 def test_estado_de_red(incluidos, total, estado):
-    assert sources.estado_de_red(incluidos, total) == estado
+    assert fuentes.estado_de_red(incluidos, total) == estado
 
 
 def test_params_de_probabilidad_y_formato_de_corrida():
-    assert language.params_de_probabilidad((0.0, 1.0)) == {}
-    assert language.params_de_probabilidad((0.7, 1.0)) == {"prob_min": 0.7, "prob_max": 1.0}
+    assert idioma.params_de_probabilidad((0.0, 1.0)) == {}
+    assert idioma.params_de_probabilidad((0.7, 1.0)) == {"prob_min": 0.7, "prob_max": 1.0}
     assert ui.formatear_corrida("schedule_1_20260824_030000") == "24/08/2026 03:00:00"
     assert ui.formatear_corrida("otra_cosa") == "otra_cosa"
     assert ui.badge_md(None) == ":gray-badge[sin calcular]"

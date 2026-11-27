@@ -22,7 +22,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.api import fetch_binario, leer
-from components.language import (
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
@@ -30,7 +30,7 @@ from components.language import (
 )
 from components.colores import chart_colors, chart_sequential, color_red, color_tema
 from components.sidebar import render_sidebar
-from components.tasks import prefill_task
+from components.tareas import prefill_task
 from components.ui import con_miles, metric_row, numero
 
 st.set_page_config(

@@ -37,7 +37,7 @@ from components.api import fetch
 from components.cluster import ESTADO_EN_CLUSTER
 from components.colores import color_tema
 from components.estados import ERROR, FINISHED, INTERRUPTED
-from components.language import cargar_idiomas
+from components.idioma import cargar_idiomas
 from components.sidebar import render_sidebar
 from components.ui import ESTADO_LEGIBLE, con_miles, numero
 

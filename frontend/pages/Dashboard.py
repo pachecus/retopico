@@ -19,7 +19,7 @@ import streamlit as st
 from components.api import fetch
 from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 from components.sidebar import NAV, render_sidebar
-from components.tasks import render_progress
+from components.tareas import render_progress
 from components.ui import con_miles, metric_card, metric_row, numero
 
 st.set_page_config(

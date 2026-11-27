@@ -101,18 +101,18 @@ Dos detalles de la 1.66 que no son errores:
 | `components/ui.py` | Lo visual compartido: badges de estado, tarjetas con número (`metric_card`, `metric_row`), fichas de parámetros (`param_chips`), el diagrama de flujo (`flujo`), las cantidades con punto de miles (`numero`), el render de logs, y los colores y las animaciones de toda la app (`MOVIMIENTO_CSS`). |
 | `components/colores.py` | Los colores con significado: el de cada red social y la paleta de los gráficos de cada tema. |
 | `components/sidebar.py` | Navegación (`NAV`), el logo según el tema y el CSS común de todas las páginas. |
-| `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
-| `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
-| `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
+| `components/tareas.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
+| `components/idioma.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
+| `components/fuentes.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
 | `components/cluster.py` | La sección «Correr en el cluster» de una tarea, paso a paso. Arma los comandos con `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` del `.env`. |
 | `components/grilla.py` | Lo que el grid search no dibuja: leer los valores de cada hiperparámetro, combinarlos, nombrar las combinaciones y armar los pasos del cluster para la grilla entera. |
-| `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
+| `components/calidad_topicos.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
-| `components/topic_map.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
+| `components/mapa_topicos.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
 | `components/tendencias.py` | Ridgeline, mapa de calor (con celdas que se eligen con un clic) y ranking (bump chart, con temas resaltables desde un selector o con un clic) de temas en el tiempo: los tópicos de un run por día, semana o mes en Tópicos y las corrientes por ventana en Evolución. |
-| `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
-| `components/comparison.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
-| `components/comparison_guide.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
+| `components/guia_metricas.py` | Los textos de la guía de métricas de la página de Tópicos. |
+| `components/comparar.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
+| `components/guia_comparar.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
 
 ## Las fuentes de una tarea
 
@@ -211,7 +211,7 @@ agrupan.
 De cada run se usa su ficha (`GET /runs/{id_r}/exportar/ficha`, o la guardada
 de un importado). Un run propio sin ninguna evaluación terminada no tiene
 ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
-nombre. Lo que hace cada cálculo está en `components/comparison.py`.
+nombre. Lo que hace cada cálculo está en `components/comparar.py`.
 
 **Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
 `source_flow` no está: es descriptiva, no tiene un número para comparar. Tampoco
@@ -263,11 +263,11 @@ mostrar otra cosa sin pasar los números a texto, y la tabla se ordena por
 ellos. **—** es un hiperparámetro que el run no tiene.
 
 La asignación se compara con el **lift normalizado** (`global.lift_normalized`,
-ver `comparison.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
+ver `comparar.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
 chicos son los tópicos. Un resultado anterior a la versión 3 no lo trae: queda
 en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso con
 outliers** y **Outliers**, con todos los mensajes con texto del run como total. Se
-calculan con lo que ya guarda el resultado (`comparison.assignment_use`) y no
+calculan con lo que ya guarda el resultado (`comparar.assignment_use`) y no
 compiten por el mejor valor: sirven para ver si un run mejora sus números
 mandando mensajes a outliers.
 
@@ -291,11 +291,11 @@ se cortaría.
 | --- | --- |
 | Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift normalizado 0). |
 | Hiperparámetros | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
-| Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
-| Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`topic_quality.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
+| Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparar.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
+| Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`calidad_topicos.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
 | Cómo se hizo | Una columna por run y una fila por aspecto: el run, el corpus, cada hiperparámetro y cada evaluación. Resalta las filas que difieren; un hiperparámetro se compara sólo entre los runs que lo tienen, para que mezclar modelos no resalte todo. «Solo lo que cambia» esconde el resto. |
-| Posiciones | En qué puesto queda cada run en cada métrica (`comparison.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
-| Parejas | Cómo se corresponden los tópicos de dos runs (`comparison.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras, con las frases separadas como en `lib/evaluation`, o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
+| Posiciones | En qué puesto queda cada run en cada métrica (`comparar.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
+| Parejas | Cómo se corresponden los tópicos de dos runs (`comparar.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras, con las frases separadas como en `lib/evaluation`, o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
 | Mapa | Los tópicos de todos los runs elegidos en un mismo espacio, en 3D o 2D, con el modelo de embeddings que se elija (`topic_embedding_*`, ver «Ubicación de los tópicos» en el README de `lib/evaluation`). La proyección es PCA de los vectores de todos juntos, así que si cambia la selección cambia el mapa; dice cuánta varianza explican los ejes. El botón «Calcular el mapa» encola la variante para los runs que no la tienen. |
 
 Cada modelo tiene siempre el mismo color (`MODEL_ORDER`), elija quien elija qué

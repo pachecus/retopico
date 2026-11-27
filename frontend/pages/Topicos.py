@@ -10,9 +10,9 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
   tópico y coloreable por una métrica.
 - Tópicos: los `per_topic` de todas las evaluaciones cruzados en una tabla,
   con alertas, y los pares de tópicos más parecidos (ver
-  `components/topic_quality.py`).
+  `components/calidad_topicos.py`).
 - Mapa: todos los tópicos como burbujas y todos los pares como líneas, con el
-  grosor según palabras o hilos en común (ver `components/topic_map.py`), y
+  grosor según palabras o hilos en común (ver `components/mapa_topicos.py`), y
   los mensajes crudos del tópico que se elija.
 - En el tiempo: cuántos mensajes tuvo cada tópico por día, semana o mes, como
   ridgeline (cuánto pesó cada uno), como mapa de calor con el número en cada
@@ -21,7 +21,7 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
 - Cómo se hizo: modelo, instancia, snapshot y pipeline del run y del que
   entrenó su instancia, y con qué parámetros corrió cada evaluación.
 - Guía de métricas: qué mide cada método y cómo leerlo (ver
-  `components/metric_guide.py`).
+  `components/guia_metricas.py`).
 - Comparar runs: un botón que abre la página de comparación con este run ya
   elegido (ver `pages/Comparar.py`).
 
@@ -47,17 +47,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from components import topic_map
+from components import mapa_topicos
 from components.api import TIMEOUT_LARGO, fetch, fetch_binario, subir_archivo
 from components.colores import TOPIC_COLOR, color_red, color_tema
-from components.comparison import IMPORTED, OWN, PRESELECT, is_embedding, preselection
+from components.comparar import IMPORTED, OWN, PRESELECT, is_embedding, preselection
 from components.estados import FINISHED, READY, RUNNING
-from components.metric_guide import FIELDS, GROUPS, GUIDE, INTRO
+from components.guia_metricas import FIELDS, GROUPS, GUIDE, INTRO
 from components import tendencias
 from components.sankey import LEVEL_SOURCE, LEVELS, build_sankey, topic_label, topic_numbers
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, fuentes_de_params, texto_fuentes
-from components.topic_quality import (
+from components.fuentes import cargar_redes, fuentes_de_params, texto_fuentes
+from components.calidad_topicos import (
     ALERTS, METHOD_HINTS, METRICS, NPMI_RANDOM, finished_results,
     metric_colors, metric_legend, metric_summary, similar_pairs, topic_hover, topic_rows,
 )
@@ -999,7 +999,7 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
         st.caption(
             "Los umbrales son fijos y salen de los primeros runs de BTM: sirven para "
             "saber qué tópicos mirar primero, no para descartarlos solos. Están en "
-            "`frontend/components/topic_quality.py`."
+            "`frontend/components/calidad_topicos.py`."
         )
 
     st.subheader(":violet[:material/join_inner:] Pares de tópicos más parecidos")
@@ -1357,7 +1357,7 @@ def _map_relations(run_id: int):
 @st.cache_data(show_spinner="Acomodando las burbujas…")
 def _map_layout(ids: tuple[str, ...], edges: tuple[tuple[str, str, float], ...],
                 sizes: tuple[float, ...]):
-    return topic_map.layout(list(ids), [{"a": a, "b": b, "value": v} for a, b, v in edges],
+    return mapa_topicos.layout(list(ids), [{"a": a, "b": b, "value": v} for a, b, v in edges],
                             sizes=dict(zip(ids, sizes)))
 
 
@@ -1559,19 +1559,19 @@ def _connections_table(row: dict, rows_by_id: dict, similarity: list[dict],
             "Mensajes": st.column_config.NumberColumn(format="localized"),
             "Similitud": st.column_config.ProgressColumn(
                 format="%.3f", min_value=0, max_value=1, color="violet",
-                help=topic_map.MEASURE_HELP["palabras"]),
+                help=mapa_topicos.MEASURE_HELP["palabras"]),
             "Palabras compartidas": st.column_config.Column(width="medium"),
             "Hilos en común": st.column_config.NumberColumn(
-                format="localized", help=topic_map.MEASURE_HELP["hilos"]),
+                format="localized", help=mapa_topicos.MEASURE_HELP["hilos"]),
             "Hilos, proporción": st.column_config.ProgressColumn(
                 format="%.3f", min_value=0, max_value=1, color="violet",
-                help=topic_map.MEASURE_HELP["hilos_rel"]),
+                help=mapa_topicos.MEASURE_HELP["hilos_rel"]),
         },
     )
     st.caption(f"Los {len(table)} tópicos restantes, ordenados por "
-               f"{topic_map.MEASURES[measure].lower()}. Un 0 es que no comparten nada.")
+               f"{mapa_topicos.MEASURES[measure].lower()}. Un 0 es que no comparten nada.")
     if measure == "hilos_rel":
-        st.caption(topic_map.PROPORTION_NOTE)
+        st.caption(mapa_topicos.PROPORTION_NOTE)
 
 
 def map_section(rows: list[dict], results: dict[str, dict], run_id: int, imported: bool,
@@ -1595,15 +1595,15 @@ def map_section(rows: list[dict], results: dict[str, dict], run_id: int, importe
     id_set = set(ids)
     rows_by_id = {r["id_dt"]: r for r in rows}
 
-    measures = list(topic_map.MEASURES) if relations else ["palabras"]
+    measures = list(mapa_topicos.MEASURES) if relations else ["palabras"]
     flow = results.get(SANKEY_METHOD)
     color_options = ([MAP_COLOR_NETWORK] if flow else []) + list(METRICS) + [NO_COLOR]
 
     c_measure, c_color = st.columns([2, 1.3])
     measure = c_measure.segmented_control(
-        "Grosor de las líneas", options=measures, format_func=topic_map.MEASURES.get,
+        "Grosor de las líneas", options=measures, format_func=mapa_topicos.MEASURES.get,
         default="palabras", required=True, key=f"mapa_medida_{run_key}",
-        help=" \n\n".join(f"**{topic_map.MEASURES[m]}**: {topic_map.MEASURE_HELP[m]}"
+        help=" \n\n".join(f"**{mapa_topicos.MEASURES[m]}**: {mapa_topicos.MEASURE_HELP[m]}"
                           for m in measures))
     color_by = c_color.selectbox(
         "Color de las burbujas", options=color_options,
@@ -1617,14 +1617,14 @@ def map_section(rows: list[dict], results: dict[str, dict], run_id: int, importe
     def name(id_dt: str) -> str:
         return _topic_name(rows_by_id[id_dt], words=3)
 
-    similarity = [e for e in topic_map.similarity_edges(topics)
+    similarity = [e for e in mapa_topicos.similarity_edges(topics)
                   if e["a"] in id_set and e["b"] in id_set]
     for e in similarity:
         e["hover"] = (f"{name(e['a'])}  ↔  {name(e['b'])}<br>similitud {e['value']:.3f}"
                       f"<br>comparten: {', '.join(e['shared'])}")
     threads = None
     if relations:
-        threads = [e for e in topic_map.thread_edges(relations, relative=False)
+        threads = [e for e in mapa_topicos.thread_edges(relations, relative=False)
                    if e["a"] in id_set and e["b"] in id_set]
         for e in threads:
             e["hover"] = (f"{name(e['a'])}  ↔  {name(e['b'])}<br>{numero(e['threads'])} hilos "
@@ -1671,7 +1671,7 @@ def map_section(rows: list[dict], results: dict[str, dict], run_id: int, importe
         colors = (metric_colors(rows, color_by) if color_by != NO_COLOR
                   else {i: theme["blue"] for i in ids})
     thread_counts = {str(k): v for k, v in ((relations or {}).get("hilos") or {}).items()}
-    sizes = topic_map.node_sizes({i: rows_by_id[i]["messages"] for i in ids})
+    sizes = mapa_topicos.node_sizes({i: rows_by_id[i]["messages"] for i in ids})
     nodes = [{
         "id": i,
         "label": f"T{rows_by_id[i]['number']}",
@@ -1693,7 +1693,7 @@ def map_section(rows: list[dict], results: dict[str, dict], run_id: int, importe
         if legend is not None:
             st.markdown(_color_legend(legend), unsafe_allow_html=True)
 
-    fig = topic_map.build_map(
+    fig = mapa_topicos.build_map(
         nodes, positions, edges,
         edge_color=theme["violet"], highlight_color=theme["orange"], text_color=theme["text"],
         selected=selected,
@@ -1960,7 +1960,7 @@ def guide_section():
         for name in names:
             entry = GUIDE[name]
             with st.expander(f":{color}[**{entry['title']}**] · `{name}`"):
-                # Los títulos de cada campo, de FIELDS (components/metric_guide.py).
+                # Los títulos de cada campo, de FIELDS (components/guia_metricas.py).
                 st.markdown(entry["measures"])
                 st.markdown(f":{color}-badge[{FIELDS['scale']}] {entry['scale']}")
                 for field in ("read", "how", "limits"):

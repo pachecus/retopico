@@ -20,7 +20,7 @@ from components.api import fetch
 from components.colores import TOPIC_COLOR, color_red, tema
 from components.estados import FINISHED
 from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
-from components.topic_quality import finished_results, topic_rows
+from components.calidad_topicos import finished_results, topic_rows
 from components.ui import numero
 
 st.set_page_config(

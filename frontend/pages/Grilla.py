@@ -27,16 +27,16 @@ from components.cluster import (
     espera_en_cluster,
     usuario_cluster,
 )
-from components.comparison import PRESELECT, preselection
+from components.comparar import PRESELECT, preselection
 from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
-from components.language import (
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
+from components.fuentes import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
 from components.ui import ESTADO_LEGIBLE, metric_row, numero
 
 st.set_page_config(

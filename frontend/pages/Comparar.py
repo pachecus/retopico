@@ -7,7 +7,7 @@ marcadas. Si algo hace que los runs no sean comparables (otro corpus, otro
 pipeline, otra versión de un método), lo avisa sin impedir la comparación.
 
 Nada se calcula acá: todo sale de la ficha de cada run y de sus `results_ev`
-(ver `components/comparison.py`).
+(ver `components/comparar.py`).
 """
 
 from html import escape
@@ -17,17 +17,17 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from components import comparison as cmp
+from components import comparar as cmp
 from components.api import fetch
 from components.colores import chart_colors, color_tema, tema
-from components.comparison_guide import EXPANDER as GUIDE_EXPANDER
-from components.comparison_guide import GUIDES as READING_GUIDES
+from components.guia_comparar import EXPANDER as GUIDE_EXPANDER
+from components.guia_comparar import GUIDES as READING_GUIDES
 from components.estados import ERROR, FINISHED, READY, RUNNING
 from components.grilla import agrupar, slug
-from components.metric_guide import GROUPS, GUIDE
+from components.guia_metricas import GROUPS, GUIDE
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, fuentes_de_params
-from components.topic_quality import ALERTS, METHOD_HINTS, METRICS
+from components.fuentes import cargar_redes, fuentes_de_params
+from components.calidad_topicos import ALERTS, METHOD_HINTS, METRICS
 
 st.set_page_config(
     page_title="Comparar runs · ReTópico",
@@ -43,7 +43,7 @@ CACHE_TTL = 60
 DESCRIPTIVE = {"source_flow"}
 OTHER_GROUP = "Otras"
 # Fondo verde y texto oscuro: se lee igual con la tabla clara o oscura. Mismo
-# verde que el lado "mejor" de las escalas de `topic_quality`.
+# verde que el lado "mejor" de las escalas de `calidad_topicos`.
 BEST_CELL_STYLE = "background-color: #93c47d; color: #0f172a; font-weight: 600"
 # Las filas de «Cómo se hizo» donde los runs no coinciden.
 DIFF_ROW_STYLE = "background-color: #fde68a; color: #0f172a"
@@ -197,7 +197,7 @@ if not selected:
     st.info("Elegí al menos una grilla o un run para empezar.", icon=":material/touch_app:")
     st.stop()
 
-# Los datos de cada run, en la forma común de `comparison`.
+# Los datos de cada run, en la forma común de `comparar`.
 evaluations = fetch("/evaluations")[0] or []
 instances = {i["id_mi"]: i for i in fetch("/model-instances")[0] or []}
 imported_by_id = {row["id_ir"]: row for row in imported_rows}
@@ -533,7 +533,7 @@ with tab_table:
 
 # ── Gráficos ──────────────────────────────────────────────────────────────────
 def _how_to_read(key: str) -> None:
-    """La guía de un gráfico, cerrada, debajo de él (ver `comparison_guide`)."""
+    """La guía de un gráfico, cerrada, debajo de él (ver `guia_comparar`)."""
     with st.expander(GUIDE_EXPANDER):
         st.markdown(READING_GUIDES[key])
 

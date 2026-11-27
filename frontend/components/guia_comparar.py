@@ -1,7 +1,7 @@
 """
 Componente: cómo leer cada gráfico de la página Comparar runs.
 
-Sólo textos, sin Streamlit ni API, igual que `metric_guide.py`: la página los
+Sólo textos, sin Streamlit ni API, igual que `guia_metricas.py`: la página los
 muestra en un expander «Cómo leer este gráfico» debajo de cada gráfico que no
 se lee solo. La tabla, las barras por métrica y «Cómo se hizo» no tienen; las
 coordenadas paralelas, que van debajo de la tabla, sí.
