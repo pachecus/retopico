@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-25 (fase 7).
+Se va completando fase por fase. Última actualización: 2026-11-27 (fase 8).
 
 ## Resumen
 
@@ -169,6 +169,12 @@ No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo 
 No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en la API y en el orquestador de procesamiento.
 
 Para tener en cuenta: el análisis de evolución guarda en memoria lo leído de cada run, hasta 60. Con la caché llena, la API ocupa unos 300 MB más que antes. Se vacía al reiniciar la API.
+
+### Fase 8 — Frontend: cliente único y estados (2026-11-27)
+
+No agrega pasos. El paso 3 reconstruye la imagen del frontend y lo reinicia con el código nuevo; el paso 6 recrea el entorno de tests, que ahora le monta a los tests del backend `frontend/components/estados.py` (lo compara con `lib/dominio`).
+
+Para tener en cuenta: ocho componentes del frontend cambiaron de nombre (por ejemplo `components/tasks.py` → `components/tareas.py`). Quien tenga cambios sin subir en esos archivos los va a ver como conflicto.
 
 ### Fases siguientes
 

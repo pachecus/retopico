@@ -526,7 +526,32 @@ Cada punto es un cambio independiente, con su comparación de resultados. Ordena
 
 ---
 
-## Fase 8 — Frontend: cliente único y capa de datos
+## Fase 8 — Frontend: cliente único y capa de datos — hecha en parte
+
+### Cierre al 2026-11-27
+
+Se hicieron los pasos 1, 2 y 7 y los dos pendientes de la fase 1 (estados como texto y componentes en inglés). Los pasos 4, 5 y 6 quedaron afuera antes de empezar, y el 3 al mirar el código. Un commit por cambio, con su test.
+
+**Hechos**
+
+- **1. Tests antes de tocar nada.** 10 de Evolución (vista previa, crear la serie, crear las ventanas que faltan, cargar una serie en Analizar, analizar con un reporte real de la API de prueba, los rechazos) y 7 de Comparar (comparar dos runs en todas las pestañas, encolar lo que falta, recalcular lo de versión vieja, un rechazo al encolar, un run que no carga, lo elegido desde otra página). Y la referencia `frontend/tests/referencias/pedidos.json` (`test_pedidos.py`): cada pedido al abrir cada una de las 13 páginas (función de `requests`, método, ruta, parámetros, tiempo de espera) y lo que muestra con cinco fallas de la API (sin conexión, vencida, error de red, respuesta que no es JSON, 422). Se grabó con el código de antes y no cambió en toda la fase.
+- **2. Un solo cliente.** Los de `Mensajes.py` y `Pipelines.py` pasan a `components/api.py` como `leer` y `pedir`, con lo que hacía cada uno: 15 s de espera en vez de 10, el `detail` de un error tal cual viene y cualquier error de red atrapado (`pedir`, además, `{}` si una respuesta 2xx no trae JSON). La descarga completa de Mensajes usa `fetch_binario`, que suma `params`; un test nuevo fija sus 300 s y el streaming, y pasa con el código de antes y con el nuevo. Ver rareza 16.
+- **7. Sin los `sys.path.insert`** de las 13 páginas. Streamlit 1.66 ya agrega la carpeta de `app.py` (`bootstrap._fix_sys_path`) y los tests corren con `PYTHONPATH=/frontend`. Cada insert sumaba una entrada más al `sys.path` en cada recarga. Se comprobó levantando un Streamlit con el código nuevo, sin `PYTHONPATH`, contra la API real: las 13 páginas cargan sin excepciones.
+- **Estados.** Los 89 `"READY"`, `"FINISHED"` y demás de 11 archivos pasan a las constantes de `components/estados.py`, una copia de `lib/dominio/estados.py`. `backend/tests/unit/test_estados_del_frontend.py` compara las dos (el archivo llega montado desde `docker-compose.test.yml`). Sale `ui.ESTADOS`, que no usaba nadie. El `"ERROR"` de los niveles del log queda como texto. Ver rareza 17.
+- **Componentes en castellano**, con los nombres del inventario de la fase 1: `tasks` → `tareas`, `comparison` → `comparar`, `comparison_guide` → `guia_comparar`, `metric_guide` → `guia_metricas`, `sources` → `fuentes`, `language` → `idioma`, `topic_map` → `mapa_topicos`, `topic_quality` → `calidad_topicos`. Las funciones de adentro conservan su nombre. Lo único visible: la ayuda de Tópicos que nombra `frontend/components/calidad_topicos.py`.
+
+**No hechos**
+
+- **3. Cargadores compartidos**: sin la caché del paso 4, cada uno sería `return fetch("/runs")`. Los 30 lugares que piden un catálogo tratan el error cada uno a su manera (`st.error`, `st.warning`, `[0] or []`), y Mensajes y Pipelines usan otro cliente. Reemplazarlos no saca código ni cambia ningún pedido.
+- **4. Caché de catálogos**: agregaría comportamiento nuevo. Una caché que se vacía al crear, editar o borrar desde el frontend no se entera de lo que cambian los orquestadores (el estado de un run) ni de otra pestaña. Y se gana poco: en la fase 7, `/runs` tardaba de 130 a 190 ms y `/model-instances` de 180 a 250.
+- **5. Tareas pide `/runs` una sola vez**: los dos paneles se refrescan cada uno a su ritmo (cada 5 s la cola, cada 3 s el log). Compartir el pedido cambia cuándo se actualiza cada uno.
+- **6. Tópicos con un pedido a `/evaluations`**: medido contra la API real, elegir el run inicial tarda hoy 23 ms con un pedido (el run más nuevo ya tiene una evaluación terminada), y con `/evaluations` tardaría 279 ms. Solo gana en el peor caso, 20 pedidos (441 ms), que pasa mientras se evalúa una serie de 20 runs o más. Las dos formas eligen el mismo run en los 296 runs de la base real.
+
+Verificación: los tests nuevos; frontend 571 (los 475 de antes y 96 nuevos: 17 de formularios, 78 de la referencia de pedidos y 1 de la descarga); backend 1.185 (6 nuevos) y 4 xfail; las 13 páginas en un Streamlit real.
+
+Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 **Pasos**
 
@@ -579,14 +604,14 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 13. **Documentación que dice que la API no tiene numpy**: lo dicen `backend/api/README.md`, `backend/lib/README.md` y decía un comentario de `routers/cluster.py`. Su `requirements.txt` fija `numpy==1.26.4`, que usan `topic_shared_threads` y `/evolucion/analizar`. Lo que la API no tiene es torch ni el resto de `nlp_processor`. Encontrado en la fase 4 (2026-11-17).
 14. **Tests que dependen de la hora**: 6 tests de `backend/tests/db/test_orquestador_collection.py` se saltean si se corren entre las 21:55 y las 00:35, porque arman una franja de dos horas que ya empezó. La suite da entonces 1.167 y 6 salteados en vez de 1.173. Encontrado en la fase 4 (2026-11-17).
 15. **Series y grillas sin snapshot por defecto**: en las dos, la primera opción del selector es «Corpus completo (sin snapshot)». Sin snapshot, el preprocesamiento local tardaba de 3 a 18 s por lote para una semana; desde la fase 7 eso queda solo en el primer lote de cada run, y la serie sigue sin ser reproducible. Encontrado en la fase 7 (2026-11-25).
+16. **Tres formas de tratar los errores de la API en el frontend**: `fetch`, el cliente de casi todas las páginas, muestra legible el detalle de un 422, pero deja salir como excepción (la página se corta con la traza) un error de red que no sea de conexión, de tiempo de espera o HTTP, y una respuesta que no es JSON. `leer` (Mensajes) y `pedir` (Pipelines) atrapan todo eso, pero muestran el detalle de un 422 crudo, como lista de Pydantic. `fetch_binario` también lo muestra crudo; `subir_archivo`, legible. Fijado en `frontend/tests/referencias/pedidos.json`. Encontrado en la fase 8 (2026-11-27).
+17. **Un estado que no existe**: Grid search cuenta como activas las tareas en `CREATED`, `READY` o `RUNNING`. `CREATED` no es un estado del backend, así que esa parte no cuenta nada. Encontrado en la fase 8 (2026-11-27).
 
 ## Pendiente de decidir
 
 De la fase 1:
 
 - **Actualizar la copia de ClusterUY** (paso 5 de [ACTUALIZACION.md](ACTUALIZACION.md)): los `run.sh` y `.sbatch` nuevos no se ejecutaron allá todavía.
-- **Estados escritos como texto en el frontend** (12 archivos): quedaron para la fase 8, porque el frontend no puede importar `lib/dominio`.
-- **Componentes del frontend en inglés** (`tasks.py`, `comparison.py`, `sources.py`, `language.py` y otros): quedaron para la fase 8.
 
 Para más adelante:
 

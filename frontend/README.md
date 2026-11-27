@@ -97,7 +97,8 @@ Dos detalles de la 1.66 que no son errores:
 
 | Archivo | Qué es |
 | --- | --- |
-| `components/api.py` | Las llamadas a la API. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. |
+| `components/api.py` | Las llamadas a la API, el único cliente. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. `fetch` es el de casi todas las páginas; `leer` y `pedir`, los que tenían Mensajes y Pipelines, con sus tiempos de espera y sus mensajes. |
+| `components/estados.py` | Los estados de tareas, evaluaciones y jobs (`READY`, `FINISHED`…), copia de `backend/lib/dominio/estados.py`. Un test del backend compara las dos. |
 | `components/ui.py` | Lo visual compartido: badges de estado, tarjetas con número (`metric_card`, `metric_row`), fichas de parámetros (`param_chips`), el diagrama de flujo (`flujo`), las cantidades con punto de miles (`numero`), el render de logs, y los colores y las animaciones de toda la app (`MOVIMIENTO_CSS`). |
 | `components/colores.py` | Los colores con significado: el de cada red social y la paleta de los gráficos de cada tema. |
 | `components/sidebar.py` | Navegación (`NAV`), el logo según el tema y el CSS común de todas las páginas. |
