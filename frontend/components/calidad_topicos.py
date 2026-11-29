@@ -19,7 +19,7 @@ from .estados import FINISHED
 from .sankey import TOPIC_COLOR, topic_numbers
 
 # ── Umbrales de las alertas ───────────────────────────────────────────────────
-# Lift: 1 es lo que daría asignar los mensajes al azar.
+# Concentración: 1 es lo que daría asignar los mensajes al azar.
 LIFT_RANDOM = 1.0
 # Cajón de sastre: la mitad de sus mensajes encajan mejor en otro tópico y sus
 # palabras casi no son propias.
@@ -43,10 +43,11 @@ SIMILARITY_OVERLAP = 0.5
 
 # Clave → (etiqueta, explicación). El orden es el de la tabla.
 ALERTS = {
-    # Se calcula con el lift crudo (< 1), que es lo mismo que el normalizado < 0,
-    # y además alcanza al tópico que tiene todos los mensajes y no tiene normalizado.
+    # Se calcula con la concentración sin ajustar (< 1), que es lo mismo que la
+    # ajustada < 0, y además alcanza al tópico que tiene todos los mensajes y no
+    # tiene ajustada.
     "random": ("Peor que el azar",
-               "lift normalizado < 0: sus mensajes usan sus palabras menos que un mensaje cualquiera."),
+               "concentración ajustada < 0: sus mensajes usan sus palabras menos que un mensaje cualquiera."),
     "catchall": ("Cajón de sastre",
                  f"≥ {CATCHALL_ELSEWHERE:.0%} de sus mensajes encajan mejor en otro tópico y tiene "
                  f"≤ {CATCHALL_EXCLUSIVE} palabras propias."),
@@ -72,8 +73,8 @@ METRICS = {
     "npmi": ("Coherencia NPMI", "high"),
     "npmi_weighted": ("Coherencia NPMI ponderada", "high"),
     "cv": ("Coherencia C_V", "high"),
-    "lift_normalized": ("Lift normalizado", "high"),
-    "lift": ("Lift de cobertura", "high"),
+    "lift_normalized": ("Concentración ajustada", "high"),
+    "lift": ("Concentración", "high"),
     "better_elsewhere": ("Mejor en otro tópico", "low"),
     "exclusive_words": ("Palabras propias", "high"),
     "similarity": ("Similitud con el más parecido", "low"),
@@ -85,14 +86,15 @@ METHOD_HINTS = {
     "topic_diversity": "de 1/K a 1 · más es mejor",
     "coherence_npmi": "de -1 a 1 · 0 = azar · más es mejor",
     "coherence_cv": "de 0 a 1 · más es mejor",
-    # El lift crudo: sólo se muestra si el resultado no trae el normalizado.
-    "assignment_coverage": "lift crudo · 1 = azar · más es mejor",
+    # La concentración sin ajustar: sólo se muestra si el resultado no trae la
+    # ajustada.
+    "assignment_coverage": "concentración · 1 = azar · más es mejor",
     "topic_similarity": "de 0 a 1 · promedio de todos los pares · menos es mejor",
     "coherence_npmi_weighted": "de -1 a 1 · 0 = azar · más es mejor",
     # No es un método: el campo `lift_normalized` de `assignment_coverage`.
     "lift_normalized": "hasta 1 (techo) · 0 = azar · negativo es peor, y en un tópico grande "
-                       "puede bajar de -1 · más es mejor · mide concentración: leelo junto con "
-                       "el uso · no cuenta a los outliers",
+                       "puede bajar de -1 · más es mejor · leelo junto con el uso · "
+                       "no cuenta a los outliers",
 }
 
 # Escalas de color: de peor a mejor, o una secuencial si la métrica no tiene
@@ -244,8 +246,8 @@ def topic_rows(results: dict[str, dict], topics: list[dict] | None = None) -> li
             "npmi_weighted": w.get("value"),
             "cv": c.get("value"),
             "lift": a.get("lift"),
-            # El techo del lift (crece cuanto más chico es el tópico) y qué
-            # parte del camino entre el azar y ese techo recorre.
+            # El techo de la concentración (crece cuanto más chico es el tópico)
+            # y qué parte del camino entre el azar y ese techo recorre.
             "lift_max": a.get("lift_max"),
             "lift_normalized": a.get("lift_normalized"),
             "coverage": a.get("coverage"),
@@ -321,7 +323,7 @@ def _interpolate(scale: list[str], t: float) -> str:
 
 def metric_colors(rows: list[dict], key: str) -> dict[str, str]:
     """`{id_dt: color}` según la posición del tópico en el ranking de la
-    métrica, no según su valor: los tópicos de emojis tienen un lift de 40
+    métrica, no según su valor: los tópicos de emojis tienen una concentración de 40
     contra 2 o 3 del resto, y con una escala lineal todo lo demás quedaría
     del mismo color. Los que no tienen valor quedan en el gris de siempre.
     """
@@ -367,7 +369,8 @@ def _fmt(value, digits: int = 2) -> str:
 
 def topic_hover(row: dict) -> str:
     """Las métricas de un tópico en una línea, para el hover del Sankey."""
-    parts = [f"NPMI {_fmt(row['npmi'], 3)}", f"lift normalizado {_fmt(row['lift_normalized'], 3)}",
+    parts = [f"NPMI {_fmt(row['npmi'], 3)}",
+             f"concentración ajustada {_fmt(row['lift_normalized'], 3)}",
              f"mejor en otro {_fmt(row['better_elsewhere'])}"]
     text = " · ".join(parts)
     if row["alerts"]:

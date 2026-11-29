@@ -71,7 +71,7 @@ PARETO_LINE, RANDOM_X_LINE, RANDOM_Y_LINE = INK, _PALETTE["blue"], _PALETTE["ora
 # Los pares que la guía de métricas pide leer juntos.
 PAIRS = {
     "Coherencia contra diversidad": ("coherence_npmi", "topic_diversity"),
-    "Coherencia contra lift normalizado": ("coherence_npmi", "assignment_coverage"),
+    "Coherencia contra concentración ajustada": ("coherence_npmi", "assignment_coverage"),
     "Coherencia contra similitud": ("coherence_npmi", "topic_similarity"),
 }
 OTHER_PAIR = "Otro par…"
@@ -433,8 +433,8 @@ def _highlight(column: pd.Series) -> list[str]:
 # números para que la tabla se pueda ordenar por ellas.
 # Una columna sin ningún valor (un run sin evaluar) queda en `object` con `None`,
 # y `"{:.4f}".format(None)` revienta: como float, el vacío es NaN.
-# El uso y los outliers van en porcentaje y sin marcar al mejor: se leen junto al
-# lift normalizado, no compiten con él.
+# El uso y los outliers van en porcentaje y sin marcar al mejor: se leen junto a la
+# concentración ajustada, no compiten con ella.
 percent_columns = [c for c in (USE_COLUMN, OUTLIERS_COLUMN) if c in table]
 numeric = [*metric_columns, *percent_columns, "Tópicos"]
 table[numeric] = table[numeric].astype(float)
@@ -465,13 +465,13 @@ with tab_table:
                      "Tópicos."),
             OUTLIERS_COLUMN: st.column_config.Column(
                 help="Mensajes que el modelo no ubicó en ningún tópico, sobre el mismo total. "
-                     "No entran en el lift normalizado global."),
+                     "No entran en la concentración ajustada global."),
         },
     )
     st.caption(
         "En verde, el mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
-        "incluidos). **None** es una métrica sin evaluar, o un lift normalizado de un resultado "
-        "anterior a la versión 3, y **—**, un hiperparámetro que el run no tiene."
+        "incluidos). **None** es una métrica sin evaluar, o una concentración ajustada de un "
+        "resultado anterior a la versión 3, y **—**, un hiperparámetro que el run no tiene."
     )
     if single_model and fixed:
         with st.expander(f"Hiperparámetros iguales en todos ({len(fixed)})"):
@@ -1008,7 +1008,7 @@ AXIS_TITLES = {
     "coherence_npmi_weighted": "NPMI pond.",
     "topic_diversity": "Diversidad",
     "topic_similarity": "Similitud",
-    "assignment_coverage": "Lift norm.",
+    "assignment_coverage": "Conc. ajust.",
 }
 
 

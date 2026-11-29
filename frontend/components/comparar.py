@@ -56,8 +56,8 @@ BETTER = {
 }
 
 # El campo del resultado global con el que se compara cada método. Es `value`,
-# salvo en la cobertura: su `value` es el lift crudo, que crece cuanto más chicos
-# son los tópicos y no se compara entre runs.
+# salvo en la cobertura: su `value` es la concentración sin ajustar, que crece
+# cuanto más chicos son los tópicos y no se compara entre runs.
 GLOBAL_FIELD = {"assignment_coverage": "lift_normalized"}
 
 # El valor global que daría el azar, donde lo hay: la línea de referencia de
@@ -274,7 +274,7 @@ def varying_by_model(runs: list[dict]) -> dict[str, list[str]]:
 def global_value(run: dict, name_em: str) -> float | None:
     """El valor global de un método en un run (ver `GLOBAL_FIELD`), o None si no
     lo tiene. Un resultado anterior a la versión 3 no trae `lift_normalized`: queda
-    vacío y no cae al lift crudo, que está en otra escala."""
+    vacío y no cae a la concentración sin ajustar, que está en otra escala."""
     summary = (run["results"].get(name_em) or {}).get("global") or {}
     return summary.get(GLOBAL_FIELD.get(name_em, "value"))
 

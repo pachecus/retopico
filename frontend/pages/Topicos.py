@@ -5,7 +5,7 @@ Para un run de modelo terminado muestra, en una pestaña cada cosa:
 - Calidad: los números globales del run y sus evaluaciones (qué métodos se
   aplicaron, en qué estado están y su resultado), con un botón para encolar
   los que faltan o recalcular los que ya terminaron.
-- Gráficos: coherencia contra lift normalizado, y el flujo de redes y foros a tópicos
+- Gráficos: coherencia contra concentración ajustada, y el flujo de redes y foros a tópicos
   (Sankey), que sale de la evaluación `source_flow`, filtrable por red y por
   tópico y coloreable por una métrica.
 - Tópicos: los `per_topic` de todas las evaluaciones cruzados en una tabla,
@@ -93,7 +93,7 @@ LATEST_SCAN = 20
 
 # Qué columna de la tabla de calidad se marca con cada alerta.
 ALERT_COLUMN = {
-    "random": "Lift normalizado",
+    "random": "Concentración ajustada",
     "catchall": "Mejor en otro",
     "incoherent": "NPMI",
     "similar": "Similitud",
@@ -149,12 +149,12 @@ def _run_label(run: dict) -> str:
 
 def _headline(name_em: str, summary: dict) -> tuple[float, str | None] | None:
     """El número que resume un resultado global y cómo leerlo. En la cobertura
-    es el lift normalizado y no `value` (el lift crudo), que infla a los
-    tópicos chicos: el crudo queda en la explicación, de referencia."""
+    es la concentración ajustada y no `value` (la concentración sin ajustar),
+    que infla a los tópicos chicos: queda en la explicación, de referencia."""
     if name_em == "assignment_coverage" and summary.get("lift_normalized") is not None:
         return (summary["lift_normalized"],
-                f"lift normalizado · {METHOD_HINTS['lift_normalized']} · "
-                f"lift crudo {summary['value']}")
+                f"concentración ajustada · {METHOD_HINTS['lift_normalized']} · "
+                f"concentración {summary['value']}")
     if "value" in summary:
         return summary["value"], METHOD_HINTS.get(name_em)
     return None
@@ -162,7 +162,7 @@ def _headline(name_em: str, summary: dict) -> tuple[float, str | None] | None:
 
 def _summary(name_em: str, results: dict | None) -> str:
     """Una línea con el resultado global, para la tabla del panel. Con la
-    escala al lado: un 0,06 de NPMI y un 2,4 de lift no se leen igual."""
+    escala al lado: un 0,06 de NPMI y un 2,4 de concentración no se leen igual."""
     if not results:
         return "—"
     if "error" in results:
@@ -385,7 +385,8 @@ if len(quality_rows) < len(rows) and st.checkbox(
     "Incluir el grupo de mensajes sin tópico",
     key=f"topicos_outlier_{run_key}",
     help="Lo suma a la media, la mediana y la media ponderada del resumen, al gráfico "
-         "de coherencia contra lift normalizado y a la tabla de tópicos, para ver cuánto cambian. "
+         "de coherencia contra concentración ajustada y a la tabla de tópicos, para ver cuánto "
+         "cambian. "
          "El valor global de cada evaluación no lo cuenta nunca.",
 ):
     quality_rows = rows
@@ -406,12 +407,12 @@ def _histogram(rows: list[dict], key: str) -> list[int] | None:
 
 
 def _lift_card(col, rows: list[dict], results: dict[str, dict]):
-    """La tarjeta de la asignación: el lift normalizado de un mensaje típico,
-    con el uso, los outliers y el lift crudo debajo. El crudo infla a los
-    tópicos chicos (su techo es enorme), así que va de referencia y no de
-    número principal.
+    """La tarjeta de la asignación: la concentración ajustada de un mensaje
+    típico, con el uso, los outliers y la concentración sin ajustar debajo. La
+    sin ajustar infla a los tópicos chicos (su techo es enorme), así que va de
+    referencia y no de número principal.
 
-    El normalizado y el uso no cuentan a los outliers, así que un modelo los
+    La ajustada y el uso no cuentan a los outliers, así que un modelo los
     puede mejorar mandándoles mensajes: por eso se muestra cuántos hay y el
     uso también sobre el total."""
     col.markdown(_group_badge("assignment_coverage"))
@@ -420,7 +421,7 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
     if normalized is None:
         col.metric(METRICS["lift"][0], "—", help="Método sin calcular.")
         return
-    col.metric("Lift normalizado · por mensaje", f"{normalized:.3f}",
+    col.metric("Concentración ajustada · por mensaje", f"{normalized:.3f}",
                # Como en las otras tarjetas: la cantidad de tópicos del
                # histograma, no un cambio.
                delta=f"{sum(1 for r in rows if r.get('lift_normalized') is not None)} tópicos",
@@ -439,11 +440,11 @@ def _lift_card(col, rows: list[dict], results: dict[str, dict]):
         col.caption(text)
     if outliers:
         col.caption(f"outliers: {outliers / (with_topic + outliers):.1%} de los mensajes, "
-                    "fuera del lift y del uso")
+                    "fuera de la concentración y del uso")
     raw = metric_summary(rows, "lift")
     if raw is not None:
         weighted = "—" if raw["weighted"] is None else f"{raw['weighted']:.3f}"
-        col.caption(f"lift crudo · mediana {raw['median']:.3f} · media {raw['mean']:.3f} · "
+        col.caption(f"concentración · mediana {raw['median']:.3f} · media {raw['mean']:.3f} · "
                     f"ponderada {weighted}")
 
 
@@ -613,9 +614,10 @@ def _finished_toast(name_em: str, ev: dict | None) -> tuple[str, str]:
 
 # ── Gráficos ──────────────────────────────────────────────────────────────────
 def _quality_scatter(rows: list[dict]) -> go.Figure | None:
-    """NPMI contra lift normalizado, un punto por tópico. El normalizado y no
-    el crudo: el crudo de un tópico chico llega a cientos (su techo es enorme)
-    y aplastaría al resto contra el piso. El crudo y su techo van en el hover."""
+    """NPMI contra concentración ajustada, un punto por tópico. La ajustada y
+    no la concentración sin ajustar: la de un tópico chico llega a cientos (su
+    techo es enorme) y aplastaría al resto contra el piso. Esa y su techo van
+    en el hover."""
     points = [r for r in rows if r["npmi"] is not None and r["lift_normalized"] is not None]
     if not points:
         return None
@@ -623,27 +625,27 @@ def _quality_scatter(rows: list[dict]) -> go.Figure | None:
         "Tópico": _topic_name(r, words=5),
         "T": f"T{r['number']}",
         "NPMI": r["npmi"],
-        "Lift normalizado": r["lift_normalized"],
-        "Lift": r["lift"],
-        "Techo del lift": r["lift_max"],
+        "Concentración ajustada": r["lift_normalized"],
+        "Concentración": r["lift"],
+        "Techo de la concentración": r["lift_max"],
         "Mensajes": r["messages"] or 0,
         "Reparto entre redes": r["source_entropy"],
         "Alertas": ", ".join(ALERTS[a][0] for a in r["alerts"]) or "—",
     } for r in points])
     has_entropy = df["Reparto entre redes"].notna().any()
     fig = px.scatter(
-        df, x="NPMI", y="Lift normalizado", size="Mensajes", text="T",
+        df, x="NPMI", y="Concentración ajustada", size="Mensajes", text="T",
         color="Reparto entre redes" if has_entropy else None,
         range_color=(0, 1),
         hover_name="Tópico",
-        hover_data={"T": False, "NPMI": ":.3f", "Lift normalizado": ":.3f", "Lift": ":.2f",
-                    "Techo del lift": ":.2f", "Mensajes": ":,",
+        hover_data={"T": False, "NPMI": ":.3f", "Concentración ajustada": ":.3f", "Concentración": ":.2f",
+                    "Techo de la concentración": ":.2f", "Mensajes": ":,",
                     "Reparto entre redes": ":.2f", "Alertas": True},
         size_max=40,
     )
     fig.update_traces(textposition="top center", textfont_size=10)
     fig.add_hline(y=0, line_dash="dot", line_color="#94a3b8",
-                  annotation_text="lift = azar", annotation_position="bottom right")
+                  annotation_text="concentración = azar", annotation_position="bottom right")
     fig.add_vline(x=NPMI_RANDOM, line_dash="dot", line_color="#94a3b8",
                   annotation_text="NPMI = azar", annotation_position="top left")
     fig.update_layout(height=520, margin=dict(l=10, r=10, t=30, b=10),
@@ -652,7 +654,7 @@ def _quality_scatter(rows: list[dict]) -> go.Figure | None:
 
 
 def scatter_section(rows: list[dict]):
-    st.subheader(":blue[:material/scatter_plot:] Coherencia contra lift normalizado")
+    st.subheader(":blue[:material/scatter_plot:] Coherencia contra concentración ajustada")
     fig = _quality_scatter(rows)
     if fig is None:
         st.info(
@@ -664,11 +666,11 @@ def scatter_section(rows: list[dict]):
         return
     st.plotly_chart(fig, width="stretch")
     st.caption(
-        "Arriba a la derecha, tópicos sanos. **NPMI alta y lift bajo**: las palabras "
+        "Arriba a la derecha, tópicos sanos. **NPMI alta y concentración baja**: las palabras "
         "tienen sentido pero el tópico junta mensajes que no las usan (cajón de "
-        "sastre). **NPMI baja y lift alto**: pocas palabras que se repiten mucho "
+        "sastre). **NPMI baja y concentración alta**: pocas palabras que se repiten mucho "
         "(fórmulas, spam). Abajo a la izquierda, candidatos a descartar o fusionar. "
-        "El lift normalizado llega hasta 1 (sus palabras sólo aparecen en sus mensajes), "
+        "La concentración ajustada llega hasta 1 (sus palabras sólo aparecen en sus mensajes), "
         "con 0 en el azar, así que tópicos chicos y grandes se comparan en la misma escala; "
         "por debajo de 0 está peor que el azar, y un tópico grande puede bajar de -1. "
         "El tamaño es la cantidad de mensajes."
@@ -897,9 +899,9 @@ def _quality_table(rows: list[dict]):
         "NPMI": r["npmi"],
         "NPMI pond.": r["npmi_weighted"],
         "C_V": r["cv"],
-        "Lift normalizado": r["lift_normalized"],
-        "Lift": r["lift"],
-        "Techo del lift": r["lift_max"],
+        "Concentración ajustada": r["lift_normalized"],
+        "Concentración": r["lift"],
+        "Techo de la concentración": r["lift_max"],
         "Mejor en otro": r["better_elsewhere"],
         "Cobertura cero": r["zero_coverage"],
         "Propias": r["exclusive_words"],
@@ -920,9 +922,9 @@ def _quality_table(rows: list[dict]):
         "NPMI": "{:.3f}",
         "NPMI pond.": "{:.3f}",
         "C_V": "{:.3f}",
-        "Lift normalizado": "{:.3f}",
-        "Lift": "{:.2f}",
-        "Techo del lift": "{:.1f}",
+        "Concentración ajustada": "{:.3f}",
+        "Concentración": "{:.2f}",
+        "Techo de la concentración": "{:.1f}",
         "Mejor en otro": "{:.0%}",
         "Cobertura cero": "{:.0%}",
         "Propias": "{:.0f}",
@@ -959,19 +961,19 @@ def topics_section(rows: list[dict], results: dict[str, dict]):
                      "Más alta que la NPMI: sus palabras principales son las coherentes."),
             "C_V": st.column_config.Column(
                 help="Otra medida de coherencia (Röder et al., 2015), de 0 a 1."),
-            "Lift normalizado": st.column_config.Column(
-                help="Qué parte del camino entre el azar (0) y el techo de su lift (1) recorre: "
-                     "1 es que sus palabras sólo aparecen en sus mensajes. Negativo es peor que "
+            "Concentración ajustada": st.column_config.Column(
+                help="Qué parte del camino entre el azar (0) y el techo de su concentración (1) "
+                     "recorre: 1 es que sus palabras sólo aparecen en sus mensajes. Negativo es peor que "
                      "el azar, y en un tópico grande puede bajar de -1. Se compara entre "
-                     "tópicos de distinto tamaño. Mide concentración, no uso: se lee con "
+                     "tópicos de distinto tamaño. No mide uso: se lee con "
                      "«Cobertura cero»."),
-            "Lift": st.column_config.Column(
+            "Concentración": st.column_config.Column(
                 help="Cuánto usan sus mensajes sus palabras top, contra un mensaje al azar. "
                      "1 = azar. Crece cuanto más chico es el tópico: no se compara entre tópicos. "
                      "Un tópico cuyas palabras no usa ningún mensaje (o sin palabras) da 1: "
                      "su «Cobertura cero» es 100 %."),
-            "Techo del lift": st.column_config.Column(
-                help="El lift más alto que puede tener: mensajes del run / mensajes del tópico. "
+            "Techo de la concentración": st.column_config.Column(
+                help="La concentración más alta que puede tener: mensajes del run / mensajes del tópico. "
                      "Es el de un tópico cuyas palabras sólo aparecen en sus mensajes."),
             "Mejor en otro": st.column_config.Column(
                 help="Fracción de sus mensajes que las palabras de otro tópico cubrirían mejor."),

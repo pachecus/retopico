@@ -290,21 +290,21 @@ else:
                 "C_V", format="%.3f", min_value=0.0, max_value=1.0, color="blue",
                 help="coherence_cv: de 0 a 1."),
             "lift_norm": st.column_config.NumberColumn(
-                "lift norm.", format="%.3f",
-                help="assignment_coverage: lift normalizado, hasta 1 (techo), con 0 = azar; "
-                     "negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
+                "conc. ajust.", format="%.3f",
+                help="assignment_coverage: concentración ajustada, hasta 1 (techo), con 0 = "
+                     "azar; negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
                      "se compara entre runs. Vacío en un resultado anterior a la versión 3: "
                      "recalculalo en Tópicos."),
             "outliers": st.column_config.NumberColumn(
                 "outliers", format="percent",
                 help="assignment_coverage: proporción de los mensajes con texto que quedaron en "
-                     "los outliers. No entran en el lift ni en las demás métricas globales, así "
-                     "que un modelo puede mejorarlas mandándoles mensajes. Vacío en un resultado "
+                     "los outliers. No entran en la concentración ni en las demás métricas "
+                     "globales, así que un modelo puede mejorarlas mandándoles mensajes. Vacío en un resultado "
                      "anterior a la versión 4."),
             "lift": st.column_config.NumberColumn(
-                "lift", format="%.2f",
-                help="assignment_coverage: el lift crudo, cobertura de los mensajes por su tópico "
-                     "contra el azar (1). Crece con los tópicos chicos: de referencia."),
+                "concentración", format="%.2f",
+                help="assignment_coverage: la concentración sin ajustar, cobertura de los "
+                     "mensajes por su tópico contra el azar (1). Crece con los tópicos chicos: de referencia."),
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")

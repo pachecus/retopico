@@ -40,8 +40,8 @@ de qué lado es mejor cada una. Hay hasta tres líneas:
   Un run pegado a ella casi no le gana al azar.
 - **Naranja (punteada), horizontal: el azar del eje y.** Lo mismo para la otra métrica.
 
-Las líneas de azar sólo aparecen en las métricas que tienen uno: NPMI (0) y lift
-normalizado (0).
+Las líneas de azar sólo aparecen en las métricas que tienen uno: NPMI (0) y
+concentración ajustada (0).
 Diversidad y similitud no.
 
 Para qué sirve: un run puede inflar una métrica a costa de la otra (buena coherencia
@@ -101,7 +101,7 @@ Cada celda es el puesto del run en esa métrica: el 1.º es el mejor, sea la mé
   y un 2.º y un 3.º, muy lejos: mirá el valor de la celda antes de concluir.
 - **El puesto medio pesa igual todas las métricas marcadas.** Si marcás las tres
   coherencias, la coherencia cuenta triple. Para un resumen parejo, dejá una por
-  aspecto (una coherencia, la diversidad, el lift normalizado).
+  aspecto (una coherencia, la diversidad, la concentración ajustada).
 """,
     "parallel": """
 Cada línea es un run, con su color, y cada eje una métrica (o un hiperparámetro,
