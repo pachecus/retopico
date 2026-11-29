@@ -64,6 +64,10 @@ class VentanasIn(BaseModel):
     superposicion: int = Field(3, ge=0, le=89, description="días que comparte cada ventana con la siguiente")
     id_ss: Optional[int] = Field(None, description="snapshot; sin él la serie no es reproducible")
     idiomas: Optional[list[str]] = None
+    foros: Optional[list[int]] = Field(
+        None, min_length=1,
+        description="id_f de los foros que entran; sin la clave, todos. Para una red social, todos sus foros.",
+    )
 
     @model_validator(mode="after")
     def _coherente(self):
@@ -106,6 +110,17 @@ def _fecha_corta(d: date) -> str:
     return f"{d.day} {MESES[d.month - 1]}"
 
 
+def _validar_foros(db: Session, foros: Optional[list[int]]) -> None:
+    """Un `id_f` que no existe haría una serie con menos fuentes de las pedidas sin
+    avisar."""
+    if foros:
+        faltan = crud.foros_inexistentes(db, foros)
+        if faltan:
+            raise HTTPException(
+                status_code=400, detail=f"No existen los foros con id_f {', '.join(map(str, faltan))}",
+            )
+
+
 def _ventanas(datos: VentanasIn) -> list[tuple[date, date]]:
     try:
         from lib.topic_evolution.ventanas import generar_ventanas
@@ -126,7 +141,8 @@ def _ventanas(datos: VentanasIn) -> list[tuple[date, date]]:
 
 def _conteos(db: Session, datos: VentanasIn, ventanas: list[tuple[date, date]]) -> list[int]:
     return [
-        crud.contar_mensajes_filtrados(db, desde, hasta, None, datos.id_ss, datos.idiomas or None)
+        crud.contar_mensajes_filtrados(db, desde, hasta, None, datos.id_ss, datos.idiomas or None,
+                                       foros=datos.foros)
         for desde, hasta in ventanas
     ]
 
@@ -134,6 +150,7 @@ def _conteos(db: Session, datos: VentanasIn, ventanas: list[tuple[date, date]]) 
 @router.post("/series/vista-previa")
 def vista_previa(payload: VentanasIn, db: Session = Depends(_get_db)):
     """Las ventanas que saldrían y cuántos mensajes tiene cada una. No escribe nada."""
+    _validar_foros(db, payload.foros)
     ventanas = _ventanas(payload)
     conteos = _conteos(db, payload, ventanas)
     return {
@@ -148,12 +165,17 @@ def vista_previa(payload: VentanasIn, db: Session = Depends(_get_db)):
 
 def _config_de_serie(payload: SerieIn) -> dict[str, Any]:
     """Lo que tiene que coincidir para que dos llamadas sean la misma serie."""
-    return {
+    config = {
         "inicio": payload.inicio.isoformat(), "fin": payload.fin.isoformat(),
         "largo": payload.largo, "superposicion": payload.superposicion,
         "id_mdl": payload.id_mdl, "id_pp": payload.id_pp, "id_ss": payload.id_ss,
         "idiomas": sorted(payload.idiomas or []), "params_mi": payload.params_mi,
     }
+    # Sólo con filtro: así las series de antes de `foros` siguen teniendo la misma
+    # configuración, y completar sus ventanas no da 409.
+    if payload.foros:
+        config["foros"] = sorted(payload.foros)
+    return config
 
 
 def _runs_de_series(db: Session) -> list:
@@ -176,6 +198,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             jsonschema.validate(instance=payload.params_mi, schema=modelo.params_mdl)
         except jsonschema.exceptions.ValidationError as ve:
             raise HTTPException(status_code=400, detail=f"Error de validación en parámetros: {ve.message}")
+    _validar_foros(db, payload.foros)
 
     ventanas = _ventanas(payload)
     config = _config_de_serie(payload)
@@ -190,7 +213,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             raise HTTPException(
                 status_code=409,
                 detail=f"Ya hay una serie «{serie.get('nombre')}» con otra configuración (fechas, ventanas, "
-                       "modelo, parámetros, pipeline, snapshot o idiomas). Usá otro nombre.",
+                       "modelo, parámetros, pipeline, snapshot, idiomas o foros). Usá otro nombre.",
             )
         existentes[int(serie["ventana"])] = run
 
@@ -221,6 +244,8 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             }
             if payload.idiomas:
                 params_r[params_run.IDIOMAS] = list(payload.idiomas)
+            if payload.foros:
+                params_r[params_run.FOROS] = sorted(payload.foros)
             run = crud.crear_run(
                 db,
                 id_pp=payload.id_pp,

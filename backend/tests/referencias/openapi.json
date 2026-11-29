@@ -777,6 +777,22 @@
             "title": "Fin",
             "type": "string"
           },
+          "foros": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id_f de los foros que entran; sin la clave, todos. Para una red social, todos sus foros.",
+            "title": "Foros"
+          },
           "id_mdl": {
             "title": "Id Mdl",
             "type": "integer"
@@ -946,6 +962,22 @@
             "format": "date",
             "title": "Fin",
             "type": "string"
+          },
+          "foros": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id_f de los foros que entran; sin la clave, todos. Para una red social, todos sus foros.",
+            "title": "Foros"
           },
           "id_ss": {
             "anyOf": [

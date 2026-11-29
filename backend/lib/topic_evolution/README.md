@@ -119,7 +119,7 @@ Desde Python: `from lib.topic_evolution import analizar, leer_serie`.
 La pestaña **Evolución** (grupo Evaluación del sidebar) (`frontend/pages/Evolucion.py`) tiene tres partes:
 
 - **Nueva serie**: nombre, período, largo de la ventana y superposición (6 y 3 por
-  defecto), snapshot e idiomas, modelo y sus parámetros (copiados de una instancia o los
+  defecto), snapshot, idiomas y redes sociales, modelo y sus parámetros (copiados de una instancia o los
   del modelo), pipeline y dónde corre (local o cluster). La vista previa muestra las
   ventanas y cuántos mensajes tiene cada una, y avisa si alguna queda chica. Se puede
   crear solo la primera ventana para probar el preprocesamiento y el modelo.
@@ -133,7 +133,11 @@ La pestaña **Evolución** (grupo Evaluación del sidebar) (`frontend/pages/Evol
   palabras con los mensajes.
 
 La API (`backend/api/evolucion.py`) crea las series (`POST /evolucion/series`, con
-`generar_ventanas`) y calcula el análisis, de solo lectura, en `POST /evolucion/analizar`
+`generar_ventanas`). Con `foros` (lista de `id_f`), la serie corre solo sobre esos foros:
+cada run lo lleva en `params_r["foros"]`, el mismo filtro que entiende el resto de los
+runs. Elegir una red social en la pestaña es elegir todos sus foros. La clave entra en la
+configuración de la serie solo cuando hay filtro, así que las series anteriores no
+cambian. Además, la API calcula el análisis, de solo lectura, en `POST /evolucion/analizar`
 con `reporte.armar_reporte`, que arma todo lo que dibuja la página: las corrientes con su
 volumen (mensajes distintos), sus palabras y su desglose por red y foro por ventana (de
 `crud.topic_counts_by_source`, la misma consulta del Sankey de Tópicos), los eventos con

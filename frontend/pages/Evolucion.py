@@ -178,6 +178,8 @@ def _payload_de_serie(nombre: str, config: dict, cluster: bool, solo_primera: bo
         "nombre": nombre, "inicio": config["inicio"], "fin": config["fin"], "largo": config["largo"],
         "superposicion": config["superposicion"], "id_mdl": config["id_mdl"], "params_mi": config["params_mi"],
         "id_pp": config["id_pp"], "id_ss": config["id_ss"], "idiomas": config["idiomas"] or None,
+        # Sin los foros, completar una serie de una sola red daría 409: su configuración los incluye.
+        "foros": config.get("foros"),
         "cluster": cluster, "solo_primera": solo_primera,
     }
 
@@ -340,6 +342,8 @@ with tab_nueva:
     instancias = fetch("/model-instances")[0] or []
     snapshots = fetch("/snapshots")[0] or []
     pipelines = fetch("/preprocessing/pipelines")[0] or []
+    foros_api = fetch("/collection/foros")[0] or []
+    redes = dict(sorted({(f["id_sm"], f["red"]) for f in foros_api}))
     idiomas_disponibles, _ = cargar_idiomas()
 
     # Bloques numerados con los colores de Grid search: modelo violeta, datos
@@ -395,7 +399,7 @@ with tab_nueva:
         bloque.caption(":red[La superposición tiene que ser menor que el largo.]")
     else:
         bloque.caption(f"Cada ventana empieza {largo - superposicion} día(s) después que la anterior.")
-    c1, c2 = bloque.columns(2)
+    c1, c2, c3 = bloque.columns(3)
     etiquetas_snap = {s["id_ss"]: f"{s['name_ss']} ({numero(s['msg_qtty_ss'])} mensajes)" for s in snapshots}
     id_ss = c1.selectbox(
         "Snapshot", [None, *etiquetas_snap], key="evo_nueva_id_ss",
@@ -404,6 +408,11 @@ with tab_nueva:
     )
     idiomas = c2.multiselect("Idioma(s)", idiomas_disponibles, default=["es"] if "es" in idiomas_disponibles else [],
                              key="evo_nueva_idiomas", help="Vacío = todos.")
+    elegidas = c3.multiselect(
+        "Red(es) social(es)", list(redes), format_func=lambda i: redes.get(i, str(i)), key="evo_nueva_redes",
+        help="Vacío = todas. Entran todos los foros de cada red elegida.",
+    )
+    foros = sorted(f["id_f"] for f in foros_api if f["id_sm"] in elegidas) or None
 
     # ── 3 · Preprocesamiento y ejecución ──
     bloque = st.container(border=True)
@@ -427,7 +436,7 @@ with tab_nueva:
     # ── 4 · Ventanas ──
     consulta = {
         "inicio": inicio.isoformat(), "fin": fin.isoformat(), "largo": int(largo),
-        "superposicion": int(superposicion), "id_ss": id_ss, "idiomas": idiomas or None,
+        "superposicion": int(superposicion), "id_ss": id_ss, "idiomas": idiomas or None, "foros": foros,
     }
     bloque = st.container(border=True)
     bloque.markdown(":green-badge[:material/calendar_view_week: 4 · Ventanas] **Cuántas salen y cuántos mensajes "

@@ -391,6 +391,16 @@
     "json": false,
     "metodo": "GET",
     "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
     "ruta": "/mensajes/idiomas",
     "stream": false,
     "timeout": 10

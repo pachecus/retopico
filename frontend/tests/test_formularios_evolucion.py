@@ -46,7 +46,7 @@ def test_la_vista_previa_manda_el_periodo_y_las_ventanas(abrir, api):
     (consulta,) = api.de("POST", "/evolucion/series/vista-previa")
     idiomas = at.multiselect(key="evo_nueva_idiomas").value
     assert consulta == {"inicio": "2020-03-02", "fin": "2020-03-31", "largo": 6, "superposicion": 3,
-                        "id_ss": None, "idiomas": idiomas or None}
+                        "id_ss": None, "idiomas": idiomas or None, "foros": None}
     assert "2 ventanas" in textos(at)
 
 
@@ -91,8 +91,8 @@ def test_crear_las_ventanas_que_faltan_repite_la_configuracion(abrir, api, orden
     at.button(key="evo_resto_covid_6_3").click().run()
     assert api.de("POST", "/evolucion/series") == [{
         "nombre": "covid 6-3", "inicio": "2020-03-02", "fin": "2020-03-31", "largo": 6, "superposicion": 3,
-        "id_mdl": 1, "params_mi": {"k": 5}, "id_pp": 2, "id_ss": None, "idiomas": ["es"], "cluster": False,
-        "solo_primera": False}]
+        "id_mdl": 1, "params_mi": {"k": 5}, "id_pp": 2, "id_ss": None, "idiomas": ["es"], "foros": None,
+        "cluster": False, "solo_primera": False}]
     assert "toast: Se crearon 1 tareas." in orden_de_dibujo
 
 
