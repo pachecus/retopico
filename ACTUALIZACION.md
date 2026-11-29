@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-28 (fase 9).
+Se va completando fase por fase. Última actualización: 2026-11-29 (lift → concentración).
 
 ## Resumen
 
@@ -16,8 +16,9 @@ Se va completando fase por fase. Última actualización: 2026-11-28 (fase 9).
 | 6 | Reconstruir el entorno de tests | Quien corra los tests | Sí |
 | 7 | Borrar las carpetas que quedan vacías | Cada instalación | No |
 | 8 | Avisar de los nombres que cambiaron | Equipo | Sí |
+| 9 | Cambiar la descripción del método de cobertura en la base | Cada instalación | Sí |
 
-No hay migraciones de base en lo hecho hasta ahora.
+No hay migraciones de base en lo hecho hasta ahora. Lo único que toca la base es el paso 9: el texto de una fila del catálogo.
 
 ## Paso a paso
 
@@ -112,6 +113,12 @@ docker compose -f docker-compose.test.yml build
 docker compose -f docker-compose.test.yml up -d --force-recreate api_test
 ```
 
+Si la base de prueba (`mariadb_test`) ya existía, hay que cambiarle también la descripción del paso 9. `preparar_base.sh` no vuelve a cargar el catálogo si ya está, y `db/test_catalogos_y_corpus.py` falla si no coincide con el README:
+
+```bash
+docker exec mariadb_test mariadb -utests -ptests --default-character-set=utf8mb4 social_media_test -e "UPDATE evaluation_method SET desc_em = 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (concentración).' WHERE name_em = 'assignment_coverage';"
+```
+
 ### 7. Borrar las carpetas que quedan vacías
 
 Después del `git pull` quedan en disco carpetas con el nombre viejo que git no puede sacar, porque tienen adentro cosas que no versiona:
@@ -129,10 +136,27 @@ Después del `git pull` quedan en disco carpetas con el nombre viejo que git no 
 | Carpetas | `orchestrators/scraping`, `lib/scrapers` | `orchestrators/collection`, `lib/collectors` |
 | Scope de commits | `scrapers` | `collection` |
 | Log por defecto del preprocesamiento en el cluster | `standalone_<fecha>.jsonl` | `cluster_<fecha>.jsonl` (solo cuando el pipeline no trae nombre) |
+| Métrica de `assignment_coverage` en pantalla y en las guías | lift, lift normalizado | concentración, concentración ajustada. Los campos del resultado y de la API siguen siendo `lift`, `lift_max` y `lift_normalized`, y la columna del CSV de Comparar sigue siendo `lift_crudo` |
 
 A quien tenga comandos guardados: `docker compose up -d processing_orchestrator` sigue igual; todo lo que nombre `scraping_orchestrator` hay que cambiarlo. Los marcadores a `/Scraping` dejan de andar.
 
-El detalle completo de cada nombre está en [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md).
+El detalle completo de cada nombre está en [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md), y el de la concentración en [INVENTARIO_CONCENTRACION.md](INVENTARIO_CONCENTRACION.md).
+
+### 9. Cambiar la descripción del método de cobertura en la base
+
+La descripción de `assignment_coverage` está en una fila del catálogo `evaluation_method`, que se cargó a mano con el SQL de `backend/lib/evaluation/README.md`, así que el `git pull` no la cambia. Se puede hacer en cualquier momento después del paso 3:
+
+```bash
+echo "UPDATE evaluation_method SET desc_em = 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (concentración).' WHERE name_em = 'assignment_coverage';" | docker compose exec -T db sh -lc 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" --default-character-set=utf8mb4 social_media_db'
+```
+
+Para comprobarlo:
+
+```bash
+echo "SELECT desc_em FROM evaluation_method WHERE name_em = 'assignment_coverage';" | docker compose exec -T db sh -lc 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" --default-character-set=utf8mb4 social_media_db'
+```
+
+Tiene que terminar en "(concentración)." con la tilde bien. Si no se hace, la única diferencia es que la página de Tópicos sigue mostrando "(lift)" en la descripción del método.
 
 ## Registro por fase
 
@@ -179,3 +203,7 @@ Para tener en cuenta: ocho componentes del frontend cambiaron de nombre (por eje
 ### Fase 9 — Un solo log nulo en los modelos (2026-11-28)
 
 No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en el orquestador de procesamiento. Los modelos ya entrenados cargan igual.
+
+### Lift → concentración (2026-11-29)
+
+Origen del paso 9 y de la última fila del paso 8. La métrica de `assignment_coverage` pasa a llamarse concentración, y la normalizada, concentración ajustada, sólo en lo que se ve: pantallas, guías, README y la descripción del método. Lo que se guarda no cambia, así que las evaluaciones ya calculadas, las fichas y la copia de ClusterUY siguen sirviendo sin tocarlas. El paso 3 recarga el frontend con los textos nuevos, y el paso 9 cambia la descripción en la base.

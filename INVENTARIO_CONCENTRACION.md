@@ -1,6 +1,6 @@
 # Inventario: lift → concentración
 
-Rama: `chore/refactor-concentracion` · Fecha: 2026-11-29 · Estado: **a validar**
+Rama: `chore/refactor-concentracion` · Fecha: 2026-11-29 · Estado: **validado y aplicado** (las seis propuestas de abajo, tal como están)
 
 Es la tabla "texto de hoy → texto nuevo" del cambio de nombre de la métrica de
 `assignment_coverage`. Igual que [INVENTARIO_NOMBRES.md](INVENTARIO_NOMBRES.md):
@@ -107,6 +107,7 @@ botón de la tabla.
 | "Cómo se calcula" | El lift es cobertura / base… (el lift de un tópico cuyas palabras…), y el **lift normalizado** es (lift − 1) / (techo − 1). El global es el normalizado de cada tópico… | La concentración es cobertura / base… (la concentración de un tópico cuyas palabras…), y la **concentración ajustada** es (concentración − 1) / (techo − 1). El global es la ajustada de cada tópico… |
 | "Escala" | Lift normalizado: 1 es el techo… El lift crudo va de 0 en adelante… | Concentración ajustada: 1 es el techo… La concentración sin ajustar va de 0 en adelante… |
 | "Cómo leerla" | Se mira el normalizado: el crudo crece… El normalizado mide **concentración**: un tópico puede dar alto aunque pocos de sus mensajes usen sus palabras… | Se mira la ajustada: la concentración sin ajustar crece… La ajustada mide cuánto se concentran sus palabras, **no cuánto se usan**: un tópico puede dar alto aunque pocos de sus mensajes usen sus palabras… **(1)** |
+| "Límites" | Los tópicos con muy pocos mensajes dan un normalizado ruidoso (alerta «Marginal»). | Los tópicos con muy pocos mensajes dan una ajustada ruidosa (alerta «Marginal»). Apareció al aplicar: sigue el criterio de la primera tabla. |
 
 ### `components/guia_comparar.py`
 
@@ -159,7 +160,9 @@ UPDATE evaluation_method
 La copia de ClusterUY no necesita nada: no muestra estos textos y los campos no
 cambian.
 
-## Lo que necesito que valides
+## Lo que se validó
+
+Se aceptaron las seis propuestas. Quedan como referencia:
 
 1. **El criterio** de la primera tabla, en especial "la ajustada" como
    sustantivo y "concentración sin ajustar" cuando se contrasta.

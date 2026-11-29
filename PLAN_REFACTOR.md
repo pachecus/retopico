@@ -186,6 +186,8 @@ Tres desvíos de lo planeado:
 
 Un cambio más, pedido después: `cluster_preprocessing/nombres.py` usaba `"standalone"` como nombre del archivo de log cuando el pipeline no trae nombre; ahora usa `"cluster"`. Los logs ya escritos no se tocan.
 
+Otro, pedido después de la fase 9 (2026-11-29): la métrica de `assignment_coverage` pasa de "lift" a "concentración", y la normalizada, a "concentración ajustada". Cambia sólo el texto (pantallas, guías, README, comentarios y la descripción del método en la base); los campos `lift`, `lift_max` y `lift_normalized`, los identificadores del código y la columna `lift_crudo` del CSV de Comparar quedan. La tabla validada está en [INVENTARIO_CONCENTRACION.md](INVENTARIO_CONCENTRACION.md), y el paso de despliegue, en [ACTUALIZACION.md](ACTUALIZACION.md) (paso 9).
+
 Las únicas apariciones de "scraping" y "standalone" que quedan son las dos migraciones de Alembic ya aplicadas.
 
 Es la única fase que cambia contratos, y solo en sus nombres. Va primero para que el diff de las referencias sea de nombres y nada más, sobre un código que todavía no se movió.
