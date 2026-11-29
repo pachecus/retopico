@@ -2,7 +2,7 @@
 
 Lo que hay que hacer **fuera del código** para que una instalación que corre `main` pase a correr esta rama. El refactor no cambia lo que hace el sistema, pero sí nombres de carpetas, servicios y rutas, y eso obliga a tocar cosas que no viajan con el `git pull`.
 
-Se va completando fase por fase. Última actualización: 2026-11-27 (fase 8).
+Se va completando fase por fase. Última actualización: 2026-11-28 (fase 9).
 
 ## Resumen
 
@@ -176,6 +176,6 @@ No agrega pasos. El paso 3 reconstruye la imagen del frontend y lo reinicia con 
 
 Para tener en cuenta: ocho componentes del frontend cambiaron de nombre (por ejemplo `components/tasks.py` → `components/tareas.py`). Quien tenga cambios sin subir en esos archivos los va a ver como conflicto.
 
-### Fases siguientes
+### Fase 9 — Un solo log nulo en los modelos (2026-11-28)
 
-Se anota acá lo que aparezca.
+No agrega pasos. Alcanza con el reinicio del paso 3, que carga el código nuevo en el orquestador de procesamiento. Los modelos ya entrenados cargan igual.

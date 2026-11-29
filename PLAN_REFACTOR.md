@@ -568,7 +568,32 @@ Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md
 
 ---
 
-## Fase 9 — Opcional, al final
+## Fase 9 — Opcional, al final — hecha en parte
+
+### Cierre al 2026-11-28
+
+Se hizo solo el log nulo de los modelos. Lo demás quedó afuera antes de empezar.
+
+**Hecho**: BDP (`_NullLog`), ETM y GSDMM (`_SinLog`) tenían cada uno una copia idéntica del log nulo de `models/base.py`. Ahora los tres usan `sin_log`, como LDA, BTM, BERTopic y el LLM. Un test nuevo fija que cada modelo creado sin `JobLog` usa ese mismo objeto. El log nunca se guarda en el artefacto, y se comprobó de tres formas, todo en solo lectura sobre el stack real:
+
+- **Los 31 modelos guardados del stack real**, cargados con el código de antes y con el nuevo: mismo resultado en los 31 (clase, tópicos, log). Son 26 LLM, que ya usaban el log de `base.py`, y 5 que no cargan con ningún código (ver rareza 18). No hay guardados de BDP, ETM ni GSDMM que carguen, así que eso no alcanzaba.
+- **Modelos chicos de LDA, BTM, GSDMM y BDP**, entrenados y guardados con el código de antes: con el nuevo cargan con los mismos tópicos, la misma inferencia y las mismas asignaciones. Lo único distinto es el nombre de la clase del log en BDP.
+- **Al revés**: entrenados con el código nuevo, dan lo mismo que con el de antes, y el código de antes los carga igual. Sirve si hubiera que volver atrás.
+
+ETM no entró en la comparación cruzada porque necesita vectores preentrenados que hay que bajar; su cambio es el mismo que el de GSDMM.
+
+**No hechos**
+
+- **La quinta copia**, `_SinLog` de `nlp_processor/embeddings/almacen.py`: importar el de `models.base` desde ahí cargaría el paquete `models` entero (su `__init__` importa los ocho modelos) cada vez que se usan los embeddings.
+- **Guardado y carga en la clase base**: cada modelo guarda un estado distinto (pickle con campos propios, safetensors en BERTopic, un formato propio en ETM). Se sacaría poco código, y es lo único del refactor que puede romper los modelos ya entrenados.
+- **Validación de parámetros**: los validadores de `lda.py` se repiten a su manera en otros modelos. Juntarlos exige que los mensajes de error queden idénticos, para poco beneficio.
+- **Partir las páginas grandes del frontend**: solo ordena archivos largos, y es lo que menos se puede verificar.
+
+Verificación: backend 1.184, 4 xfail y 6 salteados (5 tests nuevos). Los salteados son los de la rareza 14, que dependen de la hora: la suite corrió a las 22:30 y son del orquestador de recolección, que esta fase no toca. El frontend no cambia.
+
+Se trabajó en un worktree. No agrega pasos de despliegue (ver [ACTUALIZACION.md](ACTUALIZACION.md)).
+
+### Plan original
 
 Son los dos puntos que menos se pueden verificar automáticamente. Se deciden cuando el resto esté cerrado.
 
@@ -606,6 +631,7 @@ Quitados el 2026-11-16. Siguen siendo ciertos como observación del reporte, per
 15. **Series y grillas sin snapshot por defecto**: en las dos, la primera opción del selector es «Corpus completo (sin snapshot)». Sin snapshot, el preprocesamiento local tardaba de 3 a 18 s por lote para una semana; desde la fase 7 eso queda solo en el primer lote de cada run, y la serie sigue sin ser reproducible. Encontrado en la fase 7 (2026-11-25).
 16. **Tres formas de tratar los errores de la API en el frontend**: `fetch`, el cliente de casi todas las páginas, muestra legible el detalle de un 422, pero deja salir como excepción (la página se corta con la traza) un error de red que no sea de conexión, de tiempo de espera o HTTP, y una respuesta que no es JSON. `leer` (Mensajes) y `pedir` (Pipelines) atrapan todo eso, pero muestran el detalle de un 422 crudo, como lista de Pydantic. `fetch_binario` también lo muestra crudo; `subir_archivo`, legible. Fijado en `frontend/tests/referencias/pedidos.json`. Encontrado en la fase 8 (2026-11-27).
 17. **Un estado que no existe**: Grid search cuenta como activas las tareas en `CREATED`, `READY` o `RUNNING`. `CREATED` no es un estado del backend, así que esa parte no cuenta nada. Encontrado en la fase 8 (2026-11-27).
+18. **Modelos guardados que no cargan**: de los 31 archivos de `orchestrators/processing/modelos/` del stack real, `modelo_1`, `modelo_2` y `modelo_3` (BDP) no cargan porque les faltan campos que hoy se piden (`alpha`, `initial_topics`), `modelo_27` y `modelo_28` (LDA) no se reconocen como un `LDAModel` válido, y `modelo_303` y `modelo_304` son de instancias que ya no existen. Pasa igual con el código de `main`, así que es anterior al refactor: son artefactos de versiones viejas. Encontrado en la fase 9 (2026-11-28).
 
 ## Pendiente de decidir
 
@@ -616,4 +642,3 @@ De la fase 1:
 Para más adelante:
 
 - Si el aviso de días sin cubrir, que no aparece en las series irregulares de Evolución, es intencional o va a "Rarezas".
-- Si la fase 9 entra o queda afuera.
