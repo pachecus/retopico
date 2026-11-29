@@ -25,6 +25,8 @@ frontend/tests/cobertura/
 backend/lib/nlp_processor/vectores/*
 # Modelos entrenados (.pkl) generados por el orquestador
 backend/orchestrators/processing/modelos/*
+# Muestras de mensajes para la evaluación humana
+backend/orchestrators/processing/muestras/
 # Prompts del modelo LLM: no se versionan, se comparten por fuera del repo
 # (ver backend/lib/prompts_llm/README.md).
 backend/lib/prompts_llm/catalogo/
