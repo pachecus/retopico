@@ -50,23 +50,13 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 
 from ..resultado import Asignaciones
-from .base import BaseTopicModel
+from .base import BaseTopicModel, _SinLog, sin_log
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
 
 # Cambia si cambia lo que guarda `save`: un artefacto de otra versión no se carga.
 _VERSION_ARTEFACTO = 1
-
-
-class _SinLog:
-    def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-    def warning(self, _event: str, **_campos: Any) -> None: ...    # noqa: E704
-    def error(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-
-    @property
-    def segundos(self) -> float:
-        return 0.0
 
 
 class _Corpus:
@@ -166,7 +156,7 @@ class GSDMMModel(BaseTopicModel):
         self.top_n_words = int(top_n_words)
         self.seed = seed
         self.sin_duplicados = bool(sin_duplicados)
-        self._log: JobLog | _SinLog = log or _SinLog()
+        self._log: JobLog | _SinLog = log or sin_log
 
         # Estado entrenado, con los clusters ya renumerados (k = los no vacíos).
         self.vocabulario_: list[str] | None = None

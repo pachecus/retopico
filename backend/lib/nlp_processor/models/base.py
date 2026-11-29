@@ -16,7 +16,13 @@ from typing import Any, Sequence
 
 
 class _SinLog:
-    """Stub silencioso que absorbe llamadas cuando no se inyecta un `JobLog`."""
+    """Stub silencioso que absorbe llamadas cuando no se inyecta un `JobLog`.
+
+    Es el de todos los modelos: tiene la misma interfaz pública de `JobLog`
+    (info/warning/error y `segundos`), para que el código interno no necesite
+    `if self._log:` en cada línea. No tiene estado, así que alcanza con una sola
+    instancia (`sin_log`), y nunca se guarda en el artefacto de un modelo.
+    """
 
     def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
     def warning(self, _event: str, **_campos: Any) -> None: ...    # noqa: E704

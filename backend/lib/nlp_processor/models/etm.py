@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 
 from ..resultado import Asignaciones
-from .base import BaseTopicModel
+from .base import BaseTopicModel, _SinLog, sin_log
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
@@ -157,16 +157,6 @@ def leer_vectores(ruta: Path, indice: dict[str, int]) -> tuple[dict[int, np.ndar
         raise ValueError(f"{ruta.name} no tiene vectores.")
     vectores = {**minusculas, **exactas}
     return vectores, dimension, {"exactas": len(exactas), "minusculas": len(vectores) - len(exactas)}
-
-
-class _SinLog:
-    def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-    def warning(self, _event: str, **_campos: Any) -> None: ...    # noqa: E704
-    def error(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-
-    @property
-    def segundos(self) -> float:
-        return 0.0
 
 
 def _crear_red(
@@ -403,7 +393,7 @@ class ETMModel(BaseTopicModel):
         self.vectores_archivo = vectores_archivo
         self.vectores_faltantes = vectores_faltantes
         self.seed = seed
-        self._log: JobLog | _SinLog = log or _SinLog()
+        self._log: JobLog | _SinLog = log or sin_log
 
         self.red = None
         self.vocabulario_: list[str] | None = None

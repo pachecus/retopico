@@ -143,3 +143,12 @@ def test_normalizar_rechaza_largos_distintos():
 def test_normalizar_rechaza_cualquier_otra_cosa():
     with pytest.raises(TypeError):
         normalizar_asignaciones("no es una matriz", [1])
+
+
+@pytest.mark.parametrize("nombre", ["LDA", "BTM", "GSDMM", "BDP", "ETM"])
+def test_sin_log_cada_modelo_usa_el_de_base(nombre):
+    """Un modelo creado sin `JobLog` usa el log nulo de `models.base`, el mismo
+    para todos (BDP, ETM y GSDMM tenían cada uno su copia hasta la fase 9)."""
+    from lib.nlp_processor.models.base import sin_log
+
+    assert obtener_clase(nombre)()._log is sin_log
