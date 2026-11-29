@@ -263,8 +263,9 @@ bajo. Una celda **None** es una métrica sin evaluar: Streamlit no deja
 mostrar otra cosa sin pasar los números a texto, y la tabla se ordena por
 ellos. **—** es un hiperparámetro que el run no tiene.
 
-La asignación se compara con el **lift normalizado** (`global.lift_normalized`,
-ver `comparar.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
+La asignación se compara con la **concentración ajustada**
+(`global.lift_normalized`, ver `comparar.GLOBAL_FIELD`), no con la concentración
+sin ajustar, que crece cuanto más
 chicos son los tópicos. Un resultado anterior a la versión 3 no lo trae: queda
 en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso con
 outliers** y **Outliers**, con todos los mensajes con texto del run como total. Se
@@ -273,7 +274,7 @@ compiten por el mejor valor: sirven para ver si un run mejora sus números
 mandando mensajes a outliers.
 
 El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
-el corpus de cada run y, con la asignación marcada, el lift crudo.
+el corpus de cada run y, con la asignación marcada, la concentración sin ajustar (columna `lift_crudo`).
 
 **Los gráficos** van en pestañas al lado de la tabla, con las métricas
 marcadas. Los nombres son cortos para que las nueve entren en una fila. Debajo de
@@ -290,7 +291,7 @@ se cortaría.
 
 | Pestaña | Qué muestra |
 | --- | --- |
-| Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift normalizado 0). |
+| Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, concentración ajustada 0). |
 | Hiperparámetros | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
 | Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparar.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
 | Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`calidad_topicos.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |

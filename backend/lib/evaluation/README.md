@@ -24,7 +24,7 @@ methods/*.py                  funciones puras (data, params) -> dict
 | `topic_diversity` | `topics` | Proporción de palabras únicas entre las top 10 de todos los tópicos (Dieng et al., 2020). Baja = los tópicos se pisan. |
 | `coherence_npmi` | `topics`, `texts` | NPMI promedio entre las top 10 palabras de cada tópico, sobre los textos del run (gensim). De -1 a 1; 0 es azar. Alta = las palabras del tópico aparecen juntas. |
 | `coherence_cv` | `topics`, `texts` | Lo mismo con la C_V de Röder et al. (2015), de 0 a 1. Más lenta; sirve para contrastar con la NPMI. |
-| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es el lift: 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. El lift de un tópico chico puede ser enorme (su techo, `lift_max`, es mensajes del run / mensajes del tópico), así que guarda también `lift_normalized`: de 0 (azar) a 1 (techo), comparable entre tópicos de distinto tamaño. Negativo es peor que el azar, y no tiene piso en -1: llega a `-m/(n-m)` (m, mensajes del tópico), así que uno con el 90 % de los mensajes puede llegar a -9. Si ningún mensaje usa las palabras de un tópico (o no tiene ninguna), su lift es 1 y su normalizado 0, el azar, y cuenta en el global. Los outliers no entran en los valores globales; cuántos mensajes quedaron ahí está en `global.messages_outlier`. |
+| `assignment_coverage` | `topics`, `assignments`, `texts` | Qué fracción de las palabras de cada mensaje está en el top de su tópico, comparada con la de un mensaje al azar. `value` es la concentración (por tópico, `lift`): 1 = igual que asignar al azar. También cuenta los mensajes que otro tópico cubriría mejor. La concentración de un tópico chico puede ser enorme (su techo, `lift_max`, es mensajes del run / mensajes del tópico), así que guarda también la concentración ajustada, `lift_normalized`: de 0 (azar) a 1 (techo), comparable entre tópicos de distinto tamaño. Negativo es peor que el azar, y no tiene piso en -1: llega a `-m/(n-m)` (m, mensajes del tópico), así que uno con el 90 % de los mensajes puede llegar a -9. Si ningún mensaje usa las palabras de un tópico (o no tiene ninguna), su concentración es 1 y su ajustada 0, el azar, y cuenta en el global. Los outliers no entran en los valores globales; cuántos mensajes quedaron ahí está en `global.messages_outlier`. |
 | `topic_similarity` | `topics` | Coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 (no comparten palabras) a 1 (mismas palabras, mismos pesos). `value` es el promedio de todos los pares; por tópico, la similitud con el que más se le parece. Baja = los tópicos no se pisan. **Usa los pesos.** |
 | `coherence_npmi_weighted` | `topics`, `texts` | La NPMI de `coherence_npmi`, pero cada par de palabras pesa según el peso de las dos en el tópico. Guarda también el promedio sin pesos (`unweighted`) sobre los mismos tópicos. **Usa los pesos.** |
 | `topic_embedding_minilm`, `topic_embedding_mpnet` | `topics` | **No son métricas:** ubican cada tópico en un espacio de embeddings común a todos los runs y modelos, para el mapa de tópicos de la página de comparación. Ver [Ubicación de los tópicos](#ubicación-de-los-tópicos). |
@@ -70,7 +70,7 @@ criterio de un método sube `RESULTS_VERSION` (`manager.py`) y lo ya guardado
 queda con la versión vieja: se recalcula desde la pestaña Calidad de la página
 de Tópicos, o con `POST /runs/{id_r}/evaluations` y `"force": true`. La versión
 2 es la de las minúsculas y el grupo sin tópico fuera del global; la 3, la de
-las frases separadas en palabras sueltas y el lift normalizado; la 4, la de los
+las frases separadas en palabras sueltas y la concentración ajustada (`lift_normalized`); la 4, la de los
 outliers sin palabras, los tópicos sin palabras o con base 0 dentro del global
 de la cobertura y `messages_outlier` en el global. Para recalcular todos los
 runs de una vez está `orchestrators/processing/recalcular_evaluaciones.py`.
@@ -176,8 +176,8 @@ se llama "Sin tópico". Por lo mismo, un `keywords_dt` vacío (`[]`, no NULL)
 deja al tópico sin palabras: es uno al que el modelo no le dio ninguna, como
 los que un LLM sólo nombra ("Gastronomía"). Las coherencias lo saltean y la
 similitud lo cuenta sin pesos. La cobertura sí lo cuenta, como un tema con
-cobertura 0: sus mensajes entran en la base, el techo y el global, con lift 1
-y normalizado 0, igual que los de un tópico cuyas palabras no aparecen en
+cobertura 0: sus mensajes entran en la base, el techo y el global, con concentración 1
+y ajustada 0, igual que los de un tópico cuyas palabras no aparecen en
 ningún mensaje. El grupo sin tópico, que ETM, LDA y GSDMM guardan sin palabras, se
 reconoce por `is_outlier`: sus mensajes van a `global.messages_outlier` y cuentan en
 la base, como los de BERTopic.
@@ -238,7 +238,7 @@ INSERT INTO evaluation_method (name_em, desc_em) VALUES
 INSERT INTO evaluation_method (name_em, desc_em) VALUES
   ('coherence_npmi', 'Coherencia NPMI de las top 10 palabras de cada tópico sobre los textos del run. De -1 a 1.'),
   ('coherence_cv', 'Coherencia C_V de las top 10 palabras de cada tópico sobre los textos del run. De 0 a 1.'),
-  ('assignment_coverage', 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (lift).');
+  ('assignment_coverage', 'Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (concentración).');
 
 INSERT INTO evaluation_method (name_em, desc_em) VALUES
   ('topic_similarity', 'Similitud coseno entre los pesos de las top 10 palabras de cada par de tópicos. De 0 a 1; baja = no se pisan.'),

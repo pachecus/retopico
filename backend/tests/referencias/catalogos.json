@@ -1,7 +1,7 @@
 {
   "metodos_de_evaluacion": {
     "assignment_coverage": {
-      "desc_em": "Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (lift)."
+      "desc_em": "Cobertura de los mensajes por las palabras de su tópico, contra una asignación al azar (concentración)."
     },
     "coherence_cv": {
       "desc_em": "Coherencia C_V de las top 10 palabras de cada tópico sobre los textos del run. De 0 a 1."

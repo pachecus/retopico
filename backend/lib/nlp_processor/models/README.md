@@ -189,7 +189,7 @@ Prompts (ver el README de `lib/prompts_llm`):
 
 \* Con 5 palabras por tópico y no 10, y abstractas ("crítica, social,
 descontento"): el 85 a 89 % de los mensajes no tiene ninguna de las de su
-tópico, así que la diversidad, la similitud y el lift no se comparan con los
+tópico, así que la diversidad, la similitud y la concentración no se comparan con los
 demás.
 
 - `log_odds` tiene el mejor C_V en las cuatro configuraciones y un NPMI muy
