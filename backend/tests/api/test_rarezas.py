@@ -1,15 +1,12 @@
 """Rarezas conocidas de la API: comportamientos que llaman la atención y que **no se
-corrigen** en el refactor (ver "Rarezas encontradas" en PLAN_REFACTOR.md).
+corrigen** por ahora.
 
 Cada test fija cómo se comporta hoy, no cómo debería. Si uno falla, el
 comportamiento cambió: o fue sin querer (y hay que volver atrás), o alguien decidió
-corregir la rareza (y entonces se cambia el test y se tacha de la lista).
+corregir la rareza (y entonces se cambia el test).
 
-El número de cada una es el de esa lista. Las que no están acá no se pueden
-observar desde afuera (la 7, los errores sin rollback, que ya no existe), no son de comportamiento
-(la 8 y la 9, documentación y código duplicado) o ya tienen su test: la 10 en
-`unit/test_modelos_pesados.py`, la 11 en `api/test_contratos.py` y la 12 en
-`api/test_caminos_de_error.py`.
+Otras rarezas tienen su test en otro archivo: `unit/test_modelos_pesados.py`,
+`api/test_contratos.py` y `api/test_caminos_de_error.py`.
 """
 
 import io

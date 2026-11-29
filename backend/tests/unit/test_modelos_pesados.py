@@ -53,7 +53,7 @@ def test_bertopic_separa_los_dos_temas(tmp_path):
 
 @pytest.mark.xfail(strict=True, reason=(
     "Con numpy 1.26.4 (el del orquestador de procesamiento y de esta imagen), un BERTopic cargado "
-    "de disco deja mensajes en -1 al inferir. Con numpy 2 no pasa. Rareza conocida: ver PLAN_REFACTOR.md"))
+    "de disco deja mensajes en -1 al inferir. Con numpy 2 no pasa. Rareza conocida"))
 def test_bertopic_cargado_asigna_por_similitud(tmp_path):
     entrenado = _correr("BERTopic", PARAMS_BERTOPIC, tmp_path)
     cargado = _correr("BERTopic", PARAMS_BERTOPIC, tmp_path, entrenar=False)

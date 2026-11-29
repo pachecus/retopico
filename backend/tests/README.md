@@ -188,7 +188,7 @@ cp backend/tests/cobertura/referencias/*.json backend/tests/referencias/
   ```
 
 - **`api/test_rarezas.py`** fija comportamientos que llaman la atención y que no se
-  corrigen por ahora (la lista está en `PLAN_REFACTOR.md`). Si uno falla, el
+  corrigen por ahora. Si uno falla, el
   comportamiento cambió: hay que decidir si fue queriendo.
 
 ## Qué tener en cuenta

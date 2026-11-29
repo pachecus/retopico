@@ -187,7 +187,7 @@ def test_hay_un_acceso_por_cada_pagina_del_menu(pagina):
 # ── Rareza conocida ──────────────────────────────────────────────────────────
 
 def test_rareza_6_un_error_de_la_api_queda_guardado_en_la_cache(pagina, api):
-    """Rareza 6 de PLAN_REFACTOR.md: no se corrige en el refactor, se fija cómo es hoy.
+    """Rareza conocida: no se corrige por ahora, se fija cómo es hoy.
 
     El Dashboard guarda en caché lo que devuelve `fetch`, sea el dato o el error. Si
     la API falla una vez, el dato queda vacío durante lo que dure la caché aunque la

@@ -148,7 +148,7 @@ def test_normalizar_rechaza_cualquier_otra_cosa():
 @pytest.mark.parametrize("nombre", ["LDA", "BTM", "GSDMM", "BDP", "ETM"])
 def test_sin_log_cada_modelo_usa_el_de_base(nombre):
     """Un modelo creado sin `JobLog` usa el log nulo de `models.base`, el mismo
-    para todos (BDP, ETM y GSDMM tenían cada uno su copia hasta la fase 9)."""
+    para todos (BDP, ETM y GSDMM tenían cada uno su copia)."""
     from lib.nlp_processor.models.base import sin_log
 
     assert obtener_clase(nombre)()._log is sin_log

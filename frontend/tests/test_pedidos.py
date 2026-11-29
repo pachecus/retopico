@@ -1,7 +1,6 @@
 """Qué le pide cada página a la API, y qué muestra cuando la API falla.
 
-Es la referencia de la fase 8 del refactor (un solo cliente, cargadores
-compartidos): cambiar cómo se pide no tiene que cambiar qué se pide, con qué
+Es una referencia: cambiar cómo se pide no tiene que cambiar qué se pide, con qué
 tiempo de espera, ni el mensaje que ve quien usa la página. Para cada página se
 guarda:
 
