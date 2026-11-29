@@ -1,0 +1,30 @@
+{
+  "desde_marzo": 1003252,
+  "hasta_marzo": 213963,
+  "marzo": 74044,
+  "marzo_confianza_desde_0_9": 40196,
+  "marzo_confianza_entre_0_5_y_0_9": 17876,
+  "marzo_confianza_hasta_0_5": 15972,
+  "marzo_en_el_foro_mas_grande": 26023,
+  "marzo_en_el_snapshot": 74044,
+  "marzo_en_espanol": 64205,
+  "marzo_en_espanol_o_portugues": 64805,
+  "marzo_en_espanol_o_sin_detectar": 64205,
+  "marzo_en_los_dos_foros_mas_grandes": 44405,
+  "marzo_en_un_foro_y_otra_red": 0,
+  "marzo_en_un_foro_y_su_red": 26023,
+  "marzo_espanol_dudoso": 5952,
+  "marzo_por_red": {
+    "1": 925,
+    "100": 471,
+    "102": 37463,
+    "2": 801,
+    "3": 18398,
+    "4": 15986
+  },
+  "marzo_sin_detectar": 0,
+  "marzo_todo_junto": 31445,
+  "primer_dia_de_marzo": 3015,
+  "snapshot": 1143171,
+  "ultimo_dia_de_marzo": 1950
+}

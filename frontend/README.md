@@ -19,7 +19,7 @@ qué se corre, y los datos.
 | Grupo | Página | Para qué |
 | --- | --- | --- |
 | | Inicio | La portada: qué es ReTópico, cuatro números del corpus, los tópicos de la última corrida evaluada (con `source_flow`) como una constelación, y por dónde empezar. |
-| | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, el scraping), qué requiere atención, y cómo van los modelos. |
+| | Dashboard | Qué está pasando ahora (la tarea que corre, la cola, la recolección), qué requiere atención, y cómo van los modelos. |
 | Tareas | Tareas | Encolar tareas de preprocesamiento o de modelo y seguir su estado y su log en vivo. Al encolar se eligen las fuentes: redes enteras o foros sueltos. Una tarea se puede marcar para el cluster: se exporta (CSV, textos procesados y YAML) y se importa su resultado desde la misma tarjeta. |
 | Tareas | Grid search | Probar varias combinaciones de hiperparámetros de un modelo de una vez: una instancia y una tarea de entrenamiento por combinación, sobre el mismo corpus, pipeline y fuentes, en tu PC o en el cluster. Ver [El grid search](#el-grid-search). |
 | Evaluación | Tópicos | Explorar una tarea de modelo terminada: la calidad del run y de cada tópico según sus evaluaciones, el flujo de redes y foros a tópicos (Sankey), un mapa con todos los tópicos como burbujas unidas por palabras o hilos en común y los mensajes crudos de cada uno, quién lideró, cuánto pesó cada tópico en el tiempo y cuántos mensajes tuvo cada uno (por día, semana o mes), los mensajes de un tópico entre dos fechas (con un clic en una celda del mapa de calor o eligiéndolos), cómo se hizo el run y una guía de las métricas. Desde acá se encolan y recalculan las evaluaciones, y se exporta o importa la ficha de un run. Su pestaña «Comparar runs» abre esa página con el run elegido. |
@@ -29,11 +29,11 @@ qué se corre, y los datos.
 | Modelo | Pipelines | Crear, ver y editar pipelines y módulos de preprocesamiento, con el diagrama de cada pipeline y un sandbox para comparar un mensaje antes y después. |
 | Modelo | Prompts | Crear, ver, importar y borrar los prompts del modelo LLM: la estrategia y, por fase, la consigna y de 0 a N ejemplos. Un prompt no se edita: modificarlo es crear otro a partir de él. |
 | Mensajes | Mensajes | Estadísticas y muestreo aleatorio de mensajes, filtrable por snapshot, idioma(s) y confianza de la detección. Incluye la distribución de esa confianza en tramos. |
-| Mensajes | Scraping | Qué se scrapea y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida; la ventana del corpus, las redes y los foros. |
+| Mensajes | Recolección | Qué se recolecta y a qué hora. Pausar, editar, reactivar y ver los logs de cada corrida; la ventana del corpus, las redes y los foros. |
 | Mensajes | Snapshots | Fijar y listar los cortes reproducibles del corpus, con la curva de cómo creció. |
 
-Dos de ellas espejan los dos orquestadores: **Scraping** ↔
-[`orchestrators/scraping`](../backend/orchestrators/scraping/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
+Dos de ellas espejan los dos orquestadores: **Recolección** ↔
+[`orchestrators/collection`](../backend/orchestrators/collection/README.md), **Tareas** ↔ [`orchestrators/processing`](../backend/orchestrators/processing/README.md).
 
 La navegación automática de Streamlit está apagada en `.streamlit/config.toml`
 (`client.showSidebarNavigation`): el único orden que se ve es el del sidebar,
@@ -42,7 +42,7 @@ Dashboard y de la portada usan la misma lista.
 
 Una aclaración de vocabulario, porque las dos páginas hablan de cosas parecidas:
 una **tarea** es una fila de `run` —se encola una vez y se ejecuta una vez—,
-mientras que una **corrida** es cada ejecución de un job de scraping, que se
+mientras que una **corrida** es cada ejecución de un job de recolección, que se
 repite todos los días. Cada corrida y cada tarea deja su propio archivo de log.
 
 ## La visual
@@ -97,22 +97,23 @@ Dos detalles de la 1.66 que no son errores:
 
 | Archivo | Qué es |
 | --- | --- |
-| `components/api.py` | Las llamadas a la API. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. |
+| `components/api.py` | Las llamadas a la API, el único cliente. Devuelven `(datos, error)` en vez de lanzar: en una página de Streamlit un error de red se muestra en pantalla, no corta el render. `fetch` es el de casi todas las páginas; `leer` y `pedir`, los que tenían Mensajes y Pipelines, con sus tiempos de espera y sus mensajes. |
+| `components/estados.py` | Los estados de tareas, evaluaciones y jobs (`READY`, `FINISHED`…), copia de `backend/lib/dominio/estados.py`. Un test del backend compara las dos. |
 | `components/ui.py` | Lo visual compartido: badges de estado, tarjetas con número (`metric_card`, `metric_row`), fichas de parámetros (`param_chips`), el diagrama de flujo (`flujo`), las cantidades con punto de miles (`numero`), el render de logs, y los colores y las animaciones de toda la app (`MOVIMIENTO_CSS`). |
 | `components/colores.py` | Los colores con significado: el de cada red social y la paleta de los gráficos de cada tema. |
 | `components/sidebar.py` | Navegación (`NAV`), el logo según el tema y el CSS común de todas las páginas. |
-| `components/tasks.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
-| `components/language.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
-| `components/sources.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
+| `components/tareas.py` | Abrir «Encolar tarea» con valores ya cargados, desde la cola de Tareas o desde el muestreo de Mensajes. |
+| `components/idioma.py` | El filtro por idioma detectado y confianza, compartido por Mensajes, Tareas y Grid search. |
+| `components/fuentes.py` | Las fuentes de una tarea: el selector de redes y foros de "Encolar tarea" y del grid search, y el resumen en una línea que muestran la cola, Tópicos y el grid search. |
 | `components/cluster.py` | La sección «Correr en el cluster» de una tarea, paso a paso. Arma los comandos con `CLUSTER_USUARIO` y `CLUSTER_CARPETA_LOCAL` del `.env`. |
 | `components/grilla.py` | Lo que el grid search no dibuja: leer los valores de cada hiperparámetro, combinarlos, nombrar las combinaciones y armar los pasos del cluster para la grilla entera. |
-| `components/topic_quality.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
+| `components/calidad_topicos.py` | La calidad de cada tópico de un run, cruzando sus evaluaciones. |
 | `components/sankey.py` | Del resultado de `source_flow` a los arreglos del Sankey. |
-| `components/topic_map.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
+| `components/mapa_topicos.py` | El mapa de tópicos de Tópicos: las tres medidas de las líneas, la disposición de las burbujas (numpy, sin networkx) y la figura. |
 | `components/tendencias.py` | Ridgeline, mapa de calor (con celdas que se eligen con un clic) y ranking (bump chart, con temas resaltables desde un selector o con un clic) de temas en el tiempo: los tópicos de un run por día, semana o mes en Tópicos y las corrientes por ventana en Evolución. |
-| `components/metric_guide.py` | Los textos de la guía de métricas de la página de Tópicos. |
-| `components/comparison.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
-| `components/comparison_guide.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
+| `components/guia_metricas.py` | Los textos de la guía de métricas de la página de Tópicos. |
+| `components/comparar.py` | Comparar runs entre sí: lleva los propios y los importados a una misma forma, saca los hiperparámetros que cambian entre ellos, avisa qué los hace no comparables y marca el mejor en cada métrica. |
+| `components/guia_comparar.py` | Los textos de «Cómo leer este gráfico» de cada pestaña de Comparar runs que no se lee sola. |
 
 ## Las fuentes de una tarea
 
@@ -211,7 +212,7 @@ agrupan.
 De cada run se usa su ficha (`GET /runs/{id_r}/exportar/ficha`, o la guardada
 de un importado). Un run propio sin ninguna evaluación terminada no tiene
 ficha: entra igual, sin métricas y con el snapshot y el pipeline sólo por
-nombre. Lo que hace cada cálculo está en `components/comparison.py`.
+nombre. Lo que hace cada cálculo está en `components/comparar.py`.
 
 **Las métricas** se marcan agrupadas como en la guía de métricas de Tópicos.
 `source_flow` no está: es descriptiva, no tiene un número para comparar. Tampoco
@@ -262,17 +263,18 @@ bajo. Una celda **None** es una métrica sin evaluar: Streamlit no deja
 mostrar otra cosa sin pasar los números a texto, y la tabla se ordena por
 ellos. **—** es un hiperparámetro que el run no tiene.
 
-La asignación se compara con el **lift normalizado** (`global.lift_normalized`,
-ver `comparison.GLOBAL_FIELD`), no con el lift crudo, que crece cuanto más
+La asignación se compara con la **concentración ajustada**
+(`global.lift_normalized`, ver `comparar.GLOBAL_FIELD`), no con la concentración
+sin ajustar, que crece cuanto más
 chicos son los tópicos. Un resultado anterior a la versión 3 no lo trae: queda
 en None y el aviso de versión ofrece recalcularlo. Al lado van **Uso con
 outliers** y **Outliers**, con todos los mensajes con texto del run como total. Se
-calculan con lo que ya guarda el resultado (`comparison.assignment_use`) y no
+calculan con lo que ya guarda el resultado (`comparar.assignment_use`) y no
 compiten por el mejor valor: sirven para ver si un run mejora sus números
 mandando mensajes a outliers.
 
 El CSV trae la tabla con todos los hiperparámetros, no sólo los que cambian,
-el corpus de cada run y, con la asignación marcada, el lift crudo.
+el corpus de cada run y, con la asignación marcada, la concentración sin ajustar (columna `lift_crudo`).
 
 **Los gráficos** van en pestañas al lado de la tabla, con las métricas
 marcadas. Los nombres son cortos para que las nueve entren en una fila. Debajo de
@@ -289,13 +291,13 @@ se cortaría.
 
 | Pestaña | Qué muestra |
 | --- | --- |
-| Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, lift normalizado 0). |
+| Métricas | Un panel por métrica, cada uno con su eje, y una barra por run. La mejor lleva borde; la línea punteada es el azar (NPMI 0, concentración ajustada 0). |
 | Hiperparámetros | Cada métrica contra un hiperparámetro que cambia («Hiperparámetro en el eje x»). Con «Separar en líneas por», otro hiperparámetro da una línea por cada valor que toma. Con varios modelos se elige uno: sus claves no se comparten. La línea une el promedio de los runs con el mismo valor. |
-| Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparison.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
-| Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`topic_quality.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
+| Pares | Una métrica contra otra, con atajos para los pares que la guía pide leer juntos. Los runs que ningún otro supera en las dos (el frente de Pareto, de `comparar.pareto_front`) llevan etiqueta y una línea del color del texto que los une; el azar de cada eje va en celeste (x) y naranja (y). |
+| Tópicos | Lo que dice cada tópico, con las mismas filas y alertas que la tabla de tópicos de Tópicos (`calidad_topicos.topic_rows`): un box plot por run para cada métrica con valor por tópico; un mapa de calor con qué parte de los tópicos de cada run tiene cada alerta, vacío si al run le falta la evaluación que la alerta necesita; y la porción de mensajes de cada tópico, de mayor a menor. El grupo sin tópico no entra. |
 | Cómo se hizo | Una columna por run y una fila por aspecto: el run, el corpus, cada hiperparámetro y cada evaluación. Resalta las filas que difieren; un hiperparámetro se compara sólo entre los runs que lo tienen, para que mezclar modelos no resalte todo. «Solo lo que cambia» esconde el resto. |
-| Posiciones | En qué puesto queda cada run en cada métrica (`comparison.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
-| Parejas | Cómo se corresponden los tópicos de dos runs (`comparison.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras, con las frases separadas como en `lib/evaluation`, o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
+| Posiciones | En qué puesto queda cada run en cada métrica (`comparar.ranks`): el 1.º es el mejor, sea de «más» o de «menos es mejor», y los empates comparten puesto. Las filas van por puesto medio. |
+| Parejas | Cómo se corresponden los tópicos de dos runs (`comparar.topic_matching`): un mapa de calor de A contra B y la pareja de cada tópico de A. La similitud es el coseno de los pesos de sus top 10 palabras, con las frases separadas como en `lib/evaluation`, o, si los dos runs la tienen, de sus ubicaciones del mapa, centradas en el promedio de los tópicos de los dos (sin centrar, dos tópicos cualquiera dan 0.7). Un tópico tiene pareja desde 0.5, el umbral de la alerta «Parecido a otro», y es mutua si además es el más parecido del otro lado: contar un solo lado engaña cuando varios tópicos de A son casi iguales. |
 | Mapa | Los tópicos de todos los runs elegidos en un mismo espacio, en 3D o 2D, con el modelo de embeddings que se elija (`topic_embedding_*`, ver «Ubicación de los tópicos» en el README de `lib/evaluation`). La proyección es PCA de los vectores de todos juntos, así que si cambia la selección cambia el mapa; dice cuánta varianza explican los ejes. El botón «Calcular el mapa» encola la variante para los runs que no la tienen. |
 
 Cada modelo tiene siempre el mismo color (`MODEL_ORDER`), elija quien elija qué
@@ -332,6 +334,6 @@ como `/runs/None/log`, que devuelve 422.
 Meter el `st.selectbox` adentro no pierde la selección: un widget con `key`
 conserva su valor entre reruns.
 
-Por lo mismo, la lista de jobs de Scraping **no** se refresca sola: tiene
+Por lo mismo, la lista de jobs de Recolección **no** se refresca sola: tiene
 formularios de edición adentro, y un fragment reejecutándose los pisaría. Ahí el
 refresco es manual.

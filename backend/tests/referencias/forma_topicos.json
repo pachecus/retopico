@@ -1,0 +1,62 @@
+{
+  "mensajes": {
+    "mensajes": [
+      {
+        "fecha": "texto",
+        "foro": "texto",
+        "hilo": "texto",
+        "id_m": "número",
+        "mensaje": "texto",
+        "mensaje_limpio": "texto",
+        "probabilidad": "número",
+        "red_social": "texto"
+      }
+    ],
+    "total": "número"
+  },
+  "por_dia": {
+    "filas": [
+      {
+        "dia": "texto",
+        "id_dt": "número",
+        "messages": "número"
+      }
+    ],
+    "topicos": [
+      {
+        "id_dt": "número",
+        "is_outlier_dt": "booleano",
+        "keywords_dt": [
+          [
+            "número|texto"
+          ]
+        ],
+        "name_dt": "texto"
+      }
+    ]
+  },
+  "relaciones": {
+    "hilos": {
+      "<id>": "número"
+    },
+    "pares": [
+      {
+        "a": "número",
+        "b": "número",
+        "hilos": "número"
+      }
+    ],
+    "topicos": [
+      {
+        "id_dt": "número",
+        "is_outlier_dt": "booleano",
+        "keywords_dt": [
+          [
+            "número|texto"
+          ]
+        ],
+        "name_dt": "texto"
+      }
+    ]
+  }
+}

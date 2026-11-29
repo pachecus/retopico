@@ -13,20 +13,16 @@ Los datos se leen a través de la API REST (`/mensajes/*`, `/social-media`,
 `/snapshots`).
 """
 
-import os
-import sys
 from datetime import date, timedelta
 from html import escape
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components.language import (
+from components.api import fetch_binario, leer
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
@@ -34,10 +30,8 @@ from components.language import (
 )
 from components.colores import chart_colors, chart_sequential, color_red, color_tema
 from components.sidebar import render_sidebar
-from components.tasks import prefill_task
+from components.tareas import prefill_task
 from components.ui import con_miles, metric_row, numero
-
-API_BASE = os.getenv("API_BASE_URL", "http://api:8404")
 
 st.set_page_config(
     page_title="Mensajes · ReTópico",
@@ -127,30 +121,9 @@ CHART_LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
 render_sidebar()
 
 
-# ── Helper ────────────────────────────────────────────────────────────────────
-def fetch(endpoint: str, params: dict | None = None, timeout: int = 15):
-    """GET a la API. Devuelve (data, error_msg)."""
-    try:
-        r = requests.get(f"{API_BASE}{endpoint}", params=params, timeout=timeout)
-        r.raise_for_status()
-        return r.json(), None
-    except requests.exceptions.ConnectionError:
-        return None, f"No se puede conectar a la API en `{API_BASE}`."
-    except requests.exceptions.Timeout:
-        return None, f"La API tardó más de {timeout}s en responder (timeout)."
-    except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
-    except requests.exceptions.RequestException as e:
-        return None, f"Error de red al consultar la API: {e}"
-
-
 def cargar_redes_sociales():
     """Catálogo de redes sociales para los combobox de filtro."""
-    data, err = fetch("/social-media")
+    data, err = leer("/social-media")
     if err or not data:
         return []
     return data
@@ -160,7 +133,7 @@ def cargar_redes_sociales():
 def cargar_snapshots():
     """Cortes del corpus disponibles, para muestrear sobre el mismo universo
     que va a ver un run."""
-    data, err = fetch("/snapshots")
+    data, err = leer("/snapshots")
     if err or not data:
         return []
     return data
@@ -172,28 +145,11 @@ def descargar_csv_completo(params: dict, timeout: int = 300):
     los filtros dados (sin el límite de la muestra) y devuelve los bytes del
     CSV listos para `st.download_button`.
 
-    A diferencia de `fetch()`, acá no se espera JSON: la API devuelve
-    `text/csv` en streaming, así que se lee el contenido crudo de la
-    respuesta. El timeout es más generoso que el resto de la página porque el
-    universo completo (sin tope de cantidad) puede ser mucho más grande que
-    cualquier muestra.
+    El timeout es más generoso que el resto de la página porque el universo
+    completo (sin tope de cantidad) puede ser mucho más grande que cualquier
+    muestra.
     """
-    try:
-        r = requests.get(f"{API_BASE}/mensajes/exportar", params=params, timeout=timeout, stream=True)
-        r.raise_for_status()
-        return r.content, None
-    except requests.exceptions.ConnectionError:
-        return None, f"No se puede conectar a la API en `{API_BASE}`."
-    except requests.exceptions.Timeout:
-        return None, f"La API tardó más de {timeout}s en responder (timeout)."
-    except requests.exceptions.HTTPError as e:
-        try:
-            detalle = e.response.json().get("detail", e.response.text)
-        except Exception:
-            detalle = e.response.text
-        return None, f"Error {e.response.status_code}: {detalle}"
-    except requests.exceptions.RequestException as e:
-        return None, f"Error de red al consultar la API: {e}"
+    return fetch_binario("/mensajes/exportar", timeout=timeout, params=params)
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -212,7 +168,7 @@ def contar_mensajes_cacheado(params_tuple: tuple):
     params = dict(params_tuple)
     # Timeout generoso: en un corpus grande, contar sobre fechas amplias sin
     # filtro de red social puede tardar bastante más que una consulta simple.
-    return fetch("/mensajes/conteo", params=params, timeout=30)
+    return leer("/mensajes/conteo", params=params, timeout=30)
 
 
 # Las estadísticas recorren el corpus entero (millones de mensajes) y tardan de
@@ -233,7 +189,7 @@ def _estadisticas_cacheadas(endpoint: str, params_items: tuple):
     # Las listas viajan como tuplas (la caché necesita algo hasheable) y vuelven
     # a lista para `requests`, que las repite (`?idiomas=es&idiomas=pt`).
     params = {k: list(v) if isinstance(v, tuple) else v for k, v in params_items}
-    data, err = fetch(endpoint, params=params or None, timeout=STATS_TIMEOUT)
+    data, err = leer(endpoint, params=params or None, timeout=STATS_TIMEOUT)
     if err:
         raise _ErrorDeAPI(err)
     return data
@@ -275,11 +231,11 @@ def cargar_resumen():
     (alrededor de un segundo) y la página se reejecuta con cada widget que se
     toca. Para un resumen, cinco minutos de atraso no cambian nada.
     """
-    totales, err = fetch("/resumen")
+    totales, err = leer("/resumen")
     if err:
         return None, err
     desde = date.today() - timedelta(days=6)  # hoy incluido: 7 días
-    semana, _ = fetch("/mensajes/conteo", params={"fecha_inicio": desde.isoformat()})
+    semana, _ = leer("/mensajes/conteo", params={"fecha_inicio": desde.isoformat()})
     return {**totales, "last_7_days": semana["cantidad"] if semana else None}, None
 
 
@@ -309,7 +265,7 @@ elif resumen:
         ("blue", "topic", "Threads", f"{numero(resumen.get('thread', 0))}", None),
         ("blue", "folder", "Foros", f"{numero(resumen.get('forum', 0))}", None),
         ("blue", "lan", "Redes activas", f"{activas} / {len(redes_sociales)}",
-         "Redes sociales habilitadas para scrapear, sobre las registradas."),
+         "Redes sociales habilitadas para recolectar, sobre las registradas."),
         ("orange", "new_releases", "Últimos 7 días", f"{numero(ultimos)}" if ultimos is not None else "—",
          "Mensajes con fecha dentro de la última semana, hoy incluido."),
         ("green", "translate", "Con idioma detectado", texto_porcentaje,
@@ -557,7 +513,7 @@ with tab_muestreo:
             # Timeout más generoso que el default: aunque la query ya está
             # optimizada para no ordenar texto completo, en un corpus muy
             # grande sin filtro de fecha puede seguir tardando más de 15s.
-            resultados, err = fetch("/mensajes/muestreo", params=params, timeout=45)
+            resultados, err = leer("/mensajes/muestreo", params=params, timeout=45)
 
         if err:
             st.error(err)

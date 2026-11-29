@@ -1,5 +1,5 @@
-# Correos de inicio y fin de un job, compartidos por los ejecutores standalone
-# (processing_standalone/run.sh y modeling_standalone/run.sh). Se carga con
+# Correos de inicio y fin de un job, compartidos por los ejecutores del cluster
+# (cluster_preprocessing/run.sh y cluster_modeling/run.sh). Se carga con
 # `source` después de definir `log`; el cuerpo de cada correo lo arma cada
 # ejecutor.
 #

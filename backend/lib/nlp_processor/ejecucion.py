@@ -35,6 +35,7 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
+from ..dominio.ejecucion import deriva_hilos
 from .models.base import sin_log
 from .resultado import Asignaciones, normalizar_asignaciones
 
@@ -194,12 +195,10 @@ def separar_config(params: dict | None) -> tuple[dict, ConfigEjecucion]:
         raise ValueError(
             f"'derivar_hilos' tiene que ser verdadero o falso, no {derivar_hilos!r}."
         )
-    if unidad == "hilo":
-        derivar_hilos = True
 
     return hiperparametros, ConfigEjecucion(
         unidad=unidad,
-        derivar_hilos=derivar_hilos,
+        derivar_hilos=deriva_hilos(unidad, derivar_hilos),
         embeddings=embeddings,
         carga=carga,
     )

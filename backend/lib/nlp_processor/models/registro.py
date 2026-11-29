@@ -1,6 +1,6 @@
 """Qué clase de modelo corresponde a cada algoritmo de tópicos.
 
-Análogo a `lib/scrapers/registro.py`: la clave es `name_mdl` de la tabla
+Análogo a `lib/collectors/registro.py`: la clave es `name_mdl` de la tabla
 `model`, normalizado a minúsculas. Agregar un modelo nuevo es registrarlo acá
 y crear su clase en un módulo aparte; no hay que tocar el orquestador.
 """

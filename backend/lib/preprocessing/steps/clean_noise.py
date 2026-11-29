@@ -39,7 +39,7 @@ implícito salvo que se diga lo contrario:
   dejar espacio, salvo el espacio de ancho cero, que sí separa palabras.
   Incluye toda la puntuación, así que con esta opción `quitar_puntuacion`
   no cambia nada. Además decodifica las entidades HTML que traen algunos
-  scrapers ("&amp;", "&#x200B;"): sin eso, sacarles el "&" y el ";" las
+  recolectores ("&amp;", "&#x200B;"): sin eso, sacarles el "&" y el ";" las
   dejaba como palabras ("amp", "x200B"). También arregla las tildes que no
   vienen pegadas a su letra: compone las que llegan como marca combinante
   aparte ("a" + U+0301 pasa a ser "á"; si no, `\\w+` corta la palabra en la

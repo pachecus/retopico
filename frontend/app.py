@@ -12,18 +12,15 @@ números y su CSS van con `st.markdown(unsafe_allow_html=True)` y no con
 """
 
 import math
-import os
-import sys
 from html import escape
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path
-sys.path.insert(0, os.path.dirname(__file__))
 from components.api import fetch
 from components.colores import TOPIC_COLOR, color_red, tema
+from components.estados import FINISHED
 from components.sidebar import LOGO_ANIMADO, NAV, logo_por_tema_css, render_sidebar
-from components.topic_quality import finished_results, topic_rows
+from components.calidad_topicos import finished_results, topic_rows
 from components.ui import numero
 
 st.set_page_config(
@@ -42,7 +39,7 @@ API_TIMEOUT = 60
 # Las burbujas de la constelación: más no entran legibles.
 MAX_BUBBLES = 36
 # Las páginas de "Por dónde empezar", del NAV del sidebar.
-START_PAGES = ["pages/Topicos.py", "pages/Tareas.py", "pages/Mensajes.py", "pages/Scraping.py"]
+START_PAGES = ["pages/Topicos.py", "pages/Tareas.py", "pages/Mensajes.py", "pages/Recoleccion.py"]
 
 render_sidebar()
 
@@ -77,7 +74,7 @@ def load_numbers():
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
 def _latest_flow_cached():
     done = [ev["id_r"] for ev in _pedir("/evaluations")
-            if ev["name_em"] == "source_flow" and ev["status_ev"] == "FINISHED"]
+            if ev["name_em"] == "source_flow" and ev["status_ev"] == FINISHED]
     if not done:
         return None
     id_r = max(done)

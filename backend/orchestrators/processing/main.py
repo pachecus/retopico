@@ -15,15 +15,17 @@ from pathlib import Path
 
 from lib.db_manager import crud
 from lib.db_manager.database import SessionLocal, check_connection
+from lib.db_manager.models import Message
 from lib.evaluation import EvaluationInput, build_topic, error_result, evaluate, requirements
 from lib.joblog import JobLog, nombre_corrida_run
 from lib.nlp_processor import ejecutar_modelo, ruta_artefacto, separar_config
 from lib.nlp_processor.models import obtener_clase
 from lib.preprocessing import apply, from_db_steps
+from lib.dominio.estados import ERROR, FINISHED
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-# Más corto que el de scraping: acá alguien encoló algo y está esperando verlo
+# Más corto que el de recolección: acá alguien encoló algo y está esperando verlo
 # arrancar, no es un job nocturno.
 INTERVALO_SEGUNDOS = 15
 
@@ -55,6 +57,14 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
     solo se procesara el primer lote. Como `mensajes_para_run` ya excluye lo
     que tiene `MessageVersion` para este pipeline, cada llamada después de un
     commit trae lo que falta, no lo mismo de antes.
+
+    Desde el segundo lote, además, la búsqueda arranca después del último
+    `id_m` del lote anterior. Trae los mismos mensajes que sin ese filtro: el
+    lote eran los primeros pendientes en orden de `id_m`, y quedaron todos
+    guardados, así que no hay pendientes antes del último. Lo que cambia es el
+    costo: sin el filtro, cada búsqueda vuelve a recorrer lo ya procesado y, en
+    un run sin snapshot, la base llega a recorrer la tabla desde el primer
+    mensaje (de 3 a 18 s por lote para una semana, medido en noviembre de 2026).
     """
     id_pp = run.id_pp
     _, pasos_db = crud.obtener_pipeline_con_pasos(session, id_pp)
@@ -67,10 +77,15 @@ def _ejecutar_preprocesamiento(run, log: JobLog, session) -> None:
     log.info("preprocessing_start", pending=crud.mensajes_para_run(session, run).count())
 
     procesados = 0
+    ultimo_id_m = None
     while True:
-        lote = crud.mensajes_para_run(session, run).limit(TAMAÑO_LOTE).all()
+        pendientes = crud.mensajes_para_run(session, run)
+        if ultimo_id_m is not None:
+            pendientes = pendientes.filter(Message.id_m > ultimo_id_m)
+        lote = pendientes.limit(TAMAÑO_LOTE).all()
         if not lote:
             break
+        ultimo_id_m = lote[-1].id_m
 
         pares = [(m.id_m, m.message_m) for m in lote]
         # Cierra la transacción de lectura y devuelve la conexión al pool antes
@@ -249,14 +264,14 @@ def _evaluation_cycle(ev, session) -> None:
         error = f"{type(e).__name__}: {e}"
         log.error("fail", error=error, secs=log.segundos)
         session.rollback()
-        crud.close_evaluation(session, id_r, id_em, "ERROR", error_result(key, error))
+        crud.close_evaluation(session, id_r, id_em, ERROR, error_result(key, error))
         session.commit()
-        log.info("end", status="ERROR", secs=log.segundos)
+        log.info("end", status=ERROR, secs=log.segundos)
         return
 
-    crud.close_evaluation(session, id_r, id_em, "FINISHED", results)
+    crud.close_evaluation(session, id_r, id_em, FINISHED, results)
     session.commit()
-    log.info("end", status="FINISHED", resultado=results["global"], secs=log.segundos)
+    log.info("end", status=FINISHED, resultado=results["global"], secs=log.segundos)
 
 
 def ciclo() -> None:
@@ -300,14 +315,14 @@ def ciclo() -> None:
         except Exception as e:
             log.error("fail", error=f"{type(e).__name__}: {e}", secs=log.segundos)
             session.rollback()
-            crud.cerrar_run(session, id_r, "ERROR")
+            crud.cerrar_run(session, id_r, ERROR)
             session.commit()
-            log.info("end", status="ERROR", secs=log.segundos)
+            log.info("end", status=ERROR, secs=log.segundos)
             return
 
-        crud.cerrar_run(session, id_r, "FINISHED")
+        crud.cerrar_run(session, id_r, FINISHED)
         session.commit()
-        log.info("end", status="FINISHED", secs=log.segundos)
+        log.info("end", status=FINISHED, secs=log.segundos)
 
 
 def main() -> None:

@@ -205,6 +205,18 @@ otro proceso usaba la máquina); después, la serie entera se calcula en un par 
   arriba, de 15 a 136 tópicos por ventana) y los nacimientos y muertes son en buena
   parte un artefacto.
 
+## Lo leído queda en memoria
+
+Analizar una serie es casi todo leer los runs: con 52 ventanas semanales, de unos 23 s, 18 son
+traer sus tópicos y sus mensajes. Lo leído de cada run en FINISHED queda en memoria (`cache.py`),
+así que volver a analizar la misma serie con otro umbral, otro método o sin el filtro de ruido
+tarda de 3 a 5 s en vez de 23 a 25 (medido en noviembre de 2026 sobre la base real).
+
+No muestra datos viejos. La clave incluye el run, su instancia y cuántas asignaciones tiene: la
+recolección puede borrar mensajes de un run terminado, y si cambió la cuenta se vuelve a leer. Se
+entregan copias, porque el análisis marca los tópicos en el lugar. Guarda hasta 60 runs (el máximo
+de ventanas de una serie), que ocupan unos 300 MB en el proceso de la API, y se vacía al reiniciarla.
+
 ## Archivos
 
 ```
@@ -216,6 +228,7 @@ topic_evolution/
 ├── diagnosticos.py   # tópicos sin contenido y ventanas confusas
 ├── controles.py      # acuerdo de las palabras con los mensajes
 ├── lectura.py        # leer ventanas de la base, en solo lectura
+├── cache.py          # lo leído de cada run terminado, para el análisis siguiente
 ├── reporte.py        # el reporte que consume el front (corrientes, fuentes, eventos)
 └── __main__.py       # el comando
 ```

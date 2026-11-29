@@ -142,7 +142,7 @@ NAV = [
     ]),
     ("Mensajes", [
         ("pages/Mensajes.py", "Mensajes", "forum", "Resumen del corpus, muestreo y estadísticas."),
-        ("pages/Scraping.py", "Scraping", "travel_explore", "Qué se scrapea, cuándo y cómo salió."),
+        ("pages/Recoleccion.py", "Recolección", "travel_explore", "Qué se recolecta, cuándo y cómo salió."),
         ("pages/Snapshots.py", "Snapshots", "inventory_2", "Cortes reproducibles del corpus."),
     ]),
 ]

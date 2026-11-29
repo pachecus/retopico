@@ -1,0 +1,436 @@
+{
+  "de_todos": [
+    {
+      "error": "null|texto",
+      "global": {
+        "<además>": "null",
+        "baseline": "número",
+        "better_elsewhere": "número",
+        "coverage": "número",
+        "dim": "número",
+        "documents": "número",
+        "lift_normalized": "número",
+        "max": "número",
+        "mean_nearest": "número",
+        "messages": "número",
+        "messages_outlier": "número",
+        "min": "número",
+        "model": "texto",
+        "pairs": "número",
+        "pairs_overlapping": "número",
+        "per_source": {
+          "<id>": "número"
+        },
+        "topics": "número",
+        "topics_skipped": "número",
+        "topics_without_messages": [],
+        "total_words": "número",
+        "unique_words": "número",
+        "unweighted": "número",
+        "value": "número",
+        "zero_coverage": "número"
+      },
+      "id_em": "número",
+      "id_r": "número",
+      "name_em": "texto",
+      "status_ev": "texto"
+    }
+  ],
+  "de_un_run": {
+    "assignment_coverage": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "messages_without_text": "número",
+          "messages_without_topic": "número",
+          "outliers": [
+            "número"
+          ]
+        },
+        "global": {
+          "baseline": "número",
+          "better_elsewhere": "número",
+          "coverage": "número",
+          "lift_normalized": "número",
+          "messages": "número",
+          "messages_outlier": "número",
+          "value": "número",
+          "zero_coverage": "número"
+        },
+        "method": "texto",
+        "params": {
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "baseline": "número",
+            "better_elsewhere": "número",
+            "coverage": "número",
+            "lift": "número",
+            "lift_max": "número",
+            "lift_normalized": "número",
+            "messages": "número",
+            "zero_coverage": "número"
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "coherence_cv": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "out_of_vocabulary": {},
+          "outliers": [
+            "número"
+          ],
+          "skipped": [
+            "número"
+          ],
+          "worst": [
+            {
+              "id_dt": "número",
+              "value": "número"
+            }
+          ]
+        },
+        "global": {
+          "documents": "número",
+          "max": "número",
+          "min": "número",
+          "topics": "número",
+          "topics_skipped": "número",
+          "value": "número"
+        },
+        "method": "texto",
+        "params": {
+          "measure": "texto",
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "value": "null|número",
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "coherence_npmi": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "out_of_vocabulary": {},
+          "outliers": [
+            "número"
+          ],
+          "skipped": [
+            "número"
+          ],
+          "worst": [
+            {
+              "id_dt": "número",
+              "value": "número"
+            }
+          ]
+        },
+        "global": {
+          "documents": "número",
+          "max": "número",
+          "min": "número",
+          "topics": "número",
+          "topics_skipped": "número",
+          "value": "número"
+        },
+        "method": "texto",
+        "params": {
+          "measure": "texto",
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "value": "null|número",
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "coherence_npmi_weighted": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "out_of_vocabulary": {},
+          "skipped": {
+            "few_words": [],
+            "outliers": [
+              "número"
+            ],
+            "without_weights": []
+          },
+          "worst": [
+            {
+              "id_dt": "número",
+              "value": "número"
+            }
+          ]
+        },
+        "global": {
+          "documents": "número",
+          "max": "número",
+          "min": "número",
+          "topics": "número",
+          "topics_skipped": "número",
+          "unweighted": "número",
+          "value": "número"
+        },
+        "method": "texto",
+        "params": {
+          "measure": "texto",
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "unweighted": "null|número",
+            "value": "null|número",
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "source_flow": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "forums": {
+            "<id>": {
+              "id_sm": "texto",
+              "name": "texto"
+            }
+          },
+          "sources": {
+            "<id>": "texto"
+          }
+        },
+        "global": {
+          "messages": "número",
+          "per_source": {
+            "<id>": "número"
+          },
+          "topics_without_messages": []
+        },
+        "method": "texto",
+        "params": {},
+        "per_topic": {
+          "<id>": {
+            "messages": "número",
+            "per_forum": {
+              "<id>": "número"
+            },
+            "per_source": {
+              "<id>": "número"
+            },
+            "source_entropy": "null",
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "topic_diversity": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "most_shared": [
+            {
+              "topics": "número",
+              "word": "texto"
+            }
+          ],
+          "outliers": [
+            "número"
+          ]
+        },
+        "global": {
+          "topics": "número",
+          "total_words": "número",
+          "unique_words": "número",
+          "value": "número"
+        },
+        "method": "texto",
+        "params": {
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "exclusive_words": "número",
+            "shared_words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "topic_embedding_minilm": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "skipped": {
+            "outliers": [
+              "número"
+            ],
+            "without_words": []
+          }
+        },
+        "global": {
+          "dim": "número",
+          "model": "texto",
+          "topics": "número",
+          "topics_skipped": "número"
+        },
+        "method": "texto",
+        "params": {
+          "model": "texto",
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "vector": [
+              "número"
+            ],
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "topic_embedding_mpnet": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "skipped": {
+            "outliers": [
+              "número"
+            ],
+            "without_words": []
+          }
+        },
+        "global": {
+          "dim": "número",
+          "model": "texto",
+          "topics": "número",
+          "topics_skipped": "número"
+        },
+        "method": "texto",
+        "params": {
+          "model": "texto",
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "vector": [
+              "número"
+            ],
+            "words": [
+              "texto"
+            ]
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    },
+    "topic_similarity": {
+      "id_em": "número",
+      "name_em": "texto",
+      "results_ev": {
+        "date": "texto",
+        "detail": {
+          "most_similar": [
+            {
+              "a": "número",
+              "b": "número",
+              "shared_words": [
+                "texto"
+              ],
+              "value": "número"
+            }
+          ],
+          "skipped": {
+            "outliers": [
+              "número"
+            ],
+            "without_weights": []
+          }
+        },
+        "global": {
+          "max": "número",
+          "mean_nearest": "número",
+          "pairs": "número",
+          "pairs_overlapping": "número",
+          "topics": "número",
+          "topics_skipped": "número",
+          "value": "número"
+        },
+        "method": "texto",
+        "params": {
+          "top_n": "número"
+        },
+        "per_topic": {
+          "<id>": {
+            "mean": "null|número",
+            "nearest": "null|número",
+            "shared_words": [
+              "texto"
+            ],
+            "value": "null|número"
+          }
+        },
+        "version": "número"
+      },
+      "status_ev": "texto"
+    }
+  },
+  "metodos": [
+    {
+      "desc_em": "texto",
+      "id_em": "número",
+      "name_em": "texto"
+    }
+  ]
+}

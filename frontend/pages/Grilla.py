@@ -10,8 +10,6 @@ Cada tarea sigue teniendo su tarjeta en Tareas, por si hay que correr una suelta
 """
 
 import io
-import os
-import sys
 import tarfile
 import time
 
@@ -19,8 +17,6 @@ from urllib.parse import urlencode
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components import grilla
 from components.api import API_PUBLICA, fetch, fetch_binario, subir_archivo
 from components.colores import color_tema
@@ -31,15 +27,16 @@ from components.cluster import (
     espera_en_cluster,
     usuario_cluster,
 )
-from components.comparison import PRESELECT, preselection
-from components.language import (
+from components.comparar import PRESELECT, preselection
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
+from components.fuentes import cargar_redes, fuentes_de_params, selector_fuentes, texto_fuentes
 from components.ui import ESTADO_LEGIBLE, metric_row, numero
 
 st.set_page_config(
@@ -311,7 +308,7 @@ def render_nueva() -> None:
         )
         if id_ss is None:
             st.caption(
-                ":orange[:material/warning:] Sin snapshot, si el scraper trae mensajes nuevos "
+                ":orange[:material/warning:] Sin snapshot, si el recolector trae mensajes nuevos "
                 "las tareas de la grilla dejan de comparar sobre el mismo corpus."
             )
     with col_b:
@@ -524,7 +521,7 @@ def render_grillas() -> None:
 
     tareas = sorted(grillas[elegida], key=lambda r: r["id_r"])
     pendientes = [r["id_r"] for r in tareas if espera_en_cluster(r)]
-    terminadas = sum(1 for r in tareas if r["status_r"] == "FINISHED")
+    terminadas = sum(1 for r in tareas if r["status_r"] == FINISHED)
 
     cards = [
         ("blue", "grid_view", "Tareas", len(tareas)),
@@ -545,7 +542,7 @@ def render_grillas() -> None:
     topicos = {
         ev["id_r"]: ev["global"].get("topics")
         for ev in evaluaciones or []
-        if ev["name_em"] == "topic_diversity" and ev["status_ev"] == "FINISHED" and ev.get("global")
+        if ev["name_em"] == "topic_diversity" and ev["status_ev"] == FINISHED and ev.get("global")
     }
 
     # El estado como píldora de color, con los mismos textos y colores que las
@@ -585,7 +582,7 @@ def render_grillas() -> None:
         st.switch_page("pages/Comparar.py")
 
     # Las que la API deja borrar: sin resultado. Una FINISHED tiene tópicos.
-    borrables = [r for r in tareas if r["status_r"] in ("INTERRUPTED", "ERROR")]
+    borrables = [r for r in tareas if r["status_r"] in (INTERRUPTED, ERROR)]
     with st.popover("Borrar la grilla", icon=":material/delete:", disabled=not borrables,
                     help="Pide confirmación."):
         st.error(
@@ -613,7 +610,7 @@ def render_grillas() -> None:
     if not pendientes:
         es_grilla_local = not any((r.get("params_r") or {}).get("cluster") for r in tareas)
         if es_grilla_local:
-            activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", "READY", "RUNNING"))
+            activas = sum(1 for r in tareas if r["status_r"] in ("CREATED", READY, RUNNING))
             if activas:
                 st.info(
                     f"Esta grilla se configuró para ejecutarse localmente en tu PC. Hay **{activas}** "

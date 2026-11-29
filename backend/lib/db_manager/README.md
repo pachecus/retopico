@@ -14,7 +14,7 @@ copia entera, sino un corte lógico sobre ésta: la tabla `snapshot` guarda un
 |---|---|
 | `models.py` | Modelos SQLAlchemy. **Fuente de verdad del esquema.** |
 | `database.py` | Engine y sesiones. Todo lo demás importa la conexión desde acá. |
-| `crud.py` | Funciones de lectura/escritura sobre una `session` ya abierta. |
+| `crud/` | Funciones de lectura/escritura sobre una `session` ya abierta, un módulo por tabla o por tema. |
 | `menu.py` | Menú interactivo para explorar la base (foros, threads, mensajes, consola SQL). |
 | `backup.py` | Backups: generar, restaurar, listar y borrar. |
 | `corpus_io.py` | Pasa el corpus a otra base: exporta e importa un `.zip` anclado a un snapshot. |
@@ -58,7 +58,7 @@ erDiagram
 Se lee en tres grupos:
 
 - **El corpus**: `social_media`, `forum`, `thread` y `messages`, más `schedule`
-  (los jobs que lo recolectan), `config` (la ventana de scraping) y `snapshot`
+  (los jobs que lo recolectan), `config` (la ventana de recolección) y `snapshot`
   (los cortes reproducibles). Lo escribe una sola máquina.
 - **El preprocesamiento**: `preprocessing` es el catálogo de pasos,
   `preprocessing_pipeline` los encadena por medio de `pipeline_sequence`, y
@@ -74,38 +74,59 @@ de un run de otra base, y no depende de tener su pipeline ni sus mensajes.
 En un `run`, el pipeline es obligatorio; la instancia de modelo, el snapshot y
 el autor son opcionales.
 
-## Las secciones de `crud.py`
+## Los módulos de `crud/`
 
-`crud.py` está partido en secciones, una por tabla o por tema, en este orden:
+`crud` es un paquete con un módulo por tabla o por tema. Desde afuera se usa igual
+que siempre, `crud.<función>`: `crud/__init__.py` re-exporta todos los nombres.
 
-| Sección | Qué cubre |
+| Módulo | Qué cubre |
 |---|---|
-| `TRANSFERENCIA DEL CORPUS` | Las primitivas de `corpus_io`: upsert por clave primaria, lectura paginada de mensajes y verificación de snapshots. |
-| `SOCIAL MEDIA`, `FORUM`, `THREAD` | El catálogo del corpus: redes, foros e hilos, con su cobertura y sus marcas de agua. |
-| `MESSAGE` | Filtros, muestreo y estadísticas de mensajes, y su inserción desde los scrapers. |
-| `MESSAGE VERSION` | Los textos preprocesados de cada pipeline, y qué mensajes le corresponden a un run. |
-| `CONFIG` | La ventana anual de scraping. |
-| `SNAPSHOT` | Los cortes reproducibles del corpus. |
-| `PREPROCESSING`, `PREPROCESSING PIPELINE` | El catálogo de pasos y los pipelines que los encadenan. |
-| `SCHEDULE` | Los jobs de scraping: selección, lock, cierre, reset y parada. |
-| `USER` | El autor de los runs. |
-| `MODEL`, `MODEL INSTANCE` | El catálogo de algoritmos y sus instancias con parámetros. |
-| `RUN` | La cola de procesamiento y el guardado del resultado de un modelo. |
-| `EVALUATION` | La cola de evaluaciones y sus resultados. |
-| `IMPORTED RUN` | Las fichas de runs que se exportan e importan entre bases. |
-| `GENERAL` | Resúmenes que cruzan varias tablas, como el reporte de salud. |
+| `corpus.py` | Las primitivas de `corpus_io`: upsert por clave primaria, lectura paginada de mensajes y verificación de snapshots. |
+| `redes.py`, `foros.py`, `hilos.py` | El catálogo del corpus: redes, foros e hilos, con su cobertura y sus marcas de agua. |
+| `mensajes_lectura.py` | Búsqueda, filtros, conteo, muestreo y exportación de mensajes. |
+| `mensajes_estadisticas.py` | Estadísticas de mensajes por año, red, foro, idioma y confianza. |
+| `mensajes_escritura.py` | La inserción de mensajes desde los recolectores, la reconciliación y el borrado. |
+| `alcance.py` | `AlcanceDeRun`: los filtros que deciden qué mensajes entran en un run (snapshot, fechas, idiomas, confianza y foros). |
+| `versiones.py` | Los textos preprocesados de cada pipeline, y qué mensajes le corresponden a un run. |
+| `resultados.py` | El guardado del resultado de un modelo: tópicos y asignaciones. |
+| `config.py` | La ventana anual de recolección. |
+| `snapshots.py` | Los cortes reproducibles del corpus. |
+| `preprocesamiento.py`, `pipelines.py` | El catálogo de pasos y los pipelines que los encadenan. |
+| `schedules.py` | Los jobs de recolección: selección, lock, cierre, reset y parada. |
+| `usuarios.py` | El autor de los runs. |
+| `modelos.py`, `instancias.py` | El catálogo de algoritmos y sus instancias con parámetros. |
+| `runs.py` | La cola de procesamiento. |
+| `topicos.py` | Los tópicos de un run, para evaluarlo y para mostrarlo. |
+| `evaluaciones.py` | El catálogo de métodos de evaluación y su cola. |
+| `fichas.py` | Las fichas de runs que se exportan e importan entre bases. |
+| `resumenes.py` | Resúmenes que cruzan varias tablas, como el reporte de salud. |
 
-Las dos que tienen reglas propias se detallan abajo.
+Un módulo sólo importa de otro en un sentido (no hay ciclos): `foros` e `hilos` usan
+`config`; `alcance`, `versiones` y `mensajes_estadisticas` usan `mensajes_lectura`; `versiones` usa `alcance`; `runs` usa
+`evaluaciones` y `usuarios`; `fichas` usa `runs`, `evaluaciones`, `pipelines`,
+`usuarios` y `versiones`; `resumenes` usa `mensajes_escritura`.
+
+Los estados (`READY`, `FINISHED`...) y las claves de `params_r` no se escriben como texto: salen de
+[`lib/dominio`](../dominio/README.md).
+
+El alcance de un run se lee en un solo lugar, `AlcanceDeRun`. El orquestador local lo aplica a su
+consulta (`aplicar`) y la API lo pide como filtros (`filtros`) para el CSV del cluster y los conteos:
+un filtro nuevo se agrega ahí y llega a los dos.
+
+`crud.topic_shared_threads` es un alias: la función vive en `hilos_compartidos.py`, al lado de
+`crud/`, porque es un cálculo con numpy y no una consulta.
+
+Las dos partes que tienen reglas propias se detallan abajo.
 
 ## Las funciones de orquestación
 
-`crud.py` tiene una sección aparte con lo que usan los dos orquestadores:
+`crud` tiene, en `schedules.py`, `runs.py` y `evaluaciones.py`, lo que usan los dos orquestadores:
 detectar corridas colgadas, detener todo, resetear el día, seleccionar la próxima
 tarea, tomarla y cerrarla.
 
 Vive acá y no en `orchestrators/` por la misma regla de siempre: **nadie toca
 MariaDB salvo db_manager**. La hora de reset y el máximo de ejecución
-(`HORA_RESET` y `MAX_EXECUTION_TIME`) también son constantes de `crud.py`,
+(`HORA_RESET` y `MAX_EXECUTION_TIME`) también son constantes de `crud` (en `schedules.py`),
 porque la API las necesita para validar y no puede importar un orquestador. Las
 funciones las reciben igual como parámetro explícito.
 
@@ -114,25 +135,25 @@ Un detalle a tener presente si escribís algo parecido: los orquestadores abren
 daemon que mantiene la transacción abierta sigue viendo la foto del momento en
 que arrancó y nunca se entera de las filas nuevas.
 
-## Las funciones de scraping
+## Las funciones de recolección
 
-`crud.py` tiene otra sección para lo que usa [`lib/scrapers`](../scrapers/README.md): la ventana del
+`crud` tiene también lo que usa [`lib/collectors`](../collectors/README.md): la ventana del
 corpus, el orden en que se recorren los foros, el alta de hilos, las marcas de
 agua y la inserción de mensajes.
 
-Dos cosas de esa sección no son detalles de implementación sino reglas:
+Dos cosas de esas funciones no son detalles de implementación sino reglas:
 
-- **Ninguna commitea.** El scraper agrupa los mensajes de un lote y el avance de
+- **Ninguna commitea.** El recolector agrupa los mensajes de un lote y el avance de
   la marca en una sola transacción. Si la marca avanzara sin los mensajes, la
   corrida siguiente arrancaría desde una marca que miente y esos mensajes no se
   recuperarían nunca — no es corrupción, es pérdida silenciosa.
-- **El filtro de la ventana vive acá y no en cada scraper.** Es *la* regla que
+- **El filtro de la ventana vive acá y no en cada recolector.** Es *la* regla que
   define el corpus, y repartirla entre seis implementaciones es garantizar que
   alguna quede distinta.
 
 Y una que sorprende: `insertar_mensajes` compara **cantidades**, no presencia.
 Seis personas pueden escribir lo mismo en el mismo segundo, y son seis mensajes
-distintos; un conjunto los colapsaría a uno. Como el scraper relee cada hilo
+distintos; un conjunto los colapsaría a uno. Como el recolector relee cada hilo
 entero, lo que hace es agregar la diferencia entre lo que trae la fuente y lo
 que ya está.
 
@@ -181,7 +202,7 @@ python -m lib.db_manager.backup     # backups: generar, restaurar, listar, borra
 python -m lib.db_manager.corpus_io  # pasar el corpus a otra base
 ```
 
-`corpus_io` mueve el corpus entre bases: la máquina que scrapea exporta un
+`corpus_io` mueve el corpus entre bases: la máquina que recolecta exporta un
 `.zip` anclado a un snapshot, y cada quien lo importa en la suya. El import es un
 upsert por clave primaria que no renumera, no borra y no toca las tablas de
 análisis, así que los `run` de quien importa siguen en pie.

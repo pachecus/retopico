@@ -1,0 +1,160 @@
+# Entorno de tests: una base de prueba y el contenedor que corre pytest.
+#
+# Es un proyecto de Compose aparte (`name: uy-tests`): no comparte contenedores,
+# red ni volúmenes con el de docker-compose.yml, así que nada de lo que hagan los
+# tests llega a `mi_mariadb`. Cómo se usa: backend/tests/README.md.
+name: uy-tests
+
+services:
+  # ── Base de prueba: una copia del snapshot 2019 ────────────────
+  db_test:
+    image: mariadb:latest
+    container_name: mariadb_test
+    restart: "no"
+    command:
+    - --innodb-buffer-pool-size=1G
+    # El mismo offset que la base real (ver docker-compose.yml): hay consultas
+    # que comparan contra CURTIME().
+    - --default-time-zone=-03:00
+    environment:
+      # Credenciales de prueba, a la vista a propósito: la base no tiene nada
+      # que no se pueda regenerar con backend/tests/preparar_base.sh. root queda
+      # con una contraseña al azar y los tests usan un usuario sin privilegios
+      # fuera de su base.
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=social_media_test
+      - MARIADB_USER=tests
+      - MARIADB_PASSWORD=tests
+      - TZ=America/Montevideo
+    # Otro puerto que la base real, para poder mirarla desde la máquina sin
+    # confundirlas.
+    ports:
+      - "3307:3306"
+    volumes:
+      - mariadb_test_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── Base para probar las migraciones ───────────────────────────
+  # Aparte de db_test y sin volumen (en memoria): los tests la suben y la bajan
+  # entera, y bajar la primera migración borra el esquema completo.
+  db_migraciones:
+    image: mariadb:latest
+    container_name: mariadb_migraciones
+    restart: "no"
+    command:
+    - --default-time-zone=-03:00
+    environment:
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=migraciones_test
+      - MARIADB_USER=tests
+      - MARIADB_PASSWORD=tests
+      - TZ=America/Montevideo
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ── pytest ─────────────────────────────────────────────────────
+  # Se usa con `docker compose -f docker-compose.test.yml run --rm tests`.
+  tests:
+    build:
+      context: ./backend
+      dockerfile: tests/Dockerfile
+    container_name: tests
+    # El código va en sólo lectura: un test no puede escribir en el repo (el
+    # catálogo de prompts, los modelos entrenados, los exports) aunque se equivoque.
+    volumes:
+      - ./backend:/backend:ro
+      # Lo único escribible: donde queda el reporte de coverage.
+      - ./backend/tests/cobertura:/backend/tests/cobertura
+      # La copia de los estados del frontend, para comparar con lib/dominio
+      # (tests/unit/test_estados_del_frontend.py).
+      - ./frontend/components/estados.py:/frontend/components/estados.py:ro
+    working_dir: /backend
+    environment:
+      DB_USER: tests
+      DB_PASSWORD: tests
+      DB_HOST: db_test
+      DB_PORT: "3306"
+      DB_NAME: social_media_test
+      TZ: America/Montevideo
+      # `lib` y `main` (la API) se importan desde el código montado.
+      PYTHONPATH: /backend:/backend/api
+      PYTHONDONTWRITEBYTECODE: "1"
+      # Lo que la API y los orquestadores escriben fuera de la base va a /tmp.
+      LOGS_DIR: /tmp/logs
+      MODELOS_DIR: /tmp/modelos
+      # Los tests no bajan modelos de HuggingFace.
+      HF_HUB_OFFLINE: "1"
+      USUARIO: tests
+    depends_on:
+      db_test:
+        condition: service_healthy
+      db_migraciones:
+        condition: service_healthy
+
+  # ── API de prueba, para el frontend ────────────────────────────
+  # La misma API, contra la base de prueba. El código va en sólo lectura.
+  api_test:
+    build:
+      context: ./backend
+      dockerfile: api/Dockerfile
+    container_name: api_test
+    volumes:
+      - ./backend/api:/app:ro
+      - ./backend/lib:/app/lib:ro
+    environment:
+      DB_USER: tests
+      DB_PASSWORD: tests
+      DB_HOST: db_test
+      DB_PORT: "3306"
+      DB_NAME: social_media_test
+      USUARIO: tests
+      TZ: America/Montevideo
+      PYTHONDONTWRITEBYTECODE: "1"
+      LOGS_DIR: /tmp/logs
+      MODELOS_DIR: /tmp/modelos
+    depends_on:
+      db_test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8404/health', timeout=5))['status'] == 'ok' else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── pytest del frontend ────────────────────────────────────────
+  # Con las versiones del frontend (su requirements.txt), no las del backend.
+  # Se usa con `docker compose -f docker-compose.test.yml run --rm tests_frontend`.
+  tests_frontend:
+    build:
+      context: ./frontend
+      dockerfile: tests/Dockerfile
+    container_name: tests_frontend
+    volumes:
+      - ./frontend:/frontend:ro
+      # Lo único escribible: donde queda el reporte de coverage.
+      - ./frontend/tests/cobertura:/frontend/tests/cobertura
+    working_dir: /frontend
+    environment:
+      API_BASE_URL: http://api_test:8404
+      PYTHONPATH: /frontend
+      PYTHONDONTWRITEBYTECODE: "1"
+      TZ: America/Montevideo
+      CLUSTER_USUARIO: tests
+    depends_on:
+      api_test:
+        condition: service_healthy
+
+volumes:
+  mariadb_test_data:

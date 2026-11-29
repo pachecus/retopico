@@ -194,7 +194,7 @@ del de bolsa de palabras y 1,1 millones del de embeddings.
 ## Compatibilidad con Python 3.11 y el cluster
 
 El orquestador (`orchestrators/processing/Dockerfile`, `python:3.11-slim`) y
-el ejecutor del cluster ([`processing_standalone`](../../orchestrators/processing_standalone/README.md), imagen Singularity
+el ejecutor del cluster ([`cluster_preprocessing`](../../orchestrators/cluster/cluster_preprocessing/README.md), imagen Singularity
 `python311.sif`) corren Python 3.11. Todas las librerías de
 `requirements.txt` se instalaron y se probaron en un
 venv con **Python 3.11.15** (septiembre de 2026), y **ninguna es
@@ -204,7 +204,7 @@ sólo traía corpus en inglés y descargaba sus estadísticas de internet.
 Lo que sí limita en el cluster no es la versión de Python sino la red (el
 `sbatch` de ejemplo pide `--mem=2048`; el proyecto no usa GPU).
 La columna "Internet" dice si el paso necesita red al correr; lo que dice
-"sólo en el setup" lo descarga `processing_standalone/run.sh --setup`:
+"sólo en el setup" lo descarga `cluster_preprocessing/run.sh --setup`:
 
 | Paso / opción | Librería (versión probada) | Archivo | Python 3.11 | Internet | Notas para el cluster |
 | --- | --- | --- | --- | --- | --- |
@@ -230,13 +230,13 @@ pipeline.
 | 3. LLM | Modelos LLM | `identity` |
 
 Los pipelines 1 y 2 son la **segunda versión**. La primera corrió en
-ClusterUY con `processing_standalone` el 2026-09-27 (sobre el mismo corpus de
+ClusterUY con `cluster_preprocessing` el 2026-09-27 (sobre el mismo corpus de
 5981 mensajes) y es la que procesó lo que ya está en `message_versions`. La
 segunda se probó sobre una muestra de 10.863 mensajes, medida en octubre de
 2026 (ver "Qué cambió respecto de la primera versión"). El SQL para darla de
 alta está en "Pasos de los pipelines recomendados".
 
-**Para correrlos en ClusterUY** (ver `orchestrators/processing_standalone/README.md`):
+**Para correrlos en ClusterUY** (ver `orchestrators/cluster/cluster_preprocessing/README.md`):
 
 - Cada bloque YAML de abajo sirve tal cual como `--config` de `run.sh` (la
   sección `run:` que agrega el export de la API es opcional: son metadatos).

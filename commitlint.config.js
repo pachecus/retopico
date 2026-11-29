@@ -28,7 +28,7 @@ module.exports = {
                 'orchestrator',
                 'cluster',
                 'nlp',
-                'scrapers',
+                'collection',
                 'preprocessing',
                 'evaluation',
                 'config',

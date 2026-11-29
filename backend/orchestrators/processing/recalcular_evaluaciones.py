@@ -69,12 +69,13 @@ from pathlib import Path
 # contenedor (/app/lib, que ya está en el path por ser la carpeta del script).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from lib.evaluation.manager import RESULTS_VERSION  # noqa: E402
+from lib.dominio.estados import FINISHED, READY, RUNNING  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 API = os.getenv("API_BASE_URL", "http://127.0.0.1:8404")
 
-EN_CURSO = ("READY", "RUNNING")
+EN_CURSO = (READY, RUNNING)
 
 
 def pedir(api: str, metodo: str, ruta: str, cuerpo: dict | None = None):
@@ -111,7 +112,7 @@ def viejas(evaluaciones: list[dict], version: int) -> list[dict]:
 
 def correr(api: str, version: int, runs_pedidos: list[int] | None, dry_run: bool) -> None:
     runs = [r for r in pedir(api, "GET", "/runs")
-            if r.get("id_mi") is not None and r["status_r"] == "FINISHED"]
+            if r.get("id_mi") is not None and r["status_r"] == FINISHED]
     if runs_pedidos:
         runs = [r for r in runs if r["id_r"] in runs_pedidos]
 

@@ -1,5 +1,0 @@
-# Dependencias propias de este ejecutor. Las de los modelos se instalan aparte, desde
-# lib/nlp_processor/requirements.txt y requirements-bertopic.txt (ver run.sh).
-#
-# PyYAML: parsea el archivo de configuración. Misma versión que processing_standalone.
-PyYAML==6.0.2

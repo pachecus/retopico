@@ -5,13 +5,9 @@ Las estrategias, sus fases y sus variables vienen de la API
 (`/prompt-variables`): una estrategia nueva aparece acá sin tocar esta página.
 """
 
-import os
-import sys
 
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import API_PUBLICA, fetch, subir_archivo
 from components.sidebar import render_sidebar
 from components.ui import flujo

@@ -11,26 +11,28 @@ Cada carpeta importante tiene su README. Este es el punto de entrada a todos:
   - **[`lib/`](backend/lib/README.md)** — las librerías compartidas.
     - [`db_manager/`](backend/lib/db_manager/README.md) — el único acceso a la base: esquema, migraciones y herramientas.
       - [`corpus_io.md`](backend/lib/db_manager/corpus_io.md) — cómo pasar el corpus a otra base.
-    - **[`scrapers/`](backend/lib/scrapers/README.md)** — la base común de los scrapers y su contrato.
-      - [`youtube/`](backend/lib/scrapers/youtube/README.md) ·
-        [`reddit/`](backend/lib/scrapers/reddit/README.md) ·
-        [`montevideoportal/`](backend/lib/scrapers/montevideoportal/README.md) ·
-        [`gameover/`](backend/lib/scrapers/gameover/README.md) ·
-        [`uruguaymilitaria/`](backend/lib/scrapers/uruguaymilitaria/README.md) ·
-        [`forobolso/`](backend/lib/scrapers/forobolso/README.md)
+    - **[`collectors/`](backend/lib/collectors/README.md)** — la base común de los recolectores y su contrato.
+      - [`youtube/`](backend/lib/collectors/youtube/README.md) ·
+        [`reddit/`](backend/lib/collectors/reddit/README.md) ·
+        [`montevideoportal/`](backend/lib/collectors/montevideoportal/README.md) ·
+        [`gameover/`](backend/lib/collectors/gameover/README.md) ·
+        [`uruguaymilitaria/`](backend/lib/collectors/uruguaymilitaria/README.md) ·
+        [`forobolso/`](backend/lib/collectors/forobolso/README.md)
     - [`preprocessing/`](backend/lib/preprocessing/README.md) — los pasos de limpieza de texto y los pipelines.
     - [`nlp_processor/`](backend/lib/nlp_processor/README.md) — los modelos de tópicos y los embeddings.
       - [`models/`](backend/lib/nlp_processor/models/README.md) — el contrato de un modelo y sus decisiones de diseño.
     - [`prompts_llm/`](backend/lib/prompts_llm/README.md) — los prompts del modelo LLM, que se crean y eligen desde el front.
     - [`evaluation/`](backend/lib/evaluation/README.md) — las métricas de calidad de un run.
     - [`joblog/`](backend/lib/joblog/README.md) — el log de las corridas.
+    - [`dominio/`](backend/lib/dominio/README.md) — los estados de una tarea y las reglas que comparten todos los procesos.
     - [`resultado_modelo/`](backend/lib/resultado_modelo/README.md) — el formato del resultado de un modelo del cluster.
   - **[`orchestrators/`](backend/orchestrators/README.md)** — los procesos que ejecutan.
-    - [`scraping/`](backend/orchestrators/scraping/README.md) — el scheduler de los scrapers.
+    - [`collection/`](backend/orchestrators/collection/README.md) — el scheduler de los recolectores.
     - [`processing/`](backend/orchestrators/processing/README.md) — la cola de preprocesamiento, modelos y evaluaciones.
     - [`cluster/`](backend/orchestrators/cluster/README.md) — cómo lanzar una tarea en ClusterUY.
-    - [`processing_standalone/`](backend/orchestrators/processing_standalone/README.md) — el ejecutor de preprocesamiento del cluster.
-    - [`modeling_standalone/`](backend/orchestrators/modeling_standalone/README.md) — el ejecutor de modelos del cluster.
+      - [`cluster_preprocessing/`](backend/orchestrators/cluster/cluster_preprocessing/README.md) — el ejecutor de preprocesamiento del cluster.
+      - [`cluster_modeling/`](backend/orchestrators/cluster/cluster_modeling/README.md) — el ejecutor de modelos del cluster.
+  - [`tests/`](backend/tests/README.md) — los tests con pytest, contra una base de prueba aparte.
 - **[`frontend/`](frontend/README.md)** — ReTópico, la interfaz, en Streamlit.
 
 En este mismo archivo: [arquitectura](#arquitectura),
@@ -49,20 +51,21 @@ backend/
 │   ├── prompts_llm/       # Prompts del modelo LLM: un YAML por prompt, fuera de git
 │   ├── evaluation/        # Métricas de calidad sobre los tópicos de un run
 │   ├── resultado_modelo/  # Formato del resultado de un modelo corrido en el cluster
-│   ├── scrapers/          # Un módulo por red social
+│   ├── dominio/           # Estados de una tarea y reglas que comparten todos los procesos
+│   ├── collectors/        # Un módulo por red social
 │   └── joblog/            # Log de corridas en JSONL, compartido
 ├── api/                  # FastAPI. Única puerta pública
 └── orchestrators/
-    ├── scraping/              # Dispara por reloj, lee `schedule`
+    ├── collection/            # Dispara por reloj, lee `schedule`
     ├── processing/            # Consume la cola de `run`
-    ├── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
-    ├── processing_standalone/ # Preprocesamiento en el cluster: CSV y YAML, sin base
-    └── modeling_standalone/   # Modelos en el cluster: CSV y YAML, sin base
+    └── cluster/               # Jobs de SLURM: lanza los dos de abajo para una tarea
+        ├── cluster_preprocessing/ # Preprocesamiento en el cluster: CSV y YAML, sin base
+        └── cluster_modeling/      # Modelos en el cluster: CSV y YAML, sin base
 frontend/                 # Streamlit. Solo habla con api/
 ```
 
 El frontend solo consume la API. Los tres servicios de backend importan `lib/`
-en su propio proceso, así el trabajo pesado (scrapear, calcular embeddings sobre
+en su propio proceso, así el trabajo pesado (recolectar, calcular embeddings sobre
 el corpus entero) no pasa por HTTP. **Nadie toca MariaDB salvo `db_manager`.**
 
 ```mermaid
@@ -75,7 +78,7 @@ flowchart TB
         subgraph BACK ["Procesos del backend · cada uno importa lib/"]
             direction LR
             API["api<br/>FastAPI · puerto 8404"]
-            SO["scraping_orchestrator<br/>dispara por reloj"]
+            SO["collection_orchestrator<br/>dispara por reloj"]
             PO["processing_orchestrator<br/>consume la cola de tareas"]
         end
 
@@ -90,7 +93,7 @@ flowchart TB
     FE -->|HTTP| API
     BACK ==>|leen y escriben| DB
     BACK -.->|logs| LOGS
-    SO -->|scrapea| FUENTES
+    SO -->|recolecta| FUENTES
     API -.->|archivos| CLUSTER
 ```
 
@@ -106,11 +109,11 @@ Son dos animales distintos y por eso viven en contenedores separados:
 
 | | Dispara por | Lee | Duración típica |
 |---|---|---|---|
-| `scraping` | reloj | `schedule` | minutos |
+| `collection` | reloj | `schedule` | minutos |
 | `processing` | demanda | `run` | horas |
 
 Uno es un *scheduler* y el otro un *consumidor de cola*. Además, una corrida de
-modelo no tiene por qué arrastrar al scraper si se cae, y sus dependencias
+modelo no tiene por qué arrastrar al recolector si se cae, y sus dependencias
 (bertopic, sentence-transformers) son mucho más pesadas.
 
 **Ninguno se habla con la API.** Se coordinan por la base: el frontend cambia un
@@ -118,7 +121,7 @@ horario o encola una corrida, la API lo escribe, y el orquestador lo lee en su
 próximo ciclo. Ninguno de los dos necesita que el otro esté vivo.
 
 El cableado está entero en los dos: selección, lock, cierre, reset, parada y
-logs. De los ejecutores, `scraping` despacha a `lib/scrapers` por la red social
+logs. De los ejecutores, `collection` despacha a `lib/collectors` por la red social
 del job y tiene portados los seis: **YouTube**, **GameOver Uruguay**,
 **Reddit**, **UruguayMilitaria**, **Montevideo Portal** y **ForoBolso**.
 `processing` preprocesa y corre los modelos de `lib/nlp_processor/` (BTM,
@@ -140,7 +143,7 @@ READY ──> RUNNING ──┬──> FINISHED     terminó bien
                     └──> ERROR        error no controlado
 ```
 
-`RUNNING` además de informar funciona como **lock**: sin él, un scrape de seis
+`RUNNING` además de informar funciona como **lock**: sin él, una recolección de seis
 horas se volvería a disparar en cada ciclo.
 
 En `schedule`, `FINISHED` e `INTERRUPTED` vuelven a `READY` en el reset diario de
@@ -152,10 +155,10 @@ Cada job tiene además una **franja**: desde su ventana hasta esa hora más
 `MAX_EXECUTION_TIME`. Pasada la franja no arranca, así que reactivar después de
 una parada no relanza el día entero.
 
-Si al arrancar el orquestador de scraping encuentra algo en `RUNNING`, el
+Si al arrancar el orquestador de recolección encuentra algo en `RUNNING`, el
 contenedor murió a mitad de una corrida: **se detiene todo**, se escribe un
 reporte de salud y queda esperando a que alguien reactive. Ver el
-[README de scraping](backend/orchestrators/scraping/README.md).
+[README de recolección](backend/orchestrators/collection/README.md).
 
 ## El recorrido de los datos
 
@@ -172,7 +175,7 @@ flowchart LR
     E[("evaluation<br/>métricas del run")]
     P["Página de Tópicos"]
 
-    F -->|scraping| M
+    F -->|recolección| M
     M -->|se fija| S
     S -->|preprocesamiento<br/>un pipeline de pasos| V
     V -->|modelo de tópicos<br/>BTM, BDP, BERTopic, LDA, GSDMM, ETM o LLM| T
@@ -183,7 +186,7 @@ flowchart LR
 
 | Etapa | Quién la hace | Qué deja |
 |---|---|---|
-| Scraping | `orchestrators/scraping` con `lib/scrapers` | Los mensajes crudos, en `messages`. |
+| Recolección | `orchestrators/collection` con `lib/collectors` | Los mensajes crudos, en `messages`. |
 | Preprocesamiento | `orchestrators/processing` con `lib/preprocessing` | Una versión limpia de cada mensaje por pipeline, en `message_versions`. |
 | Modelo de tópicos | `orchestrators/processing` con `lib/nlp_processor` | Los tópicos del run y a cuál se asignó cada mensaje e hilo. |
 | Evaluación | `orchestrators/processing` con `lib/evaluation` | Las métricas de calidad del run, en `evaluation`. |
@@ -195,7 +198,7 @@ y modelo se pueden correr también en el cluster, con los mismos resultados.
 ## Corpus reproducible: los snapshots
 
 Para que dos corridas del modelo sean comparables hace falta que corran sobre el
-mismo corpus, aunque el scraper siga trayendo mensajes. Eso se resuelve con la
+mismo corpus, aunque el recolector siga trayendo mensajes. Eso se resuelve con la
 tabla `snapshot`: guarda el `id_m` más alto del momento, y las corridas filtran
 por él.
 
@@ -204,7 +207,7 @@ Antes esto era una segunda base con una copia entera del corpus. Ya no: eran
 correrla dos veces.
 
 Un detalle que conviene tener claro: el corte es por **orden de inserción**, no
-por fecha del mensaje. Un scrape puede traer mensajes viejos y entran igual con
+por fecha del mensaje. Una recolección puede traer mensajes viejos y entran igual con
 `id_m` alto. El rango de fechas, cuando hace falta, va aparte en los parámetros
 de la corrida. Los dos filtros son complementarios: el snapshot dice *qué había
 cargado*, los parámetros dicen *qué ventana temporal usar*.
@@ -212,7 +215,7 @@ cargado*, los parámetros dicen *qué ventana temporal usar*.
 ## Zona horaria
 
 Todos los contenedores corren en `America/Montevideo` y MariaDB con
-`--default-time-zone=-03:00`. No es cosmético: el orquestador de scraping
+`--default-time-zone=-03:00`. No es cosmético: el orquestador de recolección
 dispara comparando `CURTIME()` contra la hora del job, y con el default UTC un
 schedule de las 03:00 saldría a medianoche hora local.
 
@@ -238,7 +241,7 @@ Completá **`DB_PASSWORD`** con la contraseña que quieras. Es la que usa MariaD
 al inicializarse, así que **no tiene que coincidir con la de nadie más**: cada
 uno tiene su base local.
 
-`YT_API_KEY_1`, la key de YouTube, se puede dejar vacía si no vas a scrapear
+`YT_API_KEY_1`, la key de YouTube, se puede dejar vacía si no vas a recolectar
 YouTube: el resto del sistema levanta igual, y sólo ese job cierra en `ERROR`
 si falta.
 
@@ -358,13 +361,13 @@ Ese snapshot después se elige al encolar una tarea, en **⚙️ Tareas**.
 Cada corrida deja un archivo `.jsonl` en un volumen compartido, y la API los
 sirve al frontend:
 
-- **🌐 Scraping** — estado de cada job y el log de cada una de sus corridas.
+- **🌐 Recolección** — estado de cada job y el log de cada una de sus corridas.
 - **⚙️ Tareas** — la cola de procesamiento, con el estado y el log refrescándose solos.
 
-Las dos páginas espejan los dos orquestadores: **Scraping** ↔
-`orchestrators/scraping`, **Tareas** ↔ `orchestrators/processing`.
+Las dos páginas espejan los dos orquestadores: **Recolección** ↔
+`orchestrators/collection`, **Tareas** ↔ `orchestrators/processing`.
 
-Desde la consola, `docker logs scraping_orchestrator` muestra lo mismo: los
+Desde la consola, `docker logs collection_orchestrator` muestra lo mismo: los
 orquestadores escriben cada línea al archivo y a stdout.
 
 ## Rebuildear con el sistema andando
@@ -395,12 +398,12 @@ Con filas, **esperá**. Rebuildear mata el proceso a mitad de la corrida y el
 schedule queda en `RUNNING`. Al arrancar de nuevo eso se lee como corrida
 colgada y dispara la parada total: todos los jobs pasan a `ERROR` y el
 orquestador queda bloqueado hasta que una persona lo reactive desde el frontend.
-El detalle está en [`orchestrators/scraping/README.md`](backend/orchestrators/scraping/README.md),
+El detalle está en [`orchestrators/collection/README.md`](backend/orchestrators/collection/README.md),
 sección «La parada».
 
 La regla es el estado, no el reloj: la consulta vale aunque cambien las franjas.
 Como atajo, las corridas caen en las franjas de los schedules configurados, que
-se ven en la página **🌐 Scraping**.
+se ven en la página **🌐 Recolección**.
 
 ## Cuando cambia el esquema
 
@@ -496,7 +499,7 @@ tipo(scope opcional): descripción
 
 ### Scopes permitidos (opcionales)
 
-`frontend`, `api`, `db_manager`, `mariadb`, `orchestrator`, `cluster`, `nlp`, `scrapers`, `preprocessing`, `evaluation`, `config`
+`frontend`, `api`, `db_manager`, `mariadb`, `orchestrator`, `cluster`, `nlp`, `collectors`, `preprocessing`, `evaluation`, `config`
 
 ### Largo
 

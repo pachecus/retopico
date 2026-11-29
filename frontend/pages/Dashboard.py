@@ -3,7 +3,7 @@ Página: Dashboard. El estado de ReTópico de un vistazo (la entrada de la app
 es la portada, `app.py`). Responde, en este orden:
 
 1. ¿Qué está pasando ahora? La tarea que corre (con su barra), la cola y el
-   scraping. Se refresca sola.
+   recolección. Se refresca sola.
 2. ¿Qué requiere atención? Avisos que sólo aparecen cuando hay algo, cada uno
    con el link a la página donde se resuelve.
 3. ¿Cómo van los modelos? El último run de modelo, la comparación de métricas
@@ -12,17 +12,14 @@ es la portada, `app.py`). Responde, en este orden:
 El resumen del corpus vive en Mensajes: acá sólo entra lo que pide una acción.
 """
 
-import os
-import sys
 
 import pandas as pd
 import streamlit as st
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
 from components.sidebar import NAV, render_sidebar
-from components.tasks import render_progress
+from components.tareas import render_progress
 from components.ui import con_miles, metric_card, metric_row, numero
 
 st.set_page_config(
@@ -51,7 +48,7 @@ def load_summary():
 
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
 def load_forums():
-    return fetch("/scraping/foros")
+    return fetch("/collection/foros")
 
 
 @st.cache_data(ttl=CACHE_SECS, show_spinner=False)
@@ -99,7 +96,7 @@ def panel_now():
     evaluations = fetch("/evaluations")[0] or []
     jobs = fetch("/scheduler/jobs")[0] or []
 
-    running = [r for r in runs if r["status_r"] == "RUNNING"]
+    running = [r for r in runs if r["status_r"] == RUNNING]
     if running:
         for run in running:
             instancia = run.get("instancia") or "sin modelo"
@@ -112,29 +109,29 @@ def panel_now():
     def is_cluster(run):
         return bool((run.get("params_r") or {}).get("cluster"))
 
-    interrupted = [r for r in runs if r["status_r"] == "INTERRUPTED"]
+    interrupted = [r for r in runs if r["status_r"] == INTERRUPTED]
     cards = [
-        ("blue", "hourglass_empty", "En espera", sum(r["status_r"] == "READY" for r in runs)),
+        ("blue", "hourglass_empty", "En espera", sum(r["status_r"] == READY for r in runs)),
         ("violet", "dns", "En el cluster", sum(is_cluster(r) for r in interrupted)),
         ("orange", "pause_circle", "Interrumpidas", sum(not is_cluster(r) for r in interrupted)),
-        ("red", "error", "Con error", sum(r["status_r"] == "ERROR" for r in runs)),
+        ("red", "error", "Con error", sum(r["status_r"] == ERROR for r in runs)),
         ("blue", "fact_check", "Por evaluar",
-         sum(ev["status_ev"] in ("READY", "RUNNING") for ev in evaluations)),
+         sum(ev["status_ev"] in (READY, RUNNING) for ev in evaluations)),
     ]
     helps = {"Por evaluar": "Evaluaciones en cola o corriendo, de todos los runs."}
     # El valor va en la key: si el número cambia, la tarjeta es nueva y vuelve a
     # entrar con su animación; si no, el refresco no la toca.
     metric_row([(*card, helps.get(card[2])) for card in cards], "tarjeta_ahora_", with_value=True)
 
-    scraping_now = [j for j in jobs if j["status_s"] == "RUNNING"]
-    if scraping_now:
-        redes = ", ".join(j["red_social"] for j in scraping_now)
-        st.markdown(f":orange-badge[:material/travel_explore: scraping corriendo] {redes}")
-    elif any(j["status_s"] == "ERROR" for j in jobs):
-        st.markdown(":red-badge[:material/travel_explore: scraping detenido] "
+    collecting_now = [j for j in jobs if j["status_s"] == RUNNING]
+    if collecting_now:
+        redes = ", ".join(j["red_social"] for j in collecting_now)
+        st.markdown(f":orange-badge[:material/travel_explore: recolección corriendo] {redes}")
+    elif any(j["status_s"] == ERROR for j in jobs):
+        st.markdown(":red-badge[:material/travel_explore: recolección detenida] "
                     "hay una parada activa (ver los avisos de abajo).")
     else:
-        st.caption(":material/travel_explore: Scraping sin nada corriendo en este momento.")
+        st.caption(":material/travel_explore: Recolección sin nada corriendo en este momento.")
 
 
 panel_now()
@@ -156,28 +153,28 @@ snapshots = load_snapshots()[0] or []
 # (mensaje, página donde se resuelve, etiqueta del link)
 notices = []
 
-runs_error = [r for r in runs if r["status_r"] == "ERROR"]
+runs_error = [r for r in runs if r["status_r"] == ERROR]
 if runs_error:
     nombres = ", ".join(_run_title(r) for r in runs_error[:3])
     extra = f" y {len(runs_error) - 3} más" if len(runs_error) > 3 else ""
     notices.append((f"{len(runs_error)} tarea(s) con error: {nombres}{extra}.",
                     "pages/Tareas.py", "Ir a Tareas"))
 
-evals_error = [ev for ev in evaluations if ev["status_ev"] == "ERROR"]
+evals_error = [ev for ev in evaluations if ev["status_ev"] == ERROR]
 if evals_error:
     notices.append((f"{len(evals_error)} evaluación(es) con error.",
                     "pages/Topicos.py", "Ir a Tópicos"))
 
-jobs_error = [j for j in jobs if j["status_s"] == "ERROR"]
+jobs_error = [j for j in jobs if j["status_s"] == ERROR]
 if jobs_error:
-    notices.append((f"Scraping detenido: {len(jobs_error)} schedule(s) en ERROR. "
+    notices.append((f"Recolección detenida: {len(jobs_error)} schedule(s) en ERROR. "
                     "No arranca nada hasta reactivarlos.",
-                    "pages/Scraping.py", "Ir a Scraping"))
+                    "pages/Recoleccion.py", "Ir a Recolección"))
 
 forums_no_id = [f for f in forums if f.get("estado") == "sin_identificador"]
 if forums_no_id:
-    notices.append((f"{len(forums_no_id)} foro(s) sin identificador: el scraper los saltea.",
-                    "pages/Scraping.py", "Ir a Scraping"))
+    notices.append((f"{len(forums_no_id)} foro(s) sin identificador: el recolector los saltea.",
+                    "pages/Recoleccion.py", "Ir a Recolección"))
 
 without_language = summary.get("messages_without_language") or 0
 if without_language:
@@ -218,10 +215,10 @@ st.subheader(":violet[:material/model_training:] Modelos")
 # Resultado global de cada método, por run: {id_r: {name_em: global}}.
 results_by_run: dict[int, dict] = {}
 for ev in evaluations:
-    if ev["status_ev"] == "FINISHED" and ev.get("global"):
+    if ev["status_ev"] == FINISHED and ev.get("global"):
         results_by_run.setdefault(ev["id_r"], {})[ev["name_em"]] = ev["global"]
 
-model_runs = [r for r in runs if r.get("id_mi") is not None and r["status_r"] == "FINISHED"]
+model_runs = [r for r in runs if r.get("id_mi") is not None and r["status_r"] == FINISHED]
 if not model_runs:
     st.caption("Todavía no terminó ningún run de modelo.")
 else:
@@ -293,21 +290,21 @@ else:
                 "C_V", format="%.3f", min_value=0.0, max_value=1.0, color="blue",
                 help="coherence_cv: de 0 a 1."),
             "lift_norm": st.column_config.NumberColumn(
-                "lift norm.", format="%.3f",
-                help="assignment_coverage: lift normalizado, hasta 1 (techo), con 0 = azar; "
-                     "negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
+                "conc. ajust.", format="%.3f",
+                help="assignment_coverage: concentración ajustada, hasta 1 (techo), con 0 = "
+                     "azar; negativo es peor y puede bajar de -1 en un tópico grande. Es el que "
                      "se compara entre runs. Vacío en un resultado anterior a la versión 3: "
                      "recalculalo en Tópicos."),
             "outliers": st.column_config.NumberColumn(
                 "outliers", format="percent",
                 help="assignment_coverage: proporción de los mensajes con texto que quedaron en "
-                     "los outliers. No entran en el lift ni en las demás métricas globales, así "
-                     "que un modelo puede mejorarlas mandándoles mensajes. Vacío en un resultado "
+                     "los outliers. No entran en la concentración ni en las demás métricas "
+                     "globales, así que un modelo puede mejorarlas mandándoles mensajes. Vacío en un resultado "
                      "anterior a la versión 4."),
             "lift": st.column_config.NumberColumn(
-                "lift", format="%.2f",
-                help="assignment_coverage: el lift crudo, cobertura de los mensajes por su tópico "
-                     "contra el azar (1). Crece con los tópicos chicos: de referencia."),
+                "concentración", format="%.2f",
+                help="assignment_coverage: la concentración sin ajustar, cobertura de los "
+                     "mensajes por su tópico contra el azar (1). Crece con los tópicos chicos: de referencia."),
         },
     )
     st.caption("Las métricas salen de las evaluaciones terminadas; un run sin evaluar muestra vacío.")

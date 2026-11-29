@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from .base import BaseTopicModel
+from .base import BaseTopicModel, _SinLog, sin_log
 
 if TYPE_CHECKING:
     from lib.joblog import JobLog
@@ -55,24 +55,6 @@ except ImportError:  # pragma: no cover - fallback cuando numba no está instala
 
         return _decorator
 
-
-class _NullLog:
-    """Stub silencioso que absorbe llamadas cuando no se inyecta un JobLog.
-
-    Implementa la misma interfaz pública de ``JobLog`` (info/warning/error)
-    para que el código interno no necesite ``if self._log:`` en cada línea.
-    """
-
-    def info(self, _event: str, **_campos: Any) -> None: ...      # noqa: E704
-    def warning(self, _event: str, **_campos: Any) -> None: ...   # noqa: E704
-    def error(self, _event: str, **_campos: Any) -> None: ...     # noqa: E704
-
-    @property
-    def segundos(self) -> float:
-        return 0.0
-
-
-_null_log = _NullLog()
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +284,7 @@ class BDPModel(BaseTopicModel):
         self.iterations = int(iterations)
         self.top_words_m = int(top_words_m)
         self.seed = int(seed) if seed is not None else 42
-        self._log: JobLog | _NullLog = log or _null_log
+        self._log: JobLog | _SinLog = log or sin_log
 
         # Estado aprendido en fit()
         self.vocabulary_: NDArray[Any] | None = None

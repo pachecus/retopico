@@ -1,0 +1,847 @@
+{
+  "foros": [
+    {
+      "external_id_f": "elbananerooficial",
+      "id_f": 50,
+      "id_sm": 4,
+      "nombre": "EL BANANERO OFICIAL",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "Aqumadre",
+      "id_f": 51,
+      "id_sm": 4,
+      "nombre": "Aqumadre",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "GekkoH",
+      "id_f": 52,
+      "id_sm": 4,
+      "nombre": "GekkoH",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "KAMIKAZES",
+      "id_f": 53,
+      "id_sm": 4,
+      "nombre": "KAMIKAZE",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "tibsonm",
+      "id_f": 54,
+      "id_sm": 4,
+      "nombre": "Tibson",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "alaskkag",
+      "id_f": 55,
+      "id_sm": 4,
+      "nombre": "Alaska",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "TrippieSB",
+      "id_f": 56,
+      "id_sm": 4,
+      "nombre": "Trippie SB",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "CheloBuzz",
+      "id_f": 57,
+      "id_sm": 4,
+      "nombre": "CHELO",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "f-13",
+      "id_f": 167,
+      "id_sm": 2,
+      "nombre": "Work in Progress",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-21",
+      "id_f": 168,
+      "id_sm": 2,
+      "nombre": "Presentaciones",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-17",
+      "id_f": 169,
+      "id_sm": 2,
+      "nombre": "Eventos",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-43",
+      "id_f": 170,
+      "id_sm": 2,
+      "nombre": "General",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-76",
+      "id_f": 171,
+      "id_sm": 2,
+      "nombre": "Ofertas, Sorteos y Regalos",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-15",
+      "id_f": 172,
+      "id_sm": 2,
+      "nombre": "Deportes",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-16",
+      "id_f": 173,
+      "id_sm": 2,
+      "nombre": "Fighting",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-14",
+      "id_f": 174,
+      "id_sm": 2,
+      "nombre": "Shooters",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-49",
+      "id_f": 175,
+      "id_sm": 2,
+      "nombre": "RPG, MMORPG, MOBA",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-19",
+      "id_f": 176,
+      "id_sm": 2,
+      "nombre": "Retrogaming & Emulación",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-44",
+      "id_f": 177,
+      "id_sm": 2,
+      "nombre": "Consolas",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-93",
+      "id_f": 178,
+      "id_sm": 2,
+      "nombre": "Virtual Reality",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-78",
+      "id_f": 179,
+      "id_sm": 2,
+      "nombre": "Servidores, Streamings & Gameplays",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-65",
+      "id_f": 180,
+      "id_sm": 2,
+      "nombre": "Ayuda técnica",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-26",
+      "id_f": 181,
+      "id_sm": 2,
+      "nombre": "Hardware",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-36",
+      "id_f": 182,
+      "id_sm": 2,
+      "nombre": "Modding",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-57",
+      "id_f": 183,
+      "id_sm": 2,
+      "nombre": "Home Theater",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-53",
+      "id_f": 184,
+      "id_sm": 2,
+      "nombre": "Mobile",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-75",
+      "id_f": 185,
+      "id_sm": 2,
+      "nombre": "Gadgets & Geek stuff",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-29",
+      "id_f": 186,
+      "id_sm": 2,
+      "nombre": "Programas y Sistemas",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-22",
+      "id_f": 187,
+      "id_sm": 2,
+      "nombre": "Proyectos Personales",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-59",
+      "id_f": 188,
+      "id_sm": 2,
+      "nombre": "Offtopic",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-37",
+      "id_f": 189,
+      "id_sm": 2,
+      "nombre": "Pedidos y Consultas",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-68",
+      "id_f": 190,
+      "id_sm": 2,
+      "nombre": "Deportes",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-20",
+      "id_f": 191,
+      "id_sm": 2,
+      "nombre": "Ocio",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-23",
+      "id_f": 192,
+      "id_sm": 2,
+      "nombre": "Pantalla Grande",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-24",
+      "id_f": 193,
+      "id_sm": 2,
+      "nombre": "Pantalla Chica",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-92",
+      "id_f": 194,
+      "id_sm": 2,
+      "nombre": "Anime / Manga",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-25",
+      "id_f": 195,
+      "id_sm": 2,
+      "nombre": "Música",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-30",
+      "id_f": 196,
+      "id_sm": 2,
+      "nombre": "Literatura / Comics",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-31",
+      "id_f": 197,
+      "id_sm": 2,
+      "nombre": "Arte & Fotografía",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "f-90",
+      "id_f": 198,
+      "id_sm": 2,
+      "nombre": "GameGear",
+      "red": "GameOver Uruguay"
+    },
+    {
+      "external_id_f": "uruguay",
+      "id_f": 199,
+      "id_sm": 3,
+      "nombre": "r/uruguay",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "CharruaDevs",
+      "id_f": 200,
+      "id_sm": 3,
+      "nombre": "r/CharruaDevs",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "monte_video",
+      "id_f": 201,
+      "id_sm": 3,
+      "nombre": "r/monte_video",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "MotosUy",
+      "id_f": 202,
+      "id_sm": 3,
+      "nombre": "r/MotosUy",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "Burises",
+      "id_f": 203,
+      "id_sm": 3,
+      "nombre": "r/Burises",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "AutosUy",
+      "id_f": 204,
+      "id_sm": 3,
+      "nombre": "r/AutosUy",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "Alfajor",
+      "id_f": 205,
+      "id_sm": 3,
+      "nombre": "r/Alfajor",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "roluy",
+      "id_f": 206,
+      "id_sm": 3,
+      "nombre": "r/roluy",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "ROU",
+      "id_f": 207,
+      "id_sm": 3,
+      "nombre": "r/ROU",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "FobalUru",
+      "id_f": 208,
+      "id_sm": 3,
+      "nombre": "r/FobalUru",
+      "red": "Reddit"
+    },
+    {
+      "external_id_f": "BelenLion",
+      "id_f": 209,
+      "id_sm": 4,
+      "nombre": "Belén Lión",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "ZINTVUruguay",
+      "id_f": 210,
+      "id_sm": 4,
+      "nombre": "ZIN TV",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "estoesdopamina",
+      "id_f": 211,
+      "id_sm": 4,
+      "nombre": "Dopamina®",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "ObservaUY",
+      "id_f": 212,
+      "id_sm": 4,
+      "nombre": "El Observador",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "ladiaria_",
+      "id_f": 213,
+      "id_sm": 4,
+      "nombre": "la diaria",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "valesulca",
+      "id_f": 214,
+      "id_sm": 4,
+      "nombre": "Vale Sulca",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "EnPerspectiva",
+      "id_f": 215,
+      "id_sm": 4,
+      "nombre": "En Perspectiva + VIDEO ",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "28",
+      "id_f": 216,
+      "id_sm": 100,
+      "nombre": "Principal / Anuncios",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "48",
+      "id_f": 217,
+      "id_sm": 100,
+      "nombre": "Principal / Donacion via PayPal",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "29",
+      "id_f": 218,
+      "id_sm": 100,
+      "nombre": "Principal / Presentacion nuevos usuarios",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "8",
+      "id_f": 219,
+      "id_sm": 100,
+      "nombre": "Pasado / Ejercito Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "9",
+      "id_f": 220,
+      "id_sm": 100,
+      "nombre": "Pasado / Armada Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "7",
+      "id_f": 221,
+      "id_sm": 100,
+      "nombre": "Pasado / Fuerza Aerea",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "30",
+      "id_f": 222,
+      "id_sm": 100,
+      "nombre": "Pasado / La Conquista",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "11",
+      "id_f": 223,
+      "id_sm": 100,
+      "nombre": "Presente / Ejercito Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "12",
+      "id_f": 224,
+      "id_sm": 100,
+      "nombre": "Presente / Armada Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "10",
+      "id_f": 225,
+      "id_sm": 100,
+      "nombre": "Presente / Fuerza Aerea",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "31",
+      "id_f": 226,
+      "id_sm": 100,
+      "nombre": "Presente / Reserva de las Fuerzas Armadas",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "38",
+      "id_f": 227,
+      "id_sm": 100,
+      "nombre": "Presente / MInisterio de Defensa",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "13",
+      "id_f": 228,
+      "id_sm": 100,
+      "nombre": "Futuro / Ejercito Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "14",
+      "id_f": 229,
+      "id_sm": 100,
+      "nombre": "Futuro / Armada Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "15",
+      "id_f": 230,
+      "id_sm": 100,
+      "nombre": "Futuro / Fuerza Aerea",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "35",
+      "id_f": 231,
+      "id_sm": 100,
+      "nombre": "Modelismo / Proyectos en construccion",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "36",
+      "id_f": 232,
+      "id_sm": 100,
+      "nombre": "Modelismo / Proyectos terminados",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "20",
+      "id_f": 233,
+      "id_sm": 100,
+      "nombre": "Ministerio del Interior / Policia Nacional",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "21",
+      "id_f": 234,
+      "id_sm": 100,
+      "nombre": "Ministerio del Interior / Direccion Nacional de Bomberos",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "22",
+      "id_f": 235,
+      "id_sm": 100,
+      "nombre": "Ministerio del Interior / Direccion Nacional de Policia Caminera",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "23",
+      "id_f": 236,
+      "id_sm": 100,
+      "nombre": "Ministerio del Interior / Guardia Republicana",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "51",
+      "id_f": 237,
+      "id_sm": 100,
+      "nombre": "Varios / ADES",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "32",
+      "id_f": 238,
+      "id_sm": 100,
+      "nombre": "Varios / Geopolitica",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "33",
+      "id_f": 239,
+      "id_sm": 100,
+      "nombre": "Varios / Internacional - Varios",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "34",
+      "id_f": 240,
+      "id_sm": 100,
+      "nombre": "Varios / Historia Reciente",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "37",
+      "id_f": 241,
+      "id_sm": 100,
+      "nombre": "Varios / Aviacion Civil",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "45",
+      "id_f": 242,
+      "id_sm": 100,
+      "nombre": "Varios / Corrupcion",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "46",
+      "id_f": 243,
+      "id_sm": 100,
+      "nombre": "Varios / Otros",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "49",
+      "id_f": 244,
+      "id_sm": 100,
+      "nombre": "Varios / Compra-Venta de articulos militares",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "24",
+      "id_f": 245,
+      "id_sm": 100,
+      "nombre": "Entretenimiento / Videos",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "25",
+      "id_f": 246,
+      "id_sm": 100,
+      "nombre": "Entretenimiento / Fotos",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "26",
+      "id_f": 247,
+      "id_sm": 100,
+      "nombre": "Entretenimiento / Musica",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "27",
+      "id_f": 248,
+      "id_sm": 100,
+      "nombre": "Entretenimiento / Juegos",
+      "red": "UruguayMilitaria"
+    },
+    {
+      "external_id_f": "7",
+      "id_f": 292,
+      "id_sm": 1,
+      "nombre": "ForoBolso",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "9",
+      "id_f": 293,
+      "id_sm": 1,
+      "nombre": "Consultas - Sugerencias",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "15",
+      "id_f": 294,
+      "id_sm": 1,
+      "nombre": "El Bar del Mago O'Neill",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "20",
+      "id_f": 295,
+      "id_sm": 1,
+      "nombre": "De Todo Un Poco",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "21",
+      "id_f": 296,
+      "id_sm": 1,
+      "nombre": "Compra - Venta - Bolsa De Trabajo",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "22",
+      "id_f": 297,
+      "id_sm": 1,
+      "nombre": "El Urnario De Morgan",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "25",
+      "id_f": 298,
+      "id_sm": 1,
+      "nombre": "Noticias - Actualidad - Politica",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "33",
+      "id_f": 299,
+      "id_sm": 1,
+      "nombre": "Portal",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "34",
+      "id_f": 300,
+      "id_sm": 1,
+      "nombre": "ForoBolso Radio",
+      "red": "Forobolso"
+    },
+    {
+      "external_id_f": "Airbag",
+      "id_f": 333,
+      "id_sm": 102,
+      "nombre": "Airbag",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Archivo",
+      "id_f": 334,
+      "id_sm": 102,
+      "nombre": "Archivo",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Ciencia-y-Tecnologia",
+      "id_f": 335,
+      "id_sm": 102,
+      "nombre": "Ciencia y Tecnología",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Columnistas",
+      "id_f": 336,
+      "id_sm": 102,
+      "nombre": "Columnistas",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Deportes",
+      "id_f": 337,
+      "id_sm": 102,
+      "nombre": "Deportes",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Modo-saludable",
+      "id_f": 338,
+      "id_sm": 102,
+      "nombre": "Modo saludable",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Negocios-y-Tendencias",
+      "id_f": 339,
+      "id_sm": 102,
+      "nombre": "Negocios y Tendencias",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Noticias",
+      "id_f": 340,
+      "id_sm": 102,
+      "nombre": "Noticias",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Pantallazo",
+      "id_f": 341,
+      "id_sm": 102,
+      "nombre": "Pantallazo",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Tiempo-libre",
+      "id_f": 342,
+      "id_sm": 102,
+      "nombre": "Tiempo libre",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "ms_sinfiltros1",
+      "id_f": 350,
+      "id_sm": 4,
+      "nombre": "MS - Sin Filtros",
+      "red": "Youtube"
+    },
+    {
+      "external_id_f": "En-Perspectiva",
+      "id_f": 351,
+      "id_sm": 102,
+      "nombre": "En Perspectiva",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "SIN-CATEGORIZAR",
+      "id_f": 352,
+      "id_sm": 102,
+      "nombre": "Sin categorizar",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Beat",
+      "id_f": 353,
+      "id_sm": 102,
+      "nombre": "Beat",
+      "red": "Montevideo Portal"
+    },
+    {
+      "external_id_f": "Especiales",
+      "id_f": 354,
+      "id_sm": 102,
+      "nombre": "Especiales",
+      "red": "Montevideo Portal"
+    }
+  ],
+  "redes": [
+    {
+      "enabled_sm": true,
+      "id_sm": 1,
+      "name_sm": "Forobolso"
+    },
+    {
+      "enabled_sm": true,
+      "id_sm": 2,
+      "name_sm": "GameOver Uruguay"
+    },
+    {
+      "enabled_sm": true,
+      "id_sm": 3,
+      "name_sm": "Reddit"
+    },
+    {
+      "enabled_sm": true,
+      "id_sm": 4,
+      "name_sm": "Youtube"
+    },
+    {
+      "enabled_sm": true,
+      "id_sm": 100,
+      "name_sm": "UruguayMilitaria"
+    },
+    {
+      "enabled_sm": true,
+      "id_sm": 102,
+      "name_sm": "Montevideo Portal"
+    }
+  ],
+  "resumen": {
+    "forum": 114,
+    "messages": 1143171,
+    "messages_without_language": 5
+  },
+  "snapshot_2019": {
+    "date_ss": "2026-09-23T22:56:24",
+    "desc_ss": "Corte del año 2019, con todas las redes incluidas y el idioma detectado en todos los mensajes.",
+    "id_ss": 7,
+    "max_id_m_ss": 16938771,
+    "msg_qtty_ss": 1143171,
+    "name_ss": "2019"
+  }
+}

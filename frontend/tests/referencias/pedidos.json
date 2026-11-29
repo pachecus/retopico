@@ -1,0 +1,1452 @@
+{
+ "app.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/resumen",
+    "stream": false,
+    "timeout": 60
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/social-media",
+    "stream": false,
+    "timeout": 60
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evaluations",
+    "stream": false,
+    "timeout": 60
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/evaluations",
+    "stream": false,
+    "timeout": 60
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 60
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron leer los números del corpus: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se pudieron leer los tópicos: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron leer los números del corpus: Error 422: no vale",
+    "No se pudieron leer los tópicos: Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron leer los números del corpus: La API no respondió en 60 segundos.",
+    "No se pudieron leer los tópicos: La API no respondió en 60 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Comparar.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs-importados",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Dashboard.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/health",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evaluations",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/jobs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evaluations",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/jobs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/resumen",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/coverage",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "API no disponible: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "API no disponible: Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "API no disponible: La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Evolucion.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evolucion/series",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evolucion/series",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/models",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/model-instances",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/idiomas",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se pudo leer la lista de tareas: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "No se pudo leer la lista de tareas: Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "No se pudo leer la lista de tareas: La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Grilla.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/models",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/idiomas",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/conteo?",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron cargar los snapshots: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se pudieron cargar los pipelines de preprocesamiento: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se pudieron cargar los modelos: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron cargar los snapshots: Error 422: no vale",
+    "No se pudieron cargar los pipelines de preprocesamiento: Error 422: no vale",
+    "No se pudieron cargar los modelos: Error 422: no vale",
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "No se pudieron cargar los snapshots: La API no respondió en 10 segundos.",
+    "No se pudieron cargar los pipelines de preprocesamiento: La API no respondió en 10 segundos.",
+    "No se pudieron cargar los modelos: La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Mensajes.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/social-media",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/idiomas",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/resumen",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": {
+     "fecha_inicio": "hoy-6"
+    },
+    "ruta": "/mensajes/conteo",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": {
+     "fecha_fin": "hoy+0",
+     "fecha_inicio": "hoy-7"
+    },
+    "ruta": "/mensajes/conteo",
+    "stream": false,
+    "timeout": 30
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [
+    "No se pudo cargar el resumen del corpus: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se pudo calcular cuántos mensajes hay disponibles: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "errores": [],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [
+    "No se pudo cargar el resumen del corpus: Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]",
+    "No se pudo calcular cuántos mensajes hay disponibles: Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]"
+   ],
+   "errores": [],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [
+    "No se pudo cargar el resumen del corpus: La API tardó más de 15s en responder (timeout).",
+    "No se pudo calcular cuántos mensajes hay disponibles: La API tardó más de 30s en responder (timeout)."
+   ],
+   "errores": [],
+   "excepcion": []
+  }
+ },
+ "pages/Modelos.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/model-instances",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/models",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/model-instances",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/models",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/models",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [
+    "**Zona de debug:** crear un modelo acá requiere implementarlo en el backend para que funcione.",
+    "**Zona de debug:** editar un modelo puede romper sus instancias si cambia el schema."
+   ],
+   "errores": [
+    "Error al cargar instancias: No se puede conectar a la API en `http://api_test:8404`.",
+    "Error al cargar modelos: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "Error al cargar modelos: No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [
+    "**Zona de debug:** crear un modelo acá requiere implementarlo en el backend para que funcione.",
+    "**Zona de debug:** editar un modelo puede romper sus instancias si cambia el schema."
+   ],
+   "errores": [
+    "Error al cargar instancias: Error 422: no vale",
+    "Error al cargar modelos: Error 422: no vale",
+    "Error 422: no vale",
+    "Error al cargar modelos: Error 422: no vale",
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [
+    "**Zona de debug:** crear un modelo acá requiere implementarlo en el backend para que funcione.",
+    "**Zona de debug:** editar un modelo puede romper sus instancias si cambia el schema."
+   ],
+   "errores": [
+    "Error al cargar instancias: La API no respondió en 10 segundos.",
+    "Error al cargar modelos: La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos.",
+    "Error al cargar modelos: La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Pipelines.py": {
+  "error_de_red": {
+   "avisos": [
+    "Todavía no hay módulos en el catálogo. Creá al menos uno en la pestaña **Módulos → Crear** antes de armar un pipeline.",
+    "**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+    "**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen los recursos necesarios.",
+    "**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen los recursos necesarios."
+   ],
+   "errores": [
+    "Error de red al consultar la API: cortado",
+    "Error de red al consultar la API: cortado",
+    "Error de red al consultar la API: cortado",
+    "Error de red al consultar la API: cortado",
+    "Error de red al consultar la API: cortado"
+   ],
+   "excepcion": []
+  },
+  "no_es_json": {
+   "avisos": [
+    "Todavía no hay módulos en el catálogo. Creá al menos uno en la pestaña **Módulos → Crear** antes de armar un pipeline.",
+    "**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+    "**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen los recursos necesarios.",
+    "**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen los recursos necesarios."
+   ],
+   "errores": [],
+   "excepcion": []
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines/{n}",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/social-media",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines/{n}",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": {
+     "id_pp": 162
+    },
+    "ruta": "/preprocessing/sandbox/conteo",
+    "stream": false,
+    "timeout": 30
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/modules",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines/{n}",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/modules",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/modules",
+    "stream": false,
+    "timeout": 15
+   },
+   {
+    "archivos": [],
+    "funcion": "request",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/modules/{n}",
+    "stream": false,
+    "timeout": 15
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [
+    "Todavía no hay módulos en el catálogo. Creá al menos uno en la pestaña **Módulos → Crear** antes de armar un pipeline.",
+    "**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+    "**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen los recursos necesarios.",
+    "**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen los recursos necesarios."
+   ],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [
+    "Todavía no hay módulos en el catálogo. Creá al menos uno en la pestaña **Módulos → Crear** antes de armar un pipeline.",
+    "**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+    "**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen los recursos necesarios.",
+    "**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen los recursos necesarios."
+   ],
+   "errores": [
+    "Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]",
+    "Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]",
+    "Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]",
+    "Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]",
+    "Error 422: [{'type': 'value_error', 'loc': ['query', 'x'], 'msg': 'Value error, no vale', 'input': 'y'}]"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [
+    "Todavía no hay módulos en el catálogo. Creá al menos uno en la pestaña **Módulos → Crear** antes de armar un pipeline.",
+    "**Zona debug:** editar pipelines puede afectar preprocesamientos ya hechos. Usar con cuidado.",
+    "**Zona debug:** crear módulos de preprocesamiento puede dar errores si no existen los recursos necesarios.",
+    "**Zona debug:** editar módulos de preprocesamiento puede dar errores si no existen los recursos necesarios."
+   ],
+   "errores": [
+    "La API tardó más de 15s en responder (timeout).",
+    "La API tardó más de 15s en responder (timeout).",
+    "La API tardó más de 15s en responder (timeout).",
+    "La API tardó más de 15s en responder (timeout).",
+    "La API tardó más de 15s en responder (timeout)."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Prompts.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/prompt-variables",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/prompts",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se pudo cargar el catálogo de prompts: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "No se pudo cargar el catálogo de prompts: Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "No se pudo cargar el catálogo de prompts: La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Recoleccion.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/jobs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/salud",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/social-media",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/solapamientos",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/scheduler/logs/huerfanos",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/config",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/social-media",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "Error 422: no vale",
+    "Error 422: no vale",
+    "Error 422: no vale",
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Snapshots.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Tareas.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/collection/foros",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/log",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/snapshots",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/preprocessing/pipelines",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/model-instances",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/idiomas",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/mensajes/conteo?",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [
+    "No hay ningún pipeline de preprocesamiento cargado, y una tarea necesita uno. Hay que crearlo antes de poder encolar.",
+    "No se pudo calcular el conteo: No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`.",
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [
+    "No hay ningún pipeline de preprocesamiento cargado, y una tarea necesita uno. Hay que crearlo antes de poder encolar.",
+    "No se pudo calcular el conteo: Error 422: no vale"
+   ],
+   "errores": [
+    "Error 422: no vale",
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [
+    "No hay ningún pipeline de preprocesamiento cargado, y una tarea necesita uno. Hay que crearlo antes de poder encolar.",
+    "No se pudo calcular el conteo: La API no respondió en 10 segundos."
+   ],
+   "errores": [
+    "La API no respondió en 10 segundos.",
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ },
+ "pages/Topicos.py": {
+  "error_de_red": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "cortado"
+   ]
+  },
+  "no_es_json": {
+   "avisos": [],
+   "errores": [],
+   "excepcion": [
+    "Expecting value"
+   ]
+  },
+  "pedidos": [
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs-importados",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/evaluations",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/exportar/ficha",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/evaluations",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/evaluation-methods",
+    "stream": false,
+    "timeout": 10
+   },
+   {
+    "archivos": [],
+    "funcion": "get",
+    "json": false,
+    "metodo": "GET",
+    "params": null,
+    "ruta": "/runs/{n}/evaluations",
+    "stream": false,
+    "timeout": 10
+   }
+  ],
+  "sin_conexion": {
+   "avisos": [],
+   "errores": [
+    "No se puede conectar a la API en `http://api_test:8404`."
+   ],
+   "excepcion": []
+  },
+  "validacion": {
+   "avisos": [],
+   "errores": [
+    "Error 422: no vale"
+   ],
+   "excepcion": []
+  },
+  "vencido": {
+   "avisos": [],
+   "errores": [
+    "La API no respondió en 10 segundos."
+   ],
+   "excepcion": []
+  }
+ }
+}

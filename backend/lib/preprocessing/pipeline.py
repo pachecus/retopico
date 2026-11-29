@@ -45,13 +45,13 @@ def from_db_steps(db_steps) -> list[tuple[str, dict]]:
 
 
 def from_file_steps(config: dict) -> list[tuple[str, dict]]:
-    """Convierte un archivo de configuración standalone (ya parseado a dict,
+    """Convierte un archivo de configuración del cluster (ya parseado a dict,
     típicamente desde YAML) en la lista de (clave_modulo, params) que espera
     `apply`. Es el equivalente de `from_db_steps` para corridas sin base de
     datos — mismo contrato de entrada/salida (`params_p` con "modulo" adentro
     se traduce 1:1 a un `dict` de configuración con "modulo" adentro), pensado
     para el ejecutor de cluster que no tiene catálogo (ver
-    `orchestrators/processing_standalone`).
+    `orchestrators/cluster/cluster_preprocessing`).
 
     A propósito NO lee ni parsea el archivo: recibe el dict ya cargado, igual
     que `from_db_steps` recibe filas ya traídas y no abre la conexión. Separar
@@ -67,7 +67,7 @@ def from_file_steps(config: dict) -> list[tuple[str, dict]]:
     validado en algún punto de la aplicación real), acá no hay ese resguardo:
     esta es la primera vez que estos datos se ven, así que valida además cada
     "modulo" contra `available()` y falla ANTES de devolver nada — un error de
-    config tiene que aparecer al arrancar el ejecutor standalone, no a mitad
+    config tiene que aparecer al arrancar el ejecutor del cluster, no a mitad
     de un backfill de millones de mensajes.
     """
     if not isinstance(config, dict):
@@ -87,7 +87,7 @@ def from_file_steps(config: dict) -> list[tuple[str, dict]]:
     if not isinstance(raw_steps, list) or not raw_steps:
         raise ValueError(
             "'pipeline.steps' tiene que ser una lista no vacía de pasos, cada "
-            "uno con su 'modulo' (ver README de orchestrators/processing_standalone)."
+            "uno con su 'modulo' (ver README de orchestrators/cluster/cluster_preprocessing)."
         )
 
     known_modules = set(available())

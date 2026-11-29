@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import streamlit as st
 
 from components.api import API_PUBLICA, fetch, subir_archivo
+from components.estados import FINISHED, INTERRUPTED
 
 HOST_SSH = "login.cluster.uy"
 # El scp usa otro host y otro puerto que el ssh.
@@ -49,7 +50,7 @@ class Paso:
 
 def espera_en_cluster(run: dict) -> bool:
     """Tarea del cluster esperando que se importe su resultado."""
-    return bool((run.get("params_r") or {}).get("cluster")) and run["status_r"] == "INTERRUPTED"
+    return bool((run.get("params_r") or {}).get("cluster")) and run["status_r"] == INTERRUPTED
 
 
 def usuario_cluster() -> str:
@@ -255,7 +256,7 @@ def _importador(id_r: int, sufijo: str, archivo_esperado: str, tipo: str, endpoi
             st.session_state[f"aviso_import_{sufijo}_{id_r}"] = ("error", err)
         else:
             st.session_state.pop(f"aviso_import_{sufijo}_{id_r}", None)
-            if resultado.get("status_r") == "FINISHED":
+            if resultado.get("status_r") == FINISHED:
                 # La tarea sale de esta sección, y quizás de la cola: el aviso va arriba.
                 st.session_state["aviso_cola"] = (
                     "success", f"Tarea #{id_r}: {resultado['mensaje']}"
@@ -340,6 +341,9 @@ def render_cluster(run: dict) -> None:
     else:
         resumen = f"Los {total} mensajes ya están preprocesados en la base: en el cluster corre solo el modelo."
     st.markdown(resumen)
+    # Con el CSV ya importado su importador no se dibuja, y el aviso se perdería con él.
+    if st.session_state.get(f"csv_importado_{id_r}"):
+        mostrar_aviso(f"aviso_import_csv_{id_r}")
 
     usuario = usuario_cluster()
     if not usuario:
@@ -369,7 +373,7 @@ def necesita_traer_modelo(run: dict) -> bool:
         bool((run.get("params_r") or {}).get("cluster"))
         and run["tipo"] == "modelo"
         and bool(run.get("is_training_r"))
-        and run["status_r"] == "FINISHED"
+        and run["status_r"] == FINISHED
         and not run.get("modelo_en_pc")
     )
 
@@ -401,7 +405,7 @@ def puede_faltar_preprocesamiento(run: dict) -> bool:
     return (
         bool((run.get("params_r") or {}).get("cluster"))
         and run["tipo"] == "modelo"
-        and run["status_r"] == "FINISHED"
+        and run["status_r"] == FINISHED
     )
 
 

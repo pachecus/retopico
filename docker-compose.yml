@@ -80,16 +80,16 @@ services:
       retries: 5
       start_period: 15s
 
-  # ── Orquestador de scraping: dispara por reloj ─────────────────
-  # Lee la tabla `schedule` y despacha al scraper de `lib/scrapers`.
-  scraping_orchestrator:
+  # ── Orquestador de recolección: dispara por reloj ─────────────────
+  # Lee la tabla `schedule` y despacha al recolector de `lib/collectors`.
+  collection_orchestrator:
     build:
       context: ./backend
-      dockerfile: orchestrators/scraping/Dockerfile
-    container_name: scraping_orchestrator
+      dockerfile: orchestrators/collection/Dockerfile
+    container_name: collection_orchestrator
     restart: unless-stopped
     volumes:
-      - ./backend/orchestrators/scraping:/app
+      - ./backend/orchestrators/collection:/app
       - ./backend/lib:/app/lib
       - logs:/app/logs
     environment:
@@ -99,7 +99,7 @@ services:
       DB_PORT: "3306"
       DB_NAME: social_media_db
       # Sin `:?`: las redes que todavía no se portaron no necesitan estas keys, y
-      # exigirlas cortaría el `up` de todo el sistema. El scraper de YouTube
+      # exigirlas cortaría el `up` de todo el sistema. El recolector de YouTube
       # falla solo, y sólo él, si le faltan.
       YT_API_KEY_1: ${YT_API_KEY_1:-}
       # Dispara por hora del día: sin esto, un schedule de las 03:00 saldría a

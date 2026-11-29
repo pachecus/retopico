@@ -5,8 +5,6 @@ Nada es sincrónico: encolar devuelve enseguida y el orquestador levanta la tare
 después. Por eso la vista se refresca sola con `st.fragment`.
 """
 
-import os
-import sys
 import time
 
 from datetime import date
@@ -15,8 +13,6 @@ import streamlit as st
 
 from urllib.parse import urlencode
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from components.api import fetch, fetch_silencioso
 from components.cluster import (
     ESTADO_EN_CLUSTER,
@@ -28,20 +24,21 @@ from components.cluster import (
     render_rescate_preprocesamiento,
     render_traer_modelo,
 )
-from components.language import (
+from components.estados import ERROR, FINISHED, INTERRUPTED, READY, RUNNING
+from components.idioma import (
     RANGO_PROB_COMPLETO,
     aviso_filtro_incompatible,
     cargar_idiomas,
     params_de_probabilidad,
 )
 from components.sidebar import render_sidebar
-from components.sources import (
+from components.fuentes import (
     cargar_redes,
     fuentes_de_params,
     selector_fuentes,
     texto_fuentes,
 )
-from components.tasks import prefill_task, render_progress
+from components.tareas import prefill_task, render_progress
 from components.ui import badge_md, metric_row, numero, render_log
 
 st.set_page_config(
@@ -64,7 +61,7 @@ JUST_CHANGED_SECS = 8
 
 # Estados que todavía requieren atención. Lo que no esté acá se considera
 # "terminado" (completado, cancelado, etc.) y se puede ocultar de la cola.
-ESTADOS_ACTIVOS = {"RUNNING", "READY", "ERROR", "INTERRUPTED"}
+ESTADOS_ACTIVOS = {RUNNING, READY, ERROR, INTERRUPTED}
 
 
 def _duplicate(run: dict, params: dict) -> None:
@@ -91,7 +88,7 @@ def run_actions(run: dict, params: dict) -> None:
     state = run["status_r"]
     cols = iter(st.columns(4))
 
-    if state == "READY":
+    if state == READY:
         if next(cols).button(
             "Interrumpir", icon=":material/pause:", key=f"interrupt_{id_r}", width="stretch",
             help="La saca de la cola (pasa a INTERRUPTED). Vuelve con 'Reintentar'.",
@@ -104,7 +101,7 @@ def run_actions(run: dict, params: dict) -> None:
 
     # En una del cluster, INTERRUPTED es "esperando el resultado": reintentarla la
     # mandaría a correr en local.
-    if state in ("ERROR", "INTERRUPTED") and not params.get("cluster"):
+    if state in (ERROR, INTERRUPTED) and not params.get("cluster"):
         if next(cols).button(
             "Reintentar", icon=":material/replay:", key=f"retry_{id_r}", width="stretch",
             help="Vuelve a poner la tarea en la cola para que el orquestador la retome.",
@@ -115,7 +112,7 @@ def run_actions(run: dict, params: dict) -> None:
             else:
                 st.rerun()
 
-    if state in ("ERROR", "INTERRUPTED"):
+    if state in (ERROR, INTERRUPTED):
         if next(cols).button(
             "Borrar", icon=":material/delete:", key=f"delete_{id_r}", width="stretch",
             help="Sólo si no tiene tópicos ni evaluaciones. Los mensajes ya preprocesados quedan.",
@@ -183,7 +180,7 @@ def run_card(run: dict, redes: list[dict], recent: bool = False) -> None:
             detail.append(":violet-badge[:material/dns: cluster]")
         st.markdown(" · ".join(detail))
         st.caption(f"Fuentes: {sources}")
-        if run["status_r"] == "RUNNING":
+        if run["status_r"] == RUNNING:
             render_progress(run["id_r"])
         run_actions(run, params)
 
@@ -269,7 +266,7 @@ st.caption(
 TAB_COLA, TAB_NUEVA = "Cola", "Encolar tarea"
 
 # Desde otra página (Modelos, Mensajes) se pide saltar al formulario con
-# `_jump_to_encolar` (ver `components/tasks.prefill_task`): la pestaña se elige
+# `_jump_to_encolar` (ver `components/tareas.prefill_task`): la pestaña se elige
 # por su key antes de dibujarla. Con la key, las pestañas guardan cuál está
 # abierta y switchear reejecuta la página.
 if st.session_state.pop("_jump_to_encolar", False):
@@ -298,11 +295,11 @@ with tab_cola:
 
         en_cluster_n = sum(1 for r in runs if espera_en_cluster(r))
         cards = [
-            ("blue", "hourglass_empty", "En espera", sum(1 for r in runs if r["status_r"] == "READY")),
-            ("orange", "play_circle", "Ejecutando", sum(1 for r in runs if r["status_r"] == "RUNNING")),
+            ("blue", "hourglass_empty", "En espera", sum(1 for r in runs if r["status_r"] == READY)),
+            ("orange", "play_circle", "Ejecutando", sum(1 for r in runs if r["status_r"] == RUNNING)),
             ("violet", "dns", "En el cluster", en_cluster_n),
             ("red", "error", "Con error o cortadas",
-             sum(1 for r in runs if r["status_r"] in ("ERROR", "INTERRUPTED")) - en_cluster_n),
+             sum(1 for r in runs if r["status_r"] in (ERROR, INTERRUPTED)) - en_cluster_n),
             ("green", "check_circle", "Terminadas",
              sum(1 for r in runs if r["status_r"] not in ESTADOS_ACTIVOS)),
         ]
@@ -323,10 +320,10 @@ with tab_cola:
         changed = st.session_state.setdefault("_cola_recien", {})
         for r in runs:
             before = previous.get(r["id_r"])
-            if before in ("READY", "RUNNING") and r["status_r"] in ("FINISHED", "ERROR"):
+            if before in (READY, RUNNING) and r["status_r"] in (FINISHED, ERROR):
                 changed[r["id_r"]] = now
                 title = r.get("desc_r") or f"Tarea {r['id_r']}"
-                if r["status_r"] == "FINISHED":
+                if r["status_r"] == FINISHED:
                     st.toast(f"**#{r['id_r']}** terminó: {title}", icon=":material/check_circle:")
                 else:
                     st.toast(f"**#{r['id_r']}** falló: {title}", icon=":material/error:")
@@ -472,7 +469,7 @@ with tab_nueva:
             if id_ss is None:
                 st.caption(
                     ":orange[:material/warning:] Sin snapshot la tarea no es reproducible: si "
-                    "el scraper trae mensajes nuevos, otra corrida con los mismos filtros no "
+                    "el recolector trae mensajes nuevos, otra corrida con los mismos filtros no "
                     "ve el mismo corpus. Los snapshots se crean en la página Snapshots."
                 )
         with col_b:
@@ -643,6 +640,8 @@ with tab_nueva:
     if encolar:
         if not desc_r.strip():
             st.error("El nombre de la tarea es obligatorio.")
+        elif id_pp is None:
+            st.error("Hace falta un pipeline de preprocesamiento para encolar la tarea.")
         elif f_inicio and f_fin and f_inicio > f_fin:
             st.error("'Desde' no puede ser posterior a 'Hasta'.")
         elif no_sources:

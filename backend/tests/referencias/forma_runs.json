@@ -1,0 +1,71 @@
+{
+  "cobertura": {
+    "completo": "booleano",
+    "faltan": "número",
+    "id_r": "número",
+    "total": "número",
+    "ya_procesados": "número"
+  },
+  "detalle": {
+    "date_r": "texto",
+    "desc_r": "texto",
+    "entrenamiento_en_cluster": "null",
+    "id_mi": "número",
+    "id_pp": "número",
+    "id_r": "número",
+    "id_ss": "número",
+    "id_u": "número",
+    "instancia": "texto",
+    "is_training_r": "booleano",
+    "modelo": "texto",
+    "modelo_en_pc": "texto",
+    "params_r": "objeto",
+    "pipeline": "texto",
+    "run_entrenamiento": "null",
+    "snapshot": "texto",
+    "status_r": "texto",
+    "tipo": "texto",
+    "topic_qtty_r": "null",
+    "usuario": "texto"
+  },
+  "listado": [
+    {
+      "date_r": "null|texto",
+      "desc_r": "texto",
+      "entrenamiento_en_cluster": "booleano|null",
+      "id_mi": "null|número",
+      "id_pp": "número",
+      "id_r": "número",
+      "id_ss": "null|número",
+      "id_u": "número",
+      "instancia": "null|texto",
+      "is_training_r": "booleano",
+      "modelo": "null|texto",
+      "modelo_en_pc": "null|texto",
+      "params_r": "objeto",
+      "pipeline": "texto",
+      "run_entrenamiento": "null|número",
+      "snapshot": "null|texto",
+      "status_r": "texto",
+      "tipo": "texto",
+      "topic_qtty_r": "null",
+      "usuario": "texto"
+    }
+  ],
+  "log": {
+    "lineas": "lista",
+    "nombre": "texto"
+  },
+  "progreso": {
+    "done": "null",
+    "elapsed_secs": "número",
+    "eta_secs": "null",
+    "finished": "booleano",
+    "fraction": "null",
+    "phase": "texto",
+    "phase_elapsed_secs": "null",
+    "status": "texto",
+    "total": "null",
+    "unit": "null"
+  }
+}

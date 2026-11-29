@@ -7,11 +7,9 @@ marcadas. Si algo hace que los runs no sean comparables (otro corpus, otro
 pipeline, otra versión de un método), lo avisa sin impedir la comparación.
 
 Nada se calcula acá: todo sale de la ficha de cada run y de sus `results_ev`
-(ver `components/comparison.py`).
+(ver `components/comparar.py`).
 """
 
-import os
-import sys
 from html import escape
 
 import pandas as pd
@@ -19,18 +17,17 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-# Asegurar que components/ esté en el path cuando se corre desde pages/
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from components import comparison as cmp
+from components import comparar as cmp
 from components.api import fetch
 from components.colores import chart_colors, color_tema, tema
-from components.comparison_guide import EXPANDER as GUIDE_EXPANDER
-from components.comparison_guide import GUIDES as READING_GUIDES
+from components.guia_comparar import EXPANDER as GUIDE_EXPANDER
+from components.guia_comparar import GUIDES as READING_GUIDES
+from components.estados import ERROR, FINISHED, READY, RUNNING
 from components.grilla import agrupar, slug
-from components.metric_guide import GROUPS, GUIDE
+from components.guia_metricas import GROUPS, GUIDE
 from components.sidebar import render_sidebar
-from components.sources import cargar_redes, fuentes_de_params
-from components.topic_quality import ALERTS, METHOD_HINTS, METRICS
+from components.fuentes import cargar_redes, fuentes_de_params
+from components.calidad_topicos import ALERTS, METHOD_HINTS, METRICS
 
 st.set_page_config(
     page_title="Comparar runs · ReTópico",
@@ -46,7 +43,7 @@ CACHE_TTL = 60
 DESCRIPTIVE = {"source_flow"}
 OTHER_GROUP = "Otras"
 # Fondo verde y texto oscuro: se lee igual con la tabla clara o oscura. Mismo
-# verde que el lado "mejor" de las escalas de `topic_quality`.
+# verde que el lado "mejor" de las escalas de `calidad_topicos`.
 BEST_CELL_STYLE = "background-color: #93c47d; color: #0f172a; font-weight: 600"
 # Las filas de «Cómo se hizo» donde los runs no coinciden.
 DIFF_ROW_STYLE = "background-color: #fde68a; color: #0f172a"
@@ -74,7 +71,7 @@ PARETO_LINE, RANDOM_X_LINE, RANDOM_Y_LINE = INK, _PALETTE["blue"], _PALETTE["ora
 # Los pares que la guía de métricas pide leer juntos.
 PAIRS = {
     "Coherencia contra diversidad": ("coherence_npmi", "topic_diversity"),
-    "Coherencia contra lift normalizado": ("coherence_npmi", "assignment_coverage"),
+    "Coherencia contra concentración ajustada": ("coherence_npmi", "assignment_coverage"),
     "Coherencia contra similitud": ("coherence_npmi", "topic_similarity"),
 }
 OTHER_PAIR = "Otro par…"
@@ -137,7 +134,7 @@ if err_imported:
 imported_rows = imported_rows or []
 
 model_runs = [r for r in runs or [] if r["tipo"] == "modelo"]
-finished = {r["id_r"]: r for r in model_runs if r["status_r"] == "FINISHED"}
+finished = {r["id_r"]: r for r in model_runs if r["status_r"] == FINISHED}
 grids = agrupar(model_runs)
 
 # La selección son claves `(origen, id)`: un `id_r` propio y un `id_ir`
@@ -200,7 +197,7 @@ if not selected:
     st.info("Elegí al menos una grilla o un run para empezar.", icon=":material/touch_app:")
     st.stop()
 
-# Los datos de cada run, en la forma común de `comparison`.
+# Los datos de cada run, en la forma común de `comparar`.
 evaluations = fetch("/evaluations")[0] or []
 instances = {i["id_mi"]: i for i in fetch("/model-instances")[0] or []}
 imported_by_id = {row["id_ir"]: row for row in imported_rows}
@@ -342,7 +339,7 @@ def status_panel(tracked_runs: list[dict], methods: list[str]) -> None:
     evaluations_now = fetch("/evaluations")[0] or []
     statuses = {(ev["id_r"], ev["name_em"]): ev["status_ev"] for ev in evaluations_now}
     counts = cmp.status_counts(tracked_runs, methods, statuses)
-    ready, running = counts.get("READY", 0), counts.get("RUNNING", 0)
+    ready, running = counts.get(READY, 0), counts.get(RUNNING, 0)
     if ready or running:
         st.info(f"**{ready}** en cola · **{running}** corriendo. La tabla se actualiza "
                 "sola cuando terminen.", icon=":material/hourglass_empty:")
@@ -383,9 +380,9 @@ if missing or outdated:
 if missing_imported := cmp.missing_imported(compared, chosen):
     st.caption(f"A los runs importados les faltan {missing_imported} evaluación(es). "
                "Solo las puede calcular su autor, en su base.")
-if counts.get("READY") or counts.get("RUNNING"):
+if counts.get(READY) or counts.get(RUNNING):
     status_panel([run for run in compared if not run["imported"]], tracked)
-if errored := counts.get("ERROR"):
+if errored := counts.get(ERROR):
     st.caption(f"{errored} evaluación(es) terminaron con error. El motivo está en la "
                "pestaña Calidad de Tópicos; «Evaluar lo que falta» las reintenta.")
 
@@ -436,8 +433,8 @@ def _highlight(column: pd.Series) -> list[str]:
 # números para que la tabla se pueda ordenar por ellas.
 # Una columna sin ningún valor (un run sin evaluar) queda en `object` con `None`,
 # y `"{:.4f}".format(None)` revienta: como float, el vacío es NaN.
-# El uso y los outliers van en porcentaje y sin marcar al mejor: se leen junto al
-# lift normalizado, no compiten con él.
+# El uso y los outliers van en porcentaje y sin marcar al mejor: se leen junto a la
+# concentración ajustada, no compiten con ella.
 percent_columns = [c for c in (USE_COLUMN, OUTLIERS_COLUMN) if c in table]
 numeric = [*metric_columns, *percent_columns, "Tópicos"]
 table[numeric] = table[numeric].astype(float)
@@ -468,13 +465,13 @@ with tab_table:
                      "Tópicos."),
             OUTLIERS_COLUMN: st.column_config.Column(
                 help="Mensajes que el modelo no ubicó en ningún tópico, sobre el mismo total. "
-                     "No entran en el lift normalizado global."),
+                     "No entran en la concentración ajustada global."),
         },
     )
     st.caption(
         "En verde, el mejor valor de cada métrica, según si es mejor más alto o más bajo (empates "
-        "incluidos). **None** es una métrica sin evaluar, o un lift normalizado de un resultado "
-        "anterior a la versión 3, y **—**, un hiperparámetro que el run no tiene."
+        "incluidos). **None** es una métrica sin evaluar, o una concentración ajustada de un "
+        "resultado anterior a la versión 3, y **—**, un hiperparámetro que el run no tiene."
     )
     if single_model and fixed:
         with st.expander(f"Hiperparámetros iguales en todos ({len(fixed)})"):
@@ -536,7 +533,7 @@ with tab_table:
 
 # ── Gráficos ──────────────────────────────────────────────────────────────────
 def _how_to_read(key: str) -> None:
-    """La guía de un gráfico, cerrada, debajo de él (ver `comparison_guide`)."""
+    """La guía de un gráfico, cerrada, debajo de él (ver `guia_comparar`)."""
     with st.expander(GUIDE_EXPANDER):
         st.markdown(READING_GUIDES[key])
 
@@ -1011,7 +1008,7 @@ AXIS_TITLES = {
     "coherence_npmi_weighted": "NPMI pond.",
     "topic_diversity": "Diversidad",
     "topic_similarity": "Similitud",
-    "assignment_coverage": "Lift norm.",
+    "assignment_coverage": "Conc. ajust.",
 }
 
 

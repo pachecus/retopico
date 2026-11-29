@@ -18,15 +18,20 @@ run_log.txt
 force_run_*.log
 
 backend/lib/preprocessing/hardware/*
+# Reporte de coverage de los tests: se regenera en cada corrida.
+backend/tests/cobertura/
+frontend/tests/cobertura/
 # Vectores de palabras pre-entrenados del ETM (pesan GB; cada entorno baja los suyos)
 backend/lib/nlp_processor/vectores/*
 # Modelos entrenados (.pkl) generados por el orquestador
 backend/orchestrators/processing/modelos/*
+# Muestras de mensajes para la evaluación humana
+backend/orchestrators/processing/muestras/
 # Prompts del modelo LLM: no se versionan, se comparten por fuera del repo
 # (ver backend/lib/prompts_llm/README.md).
 backend/lib/prompts_llm/catalogo/
 
-# processing_standalone: modelos que baja `run.sh --setup` y lo que dejan las
+# cluster_preprocessing: modelos que baja `run.sh --setup` y lo que dejan las
 # corridas locales (logs, resúmenes, textos de los correos).
-backend/orchestrators/processing_standalone/.cache/
-backend/orchestrators/processing_standalone/logs/
+backend/orchestrators/cluster/cluster_preprocessing/.cache/
+backend/orchestrators/cluster/cluster_preprocessing/logs/

@@ -1,8 +1,0 @@
-# Dependencias de `lib/scrapers`. Mismo criterio que `lib/db_manager`: el
-# orquestador de scraping instala este archivo además del propio (ver su
-# Dockerfile), así no hay que repetirlas ni mantenerlas sincronizadas.
-# Versiones fijas: un build dentro de seis meses tiene que dar lo mismo.
-
-# Detección de idioma (`lang_detect.py`). El modelo viene adentro del paquete:
-# no baja nada en runtime ni necesita salida a internet.
-py3langid==0.4.0

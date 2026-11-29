@@ -11,38 +11,41 @@ mensajes elegidos al azar:
     base(k) = promedio, sobre todos los mensajes, de su cobertura con k
 
 Es el valor esperado exacto de mezclar las asignaciones al azar manteniendo el
-tamaño de cada tópico, sin semilla ni repeticiones. El **lift** es
-cobertura / base: 1 es lo mismo que asignar al azar, y cuanto más arriba,
+tamaño de cada tópico, sin semilla ni repeticiones. La **concentración**
+es cobertura / base: 1 es lo mismo que asignar al azar, y cuanto más arriba,
 más específicas del tópico son las palabras de sus mensajes.
 
-El lift tiene un techo que depende del tamaño del tópico:
+La concentración tiene un techo que depende del tamaño del tópico:
 
     lift_max(k) = n / mensajes de k
 
-Es el lift de un tópico cuyas palabras sólo aparecen en sus propios mensajes
+Es la concentración de un tópico cuyas palabras sólo aparecen en sus propios mensajes
 (n son todos los mensajes de la base). Un tópico con el 0,1 % de los mensajes
-puede llegar a 1000 y uno con la mitad, a 2, así que el lift crudo infla a los
-chicos y no se compara entre tópicos de distinto tamaño. Por eso se guarda
-también el **normalizado**, qué parte del camino entre el azar y el techo
-recorre el tópico:
+puede llegar a 1000 y uno con la mitad, a 2, así que la concentración sin
+ajustar infla a los chicos y no se compara entre tópicos de distinto tamaño.
+Por eso se guarda también la **concentración ajustada**, qué parte del camino
+entre el azar y el techo recorre el tópico:
 
     lift_normalized = (lift - 1) / (lift_max - 1)
 
-1 es que sus palabras sólo aparecen en sus mensajes, 0 lo mismo que el azar, y
-negativo peor. El piso no es -1: con lift 0 (otros mensajes usan sus palabras
-y los suyos no) vale -m / (n - m), con m los mensajes del tópico. Uno con el
-90 % de los mensajes puede llegar a -9, y uno chico apenas baja de 0. En la
-práctica es raro: un tópico grande rara vez deja de usar sus palabras.
+En el resultado, y en estas fórmulas, se llaman `lift`, `lift_max` y
+`lift_normalized`.
 
-Mide concentración, no uso: un tópico puede dar alto aunque pocos de sus
+1 es que sus palabras sólo aparecen en sus mensajes, 0 lo mismo que el azar, y
+negativo peor. El piso no es -1: con concentración 0 (otros mensajes usan sus
+palabras y los suyos no) vale -m / (n - m), con m los mensajes del tópico. Uno
+con el 90 % de los mensajes puede llegar a -9, y uno chico apenas baja de 0. En
+la práctica es raro: un tópico grande rara vez deja de usar sus palabras.
+
+No mide uso: un tópico puede dar alto aunque pocos de sus
 mensajes usen sus palabras, si casi nadie más las usa. Se lee junto con
 `zero_coverage`. El global es el de cada tópico pesado por sus
 mensajes: el de un mensaje típico.
 
-Un tópico cuyas palabras no aparecen en ningún mensaje tiene base 0: su lift
-es 0/0, que se toma como 1 (el azar), porque sus propios mensajes tampoco las
-usan; así su normalizado da 0. Ese 1 no dice que sus mensajes usen sus
-palabras: nadie las usa, y lo muestra su `zero_coverage` del 100 %. Lo mismo
+Un tópico cuyas palabras no aparecen en ningún mensaje tiene base 0: su
+concentración es 0/0, que se toma como 1 (el azar), porque sus propios
+mensajes tampoco las usan; así su ajustada da 0. Ese 1 no dice que sus
+mensajes usen sus palabras: nadie las usa, y lo muestra su `zero_coverage` del 100 %. Lo mismo
 un tópico real sin palabras (un LLM que sólo lo nombró): entra con cobertura 0
 en vez de quedar afuera, así que sus mensajes cuentan en la base, en el techo
 y en el global, y un tema que el modelo no supo describir baja el resultado en
@@ -87,7 +90,7 @@ def _round(value: float | None) -> float | None:
 
 
 def _normalized(lift: float | None, lift_max: float | None) -> float | None:
-    """Qué parte del camino entre el azar (0) y el techo (1) recorre el lift.
+    """Qué parte del camino entre el azar (0) y el techo (1) recorre la concentración.
 
     None si el techo es 1: el tópico tiene todos los mensajes y no hay
     camino que recorrer.
@@ -95,7 +98,7 @@ def _normalized(lift: float | None, lift_max: float | None) -> float | None:
     if lift is None or lift_max is None or lift_max <= 1:
         return None
     # `+ 0.0` convierte el -0.0 que deja el redondeo de un valor apenas
-    # negativo (lift 0 con un techo enorme) en 0.0, que no se ve como "-0.000".
+    # negativo (concentración 0 con un techo enorme) en 0.0, que no se ve como "-0.000".
     return round((lift - 1) / (lift_max - 1), 4) + 0.0
 
 
@@ -160,18 +163,18 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
     per_topic = {}
     for k in topic_ids:
         values = own.get(k, [])
-        # Sin redondear, para que el normalizado no arrastre el redondeo.
+        # Sin redondear, para que la ajustada no arrastre el redondeo.
         if not values:
             lift = None
         elif base[k] > 0:
             lift = _mean(values) / base[k]
         else:
             # Nadie usa sus palabras, ni sus propios mensajes (o no tiene):
-            # 0/0, que es el azar. Así su normalizado da 0 y cuenta en el
+            # 0/0, que es el azar. Así su ajustada da 0 y cuenta en el
             # global en vez de quedar afuera y mejorarlo.
             lift = 1.0
-        # El techo: el lift de un tópico cuyas palabras sólo aparecen en sus
-        # mensajes. Es n / mensajes del tópico porque la base es sobre todos.
+        # El techo: la concentración de un tópico cuyas palabras sólo aparecen
+        # en sus mensajes. Es n / mensajes del tópico porque la base es sobre todos.
         lift_max = n / len(values) if values else None
         per_topic[k] = {
             "messages": len(values),
@@ -192,8 +195,8 @@ def assignment_coverage(data: EvaluationInput, params: dict) -> dict:
         raise ValueError(f"El run {data.id_r} no tiene mensajes con texto asignados a un tópico")
     coverage_global = _mean([c for k in real_ids for c in own.get(k, [])])
     baseline_global = sum(len(own.get(k, [])) * base[k] for k in real_ids) / n_real
-    # El normalizado de un mensaje típico: el de cada tópico, pesado por sus
-    # mensajes. Los tópicos sin normalizado no entran.
+    # La ajustada de un mensaje típico: la de cada tópico, pesada por sus
+    # mensajes. Los tópicos sin ajustada no entran.
     normalized = [(per_topic[k]["messages"], per_topic[k]["lift_normalized"]) for k in real_ids
                   if per_topic[k]["lift_normalized"] is not None]
     normalized_weight = sum(m for m, _ in normalized)

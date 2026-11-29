@@ -1,7 +1,7 @@
 """
 Evolución de tópicos en el tiempo.
 
-Dos cosas, en su propio archivo para no agrandar `main.py`, que sólo lo incluye:
+Dos cosas, en su propio archivo, que `main.py` sólo incluye:
 
 - **Series**: una serie es un mismo modelo, con los mismos parámetros, entrenado
   sobre ventanas de `largo` días que avanzan de a `largo - superposicion`. Se
@@ -30,21 +30,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from lib.db_manager import crud
-from lib.db_manager.database import get_session
-from lib.db_manager.models import Model, ModelInstance
+
+from dependencias import get_db as _get_db
+from errores import errores_http
+from lib.dominio import params_run
+from lib.dominio.estados import FINISHED
 
 router = APIRouter(prefix="/evolucion", tags=["evolución de tópicos"])
 
 MAX_VENTANAS = 60
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-
-
-def _get_db():
-    session = next(get_session())
-    try:
-        yield session
-    finally:
-        session.close()
 
 
 def _faltan_dependencias(e: ImportError) -> HTTPException:
@@ -117,8 +112,7 @@ def _fecha_corta(d: date) -> str:
 
 def _validar_foros(db: Session, foros: Optional[list[int]]) -> None:
     """Un `id_f` que no existe haría una serie con menos fuentes de las pedidas sin
-    avisar. No reusa `_validar_foros_de_run` de `main.py`: `main.py` importa este
-    router, e importarlo desde acá sería circular."""
+    avisar."""
     if foros:
         faltan = crud.foros_inexistentes(db, foros)
         if faltan:
@@ -185,7 +179,7 @@ def _config_de_serie(payload: SerieIn) -> dict[str, Any]:
 
 
 def _runs_de_series(db: Session) -> list:
-    return [r for r in crud.listar_runs(db) if isinstance((r.params_r or {}).get("serie"), dict)]
+    return [r for r in crud.listar_runs(db) if isinstance(params_run.serie(params_run.params_de(r)), dict)]
 
 
 @router.post("/series", status_code=201)
@@ -196,7 +190,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
     crear primero sólo la primera (`solo_primera`) y después el resto con la misma
     llamada. Si ya hay una serie con ese nombre y otra configuración, contesta 409.
     """
-    modelo = db.get(Model, payload.id_mdl)
+    modelo = crud.obtener_modelo(db, payload.id_mdl)
     if modelo is None:
         raise HTTPException(status_code=404, detail=f"Modelo {payload.id_mdl} no encontrado")
     if modelo.params_mdl:
@@ -212,7 +206,7 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
 
     existentes: dict[int, Any] = {}
     for run in _runs_de_series(db):
-        serie = run.params_r["serie"]
+        serie = params_run.serie(run.params_r)
         if _slug(str(serie.get("nombre", ""))) != slug:
             continue
         if serie.get("config") != config:
@@ -223,10 +217,10 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             )
         existentes[int(serie["ventana"])] = run
 
-    instancias = {i.name_mi: i for i in db.query(ModelInstance).filter(ModelInstance.name_mi.like(f"serie-{slug}-v%"))}
+    instancias = {i.name_mi: i for i in crud.model_instances_por_nombre(db, f"serie-{slug}-v%")}
     pedidas = ventanas[:1] if payload.solo_primera else ventanas
     resultado = []
-    try:
+    with errores_http(db, pasa_http=True):
         for n, (desde, hasta) in enumerate(pedidas, start=1):
             if n in existentes:
                 resultado.append({"ventana": n, "id_r": existentes[n].id_r, "estado": "ya existía"})
@@ -241,17 +235,17 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
                     detail=f"La instancia {nombre_mi} ya tiene un entrenamiento que no es de esta serie.",
                 )
             params_r: dict[str, Any] = {
-                "fecha_inicio": desde.isoformat(),
-                "fecha_fin": hasta.isoformat(),
-                "serie": {
+                params_run.FECHA_INICIO: desde.isoformat(),
+                params_run.FECHA_FIN: hasta.isoformat(),
+                params_run.SERIE: {
                     "nombre": payload.nombre, "ventana": n, "ventanas": len(ventanas),
                     "largo": payload.largo, "superposicion": payload.superposicion, "config": config,
                 },
             }
             if payload.idiomas:
-                params_r["idiomas"] = list(payload.idiomas)
+                params_r[params_run.IDIOMAS] = list(payload.idiomas)
             if payload.foros:
-                params_r["foros"] = sorted(payload.foros)
+                params_r[params_run.FOROS] = sorted(payload.foros)
             run = crud.crear_run(
                 db,
                 id_pp=payload.id_pp,
@@ -265,12 +259,6 @@ def crear_serie(payload: SerieIn, db: Session = Depends(_get_db)):
             )
             resultado.append({"ventana": n, "id_r": run.id_r, "estado": "creada"})
         db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
     return {
         "nombre": payload.nombre,
         "ventanas": len(ventanas),
@@ -285,7 +273,7 @@ def listar_series(db: Session = Depends(_get_db)):
     """Las series creadas desde la pestaña, con sus tareas y el estado de cada una."""
     series: dict[str, dict[str, Any]] = {}
     for run in _runs_de_series(db):
-        serie = run.params_r["serie"]
+        serie = params_run.serie(run.params_r)
         nombre = str(serie.get("nombre"))
         datos = series.setdefault(nombre, {
             "nombre": nombre,
@@ -302,8 +290,8 @@ def listar_series(db: Session = Depends(_get_db)):
         datos["tareas"].append({
             "ventana": serie.get("ventana"),
             "id_r": run.id_r,
-            "desde": run.params_r.get("fecha_inicio"),
-            "hasta": run.params_r.get("fecha_fin"),
+            "desde": params_run.fecha_inicio(run.params_r),
+            "hasta": params_run.fecha_fin(run.params_r),
             "status_r": run.status_r,
             "topic_qtty_r": run.topic_qtty_r,
             "cluster": crud.es_run_de_cluster(run),
@@ -315,7 +303,7 @@ def listar_series(db: Session = Depends(_get_db)):
         for t in datos["tareas"]:
             estados[t["status_r"]] = estados.get(t["status_r"], 0) + 1
         datos["estados"] = estados
-        datos["terminadas"] = estados.get("FINISHED", 0)
+        datos["terminadas"] = estados.get(FINISHED, 0)
         salida.append(datos)
     salida.sort(key=lambda s: -max(t["id_r"] for t in s["tareas"]))
     return salida
