@@ -932,7 +932,7 @@ def _resultado(reporte: dict) -> None:
         )
     st.space("small")
     tab_corriente, tab_tendencias, tab_fuente, tab_flujo, tab_eventos, tab_ventanas = st.tabs(
-        ["Por corriente", "Tendencias", "Por foro y red", "Flujo entre ventanas", "Eventos", "Ventanas"]
+        ["Por corriente", "Tendencias", "Por foro y red", "Flujo entre ventanas", "Transiciones", "Ventanas"]
     )
 
     with tab_tendencias:
@@ -1082,7 +1082,7 @@ def _resultado(reporte: dict) -> None:
             st.plotly_chart(figura, width="stretch")
             mutuas = reporte["config"]["modo_corrientes"] == "mutuas"
             st.caption("Cada columna es una ventana, con los temas que tienen algún vínculo: los que no tienen ninguno "
-                       "están en *Eventos*. Una línea une dos tópicos que se parecen, y su ancho es el tamaño del más "
+                       "están en *Transiciones*. Una línea une dos tópicos que se parecen, y su ancho es el tamaño del más "
                        "chico de los dos. "
                        + ("Solo van los mejores pares mutuos: cada tema tiene una línea como mucho hacia cada lado. "
                           if mutuas else
